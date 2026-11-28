@@ -1,0 +1,63 @@
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$Installer)
+
+$ErrorActionPreference = 'Stop'
+$Installer = (Resolve-Path -LiteralPath $Installer).Path
+$registryKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CueToCut'
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'CueToCut.lnk'
+if ((Test-Path -LiteralPath $registryKey) -or (Test-Path -LiteralPath $shortcut)) {
+    throw 'Use a Windows account without an existing CueToCut installation for this test.'
+}
+
+$scratch = (New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot ('../build/install-test-' + [guid]::NewGuid().ToString('N'))) -Force).FullName
+$app = Join-Path $scratch 'CueToCut.exe'
+$uninstaller = Join-Path $scratch 'Uninstall.exe'
+$keep = Join-Path $scratch 'keep.txt'
+
+function Run-Checked([string]$Executable, [string[]]$Options) {
+    $process = Start-Process -FilePath $Executable -ArgumentList $Options -WindowStyle Hidden -PassThru
+    if (-not $process.WaitForExit(45000)) {
+        Stop-Process -Id $process.Id
+        throw "$Executable did not finish within 45 seconds."
+    }
+    if ($process.ExitCode -ne 0) { throw "$Executable exited with code $($process.ExitCode)." }
+}
+
+try {
+    Run-Checked $Installer @('/S', "/D=$scratch")
+    if (-not (Test-Path -LiteralPath $app) -or -not (Test-Path -LiteralPath $shortcut)) {
+        throw 'The application or Start Menu shortcut was not installed.'
+    }
+    $installation = Get-ItemProperty -LiteralPath $registryKey
+    if ($installation.InstallLocation -ne $scratch -or $installation.UninstallString -ne ('"{0}"' -f $uninstaller)) {
+        throw 'The Windows uninstall entry does not point to this test installation.'
+    }
+
+    $savedPath = $env:Path
+    $savedPythonPath = $env:PYTHONPATH
+    try {
+        $env:Path = Join-Path $env:SystemRoot 'System32'
+        $env:PYTHONPATH = $null
+        Run-Checked $app @('--self-test')
+    }
+    finally {
+        $env:Path = $savedPath
+        $env:PYTHONPATH = $savedPythonPath
+    }
+    Set-Content -LiteralPath $keep -Value 'Test file outside the installer manifest.'
+}
+finally {
+    if (Test-Path -LiteralPath $uninstaller) {
+        Run-Checked $uninstaller @('/S')
+        for ($attempt = 0; $attempt -lt 100 -and (Test-Path -LiteralPath $registryKey); $attempt++) {
+            Start-Sleep -Milliseconds 100
+        }
+    }
+}
+
+if ((Test-Path -LiteralPath $registryKey) -or (Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath $app)) {
+    throw 'The uninstaller left an application file, registry entry, or shortcut.'
+}
+if (-not (Test-Path -LiteralPath $keep)) { throw 'The uninstaller removed a file it did not install.' }
+Remove-Item -LiteralPath $keep
+Write-Output 'Installation, standalone startup, DPAPI and uninstallation passed.'
