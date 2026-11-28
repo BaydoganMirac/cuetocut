@@ -2,36 +2,32 @@
 
 [Türkçe](#türkçe)
 
-**Create short videos on your computer. Review them in your browser.**
+**A short-form video studio for independent creators.**
 
-CueToCut is a Windows-first video studio in development for Reels and TikTok creators. The goal is to take a topic, turn it into a short video on your computer, and give you a simple place to review it before publishing.
+CueToCut is being built for creators who publish regularly on Reels and TikTok. It’s designed for people who want to produce videos on their own computer and review them in a browser before publishing. Windows is the first platform.
 
-## The first Windows preview
+## Windows preview
 
-1. Link your computer to CueToCut Cloud with a one-time code.
-2. Choose an MP4 you already have and send it to your account.
-3. Open CueToCut Cloud in your browser to watch it.
+The current preview lets you connect your computer to CueToCut Cloud, send an MP4 you already have, and watch it from your account. You choose which clips to send.
 
-The preview works with existing clips. The Windows download and hosted Cloud sign-up are in preparation.
+The Windows installer has passed testing. A public download and hosted Cloud sign-up are in preparation.
 
-## What’s coming
+## In development
 
-Start with an idea and let your computer handle the AI work, from script to finished video. Leave feedback at the exact moment you want changed and compare versions before choosing what to publish.
+Local AI generation will turn a brief into a short video suited to your channel. Browser-based review will let you leave feedback at a specific moment and compare revisions before deciding what to publish.
 
 ## Türkçe
 
-**Kısa videoları bilgisayarında hazırla, tarayıcında izle.**
+**Bağımsız içerik üreticileri için kısa video stüdyosu.**
 
-CueToCut, Reels ve TikTok içerikleri hazırlayanlar için geliştirilen bir video stüdyosu. Önceliğimiz Windows. Hedefimiz, bir konuyu bilgisayarında kısa videoya dönüştürüp yayından önce kolayca inceleyebilmeni sağlamak.
+CueToCut, Reels ve TikTok için düzenli içerik üretenlerin video üretimini kendi bilgisayarlarında, incelemeyi ise tarayıcıda yönetebilmesi için geliştiriliyor. İlk sürüm Windows’a odaklanıyor.
 
-### İlk Windows önizlemesi
+### Windows önizlemesi
 
-1. Tek kullanımlık kodla bilgisayarını CueToCut Cloud hesabına bağla.
-2. Elindeki bir MP4 dosyasını seç ve hesabına gönder.
-3. Tarayıcıdan CueToCut Cloud’u açıp klibi izle.
+Bilgisayarını CueToCut Cloud hesabına bağlayarak elindeki MP4 kliplerini tarayıcıda izleyebilirsin. Hesabına hangi klipleri göndereceğine sen karar verirsin.
 
-Önizleme hazır kliplerle çalışıyor. Windows indirme paketi ve Cloud hesabı açabileceğin adres hazırlanıyor.
+Windows kurulum paketi testlerden geçti. Herkese açık indirme ve Cloud kayıt sayfası hazırlanıyor.
 
-### Sırada ne var?
+### Geliştirme aşamasında
 
-Konunu yaz. Senaryodan bitmiş videoya kadar yapay zekâ bilgisayarında çalışsın. Değişmesini istediğin ana yorum bırak, sürümleri karşılaştır ve hangisini yayınlayacağını seç.
+Yapay zekâ, verdiğin konuyu bilgisayarında kanalına uygun kısa bir videoya dönüştürecek. Tarayıcıdaki inceleme ekranında videonun belirli anlarına yorum bırakabilecek ve sürümleri karşılaştırarak hangisini yayınlayacağına karar verebileceksin.
