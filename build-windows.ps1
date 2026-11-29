@@ -35,6 +35,9 @@ $engineData = @(
     foreach ($name in @('flux.py', 'render.py', 'studio.py', 'wan.py')) {
         "--add-data=$(Join-Path $repo "yerel-masal-pilot/$name");engine/yerel-masal-pilot"
     }
+    foreach ($style in Get-ChildItem -LiteralPath (Join-Path $repo 'frontend/assets/styles') -File -Filter '*.webp') {
+        "--add-data=$($style.FullName);engine/frontend/assets/styles"
+    }
     foreach ($name in @('production_runner.py', 'cuetocut_client.py', 'requirements-engine.txt')) {
         "--add-data=$(Join-Path $PSScriptRoot $name);engine/client"
     }

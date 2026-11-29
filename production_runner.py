@@ -75,7 +75,7 @@ class LocalProduction:
                 for note in self.job["comments"]
             ], previous)
         project = {
-            "title": self.job["title"], "brief": self.job["topic"], "profile_id": self.job["channel"],
+            "id": self.job["project"], "title": self.job["title"], "brief": self.job["topic"], "profile_id": self.job["channel"],
             "current_version": base, "motion": 8, "device_draft": True, **self.job["options"],
         }
         profile = {
