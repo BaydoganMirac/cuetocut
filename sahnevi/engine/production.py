@@ -124,6 +124,7 @@ def checked_drawing(job, gfx, number, shot, path, portrait=None, next_shot=None,
         cache=gfx.cache,
         brief=gfx.project.get("brief", ""),
         style_card=gfx.style_card if illustrated else None,
+        expected_medium=gfx.style if gfx.project.get("device_draft") else None,
         portrait=portrait,
         story_beat=illustrated and job.get("kind") == "produce",
         next_shot=next_shot,
@@ -176,6 +177,7 @@ def checked_layers(job, gfx, shot, take, next_shot=None, continuity_frame=None):
     frame = reference_frame({"path": take[0], "video": True}, "start", gfx.cache)
     review = action.inspect_starting_frame(job["provider"], frame, shot, gfx.cache,
                                            brief=gfx.project.get("brief", ""), style_card=gfx.style_card,
+                                           expected_medium=gfx.style if gfx.project.get("device_draft") else None,
                                            story_beat=job.get("kind") == "produce" and gfx.project.get("genre") == "fiction",
                                            next_shot=next_shot, continuity_frame=continuity_frame)
     if review["state"] == "contradicted" or review.get("medium") == "mismatch":
@@ -196,6 +198,7 @@ def remembered_drawing(job, gfx, number, shot, original, portrait, next_shot, co
         if candidate.is_relative_to(gfx.cache.resolve()) and candidate.is_file() and digest(candidate) == saved["sha256"]:
             review = action.inspect_starting_frame(job["provider"], candidate, shot, gfx.cache,
                                                    brief=gfx.project.get("brief", ""), style_card=gfx.style_card,
+                                                   expected_medium=gfx.style if gfx.project.get("device_draft") else None,
                                                    portrait=portrait, story_beat=True, next_shot=next_shot,
                                                    continuity_frame=continuity_frame)
             if review["state"] == "compatible" and review.get("medium", "compatible") == "compatible":

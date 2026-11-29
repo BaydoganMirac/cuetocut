@@ -21,7 +21,7 @@ from wan import LocalComfy as LocalComfy
 from wan import wan_workflow
 
 STYLE_PROMPTS = {
-    "gouache": "hand painted gouache picture book, matte paper, muted ochre and sage",
+    "gouache": "Opaque hand-painted gouache picture book illustration. Broad matte brush marks, simplified painted shadows and broken pigment contours on paper. Muted ochre and sage",
     "cinema": "cinematic natural light, optical depth, film still",
     "documentary": "documentary photography, faithful colors and proportions",
     "ink": "expressive black ink brushwork on white paper",

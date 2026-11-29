@@ -11,9 +11,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 if __package__:
-    from .cuetocut_client import disk_key, write_local
+    from .cuetocut_client import disk_key, read_json, write_local
 else:
-    from cuetocut_client import disk_key, write_local
+    from cuetocut_client import disk_key, read_json, write_local
 
 
 def save(path, value):
@@ -88,10 +88,22 @@ class LocalProduction:
         from sahnevi import storage
 
         storage.require_space()
-        save(self.status, {"state": "running", "stage": stage[:120], "progress": progress})
+        save(self.status, {"state": "running", "stage": stage[:120], "progress": progress,
+                           "error": self.last_report or None})
 
     def report(self, message):
-        self.last_report = message[:1200]
+        try:
+            findings = json.loads(message)
+        except ValueError:
+            findings = None
+        if isinstance(findings, list):
+            details = [f"Sahne {item['scene']} — {item['detail']}" for item in findings[:3]
+                       if isinstance(item, dict) and type(item.get("scene")) is int and item.get("detail")]
+            if details:
+                message = " · ".join(details)
+        self.last_report = concise(message, 1000)
+        if current := read_json(self.status):
+            save(self.status, {**current, "error": self.last_report})
 
     def publish(self, out, final, manifest, checks, duration):
         if not checks or not all(check["passed"] for check in checks):
@@ -165,10 +177,14 @@ def run(path):
             complete = True
     except Exception as error:
         write_local(path.with_name("error.log"), traceback.format_exc(limit=18).encode())
-        useful = str(error) if isinstance(error, (ValueError, RuntimeError)) else type(error).__name__
+        current = read_json(status) or {}
+        useful = str(error) if isinstance(error, (ValueError, RuntimeError)) else (
+            "Bu aşamada yerel üretim durdu. Tekrar dene veya cihazdaki hata kaydını incele."
+        )
+        info = [part for part in (current.get("stage"), useful, current.get("error")) if part]
         save(status, {
-            "state": "failed", "stage": "Bilgisayarda işlem gerekiyor", "progress": 0,
-            "error": (useful + (" · " + local.last_report if local and local.last_report else ""))[:1000],
+            "state": "failed", "stage": "Bilgisayarda işlem gerekiyor", "progress": current.get("progress", 0),
+            "error": concise(" · ".join(info), 1400),
         })
     finally:
         if engine_job and owns_slot:

@@ -344,8 +344,11 @@ class JobAgent:
             write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
         deadline = float(inputs["started"]) + JOB_LIMIT
         if time.time() >= deadline:
-            failed = {"state": "failed", "stage": "Süre doldu", "progress": 0,
-                      "error": "Üretim süre sınırına ulaştı. Son aşamayı ve cihaz hazırlığını kontrol et."}
+            current = read_json(status) or {}
+            details = [current.get("stage"), current.get("error")]
+            failed = {"state": "failed", "stage": "Süre doldu", "progress": current.get("progress", 0),
+                      "error": (" · ".join(part for part in details if part) or
+                                "Üretim süre sınırına ulaştı. Cihaz hazırlığını kontrol et.")[:1500]}
             write_local(status, json.dumps(failed).encode())
             self.send("PUT", jid, failed)
             return
