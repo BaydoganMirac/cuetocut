@@ -1148,6 +1148,37 @@ Bu denetim yalnızca senaryoya ait. Gerçek görüntü denetimi daha sonra yapı
     return {**review, "issues": remaining, "passed": not remaining, "notes": notes}
 
 
+def changed_story_details(provider, story, brief):
+    """Confirm that the draft preserves the creator's specified actors, props and events."""
+    shots = {i: {key: shot.get(key, "") for key in ("narration", "visual", "motion")}
+             for i, shot in enumerate(story["shots"], 1)}
+    schema = obj(findings=array(obj(scene={"type": "integer", "enum": list(shots)},
+                                    requested=STRING, substituted=STRING, detail=STRING)))
+    prompt = """Kısa öykü taslağında kullanıcının açıkça istediği bir kişi, nesne, ortam veya eylem
+başka bir şeyle değiştirilmiş mi? Özellikle çevirinin veya yanlış ekin nesnenin anlamını değiştirdiği
+yerlere bak. Sözcüğün bağlamını ve cümledeki görevini denetle.
+Uyumlu ayrıntıları ve eş anlamlı ifadeleri kabul et. Eylem ilerideki sahnede varsa eksik sayma.
+Yalnızca somut uyuşmazlık için kullanıcının isteğinden ve ilgili sahneden ayrı ayrı kısa birer
+birebir alıntı ver. Sorun yoksa findings boş olsun. İstek ve sahneler: """
+    result = generate(provider, prompt + json.dumps([brief, shots], ensure_ascii=False), schema, max_tokens=1200)
+    items = result.get("findings") if isinstance(result, dict) else None
+    if not isinstance(items, list):
+        raise ValueError("İstek ile sahne karşılaştırması tamamlanamadı.")
+    findings = []
+    for item in items:
+        if not isinstance(item, dict) or type(item.get("scene")) is not int or item["scene"] not in shots:
+            continue
+        requested, substituted, detail = (item.get(key) for key in ("requested", "substituted", "detail"))
+        if not all(isinstance(value, str) and value.strip() for value in (requested, substituted, detail)):
+            continue
+        if (requested.casefold() in brief.casefold() and any(
+            substituted.casefold() in line.casefold() for line in shots[item["scene"]].values()
+        ) and requested.casefold() != substituted.casefold()):
+            findings.append({"scene": item["scene"], "category": "continuity", "severity": "blocking",
+                             "detail": detail[:300]})
+    return findings
+
+
 def repair_fiction_narration(provider, story, brief, issues):
     if not issues or any(issue["category"] != "narration" for issue in issues):
         return False
