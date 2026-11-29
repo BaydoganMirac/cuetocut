@@ -138,13 +138,14 @@ class Graphics:
         direction = f"{self.style}. Keep all action in the central frame. No lettering, caption, border or watermark."
         material_first = self.project["genre"] == "fiction" and self.story["style"] in MATERIAL_STYLES
         character = self.project["genre"] == "fiction" and shot.get("show_character", True)
+        sample = self.style_card if self.project.get("device_draft") else None
+        medium = (" Use the art sample solely for pigment, marks and surface. Draw only the described subjects and setting."
+                  if sample else "")
         if self.reference is None and character and not reference:
+            casting = (self.style + ". " + self.story["subject"] + ". Full-bleed wordless character design."
+                       if material_first else self.story["subject"] + " Character design. " + direction)
             self.reference = self.images.draw(
-                "reference",
-                (self.style + ". " + self.story["subject"] + ". Full-bleed wordless character design."
-                 if material_first else self.story["subject"] + " Character design. " + direction),
-                self.seed,
-                (512, 512),
+                "reference", casting + medium, self.seed, (512, 512), style_reference=sample,
             )
         identity = (" Consistent character: " + self.story["subject"] + ".") if character else ""
         if shot.get("reference_moment") == "portrait" and reference:
@@ -159,10 +160,11 @@ class Graphics:
             prompt += ' ' + layout
         return self.images.draw(
             f"shot-{i}",
-            prompt,
+            prompt + medium,
             self.seed + i + 10000 * shot.get("drawing_take", 0),
             (480, 832),
             reference=reference or (self.reference if character else None),
+            style_reference=sample,
         )
 
     def animate(self, i, image, motion, take=0):

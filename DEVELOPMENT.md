@@ -15,7 +15,7 @@ Dağıtımda `CUETOCUT_CLOUD_URL` ile başlangıç Cloud adresi verilebilir. HTT
 
 Kurulum dosyası masaüstü istemcisini ve üretim motoru kaynaklarını taşır. Windows’ta **Bileşenleri kur** ayrı Python ortamını hazırlar. `requirements-engine.txt` bu ortamın paketlerini listeler. Üretim için FFmpeg ve FFprobe, Ollama, ComfyUI ve desteklenen model dosyaları da gerekir. Yerel dosya ve iş durumları cihazda saklanır. PostgreSQL Cloud’da çalışır.
 
-`CUETOCUT_ENGINE_PYTHON` kurulmuş üretim ortamının Python çalıştırılabilir dosyasını seçer. Ollama ve ComfyUI adresleri varsayılan olarak `127.0.0.1:11434` ve `127.0.0.1:8188`. Özel kurulumlar `STUDIO_OLLAMA_URL` ve `STUDIO_COMFY_URL` kullanabilir. Kaynak kurulumda `python -m client.production_runner --check` model ve araç hazırlığını kontrol eder. Cloud paneli bu sonucu cihazın yanında gösterir.
+`CUETOCUT_ENGINE_PYTHON` kurulmuş üretim ortamının Python çalıştırılabilir dosyasını seçer. Ollama ve ComfyUI adresleri varsayılan olarak `127.0.0.1:11434` ve `127.0.0.1:8188`. Özel kurulumlar `STUDIO_OLLAMA_URL` ve `STUDIO_COMFY_URL` kullanabilir. İstemci reposu kökünde `python -m production_runner --check` model ve araç hazırlığını kontrol eder. Cloud paneli bu sonucu cihazın yanında gösterir.
 
 ## Windows kurulum paketi
 
@@ -23,8 +23,8 @@ Kurulum dosyası masaüstü istemcisini ve üretim motoru kaynaklarını taşır
 
 ```powershell
 python -m pip install -r requirements-build.txt
-./build-windows.ps1 -MakeNsis 'C:\Tools\NSIS\makensis.exe'
-./installer/test-install.ps1 -Installer ./dist/CueToCut-Setup-0.1.0-x64.exe
+./build-windows.ps1 -Version 0.2.0 -MakeNsis 'C:\Tools\NSIS\makensis.exe'
+./installer/test-install.ps1 -Installer ./dist/CueToCut-Setup-0.2.0-x64.exe
 ```
 
-Kurulum paketi ve SHA-256 doğrulama dosyası `dist/` altında oluşur. Paket Python ve Tcl/Tk çalışma zamanını içerir. Kurulum kullanıcı hesabına yapılır ve Başlat menüsüne CueToCut kısayolu eklenir. Sınama için mevcut CueToCut kurulumu bulunmayan bir Windows hesabı kullanılır. GitHub Actions aynı adımları çalıştırıp paketi derleme çıktısı olarak saklar.
+Kurulum paketi ve SHA-256 doğrulama dosyası `dist/` altında oluşur. Paket Python ve Tcl/Tk çalışma zamanını içerir. Kurulum kullanıcı hesabına yapılır ve Başlat menüsüne CueToCut kısayolu eklenir. Sınama için mevcut CueToCut kurulumu bulunmayan bir Windows hesabı kullanılır.

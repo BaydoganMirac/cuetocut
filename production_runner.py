@@ -70,7 +70,7 @@ class LocalProduction:
                 raise ValueError("Önceki sürüm bu bilgisayarda bulunamadı. Arşivden geri yükle.")
             previous = json.loads(path.read_text(encoding="utf-8"))["manifest"]
             notes = note_scenes([
-                {"channel": "scene", "start": note["start_ms"] / 1000, "end": note["end_ms"] / 1000,
+                {"channel": note.get("channel", "scene"), "start": note["start_ms"] / 1000, "end": note["end_ms"] / 1000,
                  "text": note["body"]}
                 for note in self.job["comments"]
             ], previous)
