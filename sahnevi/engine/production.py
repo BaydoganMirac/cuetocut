@@ -858,7 +858,7 @@ def produce(job, local=None):
                 )
                 for scene, source in zip(scenes, media, strict=True):
                     for role, part in source.get("layers", {}).items():
-                        part_name = f"layer-{digest(part)}.png"
+                        part_name = f"layer-{digest(part)[:32]}.png"
                         if not (out / part_name).exists():
                             shutil.copyfile(part, out / part_name)
                         scene.setdefault("layers", {})[role] = part_name
