@@ -89,7 +89,7 @@ landmark. A modest change in viewing angle is valid. Preserve the prop's design 
 
 
 def inspect_starting_frame(provider, image, shot, cache, brief="", style_card=None, portrait=None, previous_medium=None,
-                           story_beat=False, next_shot=None, continuity_frame=None):
+                           story_beat=False, next_shot=None, continuity_frame=None, expected_medium=None):
     """Check the actual image before spending GPU time on a clip built from it."""
     directions = [shot["visual"], shot["motion"], shot["narration"]]
     inputs = [2, provider, digest(image), brief, directions]
@@ -106,7 +106,7 @@ def inspect_starting_frame(provider, image, shot, cache, brief="", style_card=No
         continuity = {key: next_shot.get(key, "") for key in ("narration", "visual", "motion")}
         inputs.append({"following_shot": continuity})
     if style_card:
-        inputs.append({"medium_review": 2, "sample": digest(style_card)})
+        inputs.append({"medium_review": 2, "sample": digest(style_card), "expected": expected_medium})
     if portrait:
         inputs.append({"portrait": digest(portrait)})
     if continuity_frame:
@@ -198,6 +198,12 @@ texture on an otherwise photographic subject can still be a mismatch. Allow a di
 composition and individual hand. Select mismatch only if the dominant medium is clearly different
 at phone size. A photograph for a hand-painted picture is a mismatch. Give a short Turkish
 explanation of the visible evidence. Ignore the sample's scenery."""
+        if expected_medium:
+            prompt += ("\nThe selected medium is " + expected_medium + ". The sample illustrates this style. "
+                       "Do not assign a different painting family to the sample. Judge material at phone size. "
+                       "If two painted surfaces differ in brush scale, density or light, report mismatch only "
+                       "when visible evidence shows the scene is clearly outside the chosen medium. "
+                       "Use uncertain if paint technique cannot be identified from the image.")
         fields.update(medium={"type": "string", "enum": ["compatible", "uncertain", "mismatch"]},
                       medium_detail=STRING)
     if portrait:
