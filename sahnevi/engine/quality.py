@@ -139,7 +139,7 @@ def review_sheet(out, scenes):
     return sheet
 
 
-def technical(video, srt, scenes, expected_text=None):
+def technical(video, srt, scenes, expected_text=None, target_seconds=None):
     meta = probe(video)
     streams = meta["streams"]
     v = next((x for x in streams if x["codec_type"] == "video"), {})
@@ -149,6 +149,11 @@ def technical(video, srt, scenes, expected_text=None):
 
     def check(name, ok, detail):
         results.append({"name": name, "passed": bool(ok), "detail": detail})
+
+    if target_seconds:
+        lower, upper = {15: (12, 20), 30: (24, 36)}[target_seconds]
+        check("Hedef video süresi", lower <= duration <= upper,
+              f"Çıktı {duration:.1f} sn. Hedef {target_seconds} sn, kabul aralığı {lower}–{upper} sn.")
 
     check(
         "Dikey yayın formatı",

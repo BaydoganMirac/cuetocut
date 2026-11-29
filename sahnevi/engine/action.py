@@ -148,6 +148,9 @@ The user_brief is the user's own request. The spoken_line is what the audience h
 staging_notes are an internal proposal for an illustrator. Inspect whether the intended event is physically
 possible from what the frame shows. Allow the action to unfold after this frame. Keep recurring subjects
 recognisable. Block a clearly missing, duplicated or disconnected subject that breaks the story.
+Identify whether each relevant subject is a person, an animal, a miniature or a prop. An actor's
+hands can establish their presence in a close-up. A toy or portrait can be scenery; it cannot replace
+the specified actor during an action. Describe the actual feature that distinguishes them.
 Counts in staging_notes alone are drawing suggestions. A difference in the amount or placement of scenery
 is compatible if viewers can still see the fact that matters. Quantities explicitly requested in
 user_brief, spoken in the film, or needed for a visible event must be respected. To reject a count,
