@@ -65,7 +65,7 @@ def saved_layers(scene, folder):
 
 def isolate(image, color, cache):
     """Use the key's chroma dominance to keep textured edges and transparent interior openings."""
-    output = cache / f"subject-{color}-{digest(image)}.png"
+    output = cache / f"subject-{color}-{digest(image)[:32]}.png"
     if output.is_file():
         return output
     size = 512
@@ -141,7 +141,7 @@ def isolate_reference(provider, image, description, cache):
     except ImportError:
         cv2 = None
     signature = json.dumps([5, bool(cv2), provider, digest(image), description])
-    key = hashlib.sha256(signature.encode()).hexdigest()
+    key = hashlib.sha256(signature.encode()).hexdigest()[:32]
     output = cache / f"reference-subject-{key}.png"
     receipt = cache / f"reference-subject-{key}.json"
     if output.is_file():
@@ -334,7 +334,7 @@ def matte_plain_background(rgb, width, height, work):
 
 def foreground_mask(provider, description, plate, cache):
     """Trace a simple opaque foreground shape on the actual illustrated background."""
-    key = hashlib.sha256(json.dumps([provider, description, digest(plate)]).encode()).hexdigest()
+    key = hashlib.sha256(json.dumps([provider, description, digest(plate)]).encode()).hexdigest()[:32]
     mask = cache / ("occlusion-" + key + ".png")
     if mask.is_file():
         return mask
@@ -392,7 +392,7 @@ def composite(subject, plate, move, cache, mask=None):
     key = json.dumps([2 if rolling else 1, digest(subject), digest(plate), move], sort_keys=True)
     if mask:
         key += digest(mask)
-    output = cache / ("travel-" + hashlib.sha256(key.encode()).hexdigest() + ".mp4")
+    output = cache / ("travel-" + hashlib.sha256(key.encode()).hexdigest()[:32] + ".mp4")
     if output.exists():
         return output
     frames = 108
