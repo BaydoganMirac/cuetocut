@@ -1,0 +1,104 @@
+"""Track scratch copies and prompt ownership in the shared ComfyUI service."""
+
+import json
+import os
+import re
+from pathlib import Path
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+from .. import config
+from .media import LocalComfy, digest
+
+
+class StudioComfy(LocalComfy):
+    def __init__(self, work, job_id):
+        super().__init__(config.COMFY_PORT)
+        self.base_url = config.COMFY_URL
+        self.job_id = job_id
+        self.receipt = work / ("comfy-" + job_id + ".jsonl")
+
+    def record(self, **entry):
+        with self.receipt.open("a", encoding="utf-8") as out:
+            out.write(json.dumps(entry) + "\n")
+
+    def request(self, route, body=None, content_type="application/json"):
+        if route != "/prompt":
+            return super().request(route, body, content_type)
+        payload = json.loads(body)
+        for node in payload["prompt"].values():
+            inputs = node["inputs"]
+            if "filename_prefix" in inputs:
+                inputs["filename_prefix"] = f"sahnevi/{self.job_id}/{uuid4().hex}"
+        response = super().request(route, json.dumps(payload).encode(), content_type)
+        self.record(prompt=json.loads(response)["prompt_id"])
+        return response
+
+    def upload_image(self, image):
+        name = super().upload_image(image)
+        self.record(kind="input", name=name, sha=digest(image))
+        return name
+
+    def wait_for_output(self, prompt_id, output_node, suffix):
+        item = super().wait_for_output(prompt_id, output_node, suffix)
+        self.last_output = item
+        return item
+
+    def run(self, prompt, output_node, destination):
+        super().run(prompt, output_node, destination)
+        item = self.last_output
+        if item.get("type") == "output":
+            name = "/".join((item.get("subfolder", ""), item["filename"]))
+            self.record(kind="output", name=name, sha=digest(destination))
+
+
+def release(job, interrupt=False):
+    if not job["project_id"]:
+        return
+    receipt = (
+        config.project_dir(job["workspace"], job["project_id"])
+        / "work"
+        / ("comfy-" + job["id"] + ".jsonl")
+    )
+    if not receipt.is_file():
+        return
+    entries = []
+    for line in receipt.read_text(encoding="utf-8").splitlines():
+        try:
+            entries.append(json.loads(line))
+        except ValueError:
+            continue
+    if interrupt:
+        client = LocalComfy(config.COMFY_PORT)
+        client.base_url = config.COMFY_URL
+        ids = {e["prompt"] for e in entries if "prompt" in e}
+        if ids:
+            client.request("/queue", json.dumps({"delete": sorted(ids)}).encode())
+            queue = json.loads(client.request("/queue"))
+            for item in queue.get("queue_running", []):
+                if item[1] in ids:
+                    client.request("/interrupt", json.dumps({"prompt_id": item[1]}).encode())
+    for e in entries:
+        kind = e.get("kind")
+        if kind not in ("input", "output"):
+            continue
+        configured = os.environ.get("STUDIO_COMFY_" + kind.upper() + "_DIR")
+        if not configured and urlsplit(config.COMFY_URL).hostname not in (
+            "localhost",
+            "127.0.0.1",
+            "::1",
+        ):
+            continue
+        root = Path(configured or config.ROOT / ("comfy-" + kind)).resolve()
+        name = e["name"].replace("\\", "/")
+        pattern = (
+            r"masal_[0-9a-f]{32}\.(png|jpg|jpeg|webp)"
+            if kind == "input"
+            else "sahnevi/" + job["id"] + r"/[\w.-]+"
+        )
+        if not re.fullmatch(pattern, name):
+            continue
+        file = (root / name).resolve()
+        if file.is_relative_to(root) and file.is_file() and digest(file) == e["sha"]:
+            file.unlink()
+    receipt.unlink(missing_ok=True)

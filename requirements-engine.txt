@@ -1,0 +1,5 @@
+websockets==17.3
+psycopg[binary]==3.3.9
+pocket-tts-turkish==0.1.0
+ema-lightning==1.1.2
+opencv-python-headless==5.1.0.95
