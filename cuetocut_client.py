@@ -86,6 +86,9 @@ class Client:
         code = re.sub(r"[\s-]", "", code).upper()
         if not re.fullmatch(r"[A-HJ-NP-Z2-9]{12}", code):
             raise CloudError("Cloud panelindeki 12 karakterlik eşleme kodunu gir.")
+        health = self.request("GET", "/healthz")
+        if health.get("device_playback") != 1:
+            raise CloudError("Bu Cloud sürümü bilgisayardan video izlemeyi henüz desteklemiyor. Önizleme panelinin adresini gir.")
         body = json.dumps({"code": code, "name": name}).encode()
         return self.request("POST", "/api/v1/pair", body, {"Content-Type": "application/json"})
 
