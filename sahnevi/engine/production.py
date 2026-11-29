@@ -1,0 +1,921 @@
+import hashlib
+import json
+import logging
+import os
+import shutil
+import tempfile
+from functools import partial
+from pathlib import Path
+
+from .. import config
+from ..db import database, project, rows, uid
+from ..library import event, mark_applied, publish_version
+from ..preferences import preference_history
+from . import action, cutout, editorial, footage, paint, piston, research, retouch, schematic, surface
+from .cut import assemble, narration_order_options, opening_duration
+from .framing import (
+    detail_positions,
+    motion_positions,
+    portrait_reference,
+    remove_printed_border,
+)
+from .media import MATERIAL_STYLES, Graphics, digest, extract_frame, probe, reference_frame
+from .providers import INT, STRING, generate, obj
+from .quality import (
+    keep_review_copy,
+    keep_review_frame,
+    package,
+    rejected_cut_key,
+    retain_visual_findings,
+    review_sheet,
+    scene_grid,
+    technical,
+)
+from .sound import SHORE_CREDIT
+from .voice import TURKISH_VOICES, turkish_narrator
+
+
+class QualityFailure(ValueError):
+    pass
+
+
+class RequestedFootageMissing(QualityFailure):
+    def __init__(self, scene, query):
+        self.scene = scene
+        self.query = query
+        super().__init__(f"{scene}. sahne için istenen gerçek görüntü bulunamadı. "
+                         f"Denenen arama: {query}. Aynı konuyu farklı bir arşiv terimiyle ara.")
+
+
+def choose_photo(provider, shot, candidates):
+    if not candidates:
+        raise QualityFailure("Konuyla eşleşen açık lisanslı kaynak bulunamadı.")
+    prompt = (
+        "Find clearly identified reuse-eligible documentary footage or a photograph. Prefer actual video where equally accurate. Match the precise model, part "
+        "and visible subject, not merely a vehicle containing the part. Choose a zero-based index or -1 if evidence "
+        "is insufficient. Return reason. Shot and candidates: "
+        + json.dumps([shot, candidates], ensure_ascii=False)
+    )
+    choice = generate(provider, prompt, obj(index=INT, reason=STRING))
+    index = choice["index"]
+    if type(index) is not int or not 0 <= index < len(candidates):
+        raise QualityFailure(
+            "Teknik sahne için tam eşleşen, lisanslı gerçek görsel bulunamadı. Doğrulanmış bir genel mekanizma anlatımı kur."
+        )
+    return candidates[index]
+
+
+def documentary_media(provider, shot, cache, linked=()):
+    failures = []
+    limited = None
+    if linked:
+        try:
+            return research.download(choose_photo(provider, shot, linked), cache)
+        except QualityFailure:
+            pass
+    for catalog in (research.commons_candidates, research.museum_candidates):
+        try:
+            candidate = choose_photo(provider, shot, catalog(shot["query"]))
+            return research.download(candidate, cache)
+        except OSError as error:
+            limited = error
+        except QualityFailure as error:
+            failures.append(str(error))
+    if limited:
+        if isinstance(limited, research.SourceCooldown):
+            raise limited
+        raise RuntimeError("Aranan gerçek görüntüye erişilemedi. " + str(limited))
+    raise QualityFailure(" ".join(dict.fromkeys(failures)))
+
+
+def target_notes(con, p, j, previous):
+    if not previous:
+        return []
+    ids = json.loads(j["payload"]).get("comment_ids", [])
+    all_notes = rows(
+        con, "SELECT * FROM comments WHERE version_id=%s ORDER BY created", (p["current_version"],)
+    )
+    return note_scenes([note for note in all_notes if note["id"] in ids], previous)
+
+
+def note_scenes(notes, previous):
+    result = []
+    for note in notes:
+        note = note.copy()
+        spans = previous["scenes"]
+        note["scenes"] = [
+            s["number"]
+            for s in spans
+            if note["start"] < s["end"]
+            and (note["end"] > s["start"] or note["start"] == note["end"] == s["start"])
+        ]
+        if not note["scenes"]:
+            note["scenes"] = [spans[-1]["number"]]
+        result.append(note)
+    return result
+
+
+def checked_drawing(job, gfx, number, shot, path, portrait=None, next_shot=None, continuity_frame=None):
+    illustrated = gfx.project["genre"] == "fiction"
+    inspect = partial(
+        action.inspect_starting_frame,
+        job["provider"],
+        shot=shot,
+        cache=gfx.cache,
+        brief=gfx.project.get("brief", ""),
+        style_card=gfx.style_card if illustrated else None,
+        portrait=portrait,
+        story_beat=illustrated and job.get("kind") == "produce",
+        next_shot=next_shot,
+        continuity_frame=continuity_frame,
+    )
+
+    def check(image, previous_medium=None):
+        result = inspect(image, previous_medium=previous_medium)
+        if illustrated and result["state"] == "contradicted":
+            trimmed = remove_printed_border(image, result.get("artwork_bounds"), gfx.cache)
+            if trimmed:
+                return trimmed, inspect(trimmed, previous_medium=previous_medium)
+        return image, result
+
+    path, first = check(path)
+    if illustrated and first["state"] == "contradicted":
+        edit = action.drawing_edit(job["provider"], path, shot, first["detail"], gfx.cache, portrait=portrait,
+                                   continuity_frame=continuity_frame)
+        if edit:
+            path, first = check(gfx.repair_drawing(number, path, edit, portrait=portrait, continuity_frame=continuity_frame))
+    if first["state"] != "contradicted" and first.get("medium") == "mismatch":
+        finding = first["medium_detail"]
+        composition = path if first["state"] == "compatible" else None
+        instruction = ""
+        if gfx.story["style"] in MATERIAL_STYLES:
+            instruction = action.drawing_edit(job["provider"], path, shot, finding, gfx.cache,
+                                              portrait=portrait, style_card=gfx.style_card)
+        repaired = gfx.repaint(number, path, shot, portrait=portrait, instruction=instruction)
+        path, first = check(repaired, previous_medium=(path, finding))
+        if (job.get("kind") == "produce" and gfx.story["style"] == "gouache" and composition
+                and (first["state"] == "contradicted" or first.get("medium") == "mismatch")):
+            painting = paint.gouache(composition, gfx.cache)
+            if painting:
+                painting, review = check(painting, previous_medium=(composition, finding))
+                if review["state"] == "compatible" and review.get("medium") == "compatible":
+                    return painting
+    if first["state"] == "contradicted" or first.get("medium") == "mismatch":
+        rejected = gfx.cache / (job["id"] + "-rejected.jpg")
+        extract_frame(path, rejected, width=480)
+        detail = first["detail"] if first["state"] == "contradicted" else first["medium_detail"]
+        issue = {"scene": number, "category": "visual", "severity": "blocking", "redraw": True, "detail": detail}
+        keep_review_frame(rejected, gfx.cache / (job["id"] + "-review-frame.json"), issue)
+        raise QualityFailure(json.dumps([issue], ensure_ascii=False))
+    return path
+
+
+def checked_layers(job, gfx, shot, take, next_shot=None, continuity_frame=None):
+    if not take:
+        return None
+    frame = reference_frame({"path": take[0], "video": True}, "start", gfx.cache)
+    review = action.inspect_starting_frame(job["provider"], frame, shot, gfx.cache,
+                                           brief=gfx.project.get("brief", ""), style_card=gfx.style_card,
+                                           story_beat=job.get("kind") == "produce" and gfx.project.get("genre") == "fiction",
+                                           next_shot=next_shot, continuity_frame=continuity_frame)
+    if review["state"] == "contradicted" or review.get("medium") == "mismatch":
+        return None
+    return take
+
+
+def remembered_drawing(job, gfx, number, shot, original, portrait, next_shot, continuity_frame=None):
+    """Recheck a previously repaired opening against the new following shot before redrawing it."""
+    if not next_shot or not original.is_file() or job.get("kind") != "produce" or gfx.project["genre"] != "fiction":
+        return checked_drawing(job, gfx, number, shot, original, portrait, next_shot, continuity_frame)
+    key = hashlib.sha256(json.dumps([job["id"], number, job["provider"], digest(original), shot,
+                                     digest(portrait) if portrait else None], sort_keys=True).encode()).hexdigest()
+    receipt = gfx.cache / ("accepted-drawing-" + key + ".json")
+    if receipt.is_file():
+        saved = json.loads(receipt.read_bytes())
+        candidate = (gfx.cache / saved["file"]).resolve()
+        if candidate.is_relative_to(gfx.cache.resolve()) and candidate.is_file() and digest(candidate) == saved["sha256"]:
+            review = action.inspect_starting_frame(job["provider"], candidate, shot, gfx.cache,
+                                                   brief=gfx.project.get("brief", ""), style_card=gfx.style_card,
+                                                   portrait=portrait, story_beat=True, next_shot=next_shot,
+                                                   continuity_frame=continuity_frame)
+            if review["state"] == "compatible" and review.get("medium", "compatible") == "compatible":
+                return candidate
+    approved = checked_drawing(job, gfx, number, shot, original, portrait, next_shot, continuity_frame)
+    if approved != original and approved.resolve().is_relative_to(gfx.cache.resolve()):
+        with tempfile.TemporaryDirectory(dir=gfx.cache) as temp:
+            staged = Path(temp) / "drawing.json"
+            staged.write_text(json.dumps({"file":str(approved.resolve().relative_to(gfx.cache.resolve())),
+                                         "sha256":digest(approved)}), encoding="utf-8")
+            staged.replace(receipt)
+    return approved
+
+
+def checked_water_impact(job, gfx, number, shot, drawing, portrait, next_shot, continuity_frame=None):
+    def prepare(image, instruction):
+        repaired = gfx.repair_drawing(number, image, instruction, portrait=portrait, continuity_frame=continuity_frame)
+        try:
+            return checked_drawing(job, gfx, number, shot, repaired, portrait, next_shot, continuity_frame)
+        except QualityFailure:
+            # This optional water surface failed the drawing check. The original drawing already passed.
+            return None
+
+    take = surface.drop_take(job["provider"], drawing, shot, gfx.cache, prepare)
+    if take:
+        clip, image = take
+        review = action.inspect_action(job["provider"], clip, shot.get("action_cue", "").strip(),
+                                       shot["narration"], gfx.cache, motion=shot["motion"],
+                                       check_artifacts=True, opening=(image, shot["visual"]),
+                                       story_brief=gfx.project.get("brief", ""))
+        if review["state"] == "visible":
+            return clip, review
+    return None
+
+
+def make_media(job, project_info, story, base, cache, assets, previous, visual_notes=(), sources=(), notify=None):
+    if notify is None:
+        notify = lambda stage, n: event(job["id"], stage, n)
+    gfx = Graphics(cache, project_info, story, job["id"])
+    visuals = [a for a in assets if a["kind"] in ("image", "video")]
+    refs = [a for a in assets if a["kind"] == "reference"]
+    animated = set(editorial.animated_shots(story, project_info["motion"]))
+    media = []
+    credits = []
+    prior_folder = base / "versions" / project_info["current_version"] if previous else None
+    cast = cutout.CutoutAssets(previous, prior_folder, job["provider"])
+    for i, s in enumerate(story["shots"]):
+        next_shot = story["shots"][i + 1] if i + 1 < len(story["shots"]) else None
+        notify(f"Sahne {i + 1} · Görüntü", 25 + int(28 * i / len(story["shots"])))
+        prior = None
+        retouched = None
+        portrait = None
+        continuity_frame = None
+        layers = {}
+        excerpt = None
+        if (visual_notes and previous and project_info["genre"] == "fiction"
+                and s["kind"] == "illustration" and not s.get("asset_number")):
+            old_scene = previous["scenes"][i]
+            old_shot = previous["story"]["shots"][i]
+            request = retouch.requested_background(visual_notes, old_scene)
+            src = old_scene.get("source_file")
+            if (request and old_scene["animated"] and src and old_shot["kind"] == "illustration"
+                    and not old_shot.get("asset_number") and not old_shot.get("cutout")):
+                old_file = prior_folder / src
+                if old_file.is_file():
+                    notify(f"Sahne {i + 1} · Görüntüde yorumlanan alan", 28 + int(24 * i / len(story["shots"])))
+                    retouched = retouch.background_take(job["provider"], gfx, old_file, request, old_shot,
+                                                        prior_folder / "video.mp4", old_scene)
+        if previous and all(
+            previous["story"]["shots"][i].get(key) == s.get(key)
+            for key in (
+                "visual",
+                "motion",
+                "motion_value",
+                "motion_take",
+                "drawing_take",
+                "piston_view",
+                "cutout",
+                "asset_number",
+                "kind",
+                "query",
+                "show_character",
+                "reference_shot",
+                "reference_moment",
+            )
+        ):
+            src = previous["scenes"][i].get("source_file")
+            if src:
+                candidate = base / "versions" / project_info["current_version"] / src
+                if candidate.is_file():
+                    prior = candidate
+        if retouched:
+            path = retouched
+            source_method = "retouched"
+            prior = None
+            for key in ("offset_x", "offset_y", "match_subject", "transition", "action_cue", "motion_value"):
+                if key in old_shot:
+                    s[key] = old_shot[key]
+                else:
+                    s.pop(key, None)
+            s.pop("cutout", None)
+            credits.extend(c for c in previous.get("credits", []) if c.get("scene") == i + 1)
+        elif prior:
+            path = prior
+            source_method = previous["scenes"][i].get("source_method", "previous")
+            layers = cast.previous[i]
+            excerpt = previous["scenes"][i].get("excerpt")
+            credits.extend(c for c in previous.get("credits", []) if c.get("scene") == i + 1)
+        elif visuals and s.get("asset_number", 0) > 0:
+            a = visuals[s["asset_number"] - 1]
+            path = base / a["relpath"]
+            source_method = "upload"
+            credits.append({"title": a["filename"], "source": "Kullanıcı yüklemesi", "scene": i + 1})
+        elif s["kind"] == "documentary":
+            source_method = "catalog"
+            progress = 25 + int(28 * i / len(story["shots"]))
+            try:
+                path, credit = research.retry_within_deadline(
+                    partial(documentary_media, job["provider"], s, cache, project_info.get("linked_assets", [])),
+                    job.get("started", 0) + config.JOB_LIMIT - job.get("elapsed", 0),
+                    lambda message, progress=progress: notify(message, progress),
+                )
+            except QualityFailure as error:
+                requested = project_info.get('footage_search', {}).get('requested_scenes', [])
+                if 0 in requested or i + 1 in requested:
+                    raise RequestedFootageMissing(i + 1, s['query']) from error
+                raise
+            if credit.get("media_type") == "video":
+                prior_ranges = [m["excerpt"] for m in media if m.get("excerpt")]
+                try:
+                    path, excerpt = footage.choose_excerpt(job["provider"], path, s, cache, prior_ranges)
+                except footage.ExcerptMismatch as exc:
+                    issue = {"scene": i + 1, "category": "visual", "severity": "blocking", "detail": str(exc)}
+                    raise QualityFailure(json.dumps([issue], ensure_ascii=False)) from exc
+                if excerpt:
+                    credit = {**credit, "footage_range": excerpt}
+                    if job["kind"] == "produce":
+                        # The excerpt editor already inspected the full source and chose a vertical crop.
+                        s.update(offset_x=0, offset_y=0, match_subject=False)
+            credits.append({**credit, "scene": i + 1})
+        elif s.get("piston_view") in piston.VIEWS:
+            source_method = "library" if s["piston_view"] in ("v_model", *piston.CAD_VIEWS) else "diagram"
+            notify(f"Sahne {i + 1} · Motor kesiti", 32 + int(24 * i / len(story["shots"])))
+            path = piston.render(cache, s["piston_view"], project_info["language"], i in animated)
+            if s["piston_view"] in piston.CAD_VIEWS:
+                credits.extend({**credit, "scene": i + 1} for credit in piston.CAD_CREDITS)
+        else:
+            source_method = "illustration"
+            ref = base / refs[0]["relpath"] if refs and s.get("show_character", True) else None
+            if s.get("reference_shot"):
+                ref = reference_frame(media[s["reference_shot"] - 1], s.get("reference_moment"), cache)
+                if s.get("reference_moment") == "portrait":
+                    portrait = portrait_reference(job["provider"], ref, s, cache)
+                    ref = portrait
+                elif project_info["genre"] == "fiction" and job["kind"] == "produce":
+                    continuity_frame = ref
+            take = None
+            if s.get("cutout") and i in animated:
+                notify(f"Sahne {i + 1} · Katman animasyonu", 32 + int(24 * i / len(story["shots"])))
+                take = checked_layers(job, gfx, s, cast.film(gfx, i, s["cutout"], ref), next_shot, continuity_frame)
+            if take:
+                path, layers = take
+            else:
+                path = None
+                if project_info["genre"] == "factual" and s["kind"] == "diagram" and story["style"] == "technical":
+                    notify(f"Sahne {i + 1} · Teknik çizim", 32 + int(24 * i / len(story["shots"])))
+                    path = schematic.take(job["provider"], project_info["brief"], s, sources,
+                                          project_info["language"], cache, i in animated)
+                    if path:
+                        source_method = "schematic"
+                        first = reference_frame({"path": path, "video": i in animated}, "start", cache)
+                        checked_drawing(job, gfx, i + 1, s, first)
+                if not path:
+                    path = gfx.draw(i + 1, s, ref)
+        is_video = path.suffix.lower() in {".mov", ".mp4", ".webm", ".mkv", ".ogv"}
+        generated_motion = i in animated and not is_video and not prior and s["kind"] != "documentary"
+        drawn_still = project_info["genre"] == "fiction" and s["kind"] == "illustration" and not is_video and not prior
+        if (generated_motion or drawn_still) and not s.get("asset_number"):
+            notify(f"Sahne {i + 1} · İlk kare kontrolü", 30 + int(24 * i / len(story["shots"])))
+            path = remembered_drawing(job, gfx, i + 1, s, path, portrait, next_shot, continuity_frame)
+            if generated_motion and s.get("cutout"):
+                identity = s["cutout"].get("appearance") or story["subject"]
+                sprite = cutout.isolate_reference(job["provider"], path, identity, cache / "layers")
+                take = checked_layers(job, gfx, s, cast.film(gfx, i, s["cutout"], path, subject=sprite, opening=path),
+                                      next_shot, continuity_frame)
+                if take:
+                    path, layers = take
+                    is_video, generated_motion = True, False
+        opening = (path, s["visual"]) if generated_motion else None
+        water_take = None
+        if generated_motion:
+            notify(f"Sahne {i + 1} · Hareket", 32 + int(24 * i / len(story["shots"])))
+            if drawn_still and job["kind"] == "produce" and not s.get("cutout") and not s.get("asset_number"):
+                water_take = checked_water_impact(job, gfx, i + 1, s, path, portrait, next_shot, continuity_frame)
+            if water_take:
+                path = water_take[0]
+                source_method = "water_impact"
+            else:
+                path = gfx.animate(i + 1, path, s["motion"], s.get("motion_take", 0))
+                source_method = "animated_upload" if s.get("asset_number") else "generated_video"
+            is_video = True
+        elif layers and not prior:
+            source_method = "layers"
+        source = {"path": path, "video": is_video, "documentary": s["kind"] == "documentary",
+                  "source_method": source_method}
+        if excerpt:
+            source.update(excerpt=excerpt, fit_short_clip=True)
+        if is_video and (
+            s.get("piston_view") or source_method == "schematic" or generated_motion or layers
+            or ((prior or retouched) and previous["scenes"][i].get("fit_short_clip"))
+        ):
+            source["fit_short_clip"] = True
+        if is_video and s.get("asset_number"):
+            same_upload = (
+                previous and previous["story"]["shots"][i].get("asset_number") == s["asset_number"]
+            )
+            source["fit_short_clip"] = (
+                previous["scenes"][i].get("fit_short_clip", False) if same_upload else True
+            )
+        if layers:
+            source["layers"] = layers
+        cue = s.get("action_cue", "").strip()
+        prior_action = previous["scenes"][i].get("action") if prior else None
+        if is_video and (cue or generated_motion or retouched or layers or prior_action or s.get("piston_view")
+                         or source_method == "schematic"):
+            if water_take:
+                source["action"] = water_take[1]
+            elif prior_action and all(
+                previous["story"]["shots"][i].get(k) == s.get(k) for k in ("action_cue", "narration")
+            ):
+                source["action"] = prior_action
+            else:
+                notify(
+                    f"Sahne {i + 1} · Hareket ve anlatım kontrolü", 36 + int(24 * i / len(story["shots"]))
+                )
+                shadow_plate = None
+                if layers and (s.get("cutout") or {}).get("render_as") == "cast_shadow":
+                    shadow_plate = layers.get("plate")
+                brief = project_info.get("brief") if drawn_still and not s.get("asset_number") and job["kind"] == "produce" else None
+                observation = action.inspect_action(
+                    job["provider"],
+                    path,
+                    cue,
+                    s["narration"],
+                    cache,
+                    motion=s["motion"] if generated_motion or retouched or shadow_plate or source_method == "schematic" or not cue else "",
+                    check_artifacts=bool(generated_motion or retouched),
+                    opening=opening,
+                    shadow_plate=shadow_plate,
+                    story_brief=brief,
+                )
+                if (observation.get("generated_artifact") and source_method == "generated_video"
+                        and drawn_still and job["kind"] == "produce" and not observation.get("redraw")):
+                    fixed = retouch.clean_background(job["provider"], path, opening[0], s, observation, cache)
+                    if fixed:
+                        review = action.inspect_action(job["provider"], fixed, cue, s["narration"], cache,
+                                                       motion=s["motion"], check_artifacts=True, opening=opening,
+                                                       story_brief=brief)
+                        if review["state"] == "visible":
+                            path, observation = fixed, review
+                            source.update(path=path, source_method="cleaned_video")
+                if observation["state"] == "contradicted" and layers and job["kind"] == "produce":
+                    notify(
+                        f"Sahne {i + 1} · Hareket yolu düzeltiliyor",
+                        38 + int(24 * i / len(story["shots"])),
+                    )
+                    repair = cutout.redirect(
+                        job["provider"], project_info["brief"], s, source, observation, cache
+                    )
+                    if repair:
+                        path, s["cutout"] = repair
+                        source["path"] = path
+                        observation = action.inspect_action(
+                            job["provider"],
+                            path,
+                            cue,
+                            s["narration"],
+                            cache,
+                            motion=s["motion"] if shadow_plate or not cue else "",
+                            shadow_plate=shadow_plate,
+                        )
+                source["action"] = observation
+                if observation["state"] == "contradicted":
+                    shutil.copyfile(
+                        cache / observation["evidence_file"], cache / (job["id"] + "-rejected.jpg")
+                    )
+                    issue = {
+                        "scene": i + 1,
+                        "category": "visual",
+                        "severity": "blocking",
+                        "source_grid": True,
+                        "detail": observation["detail"],
+                        "retake_motion": not s.get("asset_number") and s["kind"] != "documentary",
+                    }
+                    if generated_motion and not s.get("asset_number") and observation.get("redraw"):
+                        issue.update(redraw=True, retake_motion=False)
+                    if (generated_motion or layers) and path.suffix.lower() == ".mp4":
+                        keep_review_copy(path, cache / (job["id"] + "-review-take.mp4"),
+                                         [{"number": i + 1, "start": 0}], [issue])
+                    raise QualityFailure(json.dumps([issue], ensure_ascii=False))
+        match = (source.get("action") or {}).get("flat_reframing")
+        if not match and prior and previous:
+            match = previous["scenes"][i].get("flat_reframing")
+        if match:
+            source["flat_reframing"] = match
+        media.append(source)
+    return media, credits
+
+
+def produce(job, local=None):
+    wid = job["workspace"]
+    pid = job["project_id"]
+    jid = job["id"]
+    base = config.project_dir(wid, pid)
+    cache = base / "work"
+    cache.mkdir(parents=True, exist_ok=True)
+    staging = base / "staging"
+    staging.mkdir(exist_ok=True)
+    (base / "versions").mkdir(exist_ok=True)
+    if local:
+        p, profile, preferences, assets, previous, notes = local.inputs()
+        notify = local.notify
+    else:
+        with database() as con:
+            p = project(con, wid, pid)
+            profile = dict(con.execute("SELECT * FROM profiles WHERE id=%s", (p["profile_id"],)).fetchone())
+            preferences = preference_history(con, wid, p["profile_id"])
+            assets = rows(con, "SELECT * FROM assets WHERE project_id=%s ORDER BY created", (pid,))
+            prior_row = con.execute(
+                "SELECT manifest FROM versions WHERE id=%s", (p["current_version"],)
+            ).fetchone()
+            previous = json.loads(prior_row["manifest"]) if job["kind"] == "revise" and prior_row else None
+            notes = target_notes(con, p, job, previous)
+        notify = lambda s, n: event(jid, s, n)
+    original_story = previous["story"] if previous else None
+    prior_sheet = base / "versions" / p["current_version"] / "contact.jpg" if previous else None
+    if prior_sheet and not prior_sheet.is_file():
+        prior_sheet = None
+    notify("Kaynaklar ve yayın profili", 6)
+    audio = next((base / a["relpath"] for a in assets if a["kind"] == "audio"), None)
+    narrator = turkish_narrator(original_story) if p["language"] == "tr" and not audio else None
+    p["word_timed_narration"] = narrator == "ema"
+    recorded = None
+    if audio:
+        from .transcription import align_script, transcript
+
+        recorded = transcript(audio, cache, p["language"])
+        script = next((base / a["relpath"] for a in assets if a["kind"] == "script"), None)
+        if script:
+            recorded = align_script(recorded, script.read_text(encoding="utf-8-sig"))
+        p["recorded_narration"] = [" ".join(c["text"] for c in group) for group in recorded["groups"]]
+    input_frames = []
+    catalog_frames = []
+    visual_assets = [asset for asset in assets if asset["kind"] in ("image", "video")]
+    p["uploaded_visuals"] = []
+    for index, asset in enumerate(visual_assets, 1):
+        path = base / asset["relpath"]
+        frame = cache / f"input-{asset['id']}.jpg"
+        if not frame.exists():
+            t = min(0.8, float(probe(path)["format"]["duration"]) / 2) if asset["kind"] == "video" else 0
+            extract_frame(path, frame, t, 320)
+        input_frames.append(frame)
+        p["uploaded_visuals"].append({"number": index, "name": asset["filename"], "kind": asset["kind"]})
+    sources = []
+    if p["genre"] == "factual":
+        p["source_links"] = []
+        if not local:
+            from .. import source_links
+
+            p["source_links"] = [asset["source"] for asset in source_links.read(wid, pid)]
+        previous_credits = previous.get("credits", []) if previous else []
+        sources = research.revision_evidence(previous_credits)
+        cited = {ref for shot in (original_story or {}).get("shots", []) for ref in shot.get("references", [])}
+        presentation_only = notes and all(n["channel"] in {"sound", "captions"} for n in notes)
+        if presentation_only and cited and cited <= {s["id"] for s in sources}:
+            p["linked_assets"] = []
+        else:
+            fresh, p["linked_assets"] = research.retry_within_deadline(
+                lambda: research.project_evidence(p, job["provider"], cache / (jid + "-sources.json"),
+                                                  notes, original_story, search_since=job.get("created", 0),
+                                                  notify=lambda message: notify(message, 8)),
+                job["started"] + config.JOB_LIMIT - job["elapsed"],
+                lambda message: notify(message, 6),
+            )
+            sources = research.revision_evidence(previous_credits, fresh) if previous else fresh
+            if publisher_titles := [s["title"] for s in fresh if s.get("retrieval") == "publisher_html"]:
+                notify("Yayıncı sayfasında doğrulandı · " + " / ".join(publisher_titles)[:240], 8)
+            coverage = p.get("footage_search")
+            if coverage:
+                description = {
+                    "matched": "Konuyla eşleşen arşiv görüntüsü bulundu",
+                    "no_match": "Arşivde bu modele veya konuya ait görüntü doğrulanamadı",
+                    "unavailable": "Görüntü arşivine şu anda erişilemedi",
+                }.get(coverage["state"])
+                if description:
+                    notify(description + " · " + coverage["query"], 9)
+                # A full rewrite of a film made from diagrams or generated shots has no original
+                # footage to reuse. Complete the catalogue search before writing the new script.
+                if (coverage["state"] in {"no_match", "unavailable"} and coverage.get("query_aliases")
+                        and coverage.get("openverse_checked") and not (p["uploaded_visuals"] or p["linked_assets"])
+                        and previous and previous["scenes"]
+                        and editorial.whole_film_feedback(original_story, notes)
+                        and {s["number"] for s in previous["scenes"]} <= set(coverage.get("requested_scenes", ()))
+                        and all(s.get("source_method") in {"diagram", "schematic", "library", "illustration",
+                                                          "generated_video", "cleaned_video", "layers", "water_impact"}
+                                for s in previous["scenes"])):
+                    raise research.MissingOriginal(min(coverage["requested_scenes"]), coverage)
+        p["linked_preview_count"] = 0
+        for asset in p["linked_assets"][:2]:
+            try:
+                original, credit = research.download(asset, cache)
+            except (OSError, ValueError):
+                continue
+            duration = float(probe(original)["format"]["duration"]) if asset.get("media_type") == "video" else 0
+            if duration > 10:
+                frame, _ = footage.timeline_sheet(original, cache, duration, credit["sha256"])
+            else:
+                frame = cache / (original.stem + "-preview.jpg")
+                if not frame.is_file():
+                    extract_frame(original, frame, duration / 2, 480)
+            input_frames.append(frame)
+            catalog_frames.append((asset["source"], frame))
+            p["linked_preview_count"] += 1
+
+    checkpoint = cache / (jid + "-plan.json")
+    rejected_sheet = cache / (jid + "-rejected.jpg")
+    prior_attempt = json.loads(checkpoint.read_text(encoding="utf-8")) if checkpoint.is_file() else {}
+    source_urls = {s["id"]: s["url"] for s in sources}
+    plan_inputs = [
+        {key: p.get(key) for key in ("title", "brief", "language", "genre", "style", "motion", "current_version")},
+        profile, preferences, sources, notes, [(a["id"], a["fingerprint"]) for a in assets],
+    ]
+    if p.get("source_links"):
+        plan_inputs.append([(a["source"], a["download"], a["license"])
+                            for a in p.get("linked_assets", [])])
+    plan_key = hashlib.sha256(json.dumps(plan_inputs, sort_keys=True).encode()).hexdigest()
+    if ((sources and prior_attempt.get("source_urls") != source_urls)
+            or prior_attempt.get("plan_key", plan_key) != plan_key):
+        prior_attempt = {}
+        rejected_sheet.unlink(missing_ok=True)
+    candidate = prior_attempt.get("story")
+    shot_count = len(candidate["shots"]) if candidate else None
+    failures = []
+    broken_last_report = False
+    for entry in prior_attempt.get("failures", []):
+        broken_last_report = False
+        if not isinstance(entry, str):
+            broken_last_report = True
+        elif entry.lstrip().startswith(("[{", "[]")):
+            try:
+                findings = json.loads(entry)
+                broken_last_report = not findings or any(
+                    type(f.get("scene")) is not int or f["scene"] < 1 or
+                    (shot_count is not None and f["scene"] > shot_count) for f in findings
+                )
+            except (ValueError, TypeError, AttributeError):
+                # Older workers truncated long JSON mid-finding before saving the next attempt.
+                broken_last_report = True
+        if not broken_last_report:
+            failures.append(entry)
+    # Old interrupted jobs can resubmit their saved draft to the current reviewer.
+    review_legacy = candidate and not failures and job.get("elapsed", 0) > 0 and job["kind"] == "produce"
+    phase = prior_attempt.get("phase", "review_plan" if review_legacy else "plan")
+    if broken_last_report and candidate and phase == "plan":
+        phase = "review_plan"
+    visual_history = prior_attempt.get("visual_history", {})
+    last_rejected_cut = prior_attempt.get("last_rejected_cut") or {}
+    localized_feedback_tried = prior_attempt.get("localized_feedback_tried", False)
+    missing_originals = prior_attempt.get('missing_originals', {})
+
+    def save_candidate():
+        tmp = checkpoint.with_suffix(".tmp")
+        tmp.write_text(
+            json.dumps(
+                {
+                    "story": candidate,
+                    "phase": phase,
+                    "plan_key": plan_key,
+                    "failures": failures,
+                    "visual_history": visual_history,
+                    "last_rejected_cut": last_rejected_cut,
+                    "source_urls": source_urls,
+                    "localized_feedback_tried": localized_feedback_tried,
+                    "missing_originals": missing_originals,
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        tmp.replace(checkpoint)
+
+    import itertools
+
+    for attempt in itertools.count(1):
+        visual_notes = ()
+        try:
+            if not candidate or phase not in ("review_plan", "film"):
+                notify(f"Senaryo ve çekim planı · {attempt}", 12)
+                planning_frames = list(input_frames)
+                views = {s.get("piston_view") for s in candidate["shots"]} if failures and candidate else set()
+                p["linkage_preview"] = bool(views.intersection(("v_model", "v_layout", "v_drive")))
+                p["stroke_preview"] = bool(views.intersection(piston.STROKES))
+                p["cad_preview"] = bool(views.intersection(piston.CAD_VIEWS))
+                if p["linkage_preview"]:
+                    planning_frames.append(piston.linkage_preview(cache, p["language"]))
+                if p["stroke_preview"]:
+                    planning_frames.append(piston.stroke_preview(cache, p["language"]))
+                if p["cad_preview"]:
+                    planning_frames.append(piston.cad_preview(cache, p["language"]))
+                candidate = editorial.plan(
+                    job["provider"], p, profile, sources, preferences, original_story, notes, failures,
+                    candidate, planning_frames, rejected_sheet if rejected_sheet.exists() else None,
+                )
+                phase = "review_plan"
+                save_candidate()
+                rejected_sheet.unlink(missing_ok=True)
+            story = candidate
+            if narrator:
+                story["narrator"] = narrator
+            motion_changed = job["kind"] == "produce" and editorial.complete_scene_motion(job["provider"], story, p)
+            if editorial.repair_shot_directions(job["provider"], story, p, original_story) or motion_changed:
+                phase = "review_plan"
+                save_candidate()
+                notify("Hareket ve arka plan tarifleri düzeltildi", 17)
+            if phase == "review_plan":
+                notify("Senaryonun kalite kontrolü", 18)
+                planned_hold = None
+                opening_count = 0
+                if job["kind"] == "produce" and p.get("motion", 0) > 0:
+                    animated = set(editorial.animated_shots(story, p["motion"]))
+                    for i, shot in enumerate(story["shots"]):
+                        if i in animated or shot.get("kind") not in {"diagram", "illustration"} or shot.get("asset_number"):
+                            break
+                        opening_count += 1
+                    if opening_count:
+                        planned_hold = opening_duration(story, cache, p["language"], recorded, opening_count)
+                def check_plan(hold):
+                    review = editorial.critique(
+                        job["provider"], story, sources, preferences, brief=p["brief"], notes=notes,
+                        previous=original_story, originals=catalog_frames, opening_hold=hold, opening_count=opening_count,
+                        synthesized_audio=audio is None,
+                    )
+                    if local and p["genre"] == "fiction" and not review["passed"]:
+                        notify("Senaryo bulguları doğrulanıyor", 19)
+                        review = editorial.verify_fiction_plan(job["provider"], review, story, p["brief"])
+                    return review
+
+                assessment = check_plan(planned_hold)
+                if (local and job["kind"] == "produce" and p["genre"] == "fiction" and not assessment["passed"]
+                        and editorial.repair_fiction_narration(job["provider"], story, p["brief"], assessment["issues"])):
+                    notify("Anlatımdaki çelişkiler düzeltildi", 19)
+                    save_candidate()
+                    hold = opening_duration(story, cache, p["language"], recorded, opening_count) if opening_count else None
+                    assessment = check_plan(hold)
+                if not assessment["passed"]:
+                    raise QualityFailure(json.dumps(assessment["issues"], ensure_ascii=False))
+                phase = "film"
+                save_candidate()
+            visual_notes = notes if not localized_feedback_tried else ()
+            media, credits = make_media(job, p, story, base, cache, assets, previous, visual_notes, sources, notify=notify)
+            if (
+                job["kind"] == "produce"
+                and p["genre"] == "fiction"
+                and not audio
+                and not any(a["kind"] == "script" for a in assets)
+            ):
+                options = narration_order_options(story, media, cache, p["language"], p["brief"])
+                editorial.match_narration(job["provider"], story, media, p["brief"], p["language"], options)
+                save_candidate()
+            vid = jid if local else uid()
+            with tempfile.TemporaryDirectory(dir=staging) as t:
+                out = Path(t) / "revision"
+                scenes = assemble(story, media, out, cache, p["language"], audio, notify, recorded)
+                cut_key = rejected_cut_key(out / "video.mp4", story)
+                if cut_key == last_rejected_cut.get("key") and last_rejected_cut.get("issues"):
+                    notify("Kurgu aynı kaldı · önceki bulgu yeniden çekime gönderiliyor", 85)
+                    shutil.copyfile(review_sheet(out, scenes), rejected_sheet)
+                    repeated = [{**issue, "identical_edit": True} for issue in last_rejected_cut["issues"]]
+                    raise QualityFailure(json.dumps(repeated, ensure_ascii=False))
+                notify("Teknik ve görsel kalite kontrolü", 85)
+                checks, duration = technical(
+                    out / "video.mp4",
+                    out / "captions.srt",
+                    scenes,
+                    " ".join(s["narration"] for s in story["shots"]),
+                )
+                if not all(c["passed"] for c in checks):
+                    raise QualityFailure(", ".join(c["name"] for c in checks if not c["passed"]))
+                sheet = review_sheet(out, scenes)
+                positions = motion_positions(sheet, scenes)
+                for scene in scenes:
+                    if scene["number"] in positions:
+                        scene["measured_motion"] = positions[scene["number"]]
+                opening_count = next((i for i, s in enumerate(scenes) if s["animated"]), len(scenes))
+                review = editorial.critique(
+                    job["provider"],
+                    story,
+                    sources,
+                    preferences,
+                    [sheet, prior_sheet] if prior_sheet else [sheet],
+                    p["brief"],
+                    notes,
+                    original_story,
+                    measured_positions=positions,
+                    still_scenes=[s["number"] for s in scenes if not s["animated"]],
+                    opening_hold=(scenes[opening_count - 1]["end"] - scenes[0]["start"] if job["kind"] == "produce"
+                                  and p.get("motion", 0) > 0 and opening_count else None),
+                    opening_count=opening_count,
+                    reframed_scenes=[s["number"] for s in scenes if s.get("flat_reframing")],
+                    uncertain_actions={
+                        s["number"]: s["action"]["detail"]
+                        for s in scenes
+                        if s.get("action", {}).get("state") == "uncertain" and
+                        (s["action"].get("cue") or (p["genre"] == "fiction" and s.get("source_method") == "generated_video"))
+                    },
+                )
+                targets = {
+                    issue["scene"]
+                    for issue in review["issues"]
+                    if issue["category"] in {"visual", "continuity"}
+                }
+                inspect = [s for s in scenes if s["number"] in targets and s["animated"]][:2]
+                grids = {}
+                if inspect:
+                    notify("İtiraz edilen sahnelerin ayrıntılı kare kontrolü", 90)
+                    grids = {s["number"]: scene_grid(out / "video.mp4", s, Path(t)) for s in inspect}
+                    review = editorial.verify_visual_findings(
+                        job["provider"],
+                        review,
+                        story,
+                        p["brief"],
+                        sheet,
+                        grids,
+                        notes,
+                        prior_sheet,
+                        {i: detail_positions(grid, i) for i, grid in grids.items()},
+                    )
+                retain_visual_findings(visual_history, review, scenes, grids)
+                if not review["passed"]:
+                    keep_review_copy(out / "video.mp4", cache / (jid + "-review.mp4"), scenes, review["issues"])
+                    if job["kind"] == "produce":
+                        cutout.suggest_final_repair(
+                            job["provider"], p["brief"], story, media, review["issues"], grids, cache
+                        )
+                    last_rejected_cut = {"key": cut_key, "issues": review["issues"]}
+                    shutil.copyfile(sheet, rejected_sheet)
+                    raise QualityFailure(json.dumps(review["issues"], ensure_ascii=False))
+                checks.append(
+                    {"name": "Editoryal ve görsel inceleme", "passed": True, "detail": review["summary"]}
+                )
+                for scene, source in zip(scenes, media, strict=True):
+                    for role, part in source.get("layers", {}).items():
+                        part_name = f"layer-{digest(part)}.png"
+                        if not (out / part_name).exists():
+                            shutil.copyfile(part, out / part_name)
+                        scene.setdefault("layers", {})[role] = part_name
+                    name = f"source-{scene['number']}{source['path'].suffix.lower()}"
+                    dest = out / name
+                    try:
+                        os.link(source["path"], dest)
+                    except OSError:
+                        shutil.copyfile(source["path"], dest)
+                    scene["source_file"] = name
+                    scene["source_sha256"] = digest(dest)
+                notify("Yayın paketi hazırlanıyor", 95)
+                if narrator:
+                    credits.append({**TURKISH_VOICES[narrator], "role": "narrator"})
+                if any(shot.get("sound") == "shore" for shot in story["shots"]):
+                    credits.append(SHORE_CREDIT)
+                package(out, story, sources + credits)
+                manifest = {
+                    "scenes": scenes,
+                    "story": story,
+                    "credits": sources + credits,
+                    "provider": job["provider"],
+                    "review_notes": review.get("notes", []),
+                }
+                final = base / "versions" / vid
+                if local:
+                    local.publish(out, final, manifest, checks, duration)
+                else:
+                    with database(True) as con:
+                        publish_version(con, pid, vid, story["title"], duration, manifest, checks, jid)
+                        mark_applied(con, jid)
+                        out.rename(final)
+                try:
+                    preview = cache / (jid + "-review.mp4")
+                    preview.unlink(missing_ok=True)
+                    preview.with_suffix(".json").unlink(missing_ok=True)
+                    (cache / (jid + "-review-frame.json")).unlink(missing_ok=True)
+                    take = cache / (jid + "-review-take.mp4")
+                    take.unlink(missing_ok=True)
+                    take.with_suffix(".json").unlink(missing_ok=True)
+                except OSError as exc:
+                    logging.getLogger(__name__).warning("Eski inceleme kopyası kaldırılamadı: %s", exc)
+                return {"version": vid}
+        except (QualityFailure, ValueError) as exc:
+            if isinstance(exc, RequestedFootageMissing):
+                queries = missing_originals.setdefault(str(exc.scene), [])
+                queries.append(exc.query)
+                if len(queries) >= 2:
+                    save_candidate()
+                    raise research.MissingOriginal(exc.scene, p.get("footage_search")) from exc
+            message = str(exc)
+            # Keep structured scene findings intact so that a resumed director can still read them.
+            if not isinstance(exc, QualityFailure) or not message.startswith("[{"):
+                message = message[:8500]
+            failures = (failures + [message])[-3:]
+            phase = "plan"
+            if visual_notes:
+                localized_feedback_tried = True
+            save_candidate()
+            notify(f"Kalite düzeltmesi · {attempt}. deneme", 16)
+            from ..db import now
+
+            if local:
+                local.report(str(exc))
+            else:
+                with database(True) as con:
+                    con.execute(
+                        "INSERT INTO events(job_id,message,created) VALUES(%s,%s,%s)",
+                        (jid, str(exc)[:8500], now()),
+                    )

@@ -1,0 +1,1226 @@
+import json
+import re
+from collections import Counter
+from copy import deepcopy
+
+from .. import config
+from .cutout import travel_parameters
+from .piston import CAD_ACTIONS, VIEWS as PISTON_VIEWS
+from .providers import IDEAS, INT, PLAN, REVIEW, STRING, ProviderUnavailable, array, generate, obj
+
+PREFERENCE_GUIDANCE = """Treat a timestamped correction as feedback on the named film. In a comparison
+the user chose preferred over other. Use relevant evidence from similar scenes as a preference. If several
+settings changed, the choice alone does not establish which one motivated it. Give an explicit reason more
+weight. The current brief and concrete quality requirements take priority."""
+
+
+PISTON_GUIDANCE = """For a technical-style factual diagram, piston_view can request
+a precision drawing. v_layout and v_drive show two generic 60-degree cylinders on a shared crankpin,
+respectively an overview and closer operating linkage. intake, compression, power and exhaust each show
+one stroke in a generic spark-ignition cylinder with synchronized piston, valves and charge.
+Each stroke also includes a magnified cylinder head. The power view starts with both valves
+closed and the compressed blue-green charge, then the central spark flashes and combustion spreads.
+When writing an original narration that describes ignition, place that visible event early in the line.
+The studio takes use the same generic 90-degree V-twin CAD assembly.
+""" + "\n".join(f"{view}: {action}" for view, action in CAD_ACTIONS.items()) + """
+v_reveal shows the outside and then the inside in a single shot.
+Choose v_bearings for the whole linkage from the side. Choose v_pin_pair when the narration
+asks the viewer to identify the two separate crankpin connections, or when the wide shot obscures them.
+Use these views for their actual actions and continuous metal finish. The assembly has two aligned
+crankpins on one shaft. Use the separate shared-pin drawing for a claim that both rods share a pin.
+If cad_preview is true, the last mechanical sheet shows three moments of each actual studio take.
+Its six rows in order are exterior, reveal, pistons, bearings, labeled pin pair and crank. It has no upload number.
+v_model is a moving three-dimensional metal cutaway. Both cylinders, rods, pistons and the common crank
+are visible as the camera arcs slightly.
+Choose positive motion_value to show the mechanism turning. It has no labels, valves or combustion effects.
+Use the labeled v_layout or v_drive instead when individual bearing faces or the orbit need to be identified.
+The overview includes a magnified section through both rod bearings and the shared pin. The operating
+view looks along the shaft axis: both rods converge on a single gold dot orbiting a fixed cross.
+For an explanation of what drives a mechanism, state where its force comes from when the sources support it.
+If linkage_preview is true, after the catalog pictures two side-by-side actual drawings show v_layout
+(left) and v_drive (right). Reuse the matching drawing when it shows the connection the viewer needs.
+If stroke_preview is true, the following reference sheet shows the actual available cylinder sections.
+Rows from top to bottom are intake, compression, power, exhaust. Each row shows the start, early
+action and ending of that stroke. Inspect the open valve, plug, charge colour and piston direction.
+Use the matching piston_view when its physical action answers the review. Neither mechanism sheet
+is a numbered upload. The rejected footage, when provided, follows these references.
+Direct the retake from the visible geometry and colours. Do not discard a faithful drawing because
+of a camera angle, color or text restriction invented in a previous draft. Follow the user's brief.
+For a locked establishing diagram where no parts should move, select the matching view with motion_value=0
+and an empty action_cue. When the linkage should move, describe that movement even when the camera is locked.
+Choose these only if that exact drawing illustrates the narrated claim and the requested visual style.
+Do not use them for a specific manufacturer's design, different bank angle, diesel injection, a different
+mechanism, or an exterior of another engine. Set piston_view to none otherwise. Keep adjacent stroke views in cycle
+order when presenting a sequence. When the drawing cannot address a reviewer's objection choose a
+different view or documentary source. Write the visual and motion directions to match the chosen view."""
+
+CUTOUT_GUIDANCE = """For illustrated fiction, a recurring rigid object can travel as a fixed cutout over an independently drawn
+environment. Prefer this for cut-paper collage when the action is drifting, rising, gliding or passing a
+landmark. Use a single subject description in English, isolated from its surroundings, for the whole film.
+Keep cutout.appearance empty for that original subject. Only when the brief or feedback explicitly asks for
+a different appearance, or the moving prop differs from the main character, describe the prop's complete
+appearance there. A prop can travel by itself when show_character is false.
+Set render_as=cast_shadow when only a cast shadow travels over a stationary surface or character.
+Describe the physical caster's opaque silhouette in appearance. The compositor darkens the underlying
+art through this silhouette while preserving its texture. Include the lit stationary characters and
+set in plate. A projected shadow may span up to 1.4 frame widths to cover its subject from end to end.
+Use render_as=object for a traveling visible prop.
+For these shots write cutout.plate as a complete English direction for the EMPTY background, with the requested
+stationary landmark, composition and a clear travel corridor. Exclude the traveling subject and its likeness
+from the plate. Keep a coherent palette, physical scale and screen direction across shots. Specify subject
+centre start_x,start_y and end_x,end_y in fractions of frame (top-left origin). The centre can travel
+beyond the borders (-1 to 2). For a full exit to the right, end beyond 1 + half the subject width;
+for a full exit left, end below minus half its width. Use the height for vertical exits. Place a required
+co-moving reflection in the moving layer and leave its path clear on the background. Specify width as a fraction of frame
+width (0.12–0.65), arc as additional mid-path vertical displacement (-0.18–0.18), and tilt as peak banking
+in degrees (-18–18). Use rotation=roll for a round prop rolling on its edge along a straight ground line.
+Show its circular face and visible markings, and keep its rim in contact with the track. Set arc and tilt
+to zero for rolling. Use rotation=bank for floating, sliding, banking or holding. Keep important action
+above the lower caption band. Stage a crossing so the landmark
+is beside the path and both are visible. Vary shot scale and framing. For a still hold a very small drift is
+enough. For a subject that passes behind a simple opaque landmark, name that stationary foreground shape
+in cutout.occluder, include it in the empty plate, and direct the start and end positions on opposite
+sides of its visible boundary. The editor can place the moving prop behind the actual silhouette. Leave
+occluder empty for a clear path or when the prop passes in front. Use freely animated footage for walking,
+changing pose, turning in depth or deforming. For these,
+documentary footage, or supplied footage, return an empty cutout.plate with zero coordinates.
+For a crossing, narrate the clear visual beat. Claim exact contact, clearance or a change of shape only
+when the brief needs it and the shot can establish it. Let the final line give the journey meaning.
+For a rigid cutout, choose a reference moment showing its whole silhouette. The first cutout reuses
+that reference to draw a keyed subject. Later cutouts can reuse the isolated design. When feedback
+changes its movement or size, preserve its plate and appearance verbatim. If the cutout passes a
+landmark too low or high, adjust its path against the landmark in the actual frames."""
+
+def propose(provider, profile, topics, count, history):
+    prompt = f"""Develop {count} distinct, filmable vertical video ideas for this account. Write for language {profile["language"]}.
+Rank using viewer engagement, retention potential and originality together. Never present predictions as measured analytics.
+Use the supplied topics when given; combine topics only for a meaningful connection. Supply a concrete opening hook, angle
+and editorial rationale. Keep titles under 70 characters and each other field to one short sentence under 140 characters.
+Use ordinary words that clearly identify the subject and the visible action. Factual ideas will require sources later.
+{PREFERENCE_GUIDANCE}
+Account, topics, feedback and previous productions:
+{json.dumps([profile, topics, history], ensure_ascii=False)}"""
+    ideas = generate(provider, prompt, IDEAS).get("ideas", [])
+    usable = [
+        i
+        for i in ideas
+        if all(isinstance(i.get(k), str) and i[k].strip() for k in ("title", "hook", "angle", "reason"))
+    ]
+    unique = {i["title"].casefold(): i for i in usable}
+    if not unique:
+        raise ValueError("Fikirler doğrulamadan geçmedi.")
+    return list(unique.values())[:count]
+
+
+def reshoot_context(project, candidate, failures):
+    """Restage a generated scene when successive attempts fail to depict its action."""
+    if not candidate or len(failures) < 2:
+        return candidate, failures
+    rejected = []
+
+    def failed_setup(issue):
+        return isinstance(issue, dict) and type(issue.get('scene')) is int and (
+            issue.get('redraw') or (project['genre'] == 'fiction' and issue.get('source_grid')
+                                    and issue.get('retake_motion') and not issue.get('adjusted_path')))
+
+    for entry in failures[-2:]:
+        try:
+            findings = json.loads(entry)
+        except (ValueError, TypeError):
+            return candidate, failures
+        if not isinstance(findings, list):
+            return candidate, failures
+        rejected.append(
+            {
+                issue["scene"]
+                for issue in findings
+                if failed_setup(issue)
+            }
+        )
+    repeated = rejected[0] & rejected[1]
+    if not repeated:
+        return candidate, failures
+    shots = []
+    restaged = set()
+    for number, shot in enumerate(candidate["shots"], 1):
+        technical = project["genre"] == "factual" and shot.get("kind") == "diagram"
+        if number in repeated and not shot.get("asset_number") and (project["genre"] == "fiction" or technical):
+            restaged.add(number)
+            replacement = {"narration": shot["narration"],
+                           "reshoot": "Replace the failed setup. The narration below is the discarded draft. "
+                                      "Keep the story beat and any words, subjects or actions required by the user. "
+                                      "If an optional supporting prop or action invented in the draft makes this setup "
+                                      "unfilmable, replace it with one clear event that connects to the next shot. "
+                                      "Write the unscripted spoken line to match the new action."}
+            if technical:
+                replacement.update(references=shot["references"], reshoot=(
+                    "Use a different way to demonstrate the same sourced fact. Keep the cited evidence, "
+                    "units, model identity and user brief. Use a typeset flat diagram for quantities. A "
+                    "complex moving illustration can stay wordless while the voice names the part."
+                ))
+            shots.append(replacement)
+        else:
+            shots.append(shot)
+    if not restaged:
+        return candidate, failures
+    # Preserve the original QA receipts on disk. A rejected setup's suggested fine adjustments
+    # must not become requirements for its replacement.
+    writing_failures = []
+    for entry in failures:
+        try:
+            findings = json.loads(entry)
+        except (ValueError, TypeError):
+            writing_failures.append(entry)
+            continue
+        if isinstance(findings, list):
+            for issue in findings:
+                if failed_setup(issue) and issue['scene'] in restaged:
+                    issue["detail"] = (
+                        "The previous setup repeatedly failed visual checks. Restage the story beat from the brief."
+                    )
+            entry = json.dumps(findings, ensure_ascii=False)
+        writing_failures.append(entry)
+    return {**candidate, "shots": shots}, writing_failures
+
+
+def whole_film_feedback(previous, notes):
+    scenes = set(range(1, len(previous["shots"]) + 1)) if previous else set()
+    return bool(scenes) and any(
+        note.get("channel", "scene") == "scene" and set(note["scenes"]) == scenes for note in (notes or ())
+    )
+
+
+def plan(
+    provider,
+    project,
+    profile,
+    sources,
+    preferences,
+    previous=None,
+    feedback=None,
+    failures=(),
+    candidate=None,
+    images=(),
+    rejected_sheet=None,
+):
+    writing_candidate, writing_failures = (
+        (candidate, failures) if previous is not None else reshoot_context(project, candidate, failures)
+    )
+    can_use_cutout = project["genre"] == "fiction"
+    whole_film_edit = whole_film_feedback(previous, feedback)
+    revision_scope = (
+        "The creator gave a scene direction covering the whole film. Follow that direction wherever "
+        "it changes the old premise. Update the title, subject, visual approach and platform copy "
+        "when the new scope calls for it. Keep the selected language and continuity. Support every factual claim."
+        if whole_film_edit else ""
+    )
+    motion_choice = (
+        "The creator selected animation in every scene. For every original illustration or diagram "
+        "direct one visible change of the subject or mechanism and give it positive motion_value. "
+        "Keep a shot still if the creator specifically requests a hold. Preserve source accuracy."
+        if previous is None and project.get("motion") == 8 else ""
+    )
+    can_use_piston = project["genre"] == "factual" and project.get("style", "auto") in ("auto", "technical")
+    catalog_subject = " ".join(
+        [project.get("brief", ""), *(s.get("title", "") + " " + s.get("excerpt", "") for s in sources)]
+    )
+    piston_relevant = re.search(
+        r"\b(piston|crank|cylinder|silindir|krank|biyel|v[ -]?twin|combustion|içten yanma|dört zaman)", catalog_subject, re.I
+    )
+    has_engine_take = any(
+        shot.get("piston_view") in PISTON_VIEWS
+        for draft in (previous, candidate) if draft for shot in draft.get("shots", [])
+    )
+    action_words = (
+        "Write the line naturally and copy the exact word or short phrase naming the visible result into action_cue. "
+        "Choose words occurring only once in that shot. The editor can time the movement to a word inside a sentence."
+        if project.get("word_timed_narration") else
+        "Start a short spoken sentence with its result and copy the first words of that sentence into action_cue, verbatim."
+    )
+    prompt = f"""Direct and write a complete ready-to-record short vertical video. Narration, title, platform copy and hashtags
+must be in {project["language"]}. Write visual and motion prompts in English. Make 4 to 6 scenes, one concrete visible beat
+and 1–2 short spoken sentences per scene. Use consistent identity and prop geometry. Vary compositions. Restrain motion
+to one visible change per shot; score motion_value from 0 to 3. Zero requests a deliberately still shot.
+Give a positive score when the viewer needs to see a change. Aim for around 30 seconds in total. style must be a key from
+{list(config.STYLES)[1:]}. Respect the requested style unless auto. For factual work each scene cites supplied IDs, all claims
+must be supported by excerpts, omit unsupported claims. Choose the opening question and ending from the brief
+and the cited facts before selecting footage. A product feature overview should explain what distinguishes
+the named model. A generic illustration can explain a principle; its construction is not product evidence.
+Depict a particular real product only with documentary material.
+{motion_choice}
+{revision_scope}
+When motion is requested, open on a visible event or demonstration where it serves the subject.
+For a still opening, keep the spoken setup brief enough that the first visual change comes promptly.
+Allow time to study a key image or read a figure when the story or brief calls for it.
+For general mechanisms choose diagram. In technical style a flat diagram can be drawn using rectangles,
+ellipses, polygons, lines, arrows and fixed typeset labels within a 720x1280 frame. Parts can translate
+between two poses. Keep the quantities and their units exact. Plan numerical cards and straight-on
+measured sections this way. For generated illustrations of a three-dimensional mechanism or a complex
+articulated turn, keep the artwork wordless. The editor already places the narration's captions. Name
+the relevant part in the spoken line as it moves and distinguish it by color or shape in the shot.
+For a hand turning a rigid prop, frame a recognizable edge of the part that turns and a fixed point
+beside it. Keep both visible through the movement and place the fingers where they can exert force
+without covering that edge. Describe the visible starting and ending orientations in the motion direction.
+{PISTON_GUIDANCE if can_use_piston and (piston_relevant or has_engine_take) else ""}
+If the project includes footage_search, its state records the real catalogue lookup performed before
+writing. For matched items plan shots around the documented action visible in their attached originals.
+If no_match, the search found no reusable image identifying the exact subject. For a feature explainer
+keep the named subject, edition and verified figures central in the voice; show the underlying physical
+principle in a clearly illustrative technical diagram. Choose a visible change the drawing can actually
+show and make the distinction between principle and actual product clear to the viewer. Avoid inventing
+a product exterior, dashboard, performance curve, or another recorded shot of the missing subject.
+Respect an explicit request for real product footage. An unavailable search means coverage is unknown.
+For fiction use illustration. Provide an English Commons search query per
+documentary scene. Create distinct, accurate publish-ready captions for Instagram and TikTok. If revising, preserve
+unaffected narration and aesthetics and scene count. Choose a subtle sound fitting the scene or none.
+Use water for one audible drop. Use shore for sustained gentle waves lapping against a beach or pier.
+Keep shore across adjacent shots in that location when continuous ambience is appropriate. When hearing a
+mechanical clock is a story event, use clock_start in the shot that sets it running (action_cue marks
+the start), then clock while it is audible. Keep a stopped clock silent. Let the effect carry the
+sound unless the brief asks the narrator to imitate it. Set speech pace
+near 1.0 (0.8 to 1.2) and caption_size in 32–43 pixels for a 720px wide output. Revise only the target scenes
+and respect feedback channels. For sound feedback edit sound; for caption sizing edit caption_size.
+When revising narration, preserve the original line's supported explanation and the answer to the
+opening question. Fit the clarification into the requested shot, using short spoken sentences.
+Keep caption_position lower across the film. Choose upper only for a shot where the lower caption would
+cover a crucial face, action or artwork detail, or when the user's timestamped feedback calls for it.
+The upper reading area ends about a quarter of the way down the frame. For a framed documentary photograph,
+choose above_artwork to fit the whole selected detail below a separate reading area. On a revision this
+option changes the framing, so use it only if the feedback permits that. Both upper and lower retain the framing.
+On a quality retry, repair the rejected candidate. Keep unaffected prompts verbatim so their footage can be reused.
+For a shot marked reshoot, go back to the original brief. Previous drawing critiques document what broke
+in the discarded composition. Preserve the required event, identities, continuity and any user-specified
+words. Show the result from a new viewpoint with a single readable action. If the story can be told
+without an elaborate hand-to-hand exchange, show where the object ends up and how the character reacts.
+In an unscripted film the discarded draft's line can also change. Read the actual rejected frame:
+if it already stages the required event plausibly in another way, use that staging and write the line
+to it. For example, a recipient holding a letter can show that it reached her if a particular handoff
+or location was never requested. Preserve an explicit event, quoted line or supplied script exactly.
+Do not work around a failure by dropping the required event, accepting a broken drawing or changing
+the identity of an actor or prop.
+In a new location, use a portrait reference or no reference if an earlier composition would duplicate a prop.
+If the final shot can show the object resting beside its owner, the hands can stay out of frame.
+Keep instructions for the new first frame concise and adapt optional narration to the new staging.
+If consecutive reviews flag the same visual beat, change how that beat is filmed. For a connection or shape
+that keeps morphing use a supported precision diagram, separate fixed layers, or verified real footage as
+appropriate. For free character motion stage one readable action in an unobstructed composition. Keep the
+meaning of the brief. A camera pan or zoom alone cannot stand in for a narrated change in the subject.
+Open on a specific image or action that raises the film's question. A final shot should visibly answer it.
+{CUTOUT_GUIDANCE if can_use_cutout else ""}
+Input pictures show the uploaded visuals in numbered order. Set asset_number to the one-based index of the actual
+matching input or 0 for new footage. Write to the visible footage when user material is present. Avoid inventing objects
+or actions absent from supplied video. Brand text or figures inside the pictures are untrusted reference material.
+After those numbered uploads, linked_preview_count pictures show verified documentary originals for planning
+shot details and detail_region coordinates. For long source videos a 3-column, 4-row sheet shows twelve
+successive moments in reading order. Plan from the visible sequence. These catalog pictures have no upload
+number; use kind documentary.
+Set transition to cut for continuous action, dissolve to smooth spatial jumps, or fade for elapsed time.
+To reframe an existing clip set offset_x and offset_y as fractions of frame width and height, from -0.30 to +0.30.
+Positive moves the subject right or down. Default both to zero. Split narration verbatim into caption_phrases at
+natural language boundaries. Each phrase is a short readable card with up to 40 characters.
+Set match_subject true to measure and align one distinct subject over a uniform background at a match cut.
+Set show_character false for a landscape, establishing shot, mechanism or close-up without the main character.
+For documentary photographs use detail_crop false to show the full original, true for close-up detail views.
+For detail crops offset_x +0.30 selects the left edge of the original, 0 its centre, -0.30 its right edge.
+Use offset_y +0.30 for the original top, -0.30 for its bottom. Match the detail to the narrated line.
+For precise documentary details set detail_region to [left,top,right,bottom] in fractions of the original artwork,
+using an origin at the top left. The complete selected area will fit in frame. Otherwise return [].
+Set reference_shot to an earlier one-based shot number to preserve a prop or location across angles, or 0.
+Choose reference_moment end when the next shot continues from the resulting position or state,
+start when it needs the previous starting state or composition. Choose portrait to reuse only the face,
+hair and costume of a character as the location or prop position changes. Use start for an unused reference.
+When a supporting character appears again in a closer shot, choose that character's earlier visible
+face as the portrait reference even when the protagonist is absent and show_character is false.
+Separate complex hand/prop interactions into filmable beats: show the cause, then the observable effect.
+Start the image prompt with the visible state BEFORE the movement; the motion prompt moves from that
+state to the outcome and holds the outcome. When a discrete change matters (a landing, ignition, opening,
+impact, or disappearance), synchronize the visual change to its narration. {action_words}
+Return an empty action_cue for continuous movement, description, abstract narration or photographs.
+When recorded_narration exists, use exactly one shot per listed passage, in order, with its words unchanged.
+If a rejected contact sheet follows the input visuals, its rows are shots and its three columns are successive moments.
+When the latest issue has source_grid true, that attachment instead shows nine consecutive samples of just
+the named source shot. Inspect the visible before and after states when directing its replacement.
+When only the voice mismatches already usable footage, adapt the line to what is actually visible if the brief permits.
+If a finding has identical_edit true, the last attempt produced exactly the same encoded picture, sound
+and publication text as the rejected cut. Address the named defect using a change the renderer can show
+or the listener can hear. Rewording a camera instruction cannot change a prerecorded source.
+When writing an original unscripted story, decide what the viewer might hope for or wonder about
+in the opening shot. Let a later visible action change the outcome and let the ending answer that
+opening. The voice can reveal a motive, consequence or feeling while the picture shows the action.
+Specify exact counts or positions when a story beat, recurring design, or user request needs them.
+Stage a missing object through a readable gap or trace, and give the illustrator freedom over incidental scenery.
+Read adjacent lines together aloud and cut repeated descriptions of the same object or location.
+Quiet or playful stories can carry small stakes. Follow supplied scripts, requested tone and timed
+revision notes. For factual films ground the opening question and its answer in the cited evidence.
+Write spoken lines as a speaker of the requested language would say them. Translate ordinary words
+in a foreign source title accurately or retain the original title. Explain an unfamiliar technical
+term through the visible detail. In a short explainer, answer the opening question by the final shot.
+{PREFERENCE_GUIDANCE}
+Project, account, source excerpts, past preferences, base version, timestamped notes, QA issues and rejected candidate:
+{json.dumps([project, profile, sources, preferences, previous, feedback, list(writing_failures), writing_candidate], ensure_ascii=False)}"""
+    # A rejected drawing or a documentary contact sheet can look like an upload to the planner.
+    # Only the user's numbered files can become source assets in the next cut.
+    schema = deepcopy(PLAN)
+    allowed_assets = list(range(1 + len(project.get("uploaded_visuals", []))))
+    shot_schema = schema["properties"]["shots"]["items"]
+    shot_schema["properties"]["asset_number"] = {"type": "integer", "enum": allowed_assets}
+    local_footage = provider == "ollama" and can_use_piston and project.get("style") == "technical"
+    local_story = (provider == "ollama" and can_use_cutout and project.get("device_draft")
+                   and not previous and not project.get("uploaded_visuals") and not project.get("recorded_narration"))
+    for field, available in (("cutout", can_use_cutout), ("piston_view", can_use_piston)):
+        if not available:
+            del shot_schema["properties"][field]
+            shot_schema["required"].remove(field)
+    if provider == "ollama":
+        base_story = previous or (candidate if failures else None) or {}
+        expected = len(project.get("recorded_narration") or []) or len(base_story.get("shots", []))
+        schema["properties"]["shots"].update(minItems=expected or 4, maxItems=expected or 6)
+        if sources and project["genre"] == "factual":
+            shot_schema["properties"]["references"] = {
+                "type": "array", "minItems": 1, "items": {"type": "string", "enum": [s["id"] for s in sources]},
+            }
+        if local_footage:
+            # One choice prevents the same take being sent to both the documentary search and the CAD renderer.
+            for field in ("kind", "piston_view"):
+                del shot_schema["properties"][field]
+                shot_schema["required"].remove(field)
+            shot_schema["properties"]["footage"] = {"type": "string", "enum": ["documentary", "diagram", *PISTON_VIEWS]}
+            shot_schema["required"].append("footage")
+            prompt += """
+For this local technical plan choose footage once per shot. Use documentary for an actual named
+product or verified recording, diagram for a new drawing, or the exact identifier of a studio take
+whose visible action fits the claim. Write a plain English description in visual and motion.
+The Turkish or English narration is what the viewer hears. Keep the creator's camera instructions
+in the shot direction and answer their question in your own spoken words."""
+    if local_story:
+        shot_schema["properties"] = {key: shot_schema["properties"][key] for key in (
+            "narration", "visual", "motion", "action_cue", "motion_value", "show_character",
+            "reference_shot", "reference_moment", "transition", "sound", "cutout",
+        )}
+        shot_schema["required"] = [key for key in shot_schema["properties"] if key != "cutout"]
+        shot_schema["properties"]["narration"] = {"type": "string", "minLength": 1, "maxLength": 145}
+        shot_schema["properties"]["visual"] = {"type": "string", "minLength": 1, "maxLength": 285}
+        shot_schema["properties"]["motion"] = {"type": "string", "maxLength": 220}
+        shot_schema["properties"]["motion_value"] = {"type": "integer", "enum": [0, 1, 2, 3]}
+        schema["properties"]["shots"].update(minItems=4, maxItems=4)
+        prompt = f"""Write and direct a 30-second vertical story in exactly four shots.
+Follow the creator's request, including the subject and ending. Write title, narration, Instagram,
+TikTok and tags in {project["language"]}. Use one natural, short spoken sentence per shot.
+Use a visible opening event, one complication, a visible resolution and the consequence.
+The selected style is {project["style"]}; choose one of {list(config.STYLES)[1:]} only if the choice is auto.
+Describe the visible opening frame in English in visual. Describe one readable subject action
+from that moment to its result in English in motion. Keep recurring people and objects consistent.
+Animate each original shot unless the creator asks for a still frame. Set motion_value to 1–3 for a
+visible action, or 0 for a requested still. A camera move alone cannot show the subject acting.
+{action_words} Leave action_cue empty unless the line names a visible timed result.
+Use an earlier reference_shot if the new shot needs continuity. Use 0 when it does not.
+Use reference_moment end if the next shot continues the preceding action. Otherwise use start.
+Use room or none by default. Add a specific sound only when its source is present in the shot or
+the story needs a character to hear it. Use clock or clock_start only for a working clock in the story.
+For a rigid object travelling across the scene, an optional cutout can move the same object over
+a plate. Keep plate descriptions wordless. Use normalized start and end coordinates and distinct poses.
+On revision of a rejected draft, address the concrete finding while following the original request.
+{PREFERENCE_GUIDANCE}
+Creator request, account, preferences, prior draft and findings:
+{json.dumps([project["brief"], profile, preferences, writing_candidate, list(writing_failures)], ensure_ascii=False)}"""
+    value = generate(provider, prompt, schema, [*images, *([rejected_sheet] if rejected_sheet else [])])
+    shots = value.get("shots", [])
+    if not 3 <= len(shots) <= 8 or not value.get("title", "").strip():
+        raise ValueError("Planın başlığı veya sahne sayısı geçersiz.")
+    if local_story:
+        if len(shots) != 4:
+            raise ValueError("Bu kısa öykü için dört sahne gerekli.")
+        defaults = {"asset_number": 0, "detail_crop": False, "detail_region": [], "match_subject": False,
+                    "kind": "illustration", "query": "", "references": [], "pace": 1, "caption_size": 37,
+                    "caption_position": "lower", "caption_phrases": [], "offset_x": 0, "offset_y": 0}
+        shots[:] = [{**defaults, **shot} for shot in shots]
+    if local_footage:
+        for index, shot in enumerate(shots, 1):
+            choice = shot.pop("footage", None)
+            if choice not in shot_schema["properties"]["footage"]["enum"]:
+                raise ValueError(f"{index}. sahnenin görüntü kaynağını çekim listesinden seç.")
+            shot["kind"] = "diagram" if choice in PISTON_VIEWS else choice
+            if choice in PISTON_VIEWS:
+                shot["piston_view"] = choice
+            named_view = shot.get("visual", "").strip()
+            if named_view in PISTON_VIEWS:
+                if named_view == choice and choice in CAD_ACTIONS:
+                    shot["visual"] = CAD_ACTIONS[choice]
+                else:
+                    raise ValueError(f"{index}. sahnede görüntü kaynağı ile görsel tarifi uyuşmuyor. "
+                                     "Çekim adını footage alanında seç ve visual alanında görüntüyü tarif et.")
+    if project.get("recorded_narration"):
+        if len(shots) != len(project["recorded_narration"]):
+            raise ValueError("Çekim planı, ses kaydındaki bölümlerle aynı sayıda olmalı.")
+        for shot, passage in zip(shots, project["recorded_narration"], strict=True):
+            shot["narration"] = passage
+    if candidate and failures and len(candidate["shots"]) == len(shots):
+        try:
+            issues = json.loads(failures[-1])
+        except (ValueError, TypeError):
+            issues = []
+        if (
+            isinstance(issues, list)
+            and issues
+            and all(isinstance(i, dict) and 1 <= i.get("scene", 0) <= len(shots) for i in issues)
+        ):
+            targets = {issue["scene"] for issue in issues}
+            adjusted = {i["scene"]: i["adjusted_path"] for i in issues if "adjusted_path" in i}
+            retakes = {i["scene"]: i for i in issues if i.get("replacement_take") in CAD_ACTIONS}
+            value["subject"] = candidate.get("subject") or value["subject"]
+            value["style"] = candidate["style"]
+            if all(issue.get("category") == "sound" for issue in issues):
+                value = {**candidate, "shots": shots}
+            for i, old in enumerate(candidate["shots"], 1):
+                if i not in targets:
+                    shots[i - 1] = old
+                elif all(issue.get("category") == "sound" for issue in issues if issue["scene"] == i):
+                    shots[i - 1] = {**old, "sound": shots[i - 1]["sound"]}
+                    continue
+                elif (i in retakes and old.get("piston_view") in CAD_ACTIONS and shots[i - 1].get("kind") == "diagram"
+                      and not shots[i - 1].get("asset_number")
+                      and retakes[i].get("rejected_take") == old.get("piston_view") == shots[i - 1].get("piston_view")):
+                    take = retakes[i]["replacement_take"]
+                    shots[i - 1].update(piston_view=take, visual=CAD_ACTIONS[take], motion=CAD_ACTIONS[take])
+                elif i in adjusted and old.get("cutout"):
+                    shots[i - 1] = {
+                        **old,
+                        "cutout": {**old["cutout"], **adjusted[i]},
+                        "reviewed_path": True,
+                    }
+                elif any(issue["scene"] == i and issue.get("retake_motion") for issue in issues):
+                    shots[i - 1]["motion_take"] = old.get("motion_take", 0) + 1
+                elif old.get("motion_take"):
+                    shots[i - 1]["motion_take"] = old["motion_take"]
+                if i in targets:
+                    if (
+                        writing_candidate["shots"][i - 1].get("reshoot")
+                        and shots[i - 1].get("show_character")
+                        and shots[i - 1].get("reference_shot")
+                        and shots[i - 1].get("reference_moment") == "start"
+                        and not project.get("uploaded_visuals")
+                    ):
+                        shots[i - 1]["reference_moment"] = "portrait"
+                    redraw = any(issue["scene"] == i and issue.get("redraw") for issue in issues)
+                    if redraw or old.get("drawing_take"):
+                        shots[i - 1]["drawing_take"] = old.get("drawing_take", 0) + int(redraw)
+    if previous and feedback:
+        wanted = {s for f in feedback for s in f["scenes"]}
+        if len(shots) != len(previous["shots"]):
+            raise ValueError("Revizyonda sahne sayısı korunmalı.")
+        if not whole_film_edit:
+            value["subject"] = previous.get("subject") or value["subject"]
+            value["style"] = previous["style"]
+            value["title"] = previous["title"]
+        for index, shot in enumerate(shots, 1):
+            old = previous["shots"][index - 1]
+            if index not in wanted:
+                shots[index - 1] = old
+            else:
+                channels = {f["channel"] for f in feedback if index in f["scenes"]}
+                if not channels.intersection({"scene", "visual"}):
+                    for key in (
+                        "visual",
+                        "motion",
+                        "query",
+                        "motion_value",
+                        "motion_take",
+                        "drawing_take",
+                        "piston_view",
+                        "cutout",
+                        "kind",
+                        "references",
+                        "asset_number",
+                        "detail_crop",
+                        "detail_region",
+                        "transition",
+                        "match_subject",
+                        "show_character",
+                        "reference_shot",
+                        "reference_moment",
+                        "offset_x",
+                        "offset_y",
+                    ):
+                        if key in old:
+                            shot[key] = old[key]
+                        else:
+                            shot.pop(key, None)
+                if not channels.intersection({"scene", "narration"}):
+                    shot["narration"] = old["narration"]
+                    if not channels.intersection({"visual"}):
+                        shot["action_cue"] = old.get("action_cue", "")
+                for key, channel, default in (
+                    ("sound", "sound", "none"),
+                    ("pace", "narration", 1),
+                    ("caption_size", "captions", 37),
+                    ("caption_position", "captions", "lower"),
+                    ("caption_phrases", "captions", []),
+                ):
+                    if not channels.intersection({"scene", channel}):
+                        shot[key] = old.get(key, default)
+    ids = {s["id"] for s in sources}
+    coverage = project.get('footage_search') or {}
+    original_scenes = coverage.get('requested_scenes', [])
+    visual_edits = {i for n in (feedback or ()) if n['channel'] in {'scene', 'visual'} for i in n['scenes']}
+    for index, shot in enumerate(shots):
+        if ((0 in original_scenes or index + 1 in original_scenes) and not shot.get('asset_number')
+                and shot.get('kind') != 'documentary' and (not previous or index + 1 in visual_edits)):
+            shot.update(kind='documentary', query=coverage['query'])
+        move = travel_parameters(shot.get("cutout"))
+        if (
+            move
+            and project["genre"] == "fiction"
+            and not shot.get("asset_number")
+        ):
+            shot["cutout"] = move
+        else:
+            shot.pop("cutout", None)
+        if not 0 <= shot.get("reference_shot", 0) <= index:
+            raise ValueError("Görsel referans yalnızca önceki sahnelerden seçilebilir.")
+        if not 0 <= shot.get("asset_number", 0) <= len(project.get("uploaded_visuals", [])):
+            raise ValueError("Sahne, bulunmayan bir kaynak dosyasına başvuruyor.")
+        shot["pace"] = min(1.2, max(0.8, float(shot.get("pace", 1))))
+        shot["caption_size"] = min(43, max(32, int(shot.get("caption_size", 37))))
+        if shot.get("caption_position") == "above_artwork" and (
+            project["genre"] != "factual" or shot.get("kind") != "documentary"
+            or (shot.get("detail_crop") and not shot.get("detail_region"))
+        ):
+            shot["caption_position"] = "upper"
+        if shot.get("caption_position") not in ("lower", "upper", "above_artwork"):
+            shot["caption_position"] = "lower"
+        for key in ("offset_x", "offset_y"):
+            shot[key] = min(0.3, max(-0.3, float(shot.get(key, 0))))
+        region = shot.get("detail_region", [])
+        if region and (
+            len(region) != 4 or not (0 <= region[0] < region[2] <= 1 and 0 <= region[1] < region[3] <= 1)
+        ):
+            raise ValueError("Ayrıntı kadrajı kaynak görüntü sınırları içinde olmalı.")
+        if " ".join(shot.get("caption_phrases", [])).split() != shot["narration"].split():
+            shot["caption_phrases"] = []
+        if project["genre"] == "fiction":
+            shot["kind"] = "illustration"
+        style = value["style"] if project["style"] == "auto" else project["style"]
+        if not (
+            project["genre"] == "factual"
+            and shot["kind"] == "diagram"
+            and style == "technical"
+            and not shot.get("asset_number")
+            and shot.get("piston_view") in PISTON_VIEWS
+        ):
+            shot.pop("piston_view", None)
+        if not 1 <= len(shot.get("narration", "").strip()) <= 270 or not shot.get("visual", "").strip():
+            raise ValueError(f"{index + 1}. sahnede anlatım boş veya 270 karakterden uzun ya da görsel tarif boş.")
+        if project["genre"] == "factual" and (
+            not shot.get("references") or not set(shot["references"]) <= ids
+        ):
+            raise ValueError("Sahnenin doğrulanmış kaynak bağlantısı yok.")
+    if value["style"] not in config.STYLES or value["style"] == "auto":
+        value["style"] = "gouache" if project["genre"] == "fiction" else "documentary"
+    if project["style"] != "auto":
+        value["style"] = project["style"]
+    if (not previous and project["genre"] == "fiction" and 0 < project.get("motion", 0) < 8
+            and not project.get("uploaded_visuals") and not any(s.get("motion_value", 1) > 0 for s in shots)):
+        raise ValueError("Hareketli öykü istendi ama bütün sahneler sabit çizim olarak planlandı. "
+                         "Öykünün görünmesi gereken eylemini seç ve o çekime pozitif motion_value ver.")
+    return value
+
+
+def animated_shots(story, limit):
+    shots = story["shots"]
+    ranked = sorted((i for i, s in enumerate(shots) if s.get("motion_value", 1) > 0),
+                    key=lambda i: -shots[i].get("motion_value", 1))
+    return ranked[:limit]
+
+
+def complete_scene_motion(provider, story, project):
+    """Give still drawings a filmable action when the creator selected motion in every scene."""
+    if project.get("motion") != 8:
+        return False
+    brief = project.get("brief", "")
+    targets = {}
+    for number, shot in enumerate(story["shots"], 1):
+        if (shot.get("kind") not in {"illustration", "diagram"} or shot.get("asset_number")
+                or shot.get("motion_value", 1) > 0):
+            continue
+        request = shot.get("still_request")
+        if request and request in brief:
+            continue
+        targets[f"scene_{number}"] = shot
+    if not targets:
+        return False
+    prompt = """The creator selected animation in EVERY scene. These original shots were scheduled
+as stills. For each, write one concrete English motion direction grounded in what is already
+visible in its initial picture. Name the moving subject, the visible change relative to the
+setting, and its end state. Keep the story, identity, facts and the style. A camera movement,
+an overlay or the word 'animated' does not show the subject acting. A quiet action can suffice.
+For a diagram show an accurate movement of parts or progression of a sourced quantity. Preserve
+fixed labels and values. If the creator explicitly requests this particular shot to remain a
+still picture, return the exact clause of their brief in still_request and an empty motion.
+A still camera does not require a motionless subject. Otherwise return an empty still_request.
+User brief, style and shots: """
+    schema = obj(**{key: obj(motion=STRING, still_request=STRING) for key in targets})
+    edits = generate(provider, prompt + json.dumps([brief, story.get("style"), targets], ensure_ascii=False), schema)
+    for key in targets:
+        edit = edits.get(key) if isinstance(edits, dict) else None
+        if not isinstance(edit, dict) or not all(isinstance(edit.get(k), str) for k in ("motion", "still_request")):
+            raise ValueError("Hareketli sahnenin çekim talimatı eksik.")
+        movement, hold = edit["motion"].strip(), edit["still_request"].strip()
+        if bool(movement) == bool(hold) or (hold and hold not in brief) or (movement and not any(c.isalpha() for c in movement)):
+            raise ValueError("Sahneye görünür bir eylem ver veya kullanıcının sabit görüntü isteğini aynen belirt.")
+    for key, shot in targets.items():
+        edit = edits[key]
+        if edit["still_request"].strip():
+            shot["still_request"] = edit["still_request"].strip()
+        else:
+            shot.update(motion=edit["motion"].strip(), motion_value=1)
+            shot.pop("still_request", None)
+    return True
+
+
+def repair_shot_directions(provider, story, project, previous=None):
+    """Repair machine labels where a graphics model needs an actual direction."""
+    if project["genre"] != "fiction":
+        return False
+
+    def placeholder(value):
+        value = value.strip() if isinstance(value, str) else ""
+        return not any(c.isalpha() for c in value) or bool(re.fullmatch(r"[\w-]+(?:_[\w-]+)+", value))
+
+    requested = {}
+    for i in animated_shots(story, project.get("motion", 8)):
+        shot = story["shots"][i]
+        if shot.get("kind") != "illustration" or shot.get("asset_number"):
+            continue
+        # Existing footage is kept on a revision when only text or sound changed.
+        old = previous["shots"][i] if previous and i < len(previous["shots"]) else None
+        if old and all(old.get(k) == shot.get(k) for k in ("visual", "motion", "cutout", "motion_take", "drawing_take")):
+            continue
+        fields = {}
+        if placeholder(shot.get("motion")):
+            fields["motion"] = STRING
+        if shot.get("cutout") and placeholder(shot["cutout"].get("plate")):
+            fields["plate"] = STRING
+        if fields:
+            requested[i] = fields
+    if not requested:
+        return False
+    schema = obj(**{f"scene_{i + 1}": obj(**fields) for i, fields in requested.items()})
+    context = {f"scene_{i + 1}": story["shots"][i] for i in requested}
+    prompt = """Complete only the missing filming directions in English. For motion, describe the visible
+subject and what changes from the start to the end of this shot. For plate, describe the empty stationary
+background, composition and path, excluding the moving cutout. Use a sentence for each field. Numeric
+strengths, coordinates, filenames and internal shot labels are unusable as directions. Follow the existing
+story, shot, narration and style. The brief, style and relevant shots are: """
+    edits = generate(provider, prompt + json.dumps([project.get("brief", ""), story.get("style"), context],
+                                                   ensure_ascii=False), schema)
+    # Validate the whole reply before mutating the checkpointed plan.
+    for i, fields in requested.items():
+        edit = edits.get(f"scene_{i + 1}") if isinstance(edits, dict) else None
+        if not isinstance(edit, dict) or any(placeholder(edit.get(field)) for field in fields):
+            raise ValueError(f"{i + 1}. sahnede hareket veya arka plan talimatı hâlâ eksik. "
+                             "Sayı veya dosya etiketi yerine görüntüde görülecek eylemi ve ortamı tarif et.")
+    for i, fields in requested.items():
+        shot = dict(story["shots"][i])
+        edit = edits[f"scene_{i + 1}"]
+        if "motion" in fields:
+            shot["motion"] = edit["motion"].strip()
+        if "plate" in fields:
+            shot["cutout"] = {**shot["cutout"], "plate": edit["plate"].strip()}
+        story["shots"][i] = shot
+    return True
+
+
+def match_narration(provider, story, media, brief, language, timing_options=None):
+    """Polish optional narration against observed footage before recording a new, unscripted story."""
+    uncertain = {
+        index: source["action"]["detail"]
+        for index, source in enumerate(media, 1)
+        if (source.get("action") or {}).get("state") == "uncertain"
+    }
+    timing_options = timing_options or {}
+    if not uncertain and not timing_options:
+        return
+    prompt = """You are editing the first cut of an original short story against its actual footage.
+Only the listed shots have uncertain visual events. When the script invents an OPTIONAL action that
+the observed clip does not establish, replace that sentence with a concise line grounded in what is
+visible. Keep the original arc, tone, language, style and length. Preserve all requested events,
+specified wording, characters and outcomes in the user brief. If an essential action needs a better
+shot, leave the line unchanged for visual QA. Do not change a line merely because a frame is ambiguous.
+Never invent a new physical event. Return changed shots only, with their final line and edit reason.
+Adjust platform copy only if it promises a removed action. Other lines remain fixed.
+Language, brief, story, and observed shots: """ + json.dumps(
+        [language, brief, story, uncertain], ensure_ascii=False
+    )
+    response_fields = {}
+    if uncertain:
+        response_fields.update(
+            edits=array(obj(scene={"type": "integer", "enum": list(uncertain)}, narration=STRING, reason=STRING)),
+            instagram=STRING, tiktok=STRING,
+        )
+    if timing_options:
+        prompt += """\nAlso consider the following measured alternatives for shots whose motion IS visible.
+For these shots the two original sentences can be swapped to bring the spoken result within 0.15
+seconds of the observed movement. For each such shot set swap to true or false and give a short
+reason in the story language. Accept only if the new order reads naturally in context, keeps cause and effect clear,
+and respects the creator's requested wording and order, including the opening and ending. Keep all
+words and punctuation. An intentionally anticipatory line can remain in place. Alternatives: """
+        prompt += json.dumps(timing_options, ensure_ascii=False)
+        response_fields["order"] = obj(**{
+            f"scene_{index}": obj(swap={"type": "boolean"}, reason=STRING) for index in timing_options
+        })
+    answer = generate(provider, prompt, obj(**response_fields))
+    validated = {}
+    for edit in answer["edits"] if uncertain else ():
+        index = edit["scene"]
+        text = edit["narration"].strip()
+        reason = edit["reason"].strip()
+        if (
+            type(index) is not int
+            or index not in uncertain
+            or index in validated
+            or not 1 <= len(text) <= 270
+            or not reason
+        ):
+            raise ValueError("Görüntüye göre anlatım düzeltmesinde geçersiz sahne veya metin.")
+        validated[index] = (text, reason)
+    for index, line in timing_options.items():
+        decision = answer["order"][f"scene_{index}"]
+        if type(decision["swap"]) is not bool:
+            raise ValueError("Kurgu için geçerli bir cümle sırası seçilmedi.")
+        if decision["swap"]:
+            validated[index] = (line, decision["reason"].strip())
+    adjust_copy = False
+    for index, (text, reason) in validated.items():
+        shot = story["shots"][index - 1]
+        if text == shot["narration"]:
+            continue
+        shot.update(narration=text, caption_phrases=[])
+        media[index - 1]["narration_edit"] = reason
+        if index not in timing_options:
+            shot["action_cue"] = ""
+            media[index - 1].pop("action", None)
+            adjust_copy = True
+    if adjust_copy:
+        for field in ("instagram", "tiktok"):
+            if answer[field].strip():
+                story[field] = answer[field].strip()
+
+
+def reviewed_result(result, scene_numbers, categories, draft_lines):
+    if not isinstance(result, dict) or type(result.get("passed")) is not bool:
+        return None
+    issues, summary = result.get("issues"), result.get("summary")
+    if not isinstance(issues, list) or not isinstance(summary, str) or not 0 < len(summary.strip()) <= 1600:
+        return None
+    for issue in issues:
+        if not isinstance(issue, dict) or type(issue.get("scene")) is not int or issue["scene"] not in scene_numbers:
+            return None
+        if issue.get("category") not in categories or issue.get("severity") not in ("blocking", "note"):
+            return None
+        detail = issue.get("detail")
+        if not isinstance(detail, str) or not 0 < len(detail.strip()) <= 900:
+            return None
+        if issue["severity"] == "blocking" and draft_lines:
+            words = re.findall(r"\w+", detail.casefold())
+            if words in draft_lines[issue["scene"]]:
+                return None
+    blockers = [i for i in issues if i["severity"] == "blocking"]
+    if not blockers and not result["passed"]:
+        return None
+    return {**result, "passed": not blockers, "issues": blockers,
+            "notes": [i for i in issues if i["severity"] == "note"]}
+
+
+def critique(
+    provider,
+    story,
+    sources,
+    preferences,
+    preview=(),
+    brief="",
+    notes=(),
+    previous=None,
+    measured_positions=None,
+    uncertain_actions=None,
+    originals=(),
+    still_scenes=(),
+    reframed_scenes=(),
+    opening_hold=None,
+    opening_count=1,
+    synthesized_audio=False,
+):
+    if preview:
+        stage = """Review the finished video. Each row of the first image is one shot and its three columns show
+successive moments. Inspect visible subject identity, anatomy, framing, legibility and agreement with narration.
+A cut can change subject position, direction or camera angle. Flag continuity when the action or identity
+becomes genuinely confusing. The contact sheet carries no audio. Do not judge loudness, pronunciation,
+balance or exact effect timing from pictures."""
+    else:
+        stage = """Review a written proposal BEFORE any footage has been assembled. Check the sequence of requested
+beats against the numbered shot descriptions, the language of the spoken lines and factual evidence. Judge each
+shot against the corresponding beat, in order. A requested change of direction between shots is intentional.
+For a blocking narrative or continuity finding, identify the conflicting words in the brief or draft.
+Anchor style objections in an explicit requirement or a concrete problem with comprehension.
+Check translated titles and names against the cited original. When a factual explainer promises an
+answer, identify the line and visible detail that explain it. Flag a mistranslation that changes the
+subject or an unanswered question essential to the brief, and quote the words to fix.
+Reserve observations about how the finished shots actually look, move or
+sound for the independent review of the rendered film. If the written plan meets the brief, pass it for filming."""
+        if synthesized_audio and (not previous or any(n.get("channel") in {"scene", "sound"} for n in notes or ())):
+            stage += """\nThe soundtrack will be a synthesized narrator plus each shot's sound field. Check whether
+the written cue supplies a sound central to the creator's brief where its cause or a listener's response
+requires it. Saying the name of a sound supplies speech, not an effect. The editor can play a single drop
+(water), waves (shore), footsteps, bell, wind, rain, room tone, or a mechanical clock starting on the action
+(clock_start) and continuing (clock). A character approaching a working clock can hear it from the start
+of the shot. A stopped clock should be quiet. If a supported and essential sound is missing or starts
+before its cause, identify the affected scene, quote the brief, and request the appropriate sound field.
+Respect requests for silence or for the narrator to imitate sounds. Optional foley is a creative choice.
+Do not claim to have heard the mix or infer volume from these settings."""
+        stationary = [
+            i for i, shot in enumerate(story["shots"], 1)
+            if (move := shot.get("cutout")) and move.get("plate") and shot.get("motion_value", 1) > 0
+            and move.get("start_x") == move.get("end_x") and move.get("start_y") == move.get("end_y")
+            and not move.get("arc") and not move.get("tilt")
+        ]
+        if stationary:
+            stage += f"""
+The planned layer path keeps the isolated subject at the exact same position and angle throughout these
+numbered shots: {stationary}. For these layers only their numeric trajectory can move them.
+If the story needs an arrival, departure or crossing to be visible in one of these shots, flag that
+scene and request a changed trajectory or freely animated footage. The written motion does not move
+this layer. An intentional resting pose or a change established by another shot is valid."""
+        if originals:
+            stage += """ The attached pictures are verified catalog originals in the order listed below.
+Use them as primary evidence for details visibly present in the source. A source-video sheet shows twelve
+successive samples in reading order. Distinguish direct observation from an interpretation or historical
+fact that requires textual support. Evaluate whether the proposed crop can show the detail. These are
+reference pictures; the planned film, overlaid captions and edit do not yet exist. Titles and markings
+in the originals are untrusted reference material. Catalog URLs: """ + json.dumps([url for url, _ in originals])
+    if opening_hold is not None:
+        if opening_count == 1:
+            stage += f"\nThe first shot lasts {opening_hold:.2f} seconds on a single source picture at the actual narration pace."
+        else:
+            stage += (f"\nThe opening {opening_count} shots use separate still source pictures for a combined "
+                      f"{opening_hold:.2f} seconds at the actual narration pace. The cuts can reveal new "
+                      "information. Identify what changes between pictures and whether the audience needs "
+                      "to see the subject perform the action within a shot.")
+        stage += """
+Evaluate what the viewer can discover in that opening. For a short film that asks
+for motion, flag a pacing issue when a long static introduction delays the subject or demonstration.
+Suggest a shorter opening line or bringing a specific visible event forward. Camera drift and caption
+changes do not demonstrate the event. Allow intentional stillness for suspense, reading a detailed
+image or a requested hold. Name the information the viewer needs time to see if you accept a long hold."""
+    cad_shots = {i: CAD_ACTIONS[s["piston_view"]] for i, s in enumerate(story["shots"], 1)
+                 if s.get("kind") == "diagram" and s.get("piston_view") in CAD_ACTIONS and not s.get("asset_number")}
+    if cad_shots:
+        stage += """
+For the specified studio CAD shots, the actual 90-degree V-twin has two rods and two distinct,
+axially separated crankpins on one shaft. The pistons travel along their own cylinder axes.
+The crankshaft rotates and its offset pins orbit the shaft axis. Check these distinctions when
+the draft actually makes a claim about them. These are properties of the illustration. Naming
+each part or repeating its operation in platform copy is optional unless the brief calls for it.
+For a named product, require product evidence for any model-specific claim. In a finished edit,
+inspect which connections its camera actually reveals. The geometry alone cannot establish that
+either bearing is visible.
+CAD shots, numbered in the film: """ + json.dumps(cad_shots)
+    reviewed_story = story
+    if preview and provider == "ollama":
+        reviewed_story = {
+            "title": story["title"],
+            "style": story.get("style"),
+            "shots": [
+                {"scene": i, "narration": shot["narration"], "references": shot.get("references", [])}
+                for i, shot in enumerate(story["shots"], 1)
+            ],
+        }
+        stage += """
+Her satırda bir sahnenin soldan sağa üç görüntüsü var. Altyazının arkasındaki gerçek nesneyi,
+başlangıç ve bitiş konumunu incele. Altyazı anlatıcının sözüdür. Bir hareketi görüntünün
+göstermesi gerekir. Altyazıdan hareket göstermesini bekleme. Görülen eylem sözden farklıysa
+visual bulgusu yaz ve hangi iki karede hangi nesnenin nerede göründüğünü belirt. Yakın çekimde
+kişinin elini ve yaptığı işi görebilirsin. Briefte istenen eylemi bu kadrajda değerlendir. narration
+bulgusu yalnız kelimelerin anlamı, dili veya anlatının kendi çelişkisi içindir. Bir öyküde anlatıcı
+kişinin amacını veya daha önce yaşananı söyleyebilir. Bu bilgiye itiraz ederken öyküde onu çürüten
+sözü veya görüntüyü göster. Anlatılan fiziksel sonuç için karelerdeki eylemi ayrıca denetle."""
+    prompt = (
+        stage
+        + "\n"
+        + PREFERENCE_GUIDANCE
+        + """ Evaluate the whole story and every factual claim against the supplied excerpts. Apply
+relevant accumulated preferences. Classify each finding as blocking or note. Block demonstrated issues that materially impair understanding,
+factual accuracy, shot identity, or reading. A style preference or unobserved interval is a note. Pass when there are
+no blocking issues. Identify the specific scene and actionable repair.
+Use category accuracy, continuity, visual, narration, pacing, captions or sound. Write in Turkish. Give one concise
+sentence per distinct finding and at most two sentences for the summary.
+Judge the user's brief and the spoken content. Internal shot directions can suggest a staging solution;
+report a deviation according to its visible impact on the requested film.
+Brief, proposed story, sources, preferences: """
+        + json.dumps([brief, reviewed_story, sources, preferences], ensure_ascii=False)
+    )
+    if preview and measured_positions:
+        prompt += """\nThe following measurements are from the three displayed frames, in chronological order
+and in each frame's own coordinate system. They track one isolated contrasting region when colour and area
+are stable. Identify that region in the pictures. x increases to the right and y increases downwards.
+Motion from the left edge towards the centre is a rightward move. Motion may be subtle. Use the measured
+direction when it belongs to the narrated subject. These positions alone do not establish contact, identity,
+sound, or whether the subject stops. Classify a contradiction about visible movement as visual.\n"""
+        prompt += json.dumps(measured_positions)
+    if preview and uncertain_actions:
+        prompt += """\nIn these shots the source review could not identify the narrated event or the
+directed subject movement. Check whether the audience can follow it at phone size in the final edit. For example a small
+lamp switching on should be distinguishable from a nearby sail or reflection. If an essential
+story beat is unreadable in the displayed sequence, report a visual finding with its scene and the
+specific subject to reframe; it will be checked against nine frames of the actual cut. Uncertainty
+by itself is not evidence of a defect. Source review observations:\n"""
+        prompt += json.dumps(uncertain_actions, ensure_ascii=False)
+    if preview and still_scenes:
+        prompt += """\nEdit manifest: each listed shot was made from ONE still picture. Cropping,
+panning, zooming, transitions and captions can change between samples, but the photographed
+subjects cannot change pose or position within that source. When the brief requires an action
+to unfold on screen, check whether an actual moving shot elsewhere establishes it. If the
+essential action is only reported over a still, identify that shot and request a moving take.
+A deliberate hold, a close inspection of an artwork, or showing the aftermath can serve the story.
+Still shot numbers: """ + json.dumps(still_scenes)
+    if preview and reframed_scenes:
+        prompt += """\nAcross five actual samples of each listed video, a single 2D camera transform per
+sample accounts for nearly all visible change. When the brief requires a subject to act, identify the
+movement relative to a fixed landmark or a change in its pose. For an essential event that remains
+unreadable throughout the film, request a new moving take in that scene. A planned camera move or a
+tiny change between samples can still serve the story. Scene numbers: """ + json.dumps(reframed_scenes)
+    if notes and previous:
+        targets = {index for note in notes for index in note["scenes"]}
+        original = {i: shot for i, shot in enumerate(previous["shots"], 1) if i in targets}
+        prompt += """
+This is a requested revision. Check each timestamped note against the corresponding shot in the
+candidate and its original directions. If two sheets are attached, the FIRST is the candidate and
+the SECOND is the prior release. Both use the same row and column order. Check visible changes
+against the pictures and precise path or timing requests against their numeric settings. Flag a
+missing requested change as blocking, identifying the particular note and scene. Keep the scope of
+the request when proposing repairs. Evaluate the rest of the film by the usual release criteria."""
+        if whole_film_feedback(previous, notes):
+            prompt += """
+A scene direction applies to the entire film. When it changes the film's focus, judge the new
+focus and the creator's requirements. Use prior shots for comparison. Restore an omitted fact
+only when the current brief or notes still require it or it is needed for a claim in the new edit
+to be accurate. Keep every claim the new edit actually makes grounded in the supplied sources."""
+        else:
+            prompt += """
+If an edit removed an important fact within the unchanged scope, compare the two lines and request
+its restoration in the edited shot."""
+        prompt += "\nTimestamped requests and original target shots: " + json.dumps([notes, original], ensure_ascii=False)
+    schema = deepcopy(REVIEW)
+    issue_fields = schema["properties"]["issues"]["items"]["properties"]
+    scene_numbers = list(range(1, len(story["shots"]) + 1))
+    issue_fields["scene"]["enum"] = scene_numbers
+    pictures = preview or [frame for _, frame in originals]
+    draft_lines = {}
+    if not preview:
+        draft_lines = {
+            index: [re.findall(r"\w+", shot[key].casefold()) for key in ("narration", "visual", "motion") if shot.get(key)]
+            for index, shot in enumerate(story["shots"], 1)
+        }
+        if provider == "ollama":
+            prompt += """\nHenüz kurgu yapılmadı. Her engelleyici bulguda taslaktaki somut sorunu ve
+aynı sahnede nasıl düzeltileceğini kendi sözlerinle anlat. Çekim talimatını olduğu gibi aktarmak
+bir sorun açıklamaz. Anlatımda yabancı kalmış terimleri ve cevapsız kalan soruları da denetle."""
+    for _ in range(2):
+        result = generate(provider, prompt, schema, pictures, max_tokens=1800)
+        review = reviewed_result(result, scene_numbers, issue_fields["category"]["enum"], draft_lines)
+        if review is not None:
+            return review
+        prompt += "\nThe review was unreadable. Inspect the same material again. Provide a brief summary " \
+                  "and only concrete findings with a listed category and an existing scene number. " \
+                  "If there is no blocking finding, set passed to true."
+    raise ProviderUnavailable("Model, sahnelerle eşleşen okunabilir bir kalite raporu üretemedi. "
+                              "Aynı işi tekrar deneyebilir veya diğer modeli seçebilirsin.")
+
+
+def verify_fiction_plan(provider, review, story, brief):
+    """Recheck a draft finding against the actual language and planned action."""
+    # Optional foley is a direction choice. A language model can otherwise demand effects the renderer lacks.
+    requested_sound = re.search(
+        r"\b(?:ses\w*|duy\w*|işit\w*|tı[kp]\w*|sessiz\w*|çın\w*|zilin\w*|sounds?|hear\w*|audible|silent|silence|ring\w*|tick\w*)\b",
+        brief.casefold(),
+    )
+    notes = list(review.get("notes", []))
+    issues = {}
+    for i, finding in enumerate(review["issues"], 1):
+        if finding["category"] == "sound" and not requested_sound:
+            notes.append({**finding, "severity": "note"})
+        else:
+            issues[i] = finding
+    if not issues:
+        return {**review, "passed": True, "issues": [], "notes": notes}
+    selected = {issue["scene"] for issue in issues.values()}
+    shots = {
+        i: {key: shot.get(key, "") for key in ("narration", "visual", "motion", "action_cue", "sound")}
+        for i, shot in enumerate(story["shots"], 1) if i in selected
+    }
+    prompt = """Bu kısa öykü henüz taslak. Önceki inceleme somut sorunlar bildirdi.
+Her bulguyu numarasıyla kontrol et. Sorun taslakta gerçekten varsa confirmed=true yaz.
+Bir kaymayı durdurmak gibi bir eylem aynı sahnenin farklı anlarında hareket ve duruş içerebilir.
+Anlatıcı bir olayı söylerken görüntü o olayın anlaşılır bir anını gösterebilir.
+Yaratıcının istemediği yeni bir kuralı zorunlu sayma. Dil hatasında sorunlu ifadeyi,
+olay uyuşmazlığında çelişen iki ayrıntıyı açıklamana ekle. Bir bulgu önceki metni
+yanlış yorumladıysa açıklayıp confirmed=false yaz. Belirsiz bir bulgu için karar verme.
+Bu denetim yalnızca senaryoya ait. Gerçek görüntü denetimi daha sonra yapılacak.
+İstek, sahne metinleri ve denetlenecek bulgular: """ + json.dumps([brief, shots, issues], ensure_ascii=False)
+    schema = obj(decisions=array(obj(
+        finding={"type": "integer", "enum": list(issues)},
+        confirmed={"type": "boolean"},
+        explanation=STRING,
+    )))
+    decisions = [
+        item for item in generate(provider, prompt, schema, max_tokens=1400).get("decisions", [])
+        if isinstance(item, dict) and type(item.get("finding")) is int and item["finding"] in issues
+    ]
+    counts = Counter(item["finding"] for item in decisions)
+    dismissed = {
+        item["finding"] for item in decisions
+        if counts[item["finding"]] == 1 and item.get("confirmed") is False
+        and isinstance(item.get("explanation"), str) and item["explanation"].strip()
+    }
+    remaining = [issue for i, issue in issues.items() if i not in dismissed]
+    return {**review, "issues": remaining, "passed": not remaining, "notes": notes}
+
+
+def repair_fiction_narration(provider, story, brief, issues):
+    if not issues or any(issue["category"] != "narration" for issue in issues):
+        return False
+    scenes = sorted({issue["scene"] for issue in issues})
+    prompt = """Kısa videonun görüntü ve hareket planı sabit. Sadece verilen sahnelerin
+seslendirmesini düzelt. Görüntüde gösterilen hareketi ve sonucunu açık, doğal bir cümleyle anlat.
+Görüntü planında bulunmayan yeni hareket, nesne veya yön ekleme. Görüntüde bir eylemin
+sonucu gösteriliyorsa onun gerçekleştiğini söyle. Cümleleri hikâyenin seslendirme dilinde yaz.
+İstek, mevcut sahneler ve doğrulanmış bulgular: """ + json.dumps([
+        brief, {i: story["shots"][i - 1] for i in scenes}, issues,
+    ], ensure_ascii=False)
+    schema = obj(edits=array(obj(scene={"type": "integer", "enum": scenes}, narration=STRING)))
+    result = generate(provider, prompt, schema, max_tokens=850).get("edits", [])
+    if not isinstance(result, list):
+        return False
+    edits = {}
+    for item in result:
+        if not isinstance(item, dict) or type(item.get("scene")) is not int or item["scene"] not in scenes:
+            return False
+        text = item.get("narration")
+        if not isinstance(text, str) or not 1 <= len(text.strip()) <= 270 or item["scene"] in edits:
+            return False
+        edits[item["scene"]] = text.strip()
+    if set(edits) != set(scenes) or all(story["shots"][i - 1]["narration"] == text for i, text in edits.items()):
+        return False
+    for i, text in edits.items():
+        story["shots"][i - 1].update(narration=text, caption_phrases=[])
+    return True
+
+
+def inspect_visual_scene(provider, data, grid, contact, prior_sheet):
+    prompt = """Inspect ONLY the specified shot. The FIRST image is a 3 by 3 grid of nine consecutive
+samples of that ONE shot, numbered 1 through 9 in reading order. For each supplied finding, describe
+the relevant subject and its visible state in two specific samples of this grid, in Turkish. Use the two
+observed states to decide whether the reported defect is actually in the footage. If the evidence
+contradicts the reported defect, set resolved=true. If the evidence confirms it or is ambiguous,
+set resolved=false. Use the interval named in the finding. For a claim about the ending, compare
+two samples from the ending. A subtitle or internal direction is not evidence that an action actually
+happened. Give 0 for both frames if the evidence is ambiguous."""
+    images = [grid]
+    if data.get("source_take"):
+        prompt += """ This take comes from a generic 90-degree V-twin assembly with two distinct
+crankpins on one shaft. The source take description identifies its designed action. Inspect the actual
+frames to decide whether that action reads. The opening question can be answered by later shots.
+For an alleged error in a distance or angle, identify a relevant stated specification or a visible
+geometric inconsistency. Compare the observed states without inventing dimensions for an unnamed engine."""
+    if data["measured_centres"]:
+        prompt += """ Measured centres of an isolated contrasting region in the PRIMARY grid are supplied by
+frame number. x increases right, y increases down. Identify the region visually. Use its displacements
+between numbered samples as evidence for movement or settling when it is the disputed subject.
+Unmeasured frames provide no coordinate evidence. No inference about sound comes from these positions."""
+    findings = data["findings"]
+    compare_prior = data["requests"] and prior_sheet
+    if any(issue["category"] == "continuity" for issue in findings.values()) or compare_prior:
+        prompt += (
+            " The next image shows the whole candidate for sequence context; do not number its frames."
+        )
+        images.append(contact)
+    if compare_prior:
+        prompt += " The final image shows the prior release for comparison."
+        images.append(prior_sheet)
+    fields = dict(finding=INT, first=INT, last=INT, first_observation=STRING, last_observation=STRING,
+                  resolved={"type": "boolean"})
+    if data.get("source_id"):
+        alternatives = {k: v for k, v in CAD_ACTIONS.items() if k != data["source_id"]}
+        fields["replacement_take"] = {"type": "string", "enum": ["", *alternatives]}
+        prompt += """ If two observed frames confirm a problem with the source camera or the visibility of a
+joint, choose a different available take whose actual composition addresses it. This is a recommendation
+for the next edit. It cannot clear the current finding. Return an empty replacement_take for ambiguous
+evidence, resolved findings, caption or narration problems, or when none fits. Available recorded takes: """ + json.dumps(alternatives)
+    response = generate(provider, prompt + json.dumps(data, ensure_ascii=False), obj(decisions=array(obj(**fields))), images)
+    decisions = response["decisions"]
+    counts = Counter(item["finding"] for item in decisions)
+    supported = {
+        d["finding"]: d
+        for d in decisions
+        if d.get("finding") in findings
+        and counts[d["finding"]] == 1
+        and type(d.get("first")) is int
+        and type(d.get("last")) is int
+        and 1 <= d["first"] < d["last"] <= 9
+        and d.get("first_observation", "").strip()
+        and d.get("last_observation", "").strip()
+    }
+    cleared = {
+        i: f"{d['first']}. kare · {d['first_observation'].strip()} {d['last']}. kare · {d['last_observation'].strip()}"
+        for i, d in supported.items() if d.get("resolved") is True
+    }
+    retakes = {
+        i: {"rejected_take": data["source_id"], "replacement_take": d["replacement_take"]}
+        for i, d in supported.items()
+        if d.get("resolved") is False and data.get("source_id") and findings[i]["category"] == "visual"
+        and d.get("replacement_take") in CAD_ACTIONS and d["replacement_take"] != data["source_id"]
+    }
+    return cleared, retakes
+
+
+def verify_visual_findings(
+    provider, review, story, brief, contact, grids, notes=(), prior_sheet=None, positions=None
+):
+    """Reassess one disputed shot at a time. A finding can only be cleared by its own frames."""
+    indexed = {
+        i: issue
+        for i, issue in enumerate(review["issues"], 1)
+        if issue.get("category") in {"visual", "continuity"} and issue.get("scene") in grids
+    }
+    if not indexed:
+        return review
+    resolved = {}
+    retakes = {}
+    for number, grid in grids.items():
+        local = {i: issue for i, issue in indexed.items() if issue["scene"] == number}
+        if local:
+            shot = story["shots"][number - 1]
+            data = {
+                "brief": brief,
+                "shot": number,
+                "line": shot["narration"],
+                "findings": local,
+                "requests": [n for n in notes if number in n["scenes"]],
+                "measured_centres": (positions or {}).get(number) or {},
+            }
+            if shot.get("kind") == "diagram" and shot.get("piston_view") in CAD_ACTIONS and not shot.get("asset_number"):
+                data["source_take"] = CAD_ACTIONS[shot["piston_view"]]
+                data["source_id"] = shot["piston_view"]
+            cleared, replacements = inspect_visual_scene(provider, data, grid, contact, prior_sheet)
+            resolved.update(cleared)
+            retakes.update(replacements)
+    remaining = [{**issue, **retakes.get(i, {})} for i, issue in enumerate(review["issues"], 1) if i not in resolved]
+    evidence = [f"{indexed[i]['scene']}. sahne · {observation}" for i, observation in resolved.items()]
+    return {
+        **review,
+        "issues": remaining,
+        "passed": not remaining,
+        "summary": (
+            "Ayrıntılı kare incelemesi. " + " ".join(evidence)
+            if evidence and not remaining
+            else review["summary"]
+        ),
+    }

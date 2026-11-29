@@ -8,13 +8,11 @@ CueToCut is being built for creators who publish regularly on Reels and TikTok. 
 
 ## Windows preview
 
-The current preview lets you connect your computer to CueToCut Cloud, send an MP4 you already have, and watch it from your account. You choose which clips to send.
-
-The Windows installer has passed testing. A public download and hosted Cloud sign-up are in preparation.
+Connect your Windows computer to CueToCut Cloud, add an MP4, and watch it from your account while CueToCut is connected. The file stays on your computer. Review from your browser and leave a note on the exact moment you want to change.
 
 ## In development
 
-Local AI generation will turn a brief into a short video suited to your channel. Browser-based review will let you leave feedback at a specific moment and compare revisions before deciding what to publish.
+CueToCut is being tested with a local production runtime for ideas, short videos, and revisions. Model setup and support for different Windows devices are part of the preview work. [Windows and model setup](DEVELOPMENT.md)
 
 ## Türkçe
 
@@ -24,10 +22,8 @@ CueToCut, Reels ve TikTok için düzenli içerik üretenlerin video üretimini k
 
 ### Windows önizlemesi
 
-Bilgisayarını CueToCut Cloud hesabına bağlayarak elindeki MP4 kliplerini tarayıcıda izleyebilirsin. Hesabına hangi klipleri göndereceğine sen karar verirsin.
-
-Windows kurulum paketi testlerden geçti. Herkese açık indirme ve Cloud kayıt sayfası hazırlanıyor.
+Windows bilgisayarını CueToCut Cloud hesabına bağla, bir MP4 ekle ve CueToCut bağlıyken videonu tarayıcıda izle. Dosya bilgisayarında kalır. İzlerken değişiklik istediğin ana yorum bırakabilirsin.
 
 ### Geliştirme aşamasında
 
-Yapay zekâ, verdiğin konuyu bilgisayarında kanalına uygun kısa bir videoya dönüştürecek. Tarayıcıdaki inceleme ekranında videonun belirli anlarına yorum bırakabilecek ve sürümleri karşılaştırarak hangisini yayınlayacağına karar verebileceksin.
+Fikir, kısa video ve revizyon işleri için yerel üretim ortamı sınanıyor. Model kurulumu ve farklı Windows cihazlarının desteği önizleme çalışmalarının parçası. [Windows ve model kurulumu](DEVELOPMENT.md)
