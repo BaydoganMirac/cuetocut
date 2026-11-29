@@ -52,6 +52,17 @@ class StudioComfy(LocalComfy):
             self.record(kind="output", name=name, sha=digest(destination))
 
 
+def yield_idle_gpu():
+    client = LocalComfy(config.COMFY_PORT)
+    client.base_url = config.COMFY_URL
+    try:
+        queue = json.loads(client.request("/queue"))
+        if queue.get("queue_running") == [] and queue.get("queue_pending") == []:
+            client.request("/free", b'{"unload_models":true,"free_memory":true}')
+    except (OSError, RuntimeError, ValueError):
+        pass
+
+
 def release(job, interrupt=False):
     if not job["project_id"]:
         return

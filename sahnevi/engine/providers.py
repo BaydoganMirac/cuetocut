@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -17,6 +18,10 @@ from .piston import VIEWS as PISTON_VIEWS
 
 
 class ProviderUnavailable(RuntimeError):
+    pass
+
+
+class LocalModelBusy(ProviderUnavailable):
     pass
 
 
@@ -240,7 +245,9 @@ def ollama(prompt, schema, images=(), max_tokens=4500):
                 "Yerel model servisine ulaşıldı. Seçili model bu serviste bulunamadı. "
                 "Ayarlar bölümünde model bağlantısını kontrol edebilirsin."
             ) from None
-        raise ProviderUnavailable("Yerel model servisi bu isteği tamamlayamadı. Yeniden deneyebilirsin.") from None
+        if e.code in {429, 500, 502, 503, 504}:
+            raise LocalModelBusy(f"Yerel model servisi bu isteği tamamlayamadı (HTTP {e.code}).") from None
+        raise ProviderUnavailable(f"Yerel model isteği reddedildi (HTTP {e.code}).") from None
     except (TimeoutError, URLError) as e:
         if isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError):
             raise ProviderUnavailable("Yerel modelin yanıt süresi doldu. Daha sonra yeniden deneyebilirsin.") from None
@@ -256,4 +263,13 @@ def generate(provider, prompt, schema, images=(), *, max_tokens=4500):
     )
     if provider == "codex":
         return codex(prefix + prompt, schema, images)
-    return ollama(prefix + prompt, schema, images, max_tokens=max_tokens)
+    try:
+        return ollama(prefix + prompt, schema, images, max_tokens=max_tokens)
+    except LocalModelBusy:
+        if os.environ.get("CUETOCUT_DEVICE_RUNTIME") != "1":
+            raise
+        from .comfy import yield_idle_gpu
+
+        yield_idle_gpu()
+        time.sleep(2)
+        return ollama(prefix + prompt, schema, images, max_tokens=max_tokens)
