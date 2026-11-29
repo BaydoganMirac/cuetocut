@@ -750,6 +750,10 @@ def produce(job, local=None):
                     if local and p["genre"] == "fiction" and not review["passed"]:
                         notify("Senaryo bulguları doğrulanıyor", 19)
                         review = editorial.verify_fiction_plan(job["provider"], review, story, p["brief"])
+                    if local and job["kind"] == "produce" and p["genre"] == "fiction" and review["passed"]:
+                        notify("İstekle sahneler karşılaştırılıyor", 19)
+                        if mismatches := editorial.changed_story_details(job["provider"], story, p["brief"]):
+                            review.update(passed=False, issues=mismatches)
                     return review
 
                 assessment = check_plan(planned_hold)
