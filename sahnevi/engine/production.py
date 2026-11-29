@@ -534,6 +534,9 @@ def produce(job, local=None):
             notes = target_notes(con, p, job, previous)
         notify = lambda s, n: event(jid, s, n)
     original_story = previous["story"] if previous else None
+    presentation_revision = bool(local and previous and notes and all(
+        note["channel"] in {"captions", "sound"} for note in notes
+    ))
     prior_sheet = base / "versions" / p["current_version"] / "contact.jpg" if previous else None
     if prior_sheet and not prior_sheet.is_file():
         prior_sheet = None
@@ -723,6 +726,9 @@ def produce(job, local=None):
                 phase = "review_plan"
                 save_candidate()
                 notify("Hareket ve arka plan tarifleri düzeltildi", 17)
+            if phase == "review_plan" and presentation_revision:
+                phase = "film"
+                save_candidate()
             if phase == "review_plan":
                 notify("Senaryonun kalite kontrolü", 18)
                 planned_hold = None
@@ -784,9 +790,10 @@ def produce(job, local=None):
                     out / "captions.srt",
                     scenes,
                     " ".join(s["narration"] for s in story["shots"]),
+                    target_seconds=p.get("target_seconds"),
                 )
                 if not all(c["passed"] for c in checks):
-                    raise QualityFailure(", ".join(c["name"] for c in checks if not c["passed"]))
+                    raise QualityFailure(" · ".join(f"{c['name']}: {c['detail']}" for c in checks if not c["passed"]))
                 sheet = review_sheet(out, scenes)
                 positions = motion_positions(sheet, scenes)
                 for scene in scenes:

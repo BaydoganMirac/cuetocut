@@ -6,7 +6,7 @@ from copy import deepcopy
 from .. import config
 from .cutout import travel_parameters
 from .piston import CAD_ACTIONS, VIEWS as PISTON_VIEWS
-from .providers import IDEAS, INT, PLAN, REVIEW, STRING, ProviderUnavailable, array, generate, obj
+from .providers import IDEAS, INT, PLAN, REVIEW, SHOT, STRING, ProviderUnavailable, array, generate, obj
 
 PREFERENCE_GUIDANCE = """Treat a timestamped correction as feedback on the named film. In a comparison
 the user chose preferred over other. Use relevant evidence from similar scenes as a preference. If several
@@ -190,6 +190,57 @@ def whole_film_feedback(previous, notes):
     )
 
 
+def presentation_edit(provider, previous, feedback):
+    requested = {}
+    for note in feedback:
+        for scene in note["scenes"]:
+            requested.setdefault(scene, []).append(note)
+    fields, context = {}, {}
+    for scene, notes in requested.items():
+        channels = {note["channel"] for note in notes}
+        allowed = {}
+        if "captions" in channels:
+            allowed.update(caption_position=SHOT["properties"]["caption_position"],
+                           caption_size={"type": "integer", "minimum": 32, "maximum": 43})
+        if "sound" in channels:
+            allowed["sound"] = SHOT["properties"]["sound"]
+        key = f"scene_{scene}"
+        fields[key] = obj(**allowed)
+        defaults = {"sound": "none", "caption_size": 37, "caption_position": "lower"}
+        context[key] = {"current": {field: previous["shots"][scene - 1].get(field, defaults[field]) for field in allowed},
+                        "notes": [note["text"] for note in notes]}
+    edits = generate(provider, """Apply the creator's timed presentation comments to the affected scenes.
+Return only the requested fields. Keep the same values when a field has no requested change.
+For Turkish, 'üst alana', 'üste' and 'yukarı' mean upper. 'Alt alana', 'alta' and 'aşağı' mean lower.
+Caption size must be between 32 and 43 pixels. For caption repositioning choose upper or lower.
+Keep the spoken text, timing and footage unchanged. Current values and comments: """
+                     + json.dumps(context, ensure_ascii=False), obj(**fields), max_tokens=1000)
+    story = deepcopy(previous)
+    if not isinstance(edits, dict) or edits.keys() != fields.keys():
+        raise ValueError("Altyazı veya ses düzenlemesi tamamlanamadı.")
+    for scene in requested:
+        key = f"scene_{scene}"
+        schema = fields[key]["properties"]
+        values = edits[key]
+        if not isinstance(values, dict) or values.keys() != schema.keys():
+            raise ValueError("Altyazı veya ses düzenlemesi tamamlanamadı.")
+        if any(field != "caption_size" and value not in schema[field]["enum"]
+               for field, value in values.items()):
+            raise ValueError("Altyazı konumu veya ses seçimi geçersiz.")
+        if "caption_size" in values and (type(values["caption_size"]) is not int or not 32 <= values["caption_size"] <= 43):
+            raise ValueError("Altyazı boyutu 32–43 piksel olmalı.")
+        if values.get("caption_position") == "above_artwork" and context[key]["current"]["caption_position"] != "above_artwork":
+            raise ValueError("Altyazı için üst veya alt konumu seç.")
+        if "caption_position" in values:
+            note = " ".join(item["text"] for item in requested[scene] if item["channel"] == "captions").casefold()
+            upper = re.search(r"\b(?:üst alana|üste|yukarı|top of the frame|upper area)\b", note)
+            lower = re.search(r"\b(?:alt alana|alta|aşağı|bottom of the frame|lower area)\b", note)
+            if bool(upper) != bool(lower) and not re.search(r"\b(?:değil|taşıma|koyma|not|don't)\b", note):
+                values["caption_position"] = "upper" if upper else "lower"
+        story["shots"][scene - 1].update(values)
+    return story
+
+
 def plan(
     provider,
     project,
@@ -203,6 +254,9 @@ def plan(
     images=(),
     rejected_sheet=None,
 ):
+    if (project.get("device_draft") and previous and feedback
+            and all(note["channel"] in {"captions", "sound"} for note in feedback)):
+        return presentation_edit(provider, previous, feedback)
     writing_candidate, writing_failures = (
         (candidate, failures) if previous is not None else reshoot_context(project, candidate, failures)
     )
@@ -241,7 +295,7 @@ def plan(
 must be in {project["language"]}. Write visual and motion prompts in English. Make 4 to 6 scenes, one concrete visible beat
 and 1–2 short spoken sentences per scene. Use consistent identity and prop geometry. Vary compositions. Restrain motion
 to one visible change per shot; score motion_value from 0 to 3. Zero requests a deliberately still shot.
-Give a positive score when the viewer needs to see a change. Aim for around 30 seconds in total. style must be a key from
+Give a positive score when the viewer needs to see a change. Aim for around {project.get('target_seconds') or 30} seconds in total. style must be a key from
 {list(config.STYLES)[1:]}. Respect the requested style unless auto. For factual work each scene cites supplied IDs, all claims
 must be supported by excerpts, omit unsupported claims. Choose the opening question and ending from the brief
 and the cited facts before selecting footage. A product feature overview should explain what distinguishes
@@ -367,6 +421,8 @@ Project, account, source excerpts, past preferences, base version, timestamped n
     local_footage = provider == "ollama" and can_use_piston and project.get("style") == "technical"
     local_story = (provider == "ollama" and can_use_cutout and project.get("device_draft")
                    and not previous and not project.get("uploaded_visuals") and not project.get("recorded_narration"))
+    target_seconds = project.get("target_seconds")
+    scene_count = 6 if target_seconds == 30 else 4
     for field, available in (("cutout", can_use_cutout), ("piston_view", can_use_piston)):
         if not available:
             del shot_schema["properties"][field]
@@ -402,14 +458,19 @@ in the shot direction and answer their question in your own spoken words."""
         shot_schema["properties"]["visual"] = {"type": "string", "minLength": 1, "maxLength": 285}
         shot_schema["properties"]["motion"] = {"type": "string", "maxLength": 220}
         shot_schema["properties"]["motion_value"] = {"type": "integer", "enum": [0, 1, 2, 3]}
-        schema["properties"]["shots"].update(minItems=4, maxItems=4)
-        prompt = f"""Write and direct a 30-second vertical story in exactly four shots.
+        schema["properties"]["shots"].update(minItems=scene_count, maxItems=scene_count)
+        spoken_budget = "about 11 to 14 words per shot" if target_seconds == 30 else "about 7 to 10 words per shot"
+        prompt = f"""Write and direct a {target_seconds or 15}-second vertical story in exactly {scene_count} shots.
 Follow the creator's request, including the subject and ending. Write title, narration, Instagram,
-TikTok and tags in {project["language"]}. Use one natural, short spoken sentence per shot.
-Use a visible opening event, one complication, a visible resolution and the consequence.
+TikTok and tags in {project["language"]}. Give the voice {spoken_budget} without repetition.
+Use a visible opening event, a complication, a visible resolution and the consequence. When there are
+six shots, divide the complication and resolution into two distinct visible beats each.
 The selected style is {project["style"]}; choose one of {list(config.STYLES)[1:]} only if the choice is auto.
 Describe the visible opening frame in English in visual. Describe one readable subject action
 from that moment to its result in English in motion. Keep recurring people and objects consistent.
+Write subject in English as a physical description of the recurring actor. Clarify whether that
+actor is a person, animal, object or miniature. Keep story props out of the actor description.
+Use show_character=false when the shot shows only a prop, a location, or the actor's hands.
 Animate each original shot unless the creator asks for a still frame. Set motion_value to 1–3 for a
 visible action, or 0 for a requested still. A camera move alone cannot show the subject acting.
 {action_words} Leave action_cue empty unless the line names a visible timed result.
@@ -428,8 +489,8 @@ Creator request, account, preferences, prior draft and findings:
     if not 3 <= len(shots) <= 8 or not value.get("title", "").strip():
         raise ValueError("Planın başlığı veya sahne sayısı geçersiz.")
     if local_story:
-        if len(shots) != 4:
-            raise ValueError("Bu kısa öykü için dört sahne gerekli.")
+        if len(shots) != scene_count:
+            raise ValueError(f"Seçilen süre için {scene_count} sahne gerekli.")
         defaults = {"asset_number": 0, "detail_crop": False, "detail_region": [], "match_subject": False,
                     "kind": "illustration", "query": "", "references": [], "pace": 1, "caption_size": 37,
                     "caption_position": "lower", "caption_phrases": [], "offset_x": 0, "offset_y": 0}
@@ -941,7 +1002,10 @@ visual bulgusu yaz ve hangi iki karede hangi nesnenin nerede göründüğünü b
 kişinin elini ve yaptığı işi görebilirsin. Briefte istenen eylemi bu kadrajda değerlendir. narration
 bulgusu yalnız kelimelerin anlamı, dili veya anlatının kendi çelişkisi içindir. Bir öyküde anlatıcı
 kişinin amacını veya daha önce yaşananı söyleyebilir. Bu bilgiye itiraz ederken öyküde onu çürüten
-sözü veya görüntüyü göster. Anlatılan fiziksel sonuç için karelerdeki eylemi ayrıca denetle."""
+sözü veya görüntüyü göster. Bir oyuncak, portre veya heykel ile sahnede iş yapan kişiyi ayırt et.
+Anlatılan eylemi kimin yaptığını karede bul. Altyazıdan veya istekten bir temasın göründüğü
+sonucuna varma. Bir nesne yer değiştiriyorsa aynı biçimde ve sayıda kaldığını kontrol et.
+Anlatılan fiziksel sonuç için karelerdeki eylemi ayrıca denetle."""
     prompt = (
         stage
         + "\n"
