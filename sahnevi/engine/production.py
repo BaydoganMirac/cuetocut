@@ -743,6 +743,12 @@ def produce(job, local=None):
                 phase = "review_plan"
                 save_candidate()
                 notify("Hareket ve arka plan tarifleri düzeltildi", 17)
+            local_narration = bool(local and job["kind"] == "produce" and p["genre"] == "fiction" and not audio
+                                   and not any(a["kind"] == "script" for a in assets))
+            if local_narration and editorial.repair_narration_language(job["provider"], story, p["language"], p["brief"]):
+                phase = "review_plan"
+                save_candidate()
+                notify("Seslendirme seçilen dile uyarlandı", 17)
             if phase == "review_plan" and presentation_revision:
                 phase = "film"
                 save_candidate()
@@ -776,6 +782,8 @@ def produce(job, local=None):
                 assessment = check_plan(planned_hold)
                 if (local and job["kind"] == "produce" and p["genre"] == "fiction" and not assessment["passed"]
                         and editorial.repair_fiction_narration(job["provider"], story, p["brief"], assessment["issues"])):
+                    if local_narration:
+                        editorial.repair_narration_language(job["provider"], story, p["language"], p["brief"])
                     notify("Anlatımdaki çelişkiler düzeltildi", 19)
                     save_candidate()
                     hold = opening_duration(story, cache, p["language"], recorded, opening_count) if opening_count else None
@@ -794,6 +802,8 @@ def produce(job, local=None):
             ):
                 options = narration_order_options(story, media, cache, p["language"], p["brief"])
                 editorial.match_narration(job["provider"], story, media, p["brief"], p["language"], options)
+                if local_narration:
+                    editorial.repair_narration_language(job["provider"], story, p["language"], p["brief"])
                 save_candidate()
             vid = jid if local else uid()
             with tempfile.TemporaryDirectory(dir=staging) as t:

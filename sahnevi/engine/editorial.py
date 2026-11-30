@@ -754,6 +754,12 @@ def repair_shot_directions(provider, story, project, previous=None):
 
     def placeholder(value):
         value = value.strip() if isinstance(value, str) else ""
+        if value.startswith(("{", "[")):
+            try:
+                if isinstance(json.loads(value), (dict, list)):
+                    return True
+            except ValueError:
+                pass
         return not any(c.isalpha() for c in value) or bool(re.fullmatch(r"[\w-]+(?:_[\w-]+)+", value))
 
     requested = {}
@@ -797,6 +803,57 @@ story, shot, narration and style. The brief, style and relevant shots are: """
         if "plate" in fields:
             shot["cutout"] = {**shot["cutout"], "plate": edit["plate"].strip()}
         story["shots"][i] = shot
+    return True
+
+
+def wrong_narration_language(text, language):
+    unquoted = re.sub(r'["“][^"”]*["”]', "", text)
+    words = re.findall(r"[^\W\d_]+", unquoted)
+    if len(words) < 4:
+        return False
+    lower = {word.casefold() for word in words}
+    english = lower.intersection({
+        "a", "an", "the", "and", "with", "from", "into", "before", "after", "when",
+        "while", "because", "his", "her", "their", "this", "that", "it", "were", "inside",
+    })
+    turkish = lower.intersection({
+        "bir", "ve", "ile", "için", "sonra", "ancak", "gibi", "değil", "kadar",
+        "önce", "doğru", "çünkü", "hemen", "daha", "onun", "şimdi", "diye", "tarafından",
+    })
+    marked = {word for word in words if word.islower() and set(word) & set("çğıöşü")}
+    turkish_signals = max(len(turkish), len(marked))
+    if language == "en":
+        return turkish_signals >= 2 and turkish_signals > len(english)
+    return language == "tr" and len(english) >= 2 and len(english) > turkish_signals and turkish_signals <= 1
+
+
+def repair_narration_language(provider, story, language, brief):
+    targets = {f"scene_{i}": shot for i, shot in enumerate(story["shots"], 1)
+               if wrong_narration_language(shot["narration"], language)}
+    if not targets:
+        return False
+    wanted = "English" if language == "en" else "Turkish"
+    schema = obj(**{key: obj(narration=STRING, action_cue=STRING) for key in targets})
+    edits = generate(provider, f"""Correct only these spoken lines to natural {wanted}. Preserve the facts,
+requested events, names, length and meaning. Keep the visual and motion directions as context. If the original
+action cue is present, return an exact phrase in the corrected spoken line referring to the same action.
+Otherwise return an empty action cue. Brief and shots: """ + json.dumps([brief, targets], ensure_ascii=False),
+                     schema, max_tokens=1000)
+    if not isinstance(edits, dict) or edits.keys() != targets.keys():
+        raise ValueError("Seslendirme seçilen dile getirilemedi.")
+    for key, shot in targets.items():
+        edit = edits[key]
+        if not isinstance(edit, dict):
+            raise ValueError(f"{key[6:]}. sahnede seslendirme dili düzeltilemedi.")
+        line, cue = edit.get("narration"), edit.get("action_cue")
+        if (not isinstance(line, str) or not 1 <= len(line.strip()) <= 270 or line.strip() == shot["narration"].strip()
+                or wrong_narration_language(line, language) or not isinstance(cue, str)
+                or bool(cue.strip()) != bool((shot.get("action_cue") or "").strip())
+                or (cue.strip() and cue.strip().casefold() not in line.casefold())):
+            raise ValueError(f"{key[6:]}. sahnede seslendirme dili düzeltilemedi.")
+    for key, shot in targets.items():
+        edit = edits[key]
+        shot.update(narration=edit["narration"].strip(), action_cue=edit["action_cue"].strip(), caption_phrases=[])
     return True
 
 
