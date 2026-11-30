@@ -38,6 +38,8 @@ Windows 0.2.5’te **Yerel stüdyo** ekranından 15 veya 30 saniyelik bir hikây
 
 Model hazırlığı tamamlandığında iş bilgisayarda çalışır. **Yerel işler** listesindeki hazır klibi cihazda açabilirsin. Bağlantı dönünce proje, ilerleme ve sürüm bilgileri aynı kimlikle Cloud’a geçer. Medya cihazda kalır ve Cloud’da yalnızca oynatma sırasında istenir. İnternet üzerinden kaynak doğrulayan teknik anlatımları Cloud panelinden başlatabilirsin.
 
+Çevrimdışı üretim kabul sınaması, `CUETOCUT_TEST_OFFLINE_RENDER=1` ile `test_cloud.CloudFlow.test_real_offline_local_studio` üzerinden çalışır. Windows’ta kurulu Ollama, ComfyUI ve anlatıcı modeli gerekir. İş yerelde başlar, kaliteyi geçen çıktıyı bağlantı döndüğünde oynatır ve tek sürüm kaydını denetler. `CUETOCUT_TEST_DURATION` ile 15 veya 30 saniye, `CUETOCUT_TEST_REVISION=1` ile bir altyazı revizyonu denenebilir.
+
 ## Windows kurulum paketi
 
 64 bit Windows ve 64 bit Python 3.14 ile PowerShell'de çalıştır. NSIS 3.13 derleyicisinin `makensis.exe` yolunu ver.

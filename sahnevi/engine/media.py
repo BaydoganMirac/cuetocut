@@ -7,7 +7,7 @@ import tempfile
 from functools import cached_property
 from pathlib import Path
 
-from .. import config
+from .. import config, storage
 
 sys.path.insert(0, str(config.PILOT))
 from flux import SceneImages
@@ -33,6 +33,18 @@ STYLE_PROMPTS = {
     "noir": "black and white film, directional shadows and silver highlights",
 }
 MATERIAL_STYLES = {"clay", "collage", "pastel", "retro"}
+
+
+def media_scratch(parent):
+    if os.name == "nt":
+        name = str(parent).removeprefix("\\\\?\\")
+        # Windows can open a qualified filename yet reject it as a child process's working directory.
+        if len(name) > 215 or name.startswith("UNC\\"):
+            parent = Path(tempfile.gettempdir())
+            storage.require_space(path=parent)
+        else:
+            parent = Path(name)
+    return tempfile.TemporaryDirectory(prefix="ctc-", dir=parent)
 
 
 def command(args, cwd=None, timeout=180):
