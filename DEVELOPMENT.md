@@ -13,7 +13,18 @@ Dağıtımda `CUETOCUT_CLOUD_URL` ile başlangıç Cloud adresi verilebilir. HTT
 
 ## Yerel üretim
 
-Kurulum dosyası masaüstü istemcisini ve üretim motoru kaynaklarını taşır. Windows’ta **Bileşenleri kur** ayrı Python ortamını hazırlar. `requirements-engine.txt` bu ortamın paketlerini listeler. Üretim için FFmpeg ve FFprobe, Ollama, ComfyUI ve desteklenen model dosyaları da gerekir. Yerel dosya ve iş durumları cihazda saklanır. PostgreSQL Cloud’da çalışır.
+Kurulum dosyası masaüstü istemcisini ve üretim motoru kaynaklarını taşır. Windows’ta **Üretim hazırlığı** ekranını aç. **Bileşenleri kur**, `requirements-engine.txt` paketleri için ayrı bir Python ortamı hazırlar. Bu ekranda video araçlarını, depolamayı ve modelleri ayrı ayrı denetleyebilir, yazım ve Türkçe anlatım modellerini indirebilirsin. Yerel dosyalar ve iş durumları cihazda saklanır. PostgreSQL Cloud’da çalışır.
+
+1. Windows x64 Python paketini kur ve PATH’e ekle. FFmpeg ile FFprobe’u da PATH’e ekledikten sonra CueToCut’u yeniden aç. [Python](https://www.python.org/downloads/windows/) · [FFmpeg](https://ffmpeg.org/download.html)
+2. Ollama’yı aç. **Konu ve senaryo → Yazım modelini indir** varsayılan `qwen3.5:4b` modelini Ollama üzerinden indirir. Ollama modeli doğruladıktan sonra **Yeniden denetle** ile durumu görebilirsin. [Ollama Windows kurulumu](https://docs.ollama.com/windows) · [Qwen 3.5 4B](https://ollama.com/library/qwen3.5:4b)
+3. ComfyUI’ı yerel çalıştır. Resmî model sayfalarından aşağıdaki dosyaları indirip karşılık gelen `models/` klasörlerine koy. Ardından **Yeniden denetle**. [ComfyUI kurulumu](https://docs.comfy.org/installation/desktop/overview) · [FLUX.2 Klein 4B](https://docs.comfy.org/tutorials/flux/flux-2-klein#flux2-klein-4b-model-downloads) · [Wan 2.2 TI2V 5B](https://docs.comfy.org/tutorials/video/wan/wan2_2#2-manually-download-models)
+4. **Türkçe anlatım → Türkçe ses modelini indir** EMA Lightning’in dosyalarını yerel önbelleğe hazırlar. [EMA Lightning](https://huggingface.co/canberkkkkkk/ema-lightning)
+
+| ComfyUI klasörü | Dosyalar |
+| --- | --- |
+| `models/diffusion_models` | `flux-2-klein-4b-fp8.safetensors`, `wan2.2_ti2v_5B_fp16.safetensors` |
+| `models/text_encoders` | `qwen_3_4b.safetensors`, `umt5_xxl_fp8_e4m3fn_scaled.safetensors` |
+| `models/vae` | `flux2-vae.safetensors`, `wan2.2_vae.safetensors` |
 
 `CUETOCUT_ENGINE_PYTHON` kurulmuş üretim ortamının Python çalıştırılabilir dosyasını seçer. Ollama ve ComfyUI adresleri varsayılan olarak `127.0.0.1:11434` ve `127.0.0.1:8188`. Özel kurulumlar `STUDIO_OLLAMA_URL` ve `STUDIO_COMFY_URL` kullanabilir. İstemci reposu kökünde `python -m production_runner --check` model ve araç hazırlığını kontrol eder. Cloud paneli bu sonucu cihazın yanında gösterir.
 
