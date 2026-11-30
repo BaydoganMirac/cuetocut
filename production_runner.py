@@ -188,10 +188,11 @@ def run(path):
         })
     finally:
         if engine_job and owns_slot:
-            from sahnevi.engine.comfy import release
+            from sahnevi.engine.comfy import release, yield_idle_gpu
 
             try:
                 release(engine_job, interrupt=not complete)
+                yield_idle_gpu()
             except (OSError, RuntimeError, ValueError):
                 write_local(path.with_name("cleanup.log"), traceback.format_exc(limit=10).encode())
 
@@ -216,12 +217,13 @@ if __name__ == "__main__":
         print(json.dumps({"ready": not missing, "message": (" · ".join(missing)[:300] if missing else "Üretime hazır")}))
     elif len(sys.argv) == 3 and sys.argv[1] == "--cleanup":
         from sahnevi import config
-        from sahnevi.engine.comfy import release
+        from sahnevi.engine.comfy import release, yield_idle_gpu
 
         details = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
         job = details["job"]
         if local_services(config):
             release({"workspace": disk_key(details["scope"]), "project_id": disk_key(job["project"]),
                      "id": disk_key(job["id"])}, interrupt=True)
+            yield_idle_gpu()
     else:
         run(Path(sys.argv[1]).resolve())
