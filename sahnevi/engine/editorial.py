@@ -1136,11 +1136,16 @@ Anlatıcı bir olayı söylerken görüntü o olayın anlaşılır bir anını g
 Yaratıcının istemediği yeni bir kuralı zorunlu sayma. Dil hatasında sorunlu ifadeyi,
 olay uyuşmazlığında çelişen iki ayrıntıyı açıklamana ekle. Bir bulgu önceki metni
 yanlış yorumladıysa açıklayıp confirmed=false yaz. Belirsiz bir bulgu için karar verme.
+sound alanı ses efektini seçer. narration alanı konuşulan cümledir. Bir bulgu sadece
+efekt seçimi veya efekt zamanıyla ilgiliyse, önceki kategori ne olursa olsun sound_only=true yaz.
+clock efekti sahnenin başlangıcından duyulur veya önceki sahnenin ritmini sürdürür.
+clock_start efekti sahne içinde belirtilen mekanik hareketin başlangıcına bağlanır.
 Bu denetim yalnızca senaryoya ait. Gerçek görüntü denetimi daha sonra yapılacak.
 İstek, sahne metinleri ve denetlenecek bulgular: """ + json.dumps([brief, shots, issues], ensure_ascii=False)
     schema = obj(decisions=array(obj(
         finding={"type": "integer", "enum": list(issues)},
         confirmed={"type": "boolean"},
+        sound_only={"type": "boolean"},
         explanation=STRING,
     )))
     decisions = [
@@ -1148,11 +1153,17 @@ Bu denetim yalnızca senaryoya ait. Gerçek görüntü denetimi daha sonra yapı
         if isinstance(item, dict) and type(item.get("finding")) is int and item["finding"] in issues
     ]
     counts = Counter(item["finding"] for item in decisions)
-    dismissed = {
-        item["finding"] for item in decisions
-        if counts[item["finding"]] == 1 and item.get("confirmed") is False
+    verified = {
+        item["finding"]: item for item in decisions
+        if counts[item["finding"]] == 1
         and isinstance(item.get("explanation"), str) and item["explanation"].strip()
     }
+    dismissed = {number for number, item in verified.items() if item.get("confirmed") is False}
+    if not requested_sound:
+        for number, item in verified.items():
+            if item.get("confirmed") is True and item.get("sound_only") is True:
+                notes.append({**issues[number], "category": "sound", "severity": "note"})
+                dismissed.add(number)
     remaining = [issue for i, issue in issues.items() if i not in dismissed]
     return {**review, "issues": remaining, "passed": not remaining, "notes": notes}
 
