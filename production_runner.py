@@ -187,7 +187,7 @@ class LocalProduction:
             previous = json.loads(path.read_text(encoding="utf-8"))["manifest"]
             notes = note_scenes([
                 {"channel": note.get("channel", "scene"), "start": note["start_ms"] / 1000, "end": note["end_ms"] / 1000,
-                 "text": note["body"]}
+                 "text": note["body"], "scene": note.get("scene")}
                 for note in self.job["comments"]
             ], previous)
         project = {
@@ -242,6 +242,12 @@ class LocalProduction:
             "quality": " · ".join(check["name"] for check in checks)[:450],
             "sources": [url for url in sources if isinstance(url, str) and url.startswith("https://")
                         and len(url) <= 350][:3],
+            "scenes": [
+                {"number": scene["number"], "start_ms": round(scene["start"] * 1000),
+                 "end_ms": min(round(scene["end"] * 1000), round(duration * 1000)),
+                 "narration": scene["narration"][:300]}
+                for scene in manifest["scenes"]
+            ],
         }
         for attribute, filename, limit in (
             ("cover_size", "cover.jpg", 5 * 1024**2), ("package_size", "publish.zip", 4 * 1024**3)
