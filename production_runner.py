@@ -282,10 +282,11 @@ def run(path):
         if any(shutil.which(bin_name) is None for bin_name in ("ffmpeg", "ffprobe")):
             raise ValueError("Bu bilgisayarda FFmpeg ve FFprobe kurulmalı.")
         started = float(details["started"])
+        elapsed = time.time() - started - float(details.get("paused_seconds", 0))
         engine_job = {
             "workspace": workspace, "project_id": project_id, "id": job_id, "kind": job["kind"],
             "provider": "ollama", "created": started, "started": time.time(),
-            "elapsed": max(0, time.time() - started),
+            "elapsed": max(0, elapsed),
         }
         with device_slot(config.DATA):
             owns_slot = True
