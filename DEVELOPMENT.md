@@ -32,6 +32,12 @@ Bağlantı kesildiğinde çalışan işin sonucu cihazda kalır. Bağlantı dön
 
 Cloud’daki **Üretim sırası** ekranından çalışan işi duraklatabilirsin. İstemci isteği Cloud’a sonraki güncellemesinde alır, tamamlanmış aşamaları saklar ve **Devam et** komutunda aynı işi açar. Windows 0.2.4, Cloud’da duraklatılan süreyi üretim süresine saymaz.
 
+## Yerel stüdyo
+
+Windows 0.2.5’te **Yerel stüdyo** ekranından 15 veya 30 saniyelik bir hikâye başlatabilirsin. İlk eşlemeden sonra Windows açıkken Cloud’daki kanallar bilgisayara kaydedilir. Bir kanal, konu ve süre seç. İstersen bilgisayarındaki bir JPG, PNG, WebP veya MP4’ü projeye ekle. Seçilen dosya işin yeniden başlatılabilmesi için proje klasörüne kopyalanır.
+
+Model hazırlığı tamamlandığında iş bilgisayarda çalışır. **Yerel işler** listesindeki hazır klibi cihazda açabilirsin. Bağlantı dönünce proje, ilerleme ve sürüm bilgileri aynı kimlikle Cloud’a geçer. Medya cihazda kalır ve Cloud’da yalnızca oynatma sırasında istenir. İnternet üzerinden kaynak doğrulayan teknik anlatımları Cloud panelinden başlatabilirsin.
+
 ## Windows kurulum paketi
 
 64 bit Windows ve 64 bit Python 3.14 ile PowerShell'de çalıştır. NSIS 3.13 derleyicisinin `makensis.exe` yolunu ver.
