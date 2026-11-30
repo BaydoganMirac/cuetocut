@@ -39,6 +39,46 @@ def concise(value, limit):
     return value[:limit - 1].rsplit(" ", 1)[0].rstrip(".,;: ") + "…"
 
 
+def revision_changes(manifest, previous, notes):
+    from sahnevi.preferences import compare_manifests
+
+    targets = {number for note in notes for number in note["scenes"]}
+    settings = {item["scene"]: item for item in compare_manifests(manifest, previous)}
+    current = {scene["number"]: scene for scene in manifest["scenes"]}
+    original = {scene["number"]: scene for scene in previous["scenes"]}
+    groups = {
+        "visual": {"visual", "detail_region", "offset_x", "offset_y"},
+        "motion": {"animated", "motion", "action_seconds", "start_x", "start_y", "end_x", "end_y", "arc", "tilt", "width"},
+        "narration": {"narration", "pace"},
+        "sound": {"sound"},
+        "captions": {"caption_size", "caption_position"},
+        "edit": {"transition"},
+    }
+    changes = []
+    for number in sorted(current.keys() | original.keys()):
+        fields = settings.get(number, {})
+        keys = fields.get("preferred", {}).keys()
+        aspects = [name for name, values in groups.items() if values.intersection(keys)]
+        if number not in original:
+            aspects = ["added"]
+        elif number not in current:
+            aspects = ["removed"]
+        else:
+            before, after = original[number], current[number]
+            if fields.get("different_footage") and "visual" not in aspects:
+                aspects.insert(0, "visual")
+            old_length_ms = round((before["end"] - before["start"]) * 1000)
+            new_length_ms = round((after["end"] - after["start"]) * 1000)
+            if old_length_ms != new_length_ms:
+                aspects.append("length")
+            old_cut, new_cut = before.get("review_sha256"), after.get("review_sha256")
+            if not aspects and old_cut and new_cut and old_cut != new_cut:
+                aspects.append("edit")
+        if aspects:
+            changes.append({"number": number, "aspects": aspects, "requested": number in targets})
+    return changes
+
+
 @contextmanager
 def device_slot(root):
     with (root / "worker.lock").open("a+b") as lock:
@@ -231,7 +271,7 @@ class LocalProduction:
         if current := read_json(self.status):
             save(self.status, {**current, "error": self.last_report})
 
-    def publish(self, out, final, manifest, checks, duration):
+    def publish(self, out, final, manifest, checks, duration, previous=None, notes=()):
         if not checks or not all(check["passed"] for check in checks):
             raise ValueError("Kalite kontrolünden geçmeyen sürüm yayımlanamaz.")
         sources = list(dict.fromkeys(item.get("url") or item.get("source") for item in manifest["credits"]))
@@ -249,6 +289,8 @@ class LocalProduction:
                 for scene in manifest["scenes"]
             ],
         }
+        if previous is not None:
+            summary["changes"] = revision_changes(manifest, previous, notes)
         for attribute, filename, limit in (
             ("cover_size", "cover.jpg", 5 * 1024**2), ("package_size", "publish.zip", 4 * 1024**3)
         ):
