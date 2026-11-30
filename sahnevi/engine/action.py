@@ -378,7 +378,7 @@ def flat_reframing(folder):
 
 
 def read_samples(provider, video, times, folder, cue, narration, motion, check_artifacts=False, opening=None,
-                 shade=None, story_brief=None):
+                 shade=None, story_brief=None, later_beat=None):
     for index, stamp in enumerate(times, 1):
         extract_frame(video, folder / f"{index}.jpg", stamp, 248)
     sheet = folder / "action.jpg"
@@ -405,6 +405,12 @@ intervals apart if the event may occur between them. Use 0 for both when there i
 Narration, phrase associated with a discrete action, and movement direction: """ + json.dumps(
         [narration, cue, motion], ensure_ascii=False
     )
+    if later_beat:
+        prompt += """\nThe following planned beat belongs to a different shot. It is context for the sequence,
+never evidence of what these samples show. Do not require its outcome in this clip before that shot.
+Still check the action in this shot's narration and motion direction. Following planned beat: """ + json.dumps(
+            later_beat, ensure_ascii=False,
+        )
     fields = {
         "state": {"type": "string", "enum": ["visible", "contradicted", "uncertain"]},
         "sample": INT,
@@ -538,7 +544,7 @@ numbers in Turkish for a defect. An empty detail is appropriate for none.""",
 
 
 def inspect_action(provider, video, cue, narration, cache, motion="", check_artifacts=False, opening=None,
-                   shadow_plate=None, story_brief=None):
+                   shadow_plate=None, story_brief=None, later_beat=None):
     revision = (8 if provider == "ollama" else 7) if check_artifacts else 5
     inputs = [revision, provider, digest(video), cue, narration, motion]
     if (motion or cue) and importlib.util.find_spec("cv2") is not None:
@@ -550,6 +556,8 @@ def inspect_action(provider, video, cue, narration, cache, motion="", check_arti
             inputs.append({"original_fiction_brief": [4, story_brief]})
     if shadow_plate:
         inputs.append({"shadow_review": 2, "plate": digest(shadow_plate)})
+    if later_beat:
+        inputs.append({"later_beat": later_beat})
     signature = json.dumps(inputs, ensure_ascii=False)
     key = hashlib.sha256(signature.encode()).hexdigest()
     receipt = cache / ("action-" + key + ".json")
@@ -569,7 +577,7 @@ def inspect_action(provider, video, cue, narration, cache, motion="", check_arti
         receiver = shadow_target(provider, shadow_plate, narration, motion, cache) if shadow_plate else None
         shade = (shadow_plate, receiver) if receiver else None
         data = read_samples(provider, video, times, folder, cue, narration, motion, check_artifacts, opening, shade,
-                            story_brief=story_brief)
+                            story_brief=story_brief, later_beat=later_beat)
         measured_shadow = data.get("shadow_target")
         reframing = data.get("flat_reframing")
         inspect_gesture = bool(opening and story_brief and motion and data["state"] == "uncertain")
@@ -583,7 +591,7 @@ def inspect_action(provider, video, cue, narration, cache, motion="", check_arti
             if type(first) is int and type(last) is int and 1 <= first < last <= 9 and last - first <= 3:
                 start, stop = times[first - 1], times[last - 1]
                 closer = [start + (stop - start) * i / 8 for i in range(9)]
-                detail = read_samples(provider, video, closer, folder, cue, narration, motion)
+                detail = read_samples(provider, video, closer, folder, cue, narration, motion, later_beat=later_beat)
                 # Only a newly observed transition can improve the full-clip result.
                 if detail["state"] == "visible" and (not cue or detail["sample"] > 1):
                     data, times = detail, closer
