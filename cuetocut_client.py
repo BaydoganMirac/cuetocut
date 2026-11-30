@@ -22,6 +22,11 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 from websockets.exceptions import ConnectionClosed, InvalidStatus, WebSocketException
 from websockets.sync.client import connect
 
+if __package__:
+    from .comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
+else:
+    from comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
+
 
 BLOCK = 512 * 1024
 JOB_LIMIT = 3450
@@ -558,7 +563,7 @@ def run():
     import tkinter as tk
     import webbrowser
     from queue import Empty, Queue
-    from tkinter import filedialog, ttk
+    from tkinter import filedialog, messagebox, ttk
 
     window = tk.Tk()
     window.title("CueToCut")
@@ -640,6 +645,9 @@ def run():
     agent = None
     agent_thread = None
     stop_playback = threading.Event()
+    stop_models = threading.Event()
+    model_folder = ""
+    installing_models = False
     busy = False
 
     def message(value="", color=muted):
@@ -884,7 +892,6 @@ def run():
         "ffmpeg": ("FFmpeg’i indir", "https://ffmpeg.org/download.html"),
         "ollama": ("Ollama’yı indir", "https://ollama.com/download/windows"),
         "comfy": ("ComfyUI kurulumunu aç", "https://docs.comfy.org/installation/desktop/overview"),
-        "comfy-models": ("Model dosyalarını aç", guide),
         "guide": ("Kurulum kılavuzunu aç", guide),
         "disk": ("Depolama klasörünü aç", None),
     }
@@ -892,6 +899,7 @@ def run():
         "engine": ("Bileşenleri kur", "Üretim bileşenleri indiriliyor…"),
         "pull-writer": ("Yazım modelini indir", "Yazım modeli indiriliyor…"),
         "pull-voice": ("Türkçe ses modelini indir", "Ses modeli indiriliyor…"),
+        "comfy-models": ("Görsel modellerini indir", "Görsel ve hareket modelleri hazırlanıyor…"),
     }
 
     def selected_check():
@@ -929,7 +937,14 @@ def run():
             summary = "Önce bu adımı tamamla"
         if progress:
             done, size = progress
-            summary = f"Model parçası indiriliyor · {done / 10**6:.0f} / {size / 10**6:.0f} MB"
+            if installing_models:
+                summary = f"İndiriliyor · {done / 10**9:.2f} / {size / 10**9:.2f} GB"
+                if done == size:
+                    summary = "Model dosyaları doğrulanıyor…"
+            else:
+                summary = f"Model parçası indiriliyor · {done / 10**6:.0f} / {size / 10**6:.0f} MB"
+        if installing_models and stop_models.is_set():
+            summary = "İndirme durduruluyor…"
         readiness_summary.configure(text=summary)
 
         item = selected_check()
@@ -941,34 +956,89 @@ def run():
             detail.configure(state="disabled")
         action = item.get("action")
         caption = (setup_work.get(action) or setup_links.get(action) or ("Tamamlandı",))[0]
-        setup_action.configure(text=caption)
-        enabled(setup_action, bool(action) and not busy and (action in setup_links or agent.current is None))
+        setup_action.configure(text="İndirmeyi durdur" if installing_models else caption)
+        can_start = bool(action) and not busy and (action in setup_links or agent.current is None)
+        enabled(setup_action, not stop_models.is_set() if installing_models else can_start)
         enabled(recheck_button, not busy)
         enabled(prep_back, not busy)
 
-    def run_setup(work=None, pending="Üretim hazırlığı denetleniyor…"):
+    def run_setup(work=None, pending="Üretim hazırlığı denetleniyor…", graphics=False):
+        nonlocal installing_models
         if not agent or busy or (work and agent.current is not None):
             return
         current = agent
         if work:
             current.preparing.set()
+        if graphics:
+            installing_models = True
+            stop_models.clear()
 
         def work_and_check():
+            nonlocal installing_models
             try:
                 if work:
                     work()
                 _, current.message = current.check_runtime()
+                if graphics and not current.readiness.get("checks", {}).get("graphics", {}).get("ready"):
+                    raise CloudError("Dosyalar doğrulandı. ComfyUI’nin seçtiğin klasörü kullandığını kontrol et, "
+                                     "ComfyUI’ı yeniden aç ve tekrar denetle.")
             finally:
+                if graphics:
+                    current.setup_progress = None
+                    installing_models = False
                 if work:
                     current.preparing.clear()
                     current.recheck.set()
 
-        start(work_and_check, lambda _: message(), pending)
+        start(work_and_check, lambda _: message("Görsel ve hareket modelleri hazır." if graphics else ""), pending)
+
+    def prepare_models(item):
+        nonlocal model_folder
+        folder = filedialog.askdirectory(parent=window, title="ComfyUI’nin model klasörünü seç",
+                                         initialdir=model_folder, mustexist=True)
+        if not folder:
+            return
+        try:
+            root = models_directory(folder)
+            models = missing_models(item.get("missing"))
+            remaining = download_size(root, models)
+            free = shutil.disk_usage(root).free
+        except ModelSetupError as error:
+            message(str(error), error_color)
+            return
+        except OSError:
+            message("Model klasörü açılamadı. Erişim izinlerini kontrol et.", error_color)
+            return
+        model_folder = str(root)
+        if not messagebox.askokcancel("Görsel ve hareket modelleri", parent=window, message=(
+                f"{len(models)} model dosyası hazırlanacak.\nKalan indirme {remaining / 10**9:.2f} GB. "
+                f"Bu diskte {free / 10**9:.1f} GB boş.\n\n{root}")):
+            return
+        current = agent
+        if busy or current.current is not None:
+            message("Bu cihazda üretim sürüyor. İş bittiğinde modelleri indirebilirsin.", error_color)
+            return
+        def report(done, total):
+            current.setup_progress = (done, total)
+
+        def download():
+            try:
+                install_models(root, models, report, lambda: stop_models.is_set() or current.stop.is_set())
+            except ModelSetupError as error:
+                raise CloudError(str(error)) from error
+
+        run_setup(download, setup_work["comfy-models"][1], graphics=True)
 
     def choose_setup_action():
+        if installing_models:
+            stop_models.set()
+            render_preparation()
+            return
         item = selected_check()
         action = item.get("action")
-        if action in setup_links:
+        if action == "comfy-models":
+            prepare_models(item)
+        elif action in setup_links:
             url = setup_links[action][1]
             if url:
                 webbrowser.open(url)
@@ -1048,7 +1118,7 @@ if __name__ == "__main__":
         if getattr(sys, "frozen", False):
             engine = Path(sys._MEIPASS) / "engine"
             if not all((engine / name).is_file() for name in (
-                "client/production_runner.py", "client/requirements-engine.txt",
+                "client/production_runner.py", "client/comfy_models.py", "client/requirements-engine.txt",
                 "sahnevi/readiness.py", "sahnevi/engine/production.py", "sahnevi/engine/voice.ps1", "yerel-masal-pilot/wan.py",
             )):
                 raise SystemExit(2)

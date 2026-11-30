@@ -93,6 +93,7 @@ class PreparationTests(unittest.TestCase):
                                    "graphics": "comfy-models", "voice": "pull-voice"})
         self.assertEqual(missing["checks"]["writer"]["endpoint"], "http://127.0.0.1:11434")
         self.assertIn("models/vae/wan2.2_vae.safetensors", missing["checks"]["graphics"]["detail"])
+        self.assertEqual(missing["checks"]["graphics"]["missing"], ["models/vae/wan2.2_vae.safetensors"])
         self.assertEqual(missing["hardware"], ["RAM 32 GiB"])
 
         video.return_value = "installed"
@@ -142,10 +143,12 @@ class PreparationTests(unittest.TestCase):
         hub.hf_hub_download.return_value = str(model)
         with patch.dict(sys.modules, {"huggingface_hub": hub}), patch.object(production_runner, "EMA_FILES",
                                                                             {"ema.pt": (3, expected)}):
+            self.assertFalse(production_runner.voice_cached())
             with self.assertRaisesRegex(ValueError, "doğrulaması"):
                 production_runner.download_voice_files()
             hub.hf_hub_download.assert_called_once_with(production_runner.EMA_REPO, "ema.pt", token=False, force_download=True)
             model.write_bytes(b"ema")
+            self.assertTrue(production_runner.voice_cached())
             hub.hf_hub_download.reset_mock()
             production_runner.download_voice_files()
             hub.hf_hub_download.assert_not_called()
