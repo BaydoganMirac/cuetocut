@@ -17,6 +17,8 @@ Kurulum dosyası masaüstü istemcisini ve üretim motoru kaynaklarını taşır
 
 `CUETOCUT_ENGINE_PYTHON` kurulmuş üretim ortamının Python çalıştırılabilir dosyasını seçer. Ollama ve ComfyUI adresleri varsayılan olarak `127.0.0.1:11434` ve `127.0.0.1:8188`. Özel kurulumlar `STUDIO_OLLAMA_URL` ve `STUDIO_COMFY_URL` kullanabilir. İstemci reposu kökünde `python -m production_runner --check` model ve araç hazırlığını kontrol eder. Cloud paneli bu sonucu cihazın yanında gösterir.
 
+Bağlantı kesildiğinde çalışan işin sonucu cihazda kalır. Bağlantı dönünce Cloud’un aynı cihaza atadığı etkin işte kayıtlı sonuç varsa gönderilir. Sonucun gönderilmesi yerel model servisleri kapalıyken de çalışır. Yeni üretim işleri cihazın hazır olmasını bekler.
+
 ## Windows kurulum paketi
 
 64 bit Windows ve 64 bit Python 3.14 ile PowerShell'de çalıştır. NSIS 3.13 derleyicisinin `makensis.exe` yolunu ver.
