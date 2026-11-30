@@ -449,10 +449,13 @@ whose visible action fits the claim. Write a plain English description in visual
 The Turkish or English narration is what the viewer hears. Keep the creator's camera instructions
 in the shot direction and answer their question in your own spoken words."""
     if local_story:
-        shot_schema["properties"] = {key: shot_schema["properties"][key] for key in (
+        uses_layers = project["style"] == "collage"
+        fields = (
             "narration", "visual", "motion", "action_cue", "motion_value", "show_character",
-            "reference_shot", "reference_moment", "transition", "sound", "cutout",
-        )}
+            "reference_shot", "reference_moment", "transition", "sound",
+            *(["cutout"] if uses_layers else []),
+        )
+        shot_schema["properties"] = {key: shot_schema["properties"][key] for key in fields}
         shot_schema["required"] = [key for key in shot_schema["properties"] if key != "cutout"]
         shot_schema["properties"]["narration"] = {"type": "string", "minLength": 1, "maxLength": 145}
         shot_schema["properties"]["visual"] = {"type": "string", "minLength": 1, "maxLength": 285}
@@ -460,6 +463,9 @@ in the shot direction and answer their question in your own spoken words."""
         shot_schema["properties"]["motion_value"] = {"type": "integer", "enum": [0, 1, 2, 3]}
         schema["properties"]["shots"].update(minItems=scene_count, maxItems=scene_count)
         spoken_budget = "about 11 to 14 words per shot" if target_seconds == 30 else "about 7 to 10 words per shot"
+        layered_direction = ("For a rigid object travelling across the scene, an optional cutout can move the same object "
+                             "over a plate. Keep plate descriptions wordless and use normalized start and end coordinates."
+                             if uses_layers else "")
         prompt = f"""Write and direct a {target_seconds or 15}-second vertical story in exactly {scene_count} shots.
 Follow the creator's request, including the subject and ending. Write title, narration, Instagram,
 TikTok and tags in {project["language"]}. Give the voice {spoken_budget} without repetition.
@@ -478,8 +484,7 @@ Use an earlier reference_shot if the new shot needs continuity. Use 0 when it do
 Use reference_moment end if the next shot continues the preceding action. Otherwise use start.
 Use room or none by default. Add a specific sound only when its source is present in the shot or
 the story needs a character to hear it. Use clock or clock_start only for a working clock in the story.
-For a rigid object travelling across the scene, an optional cutout can move the same object over
-a plate. Keep plate descriptions wordless. Use normalized start and end coordinates and distinct poses.
+{layered_direction}
 On revision of a rejected draft, address the concrete finding while following the original request.
 {PREFERENCE_GUIDANCE}
 Creator request, account, preferences, prior draft and findings:
@@ -494,7 +499,7 @@ Creator request, account, preferences, prior draft and findings:
         defaults = {"asset_number": 0, "detail_crop": False, "detail_region": [], "match_subject": False,
                     "kind": "illustration", "query": "", "references": [], "pace": 1, "caption_size": 37,
                     "caption_position": "lower", "caption_phrases": [], "offset_x": 0, "offset_y": 0}
-        shots[:] = [{**defaults, **shot} for shot in shots]
+        shots[:] = [{**defaults, **{key: value for key, value in shot.items() if key in fields}} for shot in shots]
     if local_footage:
         for index, shot in enumerate(shots, 1):
             choice = shot.pop("footage", None)
