@@ -28,7 +28,9 @@ from .voice import Voice, caption_starts
 def join_list(folder, name, files):
     path = folder / name
     path.write_text("\n".join(f"file '{p.name}'" for p in files), encoding="utf-8")
-    return path
+    # FFmpeg resolves the entries as URLs relative to this file.
+    # Keep the parent directory out of that resolution, including its Windows # character.
+    return path.name
 
 
 def seconds_wav(path):
@@ -272,7 +274,12 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             if shot.get("sound") == "clock_start" and speech_files:
                 clock_onset = anchor[1] if anchor else spoken_time(
                     shot.get("action_cue", ""), subtitles[first_cue:], cursor, speech_files)
-            subtitles[first_cue:] = readable_cues(subtitles[first_cue:], shot.get("caption_phrases", []), speech_files)
+            spoken_cues = subtitles[first_cue:]
+            subtitles[first_cue:] = readable_cues(spoken_cues, shot.get("caption_phrases", []), speech_files)
+            tracks = [
+                {"kind": kind, "start": cues[0][0] / FPS, "end": cues[-1][1] / FPS}
+                for kind, cues in (("narration", spoken_cues), ("captions", subtitles[first_cue:])) if cues
+            ]
             vid = work / f"shot{i}.mp4"
             documentary_photo = source.get("documentary") and not source["video"]
             region = shot.get("detail_region") if shot.get("detail_crop") else None
@@ -379,6 +386,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                     "start": cursor / FPS,
                     "end": (cursor + frames) / FPS,
                     "narration": shot["narration"],
+                    "tracks": tracks,
                     "image": cover.name,
                     "animated": source["video"],
                     **({"clock_onset": clock_onset} if clock_onset is not None else {}),
@@ -410,7 +418,9 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
         else:
             args += ["-f", "concat", "-safe", "1", "-i", join_list(work, "audio.txt", audios)]
         samples = round(cursor / FPS * 48000)
-        write_effects(work / "effects.wav", story, scene_map)
+        for scene, effect in zip(scene_map, write_effects(work / "effects.wav", story, scene_map), strict=True):
+            if effect is not None:
+                scene["tracks"].append(effect)
         mix = f"[1:a][2:a]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-18:TP=-1.5:LRA=7,aresample=48000,apad,atrim=end_sample={samples}[mix]"
         ff(
             *args,
