@@ -372,9 +372,9 @@ class JobAgent:
     def check_runtime(self):
         python = self.python()
         if not python:
-            return self.setup_problem("engine", "Python 3.14 x64 kur. Ardından CueToCut’u kapatıp yeniden aç.", "python")
+            return self.setup_problem("Python 3.14 x64 kur. Ardından CueToCut’u kapatıp yeniden aç.", "python")
         if not self.requirements.is_file():
-            return self.setup_problem("engine", "Bu pakette üretim bileşenleri bulunamadı. Güncel CueToCut paketini indir.", "guide")
+            return self.setup_problem("Bu pakette üretim bileşenleri bulunamadı. Güncel CueToCut paketini indir.", "guide")
         try:
             result = subprocess.run([python, "-m", self.runner, "--check"], cwd=self.root,
                                     capture_output=True, timeout=18, env={**os.environ, "SAHNEVI_DATA": str(self.data)},
@@ -386,12 +386,12 @@ class JobAgent:
                 return ready, message
         except (subprocess.TimeoutExpired, OSError, KeyError, ValueError, TypeError):
             pass
-        return self.setup_problem("engine", "Üretim hazırlığı okunamadı. Üretim bileşenlerini kurup tekrar denetle.", "engine")
+        return self.setup_problem("Üretim hazırlığı okunamadı. Üretim bileşenlerini kurup tekrar denetle.", "engine")
 
-    def setup_problem(self, key, detail, action):
+    def setup_problem(self, detail, action):
         message = "Hazırlık gerekiyor. CueToCut’ta Üretim hazırlığına bak."
         self.readiness = {"ready": False, "message": message,
-                          "checks": {key: {"ready": False, "detail": detail, "action": action}}}
+                          "checks": {"engine": {"ready": False, "detail": detail, "action": action}}}
         return False, message
 
     def execute(self, job, *, result_only=False):
@@ -590,7 +590,7 @@ def run():
     style.configure("Studio.TEntry", padding=(11, 9), foreground=text, fieldbackground=field,
                     bordercolor=border, darkcolor=field, lightcolor=field, insertcolor=text)
     style.map("Studio.TEntry", bordercolor=[("focus", accent)], foreground=[("disabled", muted)])
-    style.configure("Setup.Treeview", background=field, fieldbackground=field, foreground=text, rowheight=24)
+    style.configure("Setup.Treeview", background=field, fieldbackground=field, foreground=text, rowheight=22)
     style.configure("Setup.Treeview.Heading", background=surface, foreground=text)
     style.map("Setup.Treeview", background=[("selected", accent)], foreground=[("selected", background)])
 
@@ -700,6 +700,8 @@ def run():
     library_links.pack(fill="x", pady=(10, 0))
 
     preparation = tk.Frame(card, bg=surface)
+    setup_actions_row = tk.Frame(preparation, bg=surface)
+    setup_actions_row.pack(side="bottom", fill="x", pady=(8, 0))
     readiness_summary = label(preparation, "Hazırlık denetleniyor…", weight="bold")
     readiness_summary.pack(fill="x", pady=(0, 8))
     readiness_list = ttk.Treeview(preparation, columns=("status",), height=len(SETUP_NAMES),
@@ -711,7 +713,7 @@ def run():
     readiness_list.pack(fill="x")
     detail_box = tk.Frame(preparation, bg=surface)
     detail_box.pack(fill="x", pady=(7, 5))
-    detail = tk.Text(detail_box, height=4, bg=field, fg=text, wrap="word", borderwidth=0,
+    detail = tk.Text(detail_box, height=3, bg=field, fg=text, wrap="word", borderwidth=0,
                      font=("Segoe UI", 10), padx=7, pady=3, state="disabled")
     detail_scroll = ttk.Scrollbar(detail_box, orient="vertical", command=detail.yview)
     detail.configure(yscrollcommand=detail_scroll.set)
@@ -719,8 +721,6 @@ def run():
     detail.pack(side="left", fill="x", expand=True)
     resources = label(preparation, color=muted, size=9, wraplength=465)
     resources.pack(fill="x")
-    setup_actions_row = tk.Frame(preparation, bg=surface)
-    setup_actions_row.pack(fill="x", pady=(8, 0))
     rendered_setup = None
 
     def update_controls(*_):
@@ -750,7 +750,7 @@ def run():
             (code_entry if origin.get() else origin_entry).focus_set()
         elif target == "preparation":
             heading.configure(text="Üretim hazırlığı")
-            hint.configure(text="Denetim sonucunda önerilen adımları tamamla. Hazır klipleri izlemeye devam edebilirsin.")
+            hint.configure(text="Araçların ve modellerin durumuna bak.")
             preparation.pack(fill="x")
             readiness_list.focus_set()
         else:
@@ -923,8 +923,10 @@ def run():
         ready = sum(check["ready"] for check in checks.values())
         progress = agent.setup_progress if agent else None
         summary = "Hazırlık denetleniyor…" if current is None else current["message"]
-        if checks:
+        if len(checks) == len(SETUP_NAMES):
             summary = "Üretime hazır" if current["ready"] else f"{ready}/{len(checks)} hazır"
+        elif checks:
+            summary = "Önce bu adımı tamamla"
         if progress:
             done, size = progress
             summary = f"Model parçası indiriliyor · {done / 10**6:.0f} / {size / 10**6:.0f} MB"
@@ -961,7 +963,7 @@ def run():
                     current.preparing.clear()
                     current.recheck.set()
 
-        start(work_and_check, lambda _: (message(), render_preparation()), pending)
+        start(work_and_check, lambda _: message(), pending)
 
     def choose_setup_action():
         item = selected_check()
