@@ -30,6 +30,7 @@ else:
 
 BLOCK = 512 * 1024
 JOB_LIMIT = 3450
+LOCAL_MEDIA = {".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "image", ".mp4": "video"}
 SETUP_NAMES = {"engine": "Üretim bileşenleri", "ffmpeg": "Video araçları", "disk": "Depolama",
                "writer": "Konu ve senaryo", "graphics": "Görsel ve hareket", "voice": "Türkçe anlatım"}
 
@@ -64,7 +65,7 @@ class Client:
     def request(self, method, path, body=None, headers=None):
         parsed = urlsplit(self.origin)
         connector = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
-        timeout = 8 if path.startswith("/api/v1/jobs/") else 15
+        timeout = 8 if path.startswith(("/api/v1/jobs/", "/api/v1/local-jobs/")) else 15
         connection = connector(parsed.hostname, parsed.port, timeout=timeout)
         request_headers = dict(headers or {})
         if self.token:
@@ -72,7 +73,7 @@ class Client:
         try:
             connection.request(method, path, body=body, headers=request_headers)
             response = connection.getresponse()
-            limit = 2_000_000 if path == "/api/v1/jobs/claim" else 16_384
+            limit = 2_000_000 if path in ("/api/v1/jobs/claim", "/api/v1/channels") else 16_384
             raw = response.read(limit + 1)
             payload = json.loads(raw) if len(raw) <= limit else {}
             if response.status < 200 or response.status >= 300:
@@ -220,6 +221,52 @@ def disk_key(value):
     return base64.urlsafe_b64encode(UUID(value).bytes).decode().rstrip("=")
 
 
+def stage_input(source, project):
+    suffix = source.suffix.lower()
+    kind = LOCAL_MEDIA.get(suffix)
+    if kind is None or not source.is_file():
+        raise CloudError("Bilgisayarından bir JPG, PNG, WebP veya MP4 seç.")
+    with source.open("rb") as original:
+        size = os.fstat(original.fileno()).st_size
+        header = original.read(16)
+        signatures = {".jpg": b"\xff\xd8\xff", ".jpeg": b"\xff\xd8\xff", ".png": b"\x89PNG\r\n\x1a\n"}
+        if kind == "video":
+            valid = header[4:8] == b"ftyp"
+        elif suffix == ".webp":
+            valid = header[:4] == b"RIFF" and header[8:12] == b"WEBP"
+        else:
+            valid = header.startswith(signatures[suffix])
+        if not valid or not 16 <= size <= 2 * 1024**3:
+            raise CloudError("Dosya açılamadı. 2 GB’a kadar geçerli bir görsel veya MP4 seç.")
+        if shutil.disk_usage(project.parent).free < size:
+            raise CloudError("Bu dosyayı projeye eklemek için diskte yer aç.")
+        path = project / "inputs" / ("source" + suffix)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        checksum = hashlib.sha256()
+        original.seek(0)
+        output = path.open("xb")
+        try:
+            with output:
+                remaining = size
+                while remaining:
+                    chunk = original.read(min(1024**2, remaining))
+                    if not chunk:
+                        raise CloudError("Dosya kopyalanırken değişti. Dosyayı yeniden seç.")
+                    output.write(chunk)
+                    checksum.update(chunk)
+                    remaining -= len(chunk)
+                if original.read(1):
+                    raise CloudError("Dosya kopyalanırken değişti. Dosyayı yeniden seç.")
+            write_local(project / "inputs.json", json.dumps([{
+                "id": "local-input", "kind": kind, "relpath": path.relative_to(project).as_posix(),
+                "filename": source.name, "fingerprint": checksum.hexdigest(),
+            }], ensure_ascii=False).encode())
+        except (OSError, CloudError):
+            path.unlink(missing_ok=True)
+            raise
+    return path
+
+
 class JobAgent:
     def __init__(self, local, stop):
         self.local, self.stop = local, stop
@@ -249,6 +296,11 @@ class JobAgent:
             else self.root / "requirements-engine.txt"
         )
         self.recheck = threading.Event()
+        self.local_problem = ""
+        try:
+            self.channels = read_json(self.workspace / "channels.json") or []
+        except (OSError, ValueError):
+            self.channels = []
 
     def python(self):
         virtual = self.python_env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
@@ -326,53 +378,180 @@ class JobAgent:
     def workspace(self):
         return self.data / "workspaces" / disk_key(self.scope)
 
+    def outbox(self, job):
+        return self.workspace / "outbox" / (disk_key(job["id"]) + ".json")
+
+    def job_paths(self, job):
+        key = disk_key(job["id"])
+        state = self.workspace / "jobs" / key
+        final = self.workspace / "projects" / disk_key(job["project"]) / "versions" / key if job["project"] else None
+        return state, final
+
+    def local_jobs(self):
+        jobs = []
+        for path in (self.workspace / "outbox").glob("*.json"):
+            try:
+                job = read_json(path)
+                if isinstance(job, dict) and "local_created" in job:
+                    jobs.append(job)
+            except (OSError, ValueError):
+                self.local_problem = "Bir yerel işin kaydı okunamadı. Dosyalar bilgisayarda saklandı."
+        return sorted(jobs, key=lambda job: job["local_created"])
+
+    def refresh_channels(self):
+        channels = self.local.client.request("GET", "/api/v1/channels")["channels"]
+        write_local(self.workspace / "channels.json", json.dumps(channels, ensure_ascii=False).encode())
+        self.channels = channels
+
+    def create_local_job(self, channel, topic, seconds, source=None):
+        topic = topic.strip()
+        if not 3 <= len(topic) <= 2500 or seconds not in (15, 30):
+            raise CloudError("Konuyu 3–2500 karakterle yaz ve bir süre seç.")
+        profile = next((item for item in self.channels if item["id"] == channel), None)
+        if not profile:
+            raise CloudError("Cloud’a bağlanıp bir kanal oluştur veya mevcut kanalını yeniden seç.")
+        jid = str(uuid4())
+        job = {"id": jid, "project": jid, "kind": "produce", "title": " ".join(topic.split())[:100].strip(),
+               "topic": topic, "channel": channel, "channel_name": profile["name"], "concept": profile["concept"],
+               "language": profile["language"], "base": None, "comments": [], "local_created": time.time(),
+               "options": {"language": profile["language"], "target_seconds": seconds, "genre": "fiction", "style": "auto"}}
+        asset = None
+        try:
+            if source:
+                projects = self.workspace / "projects"
+                projects.mkdir(parents=True, exist_ok=True)
+                asset = stage_input(source, projects / disk_key(jid))
+            write_local(self.outbox(job), json.dumps(job, ensure_ascii=False).encode())
+        except OSError as error:
+            if asset:
+                asset.unlink(missing_ok=True)
+                (asset.parent.parent / "inputs.json").unlink(missing_ok=True)
+            raise CloudError("Yerel proje kaydedilemedi. Disk alanını ve seçilen dosyayı kontrol et.") from error
+        self.recheck.set()
+        return job
+
+    def saved_update(self, job):
+        state, final = self.job_paths(job)
+        if final and (saved := read_json(final / "receipt.json")):
+            _, size = self.local.index(final / "video.mp4", job["id"])
+            return {"state": "done", "stage": "İncelemeye hazır", "progress": 100, "video": {**saved["summary"], "size": size}}
+        update = read_json(state / "status.json")
+        return update if update and update["state"] in ("done", "failed") else None
+
+    def sync_local(self, job, update, *, starting=False):
+        state, _ = self.job_paths(job)
+        hold = state / "cloud-hold"
+        if not self.local.online.is_set():
+            return not hold.exists()
+        body = json.dumps({"channel": job["channel"], "topic": job["topic"], **job["options"],
+                           "update": update}, ensure_ascii=False).encode()
+        try:
+            result = self.local.client.request("PUT", "/api/v1/local-jobs/" + job["id"], body,
+                                               {"Content-Type": "application/json"})
+            if result.get("id") != job["id"]:
+                raise CloudError("Cloud yerel iş kaydını doğrulamadı.")
+        except CloudError as error:
+            self.local_problem = str(error)
+            return not hold.exists() and not (starting and error.status == 423)
+        if result.get("control") == "pause":
+            write_local(hold, b"paused")
+            raise CloudError("İş Cloud’da duraklatıldı.", 409)
+        hold.unlink(missing_ok=True)
+        if result.get("control") == "cancel":
+            self.outbox(job).unlink(missing_ok=True)
+            raise CloudError("İş Cloud’da iptal edildi. Yerel dosyalar saklandı.", 409)
+        if result.get("state") != update["state"]:
+            self.local_problem = "Cloud yerel aşamayı doğrulamadı. Kayıt bu bilgisayarda bekliyor."
+            return not hold.exists()
+        job["paused_seconds"] = result.get("paused_seconds", 0)
+        self.local_problem = ""
+        if update["state"] in ("done", "failed"):
+            self.outbox(job).unlink(missing_ok=True)
+        return True
+
     def serve(self):
         last_check = 0.0
         next_result_check = 0.0
+        next_local_sync = 0.0
         ready = False
         reported = False
         while not self.stop.is_set():
-            if not self.local.online.is_set():
+            online = self.local.online.is_set()
+            pending = self.local_jobs()
+            if not online:
                 reported = False
                 next_result_check = 0.0
-            elif not self.preparing.is_set() and (self.recheck.is_set() or not reported or time.monotonic() - last_check >= 45):
-                try:
-                    self.recheck.clear()
-                    ready, self.message = self.check_runtime()
-                    last_check = time.monotonic()
+                next_local_sync = 0.0
+            if ((online or pending) and not self.preparing.is_set() and
+                    (self.recheck.is_set() or (online and not reported) or time.monotonic() - last_check >= 45)):
+                self.recheck.clear()
+                ready, self.message = self.check_runtime()
+                last_check = time.monotonic()
+                if online:
                     body = json.dumps({"ready": ready, "message": self.message}, ensure_ascii=False).encode()
-                    self.local.client.request("PUT", "/api/v1/device/status", body, {"Content-Type": "application/json"})
-                    reported = True
-                except CloudError:
-                    self.stop.wait(3)
-                    continue
+                    try:
+                        self.local.client.request("PUT", "/api/v1/device/status", body, {"Content-Type": "application/json"})
+                        reported = True
+                    except CloudError as error:
+                        self.local_problem = str(error)
+                    try:
+                        self.refresh_channels()
+                    except (CloudError, OSError, KeyError, ValueError):
+                        pass
             can_start = ready and not self.paused.is_set() and not self.preparing.is_set()
-            if self.local.online.is_set():
-                try:
-                    if can_start:
-                        if job := self.send("POST", "claim", {})["job"]:
-                            self.current = job["title"]
-                            while self.preparing.is_set() and not self.stop.wait(.5):
-                                pass
-                            if self.stop.is_set():
-                                return
-                            self.execute(job)
-                        self.message = "Üretim işi bekleniyor."
-                    elif time.monotonic() >= next_result_check and (self.workspace / "jobs").is_dir():
-                        next_result_check = time.monotonic() + 15
-                        if job := self.local.client.request("GET", "/api/v1/jobs/active")["job"]:
+            try:
+                first_local = None
+                sync_due = online and time.monotonic() >= next_local_sync
+                if sync_due:
+                    next_local_sync = time.monotonic() + 15
+                for job in pending:
+                    try:
+                        result = self.saved_update(job)
+                    except (CloudError, OSError, ValueError, KeyError, TypeError):
+                        self.local_problem = "Bir yerel işin sonucu okunamadı. Proje dosyaları bu bilgisayarda saklandı."
+                        continue
+                    if result:
+                        if sync_due:
+                            try:
+                                self.sync_local(job, result)
+                            except CloudError as error:
+                                self.local_problem = str(error)
+                    elif first_local is None:
+                        first_local = job
+                if can_start and first_local:
+                    job_state, _ = self.job_paths(first_local)
+                    update = read_json(job_state / "status.json") or {
+                        "state": "running", "stage": "Yerel üretim başlatılıyor", "progress": 0,
+                    }
+                    if self.sync_local(first_local, update, starting=True):
+                        self.current = first_local["title"]
+                        self.run_ready(first_local, local_job=True)
+                        self.stop.wait(1)
+                        continue
+                if online and can_start:
+                    if job := self.send("POST", "claim", {})["job"]:
+                        self.current = job["title"]
+                        self.run_ready(job)
+                    self.message = "Üretim işi bekleniyor."
+                elif online and time.monotonic() >= next_result_check and (self.workspace / "jobs").is_dir():
+                    next_result_check = time.monotonic() + 15
+                    if job := self.local.client.request("GET", "/api/v1/jobs/active")["job"]:
+                        if not self.outbox(job).is_file():
                             self.execute(job, result_only=True)
-                except CloudError as error:
-                    if error.status == 401 or (can_start and error.status == 404):
-                        self.message = "Üretim bağlantısı kullanılamıyor."
-                        return
-                    if can_start or error.status not in (404, 405, 409):
-                        self.message = str(error)
-                except (OSError, ValueError, KeyError, TypeError) as error:
-                    self.message = "Üretim kaydı açılamadı. " + type(error).__name__
-                finally:
-                    self.current = None
+            except CloudError as error:
+                if can_start or error.status not in (404, 405, 409):
+                    self.message = str(error)
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                self.message = "Üretim kaydı açılamadı. " + type(error).__name__
+            finally:
+                self.current = None
             self.stop.wait(3)
+
+    def run_ready(self, job, *, local_job=False):
+        while self.preparing.is_set() and not self.stop.wait(.5):
+            pass
+        if not self.stop.is_set():
+            self.execute(job, local_job=local_job)
 
     def check_runtime(self):
         python = self.python()
@@ -399,22 +578,19 @@ class JobAgent:
                           "checks": {"engine": {"ready": False, "detail": detail, "action": action}}}
         return False, message
 
-    def execute(self, job, *, result_only=False):
-        jid = str(UUID(job["id"]))
-        pid = disk_key(job["project"]) if job["project"] else None
-        workspace = self.workspace
-        state = workspace / "jobs" / disk_key(jid)
+    def execute(self, job, *, result_only=False, local_job=False):
+        state, final = self.job_paths(job)
         definition, status = state / "job.json", state / "status.json"
-        final = workspace / "projects" / pid / "versions" / disk_key(jid) if pid else None
-        if final and (saved := read_json(final / "receipt.json")):
-            _, size = self.local.index(final / "video.mp4", jid)
-            self.send("PUT", jid, {"state": "done", "stage": "İncelemeye hazır", "progress": 100,
-                                   "video": {**saved["summary"], "size": size}})
+
+        def report(update):
+            if local_job:
+                self.sync_local(job, update)
+            else:
+                self.send("PUT", job["id"], update)
+
+        if result := self.saved_update(job):
+            report(result)
             return
-        if result := read_json(status):
-            if result["state"] in ("done", "failed"):
-                self.send("PUT", jid, result)
-                return
         if result_only:
             return
         inputs = read_json(definition)
@@ -434,7 +610,7 @@ class JobAgent:
                       "error": (" · ".join(part for part in details if part) or
                                 "Üretim süre sınırına ulaştı. Cihaz hazırlığını kontrol et.")[:1500]}
             write_local(status, json.dumps(failed).encode())
-            self.send("PUT", jid, failed)
+            report(failed)
             return
         environment = {**os.environ, "SAHNEVI_DATA": str(self.data), "STUDIO_JOB_SECONDS": str(JOB_LIMIT)}
         try:
@@ -445,7 +621,7 @@ class JobAgent:
             failed = {"state": "failed", "stage": "Üretim başlatılamadı", "progress": 0,
                       "error": "Yerel üretim için seçilen Python çalıştırılamadı."}
             write_local(status, json.dumps(failed).encode())
-            self.send("PUT", jid, failed)
+            report(failed)
             return
         last = None
         last_update = 0.
@@ -454,8 +630,8 @@ class JobAgent:
                 if self.stop.is_set() or self.paused.is_set():
                     if self.paused.is_set() and not self.stop.is_set():
                         try:
-                            self.send("PUT", jid, {"state": "running", "stage": "Windows’ta duraklatıldı",
-                                                   "progress": (last or {}).get("progress", 0)})
+                            report({"state": "running", "stage": "Windows’ta duraklatıldı",
+                                    "progress": (last or {}).get("progress", 0)})
                         except CloudError:
                             pass
                     return
@@ -463,7 +639,7 @@ class JobAgent:
                 if current["state"] == "running" and (current != last or time.monotonic() - last_update >= 8):
                     self.message = current["stage"]
                     try:
-                        self.send("PUT", jid, current)
+                        report(current)
                         last = current
                         last_update = time.monotonic()
                     except CloudError as error:
@@ -478,7 +654,7 @@ class JobAgent:
                 else:
                     process.terminate()
                 process.wait(timeout=12)
-                if pid:
+                if final:
                     try:
                         subprocess.run([self.python(), "-m", self.runner, "--cleanup", str(definition)],
                                        cwd=self.root, env=environment, stdout=subprocess.DEVNULL,
@@ -495,7 +671,7 @@ class JobAgent:
                 failed = {"state": "failed", "stage": "Üretim başlatılamadı", "progress": 0,
                           "error": "Yerel Python, üretim araçları ve model kurulumunu kontrol et."}
                 write_local(status, json.dumps(failed).encode())
-        self.execute(job)
+        self.execute(job, local_job=local_job)
 
 
 class Blob(ctypes.Structure):
@@ -653,6 +829,9 @@ def run():
     stop_models = threading.Event()
     model_folder = ""
     installing_models = False
+    studio_media = None
+    studio_channels = []
+    studio_jobs = []
     busy = False
 
     def message(value="", color=muted):
@@ -666,11 +845,14 @@ def run():
         stop_playback = threading.Event()
         threading.Thread(target=server.serve, args=(stop_playback,), daemon=True).start()
         agent = JobAgent(server, stop_playback)
+        studio_topic.delete("1.0", "end")
+        if studio_media:
+            select_studio_media()
         agent_thread = threading.Thread(target=agent.serve, daemon=True)
         agent_thread.start()
 
     def update_connection():
-        if (library.winfo_manager() or preparation.winfo_manager()) and server:
+        if (library.winfo_manager() or preparation.winfo_manager() or studio.winfo_manager()) and server:
             is_online = server.online.is_set()
             badge.configure(text="Cloud’a bağlı" if is_online else "Bağlantı bekleniyor",
                             fg=success if is_online else muted)
@@ -679,6 +861,8 @@ def run():
                 pause_button.configure(text="Üretime devam et" if agent.paused.is_set() else "Üretimi duraklat")
                 if preparation.winfo_manager():
                     render_preparation()
+                if studio.winfo_manager():
+                    render_studio()
         window.after(600, update_connection)
 
     def entry(parent, caption, value):
@@ -711,6 +895,32 @@ def run():
     clip_actions.pack(fill="x", pady=(14, 0))
     library_links = tk.Frame(library, bg=surface)
     library_links.pack(fill="x", pady=(10, 0))
+
+    studio = tk.Frame(card, bg=surface)
+    label(studio, "Kanal", weight="bold").pack(fill="x")
+    studio_channel = ttk.Combobox(studio, state="readonly", height=8)
+    studio_channel.pack(fill="x", pady=(3, 6))
+    label(studio, "Hikâyenin konusu", weight="bold").pack(fill="x")
+    studio_topic = tk.Text(studio, height=3, wrap="word", bg=field, fg=text, padx=7, pady=4,
+                           highlightthickness=1, highlightbackground=border, highlightcolor=accent, insertbackground=text)
+    studio_topic.pack(fill="x", pady=(3, 5))
+    studio_options = tk.Frame(studio, bg=surface)
+    studio_options.pack(fill="x", pady=(3, 6))
+    label(studio_options, "Süre").pack(side="left", padx=(0, 8))
+    studio_duration = ttk.Combobox(studio_options, values=("30 saniye", "15 saniye"), state="readonly", width=10)
+    studio_duration.current(0)
+    studio_duration.pack(side="left")
+    studio_filename = label(studio, "Görsel veya MP4 ekleyebilirsin. Dosya bu bilgisayarda kalır.", color=muted,
+                            wraplength=457, size=9)
+    studio_filename.pack(fill="x")
+    studio_actions = tk.Frame(studio, bg=surface)
+    studio_actions.pack(fill="x", pady=(5, 5))
+    studio_list = ttk.Treeview(studio, height=2, columns=("state",), selectmode="browse", style="Setup.Treeview")
+    studio_list.heading("#0", text="Yerel işler", anchor="w")
+    studio_list.heading("state", text="Durum", anchor="w")
+    studio_list.column("#0", width=202, stretch=True)
+    studio_list.column("state", width=185, stretch=True)
+    studio_feedback = label(studio, color=muted, size=9, wraplength=457)
 
     preparation = tk.Frame(card, bg=surface)
     setup_actions_row = tk.Frame(preparation, bg=surface)
@@ -748,13 +958,17 @@ def run():
         enabled(change_button, not busy)
         enabled(back_button, not busy)
         enabled(prepare_button, not busy)
+        enabled(studio_button, not busy)
         if preparation.winfo_manager():
             render_preparation()
+        if studio.winfo_manager():
+            render_studio()
 
     def show(target):
         setup.pack_forget()
         library.pack_forget()
         preparation.pack_forget()
+        studio.pack_forget()
         if target == "setup":
             heading.configure(text="Bilgisayarını bağla")
             hint.configure(text="Kliplerini Cloud hesabından izlemek için cihazı bir kez eşle.")
@@ -766,6 +980,11 @@ def run():
             hint.configure(text="Araçların ve modellerin durumuna bak.")
             preparation.pack(fill="x")
             readiness_list.focus_set()
+        elif target == "studio":
+            heading.configure(text="Yerel stüdyo")
+            hint.configure(text="Hikâyeyi bilgisayarında hazırla. Cloud bağlantısı dönünce projeni oradan da açabilirsin.")
+            studio.pack(fill="x")
+            studio_topic.focus_set()
         else:
             heading.configure(text="Bu bilgisayardaki klipler")
             hint.configure(text="Bir MP4 ekle ve Cloud panelinden cihazına bağlanarak izle.")
@@ -890,6 +1109,114 @@ def run():
             folder = agent.data / "workspaces" / disk_key(agent.scope) / "projects"
             folder.mkdir(parents=True, exist_ok=True)
             os.startfile(folder)
+
+    def select_studio_media():
+        nonlocal studio_media
+        if studio_media:
+            studio_media = None
+            studio_filename.configure(text="Görsel veya MP4 ekleyebilirsin. Dosya bu bilgisayarda kalır.")
+            studio_asset.configure(text="Dosya ekle")
+            return
+        folder = filedialog.askopenfilename(parent=window, title="Videoda kullanılacak dosyayı seç",
+                                            filetypes=[("Görsel veya MP4", "*.jpg *.jpeg *.png *.webp *.mp4")])
+        if folder:
+            studio_media = Path(folder)
+            studio_filename.configure(text=studio_media.name[:120])
+            studio_asset.configure(text="Dosyayı kaldır")
+
+    def studio_rows():
+        rows = []
+        for job in agent.local_jobs():
+            directory, final = agent.job_paths(job)
+            if (final / "receipt.json").is_file():
+                state = "Hazır · Eşitleme bekliyor"
+            elif (directory / "cloud-hold").is_file():
+                state = "Cloud’da duraklatıldı"
+            else:
+                update = read_json(directory / "status.json") or {}
+                state = update.get("stage", "Sırada")
+            rows.append((job["id"], job["title"], state))
+        return rows
+
+    def render_studio():
+        nonlocal studio_channels, studio_jobs
+        if agent.channels != studio_channels:
+            previous = studio_channel.current()
+            channel_id = studio_channels[previous]["id"] if previous >= 0 else None
+            studio_channels = agent.channels
+            names = []
+            for item in studio_channels:
+                name = item["name"]
+                names.append(name if name not in names else f"{name} · {len(names) + 1}")
+            studio_channel.configure(values=names)
+            if names:
+                studio_channel.current(next((i for i, item in enumerate(studio_channels) if item["id"] == channel_id), 0))
+            else:
+                studio_channel.set("")
+        rows = studio_rows()
+        if rows != studio_jobs:
+            selected = studio_list.selection()
+            studio_list.delete(*studio_list.get_children())
+            for identifier, title, state_name in rows:
+                studio_list.insert("", "end", iid=identifier, text=title, values=(state_name,))
+            if selected and studio_list.exists(selected[0]):
+                studio_list.selection_set(selected[0])
+            studio_jobs = rows
+        if rows:
+            studio_list.pack(fill="x", pady=(2, 0))
+        else:
+            studio_list.pack_forget()
+        selected = studio_list.selection()
+        playable = selected and any(identifier == selected[0] and state_name.startswith("Hazır")
+                                    for identifier, _, state_name in rows)
+        if playable:
+            studio_watch.pack(anchor="w", pady=(4, 0))
+        else:
+            studio_watch.pack_forget()
+        explanation = agent.local_problem if rows else ""
+        if not studio_channels:
+            explanation = "Cloud’a bağlanıp bir kanal oluştur. Kanalın bu bilgisayarda saklanınca çevrimdışı kullanabilirsin."
+        studio_feedback.configure(text=explanation)
+        if explanation:
+            studio_feedback.pack(fill="x")
+        else:
+            studio_feedback.pack_forget()
+        if any(state_name == "Sırada" for _, _, state_name in rows) and (not agent.readiness or not agent.readiness["ready"]):
+            studio_setup.pack(anchor="w", pady=(4, 0))
+        else:
+            studio_setup.pack_forget()
+        enabled(studio_submit, bool(studio_channels) and not busy)
+        enabled(studio_asset, not busy)
+        enabled(studio_back, not busy)
+
+    def queue_studio_job():
+        nonlocal studio_media
+        channel_index = studio_channel.current()
+        if channel_index < 0:
+            return
+        channel = studio_channels[channel_index]["id"]
+        topic = studio_topic.get("1.0", "end-1c")
+        seconds = int(studio_duration.get().split()[0])
+        media = studio_media
+
+        def complete(job):
+            nonlocal studio_media
+            studio_topic.delete("1.0", "end")
+            if studio_media:
+                select_studio_media()
+            render_studio()
+            if studio_list.exists(job["id"]):
+                studio_list.selection_set(job["id"])
+            message("İş bu bilgisayarın sırasına eklendi.", success)
+
+        start(lambda: agent.create_local_job(channel, topic, seconds, media), complete, "Yerel proje kaydediliyor…")
+
+    def watch_studio_job(_=None):
+        selected = studio_list.selection()
+        if selected:
+            _, final = agent.job_paths({"id": selected[0], "project": selected[0]})
+            if (final / "receipt.json").is_file() and (final / "video.mp4").is_file():
+                os.startfile(final / "video.mp4")
 
     guide = "https://github.com/BaydoganMirac/cuetocut/blob/main/DEVELOPMENT.md#yerel-üretim"
     setup_links = {
@@ -1075,8 +1402,21 @@ def run():
     prepare_button.pack(side="left", padx=6)
     button(worker_actions, "Çıktıları aç", open_outputs).pack(side="right")
     button(library_links, "Cloud panelini aç", lambda: panel(connection["origin"])).pack(side="left")
+    studio_button = button(library_links, "Yerel stüdyo", lambda: show("studio"))
+    studio_button.pack(side="left", padx=6)
     change_button = button(library_links, "Bağlantıyı değiştir", change)
     change_button.pack(side="right")
+    studio_back = button(studio_actions, "Klipler", lambda: show("library"))
+    studio_back.pack(side="left")
+    studio_asset = button(studio_actions, "Dosya ekle", select_studio_media)
+    studio_asset.pack(side="left", padx=6)
+    studio_submit = button(studio_actions, "Yerelde üret", queue_studio_job, primary=True)
+    studio_submit.pack(side="right")
+    studio_watch = button(studio, "Klibi bu bilgisayarda izle", watch_studio_job)
+    studio_setup = button(studio, "Üretim hazırlığı", prepare_work)
+    studio_list.bind("<<TreeviewSelect>>", lambda _: render_studio())
+    studio_list.bind("<Double-1>", watch_studio_job)
+    studio_list.bind("<Return>", watch_studio_job)
     prep_back = button(setup_actions_row, "Klipler", lambda: show("library"))
     prep_back.pack(side="left")
     recheck_button = button(setup_actions_row, "Yeniden denetle", run_setup)
