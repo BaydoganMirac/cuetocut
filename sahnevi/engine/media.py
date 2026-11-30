@@ -183,6 +183,12 @@ class Graphics:
         cache = self.cache / "clips"
         cache.mkdir(exist_ok=True)
         seed = self.seed + i + 100 + 1000 * take
+        if take and self.project.get("device_draft") and self.project["genre"] == "fiction":
+            motion = (
+                "A single continuous shot from the supplied starting frame. Keep the people, props and setting "
+                "visually consistent throughout. Keep any off-screen object outside the frame. Follow the specified "
+                "camera movement as one shot. " + motion
+            )
         workflow = wan_workflow("", motion, seed, "", (480, 832))
         key = hashlib.sha256((digest(image) + json.dumps(workflow, sort_keys=True)).encode()).hexdigest()
         target = cache / (key + ".mp4")
