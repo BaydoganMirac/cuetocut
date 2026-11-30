@@ -100,9 +100,14 @@ def target_notes(con, p, j, previous):
 
 def note_scenes(notes, previous):
     result = []
+    spans = previous["scenes"]
+    numbers = {scene["number"] for scene in spans}
     for note in notes:
         note = note.copy()
-        spans = previous["scenes"]
+        if note.get("scene") in numbers:
+            note["scenes"] = [note["scene"]]
+            result.append(note)
+            continue
         note["scenes"] = [
             s["number"]
             for s in spans
