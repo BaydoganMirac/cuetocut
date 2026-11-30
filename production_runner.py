@@ -39,6 +39,21 @@ def concise(value, limit):
     return value[:limit - 1].rsplit(" ", 1)[0].rstrip(".,;: ") + "…"
 
 
+def scene_details(scene, duration_ms):
+    start = round(scene["start"] * 1000)
+    end = min(round(scene["end"] * 1000), duration_ms)
+    result = {"number": scene["number"], "start_ms": start, "end_ms": end, "narration": scene["narration"][:300]}
+    tracks = []
+    for item in scene.get("tracks", ()):
+        begin = max(start, round(item["start"] * 1000))
+        finish = min(end, round(item["end"] * 1000))
+        if begin < finish:
+            tracks.append({"kind": item["kind"], "start_ms": begin, "end_ms": finish})
+    if tracks:
+        result["tracks"] = tracks
+    return result
+
+
 def revision_changes(manifest, previous, notes):
     from sahnevi.preferences import compare_manifests
 
@@ -275,19 +290,15 @@ class LocalProduction:
         if not checks or not all(check["passed"] for check in checks):
             raise ValueError("Kalite kontrolünden geçmeyen sürüm yayımlanamaz.")
         sources = list(dict.fromkeys(item.get("url") or item.get("source") for item in manifest["credits"]))
+        duration_ms = round(duration * 1000)
         summary = {
-            "duration_ms": round(duration * 1000),
+            "duration_ms": duration_ms,
             "quality_passed": True,
             "script": " ".join(s["narration"] for s in manifest["story"]["shots"])[:1200],
             "quality": " · ".join(check["name"] for check in checks)[:450],
             "sources": [url for url in sources if isinstance(url, str) and url.startswith("https://")
                         and len(url) <= 350][:3],
-            "scenes": [
-                {"number": scene["number"], "start_ms": round(scene["start"] * 1000),
-                 "end_ms": min(round(scene["end"] * 1000), round(duration * 1000)),
-                 "narration": scene["narration"][:300]}
-                for scene in manifest["scenes"]
-            ],
+            "scenes": [scene_details(scene, duration_ms) for scene in manifest["scenes"]],
         }
         if previous is not None:
             summary["changes"] = revision_changes(manifest, previous, notes)
