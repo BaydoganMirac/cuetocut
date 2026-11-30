@@ -418,10 +418,15 @@ class JobAgent:
         if result_only:
             return
         inputs = read_json(definition)
+        paused_total = float(job.get("paused_seconds", 0))
         if inputs is None:
-            inputs = {"job": job, "scope": self.scope, "started": time.time()}
+            inputs = {"job": job, "scope": self.scope, "started": time.time(), "pause_baseline": paused_total}
             write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
-        deadline = float(inputs["started"]) + JOB_LIMIT
+        paused = max(float(inputs.get("paused_seconds", 0)), paused_total - float(inputs.get("pause_baseline", 0)))
+        if paused != inputs.get("paused_seconds", 0):
+            inputs["paused_seconds"] = paused
+            write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
+        deadline = float(inputs["started"]) + JOB_LIMIT + paused
         if time.time() >= deadline:
             current = read_json(status) or {}
             details = [current.get("stage"), current.get("error")]

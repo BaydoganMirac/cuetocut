@@ -30,6 +30,8 @@ Kurulum dosyası masaüstü istemcisini ve üretim motoru kaynaklarını taşır
 
 Bağlantı kesildiğinde çalışan işin sonucu cihazda kalır. Bağlantı dönünce Cloud’un aynı cihaza atadığı etkin işte kayıtlı sonuç varsa gönderilir. Sonucun gönderilmesi yerel model servisleri kapalıyken de çalışır. Yeni üretim işleri cihazın hazır olmasını bekler.
 
+Cloud’daki **Üretim sırası** ekranından çalışan işi duraklatabilirsin. İstemci isteği Cloud’a sonraki güncellemesinde alır, tamamlanmış aşamaları saklar ve **Devam et** komutunda aynı işi açar. Windows 0.2.4, Cloud’da duraklatılan süreyi üretim süresine saymaz.
+
 ## Windows kurulum paketi
 
 64 bit Windows ve 64 bit Python 3.14 ile PowerShell'de çalıştır. NSIS 3.13 derleyicisinin `makensis.exe` yolunu ver.
