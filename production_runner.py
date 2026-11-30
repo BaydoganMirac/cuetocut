@@ -355,6 +355,8 @@ def run(path):
         current = read_json(status) or {}
         if isinstance(error, (ValueError, RuntimeError)):
             useful = str(error)
+        elif getattr(error, "winerror", None) in (5, 32, 33):
+            useful = "Windows çalışma dosyasını kilitledi. Aynı klasörü kullanan uygulamayı kapatıp tekrar dene."
         elif getattr(error, "winerror", None) in (206, 267) or (
             getattr(error, "winerror", None) == 3 and any(
                 len(str(item or "")) >= 260 for item in (error.filename, error.filename2)
