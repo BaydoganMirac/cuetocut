@@ -34,6 +34,7 @@ $engineData = @(
     foreach ($module in Get-ChildItem -LiteralPath (Join-Path $repo 'sahnevi/engine') -File -Filter '*.py') {
         "--add-data=$($module.FullName);engine/sahnevi/engine"
     }
+    "--add-data=$(Join-Path $repo 'sahnevi/engine/voice.ps1');engine/sahnevi/engine"
     foreach ($name in @('flux.py', 'render.py', 'studio.py', 'wan.py')) {
         "--add-data=$(Join-Path $repo "yerel-masal-pilot/$name");engine/yerel-masal-pilot"
     }

@@ -25,6 +25,8 @@ from websockets.sync.client import connect
 
 BLOCK = 512 * 1024
 JOB_LIMIT = 3450
+SETUP_NAMES = {"engine": "Üretim bileşenleri", "ffmpeg": "Video araçları", "disk": "Depolama",
+               "writer": "Konu ve senaryo", "graphics": "Görsel ve hareket", "voice": "Türkçe anlatım"}
 
 
 class CloudError(Exception):
@@ -222,6 +224,8 @@ class JobAgent:
         self.data = local.path.parent / "production"
         self.message = "Üretim bileşenleri kurulmalı."
         self.current = None
+        self.readiness = None
+        self.setup_progress = None
         self.python_env = local.path.parent / "engine-runtime"
         self.bootstrap_python = os.environ.get("CUETOCUT_ENGINE_PYTHON")
         if getattr(sys, "frozen", False):
@@ -266,6 +270,48 @@ class JobAgent:
         write_local(self.python_env / "setup.ok", b"ok")
         self.recheck.set()
 
+    def download_voice(self):
+        try:
+            subprocess.run([self.python(), "-m", self.runner, "--download-voice"], cwd=self.root,
+                           env={**os.environ, "HF_HUB_DISABLE_PROGRESS_BARS": "1"}, timeout=1200, check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.SubprocessError) as error:
+            raise CloudError("Ses modeli indirilemedi. İnternet bağlantısını ve disk alanını kontrol edip yeniden dene.") from error
+
+    def download_writer(self, check):
+        url = urlsplit(check["endpoint"])
+        if (url.scheme not in ("http", "https") or url.hostname not in ("127.0.0.1", "::1", "localhost")
+                or url.username is not None or url.path or url.query or url.fragment):
+            raise CloudError("Yazım modelini indirmek için yerel Ollama adresini kontrol et.")
+        connector = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
+        connection = connector(url.hostname, url.port, timeout=25)
+        deadline = time.monotonic() + 1800
+        try:
+            body = json.dumps({"model": check["model"], "stream": True}).encode()
+            connection.request("POST", "/api/pull", body, {"Content-Type": "application/json"})
+            with connection.getresponse() as response:
+                if response.status != 200:
+                    raise ValueError("Model download rejected")
+                while not self.stop.is_set() and time.monotonic() < deadline:
+                    line = response.readline(16385)
+                    if not line or len(line) > 16384:
+                        break
+                    event = json.loads(line)
+                    if event.get("error"):
+                        break
+                    if event.get("status") == "success":
+                        return
+                    done, total = event.get("completed"), event.get("total")
+                    if type(done) is int and type(total) is int and 0 <= done <= total and total > 0:
+                        self.setup_progress = (done, total)
+            raise ValueError("Model download did not finish")
+        except (OSError, http.client.HTTPException, ValueError, AttributeError) as error:
+            raise CloudError("Yazım modeli indirilemedi. Ollama’yı, interneti ve disk alanını kontrol edip yeniden dene.") from error
+        finally:
+            connection.close()
+            self.setup_progress = None
+
     def send(self, method, endpoint, payload):
         return self.local.client.request(method, "/api/v1/jobs/" + endpoint,
                                          json.dumps(payload, ensure_ascii=False).encode(),
@@ -284,7 +330,7 @@ class JobAgent:
             if not self.local.online.is_set():
                 reported = False
                 next_result_check = 0.0
-            elif self.recheck.is_set() or not reported or time.monotonic() - last_check >= 45:
+            elif not self.preparing.is_set() and (self.recheck.is_set() or not reported or time.monotonic() - last_check >= 45):
                 try:
                     self.recheck.clear()
                     ready, self.message = self.check_runtime()
@@ -325,18 +371,28 @@ class JobAgent:
 
     def check_runtime(self):
         python = self.python()
-        if not python or not self.requirements.is_file():
-            return False, "Yerel üretim ortamı kurulmalı."
+        if not python:
+            return self.setup_problem("engine", "Python 3.14 x64 kur. Ardından CueToCut’u kapatıp yeniden aç.", "python")
+        if not self.requirements.is_file():
+            return self.setup_problem("engine", "Bu pakette üretim bileşenleri bulunamadı. Güncel CueToCut paketini indir.", "guide")
         try:
             result = subprocess.run([python, "-m", self.runner, "--check"], cwd=self.root,
-                                    capture_output=True, timeout=12, env={**os.environ, "SAHNEVI_DATA": str(self.data)},
+                                    capture_output=True, timeout=18, env={**os.environ, "SAHNEVI_DATA": str(self.data)},
                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            if result.returncode:
-                return False, "Yerel Python ve üretim bileşenleri kurulmalı."
-            data = json.loads(result.stdout)
-            return data["ready"], data["message"]
-        except (subprocess.TimeoutExpired, OSError, KeyError, ValueError):
-            return False, "Üretim hazırlığı denetlenemedi. Windows’taki araçları kontrol et."
+            if not result.returncode:
+                data = json.loads(result.stdout)
+                ready, message = data["ready"], data["message"]
+                self.readiness = data
+                return ready, message
+        except (subprocess.TimeoutExpired, OSError, KeyError, ValueError, TypeError):
+            pass
+        return self.setup_problem("engine", "Üretim hazırlığı okunamadı. Üretim bileşenlerini kurup tekrar denetle.", "engine")
+
+    def setup_problem(self, key, detail, action):
+        message = "Hazırlık gerekiyor. CueToCut’ta Üretim hazırlığına bak."
+        self.readiness = {"ready": False, "message": message,
+                          "checks": {key: {"ready": False, "detail": detail, "action": action}}}
+        return False, message
 
     def execute(self, job, *, result_only=False):
         jid = str(UUID(job["id"]))
@@ -534,6 +590,9 @@ def run():
     style.configure("Studio.TEntry", padding=(11, 9), foreground=text, fieldbackground=field,
                     bordercolor=border, darkcolor=field, lightcolor=field, insertcolor=text)
     style.map("Studio.TEntry", bordercolor=[("focus", accent)], foreground=[("disabled", muted)])
+    style.configure("Setup.Treeview", background=field, fieldbackground=field, foreground=text, rowheight=24)
+    style.configure("Setup.Treeview.Heading", background=surface, foreground=text)
+    style.map("Setup.Treeview", background=[("selected", accent)], foreground=[("selected", background)])
 
     def label(parent, caption="", *, color=text, bg=surface, size=10, weight="normal", **options):
         return tk.Label(parent, text=caption, fg=color, bg=bg, font=("Segoe UI", size, weight),
@@ -598,14 +657,15 @@ def run():
         agent_thread.start()
 
     def update_connection():
-        if library.winfo_manager() and server:
+        if (library.winfo_manager() or preparation.winfo_manager()) and server:
             is_online = server.online.is_set()
             badge.configure(text="Cloud’a bağlı" if is_online else "Bağlantı bekleniyor",
                             fg=success if is_online else muted)
             if agent:
                 job_name.configure(text=f"{agent.current} · {agent.message}" if agent.current else agent.message)
                 pause_button.configure(text="Üretime devam et" if agent.paused.is_set() else "Üretimi duraklat")
-                enabled(prepare_button, not busy and agent.current is None)
+                if preparation.winfo_manager():
+                    render_preparation()
         window.after(600, update_connection)
 
     def entry(parent, caption, value):
@@ -639,6 +699,30 @@ def run():
     library_links = tk.Frame(library, bg=surface)
     library_links.pack(fill="x", pady=(10, 0))
 
+    preparation = tk.Frame(card, bg=surface)
+    readiness_summary = label(preparation, "Hazırlık denetleniyor…", weight="bold")
+    readiness_summary.pack(fill="x", pady=(0, 8))
+    readiness_list = ttk.Treeview(preparation, columns=("status",), height=len(SETUP_NAMES),
+                                  selectmode="browse", style="Setup.Treeview")
+    readiness_list.heading("#0", text="Gerekenler", anchor="w")
+    readiness_list.heading("status", text="Durum", anchor="w")
+    readiness_list.column("#0", width=265, minwidth=190, stretch=True)
+    readiness_list.column("status", width=126, minwidth=110, stretch=False)
+    readiness_list.pack(fill="x")
+    detail_box = tk.Frame(preparation, bg=surface)
+    detail_box.pack(fill="x", pady=(7, 5))
+    detail = tk.Text(detail_box, height=4, bg=field, fg=text, wrap="word", borderwidth=0,
+                     font=("Segoe UI", 10), padx=7, pady=3, state="disabled")
+    detail_scroll = ttk.Scrollbar(detail_box, orient="vertical", command=detail.yview)
+    detail.configure(yscrollcommand=detail_scroll.set)
+    detail_scroll.pack(side="right", fill="y")
+    detail.pack(side="left", fill="x", expand=True)
+    resources = label(preparation, color=muted, size=9, wraplength=465)
+    resources.pack(fill="x")
+    setup_actions_row = tk.Frame(preparation, bg=surface)
+    setup_actions_row.pack(fill="x", pady=(8, 0))
+    rendered_setup = None
+
     def update_controls(*_):
         ready = bool(origin.get().strip()) and not busy
         enabled(pair_button, ready and bool(code.get().strip()))
@@ -650,16 +734,25 @@ def run():
         enabled(send_button, not busy and (playback is not None or (source is not None and bool(title.get().strip()))))
         enabled(change_button, not busy)
         enabled(back_button, not busy)
+        enabled(prepare_button, not busy)
+        if preparation.winfo_manager():
+            render_preparation()
 
     def show(target):
         setup.pack_forget()
         library.pack_forget()
+        preparation.pack_forget()
         if target == "setup":
             heading.configure(text="Bilgisayarını bağla")
             hint.configure(text="Kliplerini Cloud hesabından izlemek için cihazı bir kez eşle.")
             badge.configure(text="Bağlantı gerekiyor", fg=muted)
             setup.pack(fill="x")
             (code_entry if origin.get() else origin_entry).focus_set()
+        elif target == "preparation":
+            heading.configure(text="Üretim hazırlığı")
+            hint.configure(text="Denetim sonucunda önerilen adımları tamamla. Hazır klipleri izlemeye devam edebilirsin.")
+            preparation.pack(fill="x")
+            readiness_list.focus_set()
         else:
             heading.configure(text="Bu bilgisayardaki klipler")
             hint.configure(text="Bir MP4 ekle ve Cloud panelinden cihazına bağlanarak izle.")
@@ -682,7 +775,7 @@ def run():
         def task():
             try:
                 responses.put((work(), None))
-            except (CloudError, OSError, ValueError, KeyError) as error:
+            except (CloudError, OSError, ValueError, KeyError, TypeError) as error:
                 responses.put((None, error))
 
         def check():
@@ -785,20 +878,110 @@ def run():
             folder.mkdir(parents=True, exist_ok=True)
             os.startfile(folder)
 
-    def prepare_work():
-        if agent and agent.current is None:
-            current = agent
+    guide = "https://github.com/BaydoganMirac/cuetocut/blob/main/DEVELOPMENT.md#yerel-üretim"
+    setup_links = {
+        "python": ("Python’u indir", "https://www.python.org/downloads/windows/"),
+        "ffmpeg": ("FFmpeg’i indir", "https://ffmpeg.org/download.html"),
+        "ollama": ("Ollama’yı indir", "https://ollama.com/download/windows"),
+        "comfy": ("ComfyUI kurulumunu aç", "https://docs.comfy.org/installation/desktop/overview"),
+        "comfy-models": ("Model dosyalarını aç", guide),
+        "guide": ("Kurulum kılavuzunu aç", guide),
+        "disk": ("Depolama klasörünü aç", None),
+    }
+    setup_work = {
+        "engine": ("Bileşenleri kur", "Üretim bileşenleri indiriliyor…"),
+        "pull-writer": ("Yazım modelini indir", "Yazım modeli indiriliyor…"),
+        "pull-voice": ("Türkçe ses modelini indir", "Ses modeli indiriliyor…"),
+    }
+
+    def selected_check():
+        selection = readiness_list.selection()
+        if agent and agent.readiness and selection:
+            return agent.readiness.get("checks", {}).get(selection[0], {})
+        return {}
+
+    def render_preparation():
+        nonlocal rendered_setup
+        current = agent.readiness if agent else None
+        checks = current.get("checks", {}) if current else {}
+        if current is not rendered_setup:
+            previous = readiness_list.selection()
+            readiness_list.delete(*readiness_list.get_children())
+            for key, name in SETUP_NAMES.items():
+                if item := checks.get(key):
+                    readiness_list.insert("", "end", iid=key, text=name,
+                                          values=("Hazır" if item["ready"] else "İşlem gerekiyor",))
+            children = readiness_list.get_children()
+            choice = previous[0] if previous and previous[0] in children else next(
+                (key for key in children if not checks[key]["ready"]), children[0] if children else None)
+            if choice:
+                readiness_list.selection_set(choice)
+                readiness_list.focus(choice)
+            resources.configure(text="\n".join(current.get("hardware", [])) if current else "")
+            rendered_setup = current
+
+        ready = sum(check["ready"] for check in checks.values())
+        progress = agent.setup_progress if agent else None
+        summary = "Hazırlık denetleniyor…" if current is None else current["message"]
+        if checks:
+            summary = "Üretime hazır" if current["ready"] else f"{ready}/{len(checks)} hazır"
+        if progress:
+            done, size = progress
+            summary = f"Model parçası indiriliyor · {done / 10**6:.0f} / {size / 10**6:.0f} MB"
+        readiness_summary.configure(text=summary)
+
+        item = selected_check()
+        selected_detail = item.get("detail", "Bir hazırlık adımını seç.")
+        if detail.get("1.0", "end-1c") != selected_detail:
+            detail.configure(state="normal")
+            detail.delete("1.0", "end")
+            detail.insert("1.0", selected_detail)
+            detail.configure(state="disabled")
+        action = item.get("action")
+        caption = (setup_work.get(action) or setup_links.get(action) or ("Tamamlandı",))[0]
+        setup_action.configure(text=caption)
+        enabled(setup_action, bool(action) and not busy and (action in setup_links or agent.current is None))
+        enabled(recheck_button, not busy)
+        enabled(prep_back, not busy)
+
+    def run_setup(work=None, pending="Üretim hazırlığı denetleniyor…"):
+        if not agent or busy or (work and agent.current is not None):
+            return
+        current = agent
+        if work:
             current.preparing.set()
 
-            def prepare():
-                try:
-                    current.prepare_dependencies()
-                finally:
+        def work_and_check():
+            try:
+                if work:
+                    work()
+                _, current.message = current.check_runtime()
+            finally:
+                if work:
                     current.preparing.clear()
+                    current.recheck.set()
 
-            start(prepare,
-                  lambda _: message("Üretim bileşenleri kuruldu. Model bağlantıları denetleniyor.", success),
-                  "Üretim bileşenleri indiriliyor. CueToCut’u açık tut.")
+        start(work_and_check, lambda _: (message(), render_preparation()), pending)
+
+    def choose_setup_action():
+        item = selected_check()
+        action = item.get("action")
+        if action in setup_links:
+            url = setup_links[action][1]
+            if url:
+                webbrowser.open(url)
+            else:
+                os.startfile(agent.local.path.parent)
+        elif action in setup_work:
+            actions = {"engine": agent.prepare_dependencies, "pull-voice": agent.download_voice,
+                       "pull-writer": lambda: agent.download_writer(item)}
+            run_setup(actions[action], setup_work[action][1])
+
+    def prepare_work():
+        message()
+        show("preparation")
+        if not agent.readiness:
+            run_setup()
 
     panel_button = button(setup_actions, "Cloud panelini aç", lambda: panel(origin.get()))
     panel_button.pack(side="left")
@@ -811,12 +994,19 @@ def run():
     send_button.pack(side="right")
     pause_button = button(worker_actions, "Üretimi duraklat", pause_work)
     pause_button.pack(side="left")
-    prepare_button = button(worker_actions, "Bileşenleri kur", prepare_work)
+    prepare_button = button(worker_actions, "Üretim hazırlığı", prepare_work)
     prepare_button.pack(side="left", padx=6)
     button(worker_actions, "Çıktıları aç", open_outputs).pack(side="right")
     button(library_links, "Cloud panelini aç", lambda: panel(connection["origin"])).pack(side="left")
     change_button = button(library_links, "Bağlantıyı değiştir", change)
     change_button.pack(side="right")
+    prep_back = button(setup_actions_row, "Klipler", lambda: show("library"))
+    prep_back.pack(side="left")
+    recheck_button = button(setup_actions_row, "Yeniden denetle", run_setup)
+    recheck_button.pack(side="left", padx=(7, 0))
+    setup_action = button(setup_actions_row, "Hazırlık adımı", choose_setup_action, primary=True)
+    setup_action.pack(side="right")
+    readiness_list.bind("<<TreeviewSelect>>", lambda _: render_preparation())
     for value in (origin, code, title):
         value.trace_add("write", update_controls)
     code_entry.bind("<Return>", lambda _: pair_button.invoke())
@@ -857,7 +1047,7 @@ if __name__ == "__main__":
             engine = Path(sys._MEIPASS) / "engine"
             if not all((engine / name).is_file() for name in (
                 "client/production_runner.py", "client/requirements-engine.txt",
-                "sahnevi/readiness.py", "sahnevi/engine/production.py", "yerel-masal-pilot/wan.py",
+                "sahnevi/readiness.py", "sahnevi/engine/production.py", "sahnevi/engine/voice.ps1", "yerel-masal-pilot/wan.py",
             )):
                 raise SystemExit(2)
     else:

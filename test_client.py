@@ -1,17 +1,21 @@
 """Windows client regression tests without a Cloud service or installed AI models."""
 
+import hashlib
 import json
 import tempfile
 import threading
 import unittest
+import sys
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock, patch
 from uuid import UUID, uuid4
 
 if __package__:
     from .cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, disk_key, write_local
+    from . import production_runner
 else:
     from cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, disk_key, write_local
+    import production_runner
 
 
 class LocalPlaybackTests(unittest.TestCase):
@@ -63,3 +67,85 @@ class LocalPlaybackTests(unittest.TestCase):
         write_local(status, json.dumps(failure).encode())
         agent.execute(job, result_only=True)
         agent.send.assert_called_once_with("PUT", job["id"], failure)
+
+
+class PreparationTests(unittest.TestCase):
+    def test_readiness_keeps_each_remedy_and_checks_local_voice_cache(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch("sahnevi.config.DATA", root))
+        self.enterContext(patch("sahnevi.config.OLLAMA_URL", "http://127.0.0.1:11434"))
+        self.enterContext(patch("sahnevi.config.COMFY_URL", "http://127.0.0.1:8188"))
+        self.enterContext(patch("sahnevi.config.DISK_RESERVE", 1024**3))
+        self.enterContext(patch.object(production_runner.importlib.util, "find_spec", return_value=object()))
+        video = self.enterContext(patch.object(production_runner.shutil, "which", return_value=None))
+        disk = self.enterContext(patch("sahnevi.storage.free_bytes", return_value=0))
+        voice = self.enterContext(patch.object(production_runner, "voice_cached", return_value=False))
+        self.enterContext(patch.object(production_runner, "computer_resources", return_value=["RAM 32 GiB"]))
+        probes = self.enterContext(patch("sahnevi.readiness.services", return_value=[
+            {"ready": False, "reachable": True, "model": "qwen3.5:4b"},
+            {"ready": False, "reachable": True, "missing": ["models/vae/wan2.2_vae.safetensors"]},
+        ]))
+
+        missing = production_runner.check_setup()
+        self.assertFalse(missing["ready"])
+        actions = {key: item["action"] for key, item in missing["checks"].items()}
+        self.assertEqual(actions, {"engine": None, "ffmpeg": "ffmpeg", "disk": "disk", "writer": "pull-writer",
+                                   "graphics": "comfy-models", "voice": "pull-voice"})
+        self.assertEqual(missing["checks"]["writer"]["endpoint"], "http://127.0.0.1:11434")
+        self.assertIn("models/vae/wan2.2_vae.safetensors", missing["checks"]["graphics"]["detail"])
+        self.assertEqual(missing["hardware"], ["RAM 32 GiB"])
+
+        video.return_value = "installed"
+        disk.return_value = 6 * 1024**3
+        voice.return_value = True
+        probes.return_value = [{"ready": True}, {"ready": True}]
+        report = production_runner.check_setup()
+        self.assertTrue(report["ready"])
+        self.assertTrue(all(item["ready"] and item["action"] is None for item in report["checks"].values()))
+
+    def test_writer_download_reports_progress_and_requires_a_success_event(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        agent = JobAgent(LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json"), threading.Event())
+        check = {"endpoint": "http://127.0.0.1:11434", "model": "qwen3.5:4b"}
+        response = MagicMock(status=200)
+        response.__enter__.return_value = response
+
+        def stream():
+            yield b'{"status":"pulling layer","total":1000,"completed":620}\n'
+            self.assertEqual(agent.setup_progress, (620, 1000))
+            yield b'{"status":"success"}\n'
+
+        lines = stream()
+        response.readline.side_effect = lambda _: next(lines)
+        with patch("http.client.HTTPConnection") as connector:
+            connection = connector.return_value
+            connection.getresponse.return_value = response
+            agent.download_writer(check)
+            connector.assert_called_once_with("127.0.0.1", 11434, timeout=25)
+            verb, path, body, _ = connection.request.call_args.args
+            self.assertEqual((verb, path, json.loads(body)), ("POST", "/api/pull", {"model": check["model"], "stream": True}))
+            self.assertIsNone(agent.setup_progress)
+
+            response.readline.side_effect = [b'{"status":"verifying sha256 digest"}\n', b'']
+            with self.assertRaisesRegex(CloudError, "indirilemedi"):
+                agent.download_writer(check)
+            with self.assertRaisesRegex(CloudError, "yerel Ollama"):
+                agent.download_writer({**check, "endpoint": "https://example.invalid"})
+
+    def test_voice_download_rejects_same_size_content_with_the_wrong_digest(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        model = root / "ema.pt"
+        model.write_bytes(b"bad")
+        expected = hashlib.sha256(b"ema").hexdigest()
+        hub = Mock()
+        hub.try_to_load_from_cache.return_value = str(model)
+        hub.hf_hub_download.return_value = str(model)
+        with patch.dict(sys.modules, {"huggingface_hub": hub}), patch.object(production_runner, "EMA_FILES",
+                                                                            {"ema.pt": (3, expected)}):
+            with self.assertRaisesRegex(ValueError, "doğrulaması"):
+                production_runner.download_voice_files()
+            hub.hf_hub_download.assert_called_once_with(production_runner.EMA_REPO, "ema.pt", token=False, force_download=True)
+            model.write_bytes(b"ema")
+            hub.hf_hub_download.reset_mock()
+            production_runner.download_voice_files()
+            hub.hf_hub_download.assert_not_called()

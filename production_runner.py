@@ -1,9 +1,13 @@
 """Run the studio engine in a local subprocess with files for job recovery."""
 
+import csv
+import ctypes
+import hashlib
 import json
 import importlib.util
 import os
 import shutil
+import subprocess
 import sys
 import time
 import traceback
@@ -14,6 +18,14 @@ if __package__:
     from .cuetocut_client import disk_key, read_json, write_local
 else:
     from cuetocut_client import disk_key, read_json, write_local
+
+
+EMA_REPO = "canberkkkkkk/ema-lightning"
+EMA_FILES = {
+    "config.json": (342, "27546c470dd4e86d9ab8172fd1c85c45a4bffdf52d9ccb3f511c4b0c3ae38241"),
+    "ema.pt": (22285878, "95aec03dafbe0e1d69bca774ab597c779464729a14bc99bfcb52480090c7dfe6"),
+    "decoder.pt": (12103269, "9595819b173f411340f63d11332695121a97f8bf1f6d8b6fef0b21cf99c7ad67"),
+}
 
 
 def save(path, value):
@@ -48,6 +60,106 @@ def device_slot(root):
 def local_services(config):
     return all(urlsplit(url).hostname in ("127.0.0.1", "localhost", "::1")
                for url in (config.OLLAMA_URL, config.COMFY_URL))
+
+
+def voice_cached():
+    from huggingface_hub import try_to_load_from_cache
+
+    return all(isinstance(path := try_to_load_from_cache(EMA_REPO, name), str)
+               and Path(path).is_file() and Path(path).stat().st_size == size for name, (size, _) in EMA_FILES.items())
+
+
+def download_voice_files():
+    from huggingface_hub import hf_hub_download, try_to_load_from_cache
+
+    def valid(path, size, digest):
+        if not isinstance(path, str) or not Path(path).is_file() or Path(path).stat().st_size != size:
+            return False
+        with Path(path).open("rb") as model:
+            return hashlib.file_digest(model, "sha256").hexdigest() == digest
+
+    for name, (size, digest) in EMA_FILES.items():
+        cached = try_to_load_from_cache(EMA_REPO, name)
+        if valid(cached, size, digest):
+            continue
+        path = hf_hub_download(EMA_REPO, name, token=False, force_download=isinstance(cached, str))
+        if not valid(path, size, digest):
+            raise ValueError("Ses modelinin dosya doğrulaması başarısız.")
+
+
+def computer_resources():
+    details = []
+    if os.name == "nt":
+        class Memory(ctypes.Structure):
+            _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32),
+                        ("ram", ctypes.c_uint64), ("available", ctypes.c_uint64),
+                        ("other", ctypes.c_uint64 * 5)]
+
+        memory = Memory(length=ctypes.sizeof(Memory))
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(memory)):
+            details.append(f"RAM {memory.ram / 1024**3:.1f} GiB")
+    try:
+        result = subprocess.run(["nvidia-smi", "--query-gpu=name,driver_version,memory.total",
+                                 "--format=csv,noheader,nounits"], capture_output=True, timeout=3, check=True,
+                                text=True, errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        for name, driver, memory in csv.reader(result.stdout.splitlines(), skipinitialspace=True):
+            details.append(f"{name} · {int(memory) / 1024:.1f} GiB VRAM · Sürücü {driver}")
+    except (OSError, subprocess.SubprocessError, ValueError):
+        details.append("NVIDIA ekran kartı veya sürücü bilgisi okunamadı.")
+    return details
+
+
+def check_setup():
+    from sahnevi import config, storage
+    from sahnevi.readiness import services
+
+    checks = {}
+
+    def check(key, ready, detail, action=None, **fields):
+        checks[key] = {"ready": ready, "detail": detail, "action": action if not ready else None, **fields}
+
+    modules = ("psycopg", "websockets", "ema_lightning", "huggingface_hub", "pocket_tts_turkish", "cv2")
+    missing = [module for module in modules if importlib.util.find_spec(module) is None]
+    check("engine", not missing, "Üretim bileşenleri kurulu." if not missing else
+          "Video ve ses için gereken üretim bileşenlerini kur.", "engine")
+    video_tools = [name for name in ("ffmpeg", "ffprobe") if not shutil.which(name)]
+    check("ffmpeg", not video_tools, "Video araçları bulundu." if not video_tools else
+          "FFmpeg ve FFprobe’u kur, PATH’e ekle ve CueToCut’u yeniden aç.", "ffmpeg")
+    config.DATA.mkdir(parents=True, exist_ok=True)
+    free = storage.free_bytes()
+    disk_ready = free >= config.DISK_RESERVE
+    disk_detail = f"{free / 1024**3:.1f} GiB boş. Üretim için ayrılan alt sınır {config.DISK_RESERVE / 1024**3:.1f} GiB."
+    check("disk", disk_ready, disk_detail if disk_ready else disk_detail + " Alan açıp yeniden denetle.", "disk")
+    if local_services(config):
+        writer, graphics = services()
+        if writer["ready"]:
+            check("writer", True, "Konu ve senaryo modeli hazır.")
+        elif writer.get("reachable"):
+            size = " İndirme yaklaşık 4 GB." if writer["model"] == "qwen3.5:4b" else ""
+            check("writer", False, f"{writer['model']} indirilmeli." + size, "pull-writer",
+                  model=writer["model"], endpoint=config.OLLAMA_URL)
+        else:
+            check("writer", False, "Ollama’yı bu bilgisayarda kurup aç.", "ollama")
+        if graphics["ready"]:
+            check("graphics", True, "Görsel ve hareket modelleri hazır.")
+        elif graphics.get("reachable"):
+            check("graphics", False, "ComfyUI açık. Eksik dosyaları belirtilen klasörlere ekle.\n" +
+                  "\n".join(graphics["missing"]), "comfy-models")
+        else:
+            check("graphics", False, f"Yerel ComfyUI’ı aç. Beklenen adres {config.COMFY_URL}.", "comfy")
+    else:
+        for key in ("writer", "graphics"):
+            check(key, False, "Üretim aracı bu bilgisayarda çalışmalı. Yerel adresi kurulum kılavuzundan kontrol et.", "guide")
+    if {"ema_lightning", "huggingface_hub"}.intersection(missing):
+        check("voice", False, "Önce üretim bileşenlerini kur.", "engine")
+    elif voice_cached():
+        check("voice", True, "Türkçe anlatım modeli diskte hazır.")
+    else:
+        check("voice", False, "Türkçe anlatım için EMA Lightning dosyalarını indir. İndirme yaklaşık 35 MB.", "pull-voice")
+
+    ready = all(item["ready"] for item in checks.values())
+    return {"ready": ready, "message": "Üretime hazır" if ready else "Hazırlık gerekiyor. CueToCut’ta Üretim hazırlığına bak.",
+            "checks": checks, "hardware": computer_resources()}
 
 
 class LocalProduction:
@@ -199,22 +311,9 @@ def run(path):
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--check"]:
-        from sahnevi import config, storage
-        from sahnevi.readiness import services
-
-        if not local_services(config):
-            print(json.dumps({"ready": False, "message": "Ollama ve ComfyUI bu bilgisayarda çalışmalı."}))
-            raise SystemExit(0)
-        tools = [name for name in ("ffmpeg", "ffprobe") if not shutil.which(name)]
-        voice = importlib.util.find_spec("ema_lightning")
-        missing = ([", ".join(tools) + " kurulmalı"] if tools else []) + (["Türkçe ses modeli kurulmalı"] if not voice else [])
-        config.DATA.mkdir(parents=True, exist_ok=True)
-        if storage.free_bytes() < config.DISK_RESERVE:
-            missing.append("Üretim için disk alanı aç")
-        for service in services():
-            if not service["ready"]:
-                missing.append(service["name"] + ": " + service["detail"])
-        print(json.dumps({"ready": not missing, "message": (" · ".join(missing)[:300] if missing else "Üretime hazır")}))
+        print(json.dumps(check_setup()))
+    elif sys.argv[1:] == ["--download-voice"]:
+        download_voice_files()
     elif len(sys.argv) == 3 and sys.argv[1] == "--cleanup":
         from sahnevi import config
         from sahnevi.engine.comfy import release, yield_idle_gpu
