@@ -449,6 +449,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                 if layers and (s.get("cutout") or {}).get("render_as") == "cast_shadow":
                     shadow_plate = layers.get("plate")
                 brief = project_info.get("brief") if drawn_still and not s.get("asset_number") and job["kind"] == "produce" else None
+                later_beat = {key: next_shot.get(key) for key in ("narration", "motion")} if brief and next_shot else None
                 observation = action.inspect_action(
                     job["provider"],
                     path,
@@ -460,6 +461,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                     opening=opening,
                     shadow_plate=shadow_plate,
                     story_brief=brief,
+                    later_beat=later_beat,
                 )
                 if (observation.get("generated_artifact") and source_method == "generated_video"
                         and drawn_still and job["kind"] == "produce" and not observation.get("redraw")):
@@ -467,7 +469,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                     if fixed:
                         review = action.inspect_action(job["provider"], fixed, cue, s["narration"], cache,
                                                        motion=s["motion"], check_artifacts=True, opening=opening,
-                                                       story_brief=brief)
+                                                       story_brief=brief, later_beat=later_beat)
                         if review["state"] == "visible":
                             path, observation = fixed, review
                             source.update(path=path, source_method="cleaned_video")
