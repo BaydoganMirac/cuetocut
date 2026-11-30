@@ -2,32 +2,20 @@
 
 [Türkçe](#türkçe)
 
-**A short-form video studio for independent creators.**
+**A short-form video studio that runs on your Windows PC.**
 
-CueToCut is being built for creators who publish regularly on Reels and TikTok. It’s designed for people who want to produce videos on their own computer and review them in a browser before publishing. Windows is the first platform.
+Build a pipeline for your Reels and TikTok channels. Give CueToCut a topic and a visual direction, then review the cut from your browser. Leave a note at the moment you want changed and compare the next version with the original.
 
 ## Windows preview
 
-The current preview lets you connect your computer to CueToCut Cloud, send an MP4 you already have, and watch it from your account. You choose which clips to send.
-
-The Windows installer has passed testing. A public download and hosted Cloud sign-up are in preparation.
-
-## In development
-
-Local AI generation will turn a brief into a short video suited to your channel. Browser-based review will let you leave feedback at a specific moment and compare revisions before deciding what to publish.
+Connect your PC to a compatible CueToCut Cloud workspace. While the device is connected, your browser can play clips stored on that PC. Local ideas, production and revisions are in preview and require a supported setup. [Windows and model setup](DEVELOPMENT.md)
 
 ## Türkçe
 
-**Bağımsız içerik üreticileri için kısa video stüdyosu.**
+**Windows bilgisayarında çalışan kısa video stüdyosu.**
 
-CueToCut, Reels ve TikTok için düzenli içerik üretenlerin video üretimini kendi bilgisayarlarında, incelemeyi ise tarayıcıda yönetebilmesi için geliştiriliyor. İlk sürüm Windows’a odaklanıyor.
+Reels ve TikTok kanalların için bir üretim akışı kur. Konunu ve görsel tarzı belirle, videoyu tarayıcıda incele. Değişiklik istediğin ana yorum bırak ve yeni sürümü öncekiyle karşılaştır.
 
 ### Windows önizlemesi
 
-Bilgisayarını CueToCut Cloud hesabına bağlayarak elindeki MP4 kliplerini tarayıcıda izleyebilirsin. Hesabına hangi klipleri göndereceğine sen karar verirsin.
-
-Windows kurulum paketi testlerden geçti. Herkese açık indirme ve Cloud kayıt sayfası hazırlanıyor.
-
-### Geliştirme aşamasında
-
-Yapay zekâ, verdiğin konuyu bilgisayarında kanalına uygun kısa bir videoya dönüştürecek. Tarayıcıdaki inceleme ekranında videonun belirli anlarına yorum bırakabilecek ve sürümleri karşılaştırarak hangisini yayınlayacağına karar verebileceksin.
+Windows bilgisayarını uyumlu bir CueToCut Cloud çalışma alanına bağla. Cihaz bağlıyken bilgisayarındaki klipleri tarayıcıdan izleyebilirsin. Yerel fikir, üretim ve revizyon işleri önizlemededir ve desteklenen bir kurulum gerektirir. [Windows ve model kurulumu](DEVELOPMENT.md)

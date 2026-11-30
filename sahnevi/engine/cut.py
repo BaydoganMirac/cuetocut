@@ -1,0 +1,446 @@
+"""Frame-accurate edit, timed scene map, captions and revision previews."""
+
+import hashlib
+import json
+import math
+import shutil
+import tempfile
+import textwrap
+import wave
+
+from .action import spoken_anchor, spoken_time
+from .media import (
+    FPS,
+    action_timing,
+    digest,
+    extract_frame,
+    ff,
+    probe,
+    render_video,
+    spoken_lines,
+    write_captions,
+)
+from .piston import STROKES
+from .sound import write_effects
+from .voice import Voice, caption_starts
+
+
+def join_list(folder, name, files):
+    path = folder / name
+    path.write_text("\n".join(f"file '{p.name}'" for p in files), encoding="utf-8")
+    return path
+
+
+def seconds_wav(path):
+    with wave.open(str(path), "rb") as w:
+        return w.getnframes() / w.getframerate()
+
+
+def spoken_audio(voice, shot):
+    for line in spoken_lines(shot["narration"]):
+        yield line, voice.speak(line, shot.get("pace", 1))
+
+
+def narration_frames(seconds):
+    return max(round(2.7 * FPS), math.ceil((seconds + 0.18) * FPS))
+
+
+def speech_timeline(lines, origin=0):
+    """Round cumulative recording time to frames, exactly as heard in the concatenated track."""
+    cues, files = [], {}
+    seconds = 0.0
+    end = origin
+    for line, wav in lines:
+        start = end
+        seconds += seconds_wav(wav)
+        end = max(start + 1, origin + round(seconds * FPS))
+        cues.append((start, end, line))
+        files[start] = wav
+    return cues, files, seconds
+
+
+def narration_order_options(story, media, cache, language, brief):
+    """Measure whether two existing lines can put their spoken cue on the observed movement."""
+    if not media or language != "tr" or story.get("narrator") != "ema":
+        return {}
+    voice = Voice(language, cache, "ema")
+    creator_text = " ".join(brief.split()).casefold()
+    options = {}
+    for number, (shot, source) in enumerate(zip(story["shots"], media, strict=True), 1):
+        observed = source.get("action") or {}
+        if (observed.get("state") != "visible" or not observed.get("cue") or not source.get("fit_short_clip")
+                or source.get("source_method") not in {"generated_video", "cleaned_video", "water_impact", "layers"}):
+            continue
+        sentences = spoken_lines(shot["narration"])
+        if len(sentences) != 2 or any(line.casefold() in creator_text for line in sentences):
+            continue
+        length = float(probe(source["path"])["format"]["duration"])
+        if not 0 < length <= 8 + 1 / FPS:
+            continue
+        lines = list(spoken_audio(voice, shot))
+        errors = []
+        for order in (lines, lines[::-1]):
+            cues, files, seconds = speech_timeline(order)
+            frames = max(narration_frames(seconds), math.ceil(length * FPS / 1.35))
+            anchor = spoken_anchor(observed, cues, 0, files)
+            mapping = action_timing(length, frames / FPS, anchor, True)
+            if not mapping:
+                break
+            errors.append(abs(mapping[1] - anchor[1]))
+        if len(errors) == 2 and errors[0] >= .5 and errors[1] <= .15:
+            options[number] = " ".join(line for line, _ in reversed(lines))
+    return options
+
+
+def recorded_frames(recording, index, cursor):
+    groups = recording["groups"]
+    boundary = groups[index + 1][0]["start"] if index + 1 < len(groups) else recording["duration"]
+    return max(1, round(boundary * FPS) - cursor)
+
+
+def opening_duration(story, cache, language, recorded=None, shot_count=1):
+    """Time the opening shots with the same speech, per-shot padding and rounding as the edit."""
+    frames = 0
+    if recorded:
+        for index in range(shot_count):
+            frames += recorded_frames(recorded, index, frames)
+        return frames / FPS
+    voice = Voice(language, cache, story.get("narrator"))
+    for shot in story["shots"][:shot_count]:
+        seconds = sum(seconds_wav(wav) for _, wav in spoken_audio(voice, shot))
+        frames += narration_frames(seconds)
+    return frames / FPS
+
+
+def readable_cues(cues, phrases=(), speech_files=None):
+    result = []
+    breaks = set()
+    total_words = 0
+    for phrase in phrases:
+        total_words += len(phrase.split())
+        breaks.add(total_words)
+    word_cursor = 0
+    wrapper = textwrap.TextWrapper(width=24, break_long_words=False, break_on_hyphens=False)
+    for start, end, text in cues:
+        groups = []
+        words = text.split()
+        first = 0
+        for index in range(1, len(words) + 1):
+            if word_cursor + index not in breaks and index < len(words):
+                continue
+            passage = words[first:index]
+            lines = wrapper.wrap(" ".join(passage))
+            cards = [" ".join(lines[i : i + 2]) for i in range(0, len(lines), 2)]
+            if not phrases and len(cards) == 2:
+                # Prefer a spoken clause boundary when both sides still fit on a two-line card.
+                choices = []
+                for split in range(2, len(passage) - 1):
+                    if passage[split - 1].endswith((",", ";", ":")):
+                        pair = (" ".join(passage[:split]), " ".join(passage[split:]))
+                        if all(len(wrapper.wrap(part)) <= 2 for part in pair):
+                            choices.append(pair)
+                if choices:
+                    cards = min(choices, key=lambda pair: abs(len(pair[0]) - len(pair[1])))
+            groups.extend(cards)
+            first = index
+        word_cursor += len(words)
+        if not phrases and len(groups) > 1 and len(groups[-1].split()) == 1:
+            preceding = groups[-2].split()
+            if len(preceding) >= 3:
+                groups[-1] = " ".join([*preceding[-2:], groups[-1]])
+                groups[-2] = " ".join(preceding[:-2])
+        if speech_files and start in speech_files:
+            times = caption_starts(speech_files[start], groups)
+            if times:
+                bounds = [start, *(start + round(t * FPS) for t in times[1:]), end]
+                if all(a < b for a, b in zip(bounds, bounds[1:])):
+                    result.extend(zip(bounds[:-1], bounds[1:], groups, strict=True))
+                    continue
+        total = sum(map(len, groups))
+        used = 0
+        cursor = start
+        for group in groups:
+            used += len(group)
+            boundary = start + round((end - start) * used / total)
+            result.append((cursor, boundary, group))
+            cursor = boundary
+    return result
+
+
+def fit_documentary_photo(source, target, region=None, caption_above=False):
+    foreground = ""
+    if region:
+        left, top, right, bottom = region
+        foreground = (
+            f"crop=max(2\\,iw*{right - left:.6f}):max(2\\,ih*{bottom - top:.6f}):"
+            f"iw*{left:.6f}:ih*{top:.6f},"
+        )
+    # Keep the whole selected area visible when the reading band is above the artwork.
+    height = 810 if caption_above else 1000
+    placement_y = "max(395,(H-h)/2)" if caption_above else "(H-h)/2"
+    ff(
+        "-i",
+        source,
+        "-filter_complex",
+        "split[back][front];[back]scale=720:1280:force_original_aspect_ratio=increase,"
+        "crop=720:1280,boxblur=28:2,eq=brightness=-0.18[bg];"
+        f"[front]{foreground}scale=680:{height}:force_original_aspect_ratio=decrease[fg];"
+        f"[bg][fg]overlay=x='(W-w)/2':y='{placement_y}'",
+        "-frames:v",
+        "1",
+        target,
+    )
+
+
+def reframe_video(source, destination, dx, dy):
+    # Leave enough original picture beyond each shifted edge to cover the output.
+    filters = (
+        f"scale={720 + 2 * abs(dx)}:{1280 + 2 * abs(dy)}:"
+        "force_original_aspect_ratio=increase:force_divisible_by=2,"
+        f"crop=720:1280:(iw-ow)/2-({dx}):(ih-oh)/2-({dy}),setsar=1"
+    )
+    ff("-i", source, "-vf", filters, "-c:v", "libx264", "-pix_fmt", "yuv420p", destination)
+
+
+def assemble(story, media, output, cache, language, narration_audio, notify, recorded=None):
+    output.mkdir(parents=True, exist_ok=True)
+    voice = Voice(language, cache, story.get("narrator"))
+    subtitles = []
+    caption_styles = []
+    scene_map = []
+    cursor = 0
+    opening = story["shots"][0]
+    title_on_screen = story["title"]
+    if opening.get("piston_view") in STROKES and opening.get("kind") == "diagram" and not opening.get("asset_number"):
+        title_on_screen = ""
+    if narration_audio and (not recorded or len(recorded["groups"]) != len(story["shots"])):
+        raise ValueError("Ses kaydı için zamanlanmış konuşma dökümü gerekli.")
+    with tempfile.TemporaryDirectory(dir=output) as temp:
+        from pathlib import Path
+
+        work = Path(temp)
+        videos = []
+        audios = []
+        for i, (shot, source) in enumerate(zip(story["shots"], media, strict=True)):
+            first_cue = len(subtitles)
+            speech_files = {}
+            notify("Ses ve kurgu", 56 + int(25 * i / len(media)))
+            length = float(probe(source["path"])["format"]["duration"]) if source["video"] else None
+            # A short supplied shot often contains one whole action. Leave its ending in the edit.
+            fit_short_clip = bool(source.get("fit_short_clip") and length and length <= 8 + 1 / FPS)
+            if narration_audio:
+                groups = recorded["groups"]
+                frames = recorded_frames(recorded, i, cursor)
+                for cue in groups[i]:
+                    begin = max(cursor, round(cue["start"] * FPS))
+                    end = min(cursor + frames, round(cue["end"] * FPS))
+                    if end > begin:
+                        subtitles.append((begin, end, cue["text"]))
+            else:
+                cues, files, audio_seconds = speech_timeline(spoken_audio(voice, shot), cursor)
+                subtitles.extend(cues)
+                if voice.narrator == "ema":
+                    speech_files = files
+                parts = []
+                for j, wav in enumerate(files.values()):
+                    dest = work / f"a{i}_{j}.wav"
+                    shutil.copyfile(wav, dest)
+                    parts.append(dest)
+                frames = narration_frames(audio_seconds)
+                if fit_short_clip:
+                    frames = max(frames, math.ceil(length * FPS / 1.35))
+                audio = work / f"sound{i}.wav"
+                ff(
+                    "-f",
+                    "concat",
+                    "-safe",
+                    "1",
+                    "-i",
+                    join_list(work, f"voice{i}.txt", parts),
+                    "-af",
+                    "apad",
+                    "-t",
+                    f"{frames / FPS:.8f}",
+                    "-c:a",
+                    "pcm_s16le",
+                    audio,
+                    cwd=work,
+                )
+                audios.append(audio)
+            anchor = spoken_anchor(source.get("action"), subtitles[first_cue:], cursor, speech_files)
+            clock_onset = None
+            if shot.get("sound") == "clock_start" and speech_files:
+                clock_onset = anchor[1] if anchor else spoken_time(
+                    shot.get("action_cue", ""), subtitles[first_cue:], cursor, speech_files)
+            subtitles[first_cue:] = readable_cues(subtitles[first_cue:], shot.get("caption_phrases", []), speech_files)
+            vid = work / f"shot{i}.mp4"
+            documentary_photo = source.get("documentary") and not source["video"]
+            region = shot.get("detail_region") if shot.get("detail_crop") else None
+            caption_position = shot.get("caption_position", "lower")
+            if caption_position == "above_artwork" and not documentary_photo:
+                caption_position = shot["caption_position"] = "upper"
+            if documentary_photo and (not shot.get("detail_crop") or region):
+                fitted = work / f"full{i}.jpg"
+                fit_documentary_photo(source["path"], fitted, region, caption_position == "above_artwork")
+                source = {**source, "path": fitted}
+            offset = (shot.get("offset_x", 0), shot.get("offset_y", 0))
+            focus = (0.5, 0.5)
+            if documentary_photo and shot.get("detail_crop"):
+                # Choose the original pixels before narrowing landscape artwork to a vertical frame.
+                if not region:
+                    focus = tuple(0.5 - v / 0.6 for v in offset)
+                offset = (0, 0)
+            synced_at = render_video(
+                source["path"],
+                frames,
+                source["video"],
+                vid.name,
+                work,
+                (720, 1280),
+                bool(i % 2),
+                length,
+                focus,
+                anchor,
+                fit_short_clip and length <= frames / FPS * 1.35,
+                hold_still=shot.get("kind") == "diagram" and shot.get("motion_value") == 0,
+                allow_setup_hold=shot.get("piston_view") == "power" and shot.get("kind") == "diagram" and not shot.get("asset_number"),
+            )
+            if videos and shot.get("match_subject"):
+                from .framing import match_offset
+
+                offset = match_offset(videos[-1], vid) or offset
+            dx = 2 * round(offset[0] * 720 / 2)
+            dy = 2 * round(offset[1] * 1280 / 2)
+            if dx or dy:
+                shifted = work / f"shift{i}.mp4"
+                reframe_video(vid, shifted, dx, dy)
+                vid = shifted
+            transition_from = None
+            if videos and shot.get("transition") in ("dissolve", "fade"):
+                edited = work / f"transition{i}.mp4"
+                if shot["transition"] == "fade":
+                    ff(
+                        "-i",
+                        vid,
+                        "-vf",
+                        "fade=t=in:d=0.32",
+                        "-an",
+                        "-c:v",
+                        "libx264",
+                        "-pix_fmt",
+                        "yuv420p",
+                        edited,
+                    )
+                else:
+                    previous = work / f"last{i}.png"
+                    ff("-sseof", "-0.09", "-i", videos[-1], "-frames:v", "1", previous)
+                    transition_from = digest(previous)
+                    ff(
+                        "-i",
+                        vid,
+                        "-loop",
+                        "1",
+                        "-framerate",
+                        str(FPS),
+                        "-i",
+                        previous,
+                        "-filter_complex",
+                        "[1:v]format=yuva420p,fade=t=out:d=0.36:alpha=1[old];[0:v][old]overlay=shortest=1[v]",
+                        "-map",
+                        "[v]",
+                        "-frames:v",
+                        str(frames),
+                        "-an",
+                        "-c:v",
+                        "libx264",
+                        "-pix_fmt",
+                        "yuv420p",
+                        edited,
+                    )
+                vid = edited
+            videos.append(vid)
+            cover = output / f"scene-{i + 1}.jpg"
+            extract_frame(vid, cover, min(0.3, frames / FPS / 2), 320)
+            cues = [(start - cursor, end - cursor, text) for start, end, text in subtitles[first_cue:]]
+            caption_styles.extend([(shot.get("caption_size", 37), caption_position)] * len(cues))
+            visual_edit = [
+                digest(vid),
+                title_on_screen if i == 0 else story["title"],
+                shot["narration"],
+                shot.get("caption_size", 37),
+                cues,
+            ]
+            if caption_position != "lower":
+                visual_edit.append(caption_position)
+            scene_map.append(
+                {
+                    "number": i + 1,
+                    "review_sha256": hashlib.sha256(json.dumps(visual_edit).encode()).hexdigest(),
+                    "start": cursor / FPS,
+                    "end": (cursor + frames) / FPS,
+                    "narration": shot["narration"],
+                    "image": cover.name,
+                    "animated": source["video"],
+                    **({"clock_onset": clock_onset} if clock_onset is not None else {}),
+                    **({"flat_reframing": source["flat_reframing"]} if source.get("flat_reframing") else {}),
+                    **({"source_method": source["source_method"]} if source.get("source_method") else {}),
+                    **({"transition_from_sha256": transition_from} if transition_from else {}),
+                    **({"excerpt": source["excerpt"]} if source.get("excerpt") else {}),
+                    **({"fit_short_clip": True} if fit_short_clip else {}),
+                    **(
+                        {"narration_edit": source["narration_edit"]}
+                        if source.get("narration_edit")
+                        else {}
+                    ),
+                    **(
+                        {"action": {**source["action"], "target_seconds": synced_at}}
+                        if source.get("action")
+                        else {}
+                    ),
+                }
+            )
+            cursor += frames
+        write_captions(
+            work, subtitles, title_on_screen, (720, 1280), columns=24,
+            styles=caption_styles, margins=(65, 108, 220),
+        )
+        args = ["-f", "concat", "-safe", "1", "-i", join_list(work, "video.txt", videos)]
+        if narration_audio:
+            args += ["-i", narration_audio]
+        else:
+            args += ["-f", "concat", "-safe", "1", "-i", join_list(work, "audio.txt", audios)]
+        samples = round(cursor / FPS * 48000)
+        write_effects(work / "effects.wav", story, scene_map)
+        mix = f"[1:a][2:a]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-18:TP=-1.5:LRA=7,aresample=48000,apad,atrim=end_sample={samples}[mix]"
+        ff(
+            *args,
+            "-i",
+            work / "effects.wav",
+            "-filter_complex",
+            mix,
+            "-map",
+            "0:v:0",
+            "-map",
+            "[mix]",
+            "-vf",
+            "ass=baslik-ve-altyazi.ass",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "fast",
+            "-crf",
+            "19",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "112k",
+            "-movflags",
+            "+faststart",
+            output / "video.mp4",
+            cwd=work,
+        )
+        shutil.copyfile(work / "masal.srt", output / "captions.srt")
+    extract_frame(output / "video.mp4", output / "cover.jpg", min(1, cursor / FPS / 2))
+    return scene_map

@@ -1,0 +1,156 @@
+import hashlib
+import json
+import math
+import os
+import shutil
+import subprocess
+import tempfile
+from functools import lru_cache
+from pathlib import Path
+
+from .media import ff
+
+TURKISH_VOICE_CREDIT = {
+    "title": "Pocket TTS Turkish",
+    "artist": "Wite Tech",
+    "license": "CC BY 4.0",
+    "source": "https://huggingface.co/wite-tech/pocket-tts-turkish",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "changes": "Model kullanılarak Türkçe anlatım sentezlendi.",
+}
+EMA_VOICE_CREDIT = {
+    "title": "EMA Lightning", "artist": "Canberk Aslan", "license": "Apache 2.0",
+    "source": "https://huggingface.co/canberkkkkkk/ema-lightning",
+    "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+    "changes": "Türkçe anlatım yapay zekâ ile sentezlendi.",
+}
+TURKISH_VOICES = {"ema": EMA_VOICE_CREDIT, "pocket": TURKISH_VOICE_CREDIT}
+
+
+def turkish_narrator(previous_story=None):
+    choice = (previous_story.get("narrator", "pocket") if previous_story is not None
+              else os.environ.get("STUDIO_TR_VOICE", "ema"))
+    if choice not in TURKISH_VOICES:
+        raise ValueError("Türkçe anlatıcı seçimi ema veya pocket olmalı.")
+    return choice
+
+
+@lru_cache(maxsize=1)
+def ema_voice():
+    # Every new EMA instance starts a scheduler thread. Reuse it across edits in the same worker.
+    from ema_lightning import EMA
+
+    return EMA(device="cpu")
+
+
+def caption_starts(wav, groups):
+    """Return spoken starts for the printed cards only when all words align to the same recording."""
+    receipt = wav.with_suffix(".words.json")
+    if len(groups) < 2 or not receipt.is_file():
+        return None
+    try:
+        from normalizer_tr import Normalizer, NormalizationError
+    except ImportError:
+        return None
+
+    def token(text):
+        text = text.replace("İ", "i").replace("I", "ı").lower()
+        return "".join(c for c in text if c.isalnum())
+
+    normalizer = Normalizer()
+    try:
+        words = json.loads(receipt.read_text(encoding="utf-8"))
+        spoken = [(token(w), t) for w, t in words if token(w)]
+        offset = 0
+        starts = []
+        for group in groups:
+            reading = normalizer.normalize(group, ambiguity_policy="fallback").normalized_text
+            terms = [word for piece in reading.split() if (word := token(piece))]
+            segment = spoken[offset:offset + len(terms)]
+            if not terms or [word for word, _ in segment] != terms:
+                return None
+            stamp = segment[0][1]
+            if not isinstance(stamp, (int, float)) or not math.isfinite(stamp) or stamp < 0:
+                return None
+            starts.append(stamp)
+            offset += len(terms)
+        return starts if offset == len(spoken) else None
+    except (OSError, ValueError, TypeError, AttributeError, NormalizationError):
+        return None
+
+
+class Voice:
+    def __init__(self, language, cache, narrator=None):
+        self.language = language
+        self.narrator = (narrator or turkish_narrator()) if language == "tr" else None
+        self.cache = cache / "voice"
+        self.cache.mkdir(exist_ok=True)
+        self.tts = None
+
+    def speak(self, text, pace=1.0):
+        voice_id = "ema-lightning-1.1.2-s0" if self.narrator == "ema" else "sakin-v2"
+        key = hashlib.sha256((self.language + f"|{voice_id}|{pace:.2f}|" + text).encode()).hexdigest()
+        output = self.cache / (key + ".wav")
+        if output.exists():
+            return output
+        with tempfile.TemporaryDirectory(dir=self.cache) as staging:
+            self._synthesize(text, pace, Path(staging), output)
+        return output
+
+    def _synthesize(self, text, pace, staging, output):
+        raw = staging / "raw.wav"
+        marks = None
+        if self.narrator == "ema":
+            speech = ema_voice().say(text, seed=0, path=str(raw))
+            marks = [(word.text, word.start / float(f"{pace:.2f}")) for word in speech.words]
+        elif self.language == "tr":
+            from pocket_tts_turkish import TurkishTTS, save_wav
+
+            if self.tts is None:
+                self.tts = TurkishTTS.from_pretrained()
+            audio = self.tts.generate(text, voice="female_2", emotion="sakin")
+            save_wav(str(raw), audio, self.tts.sample_rate)
+        elif os.name == "nt":
+            arg = json.dumps({"text": text, "path": str(raw.resolve())}, ensure_ascii=False).encode(
+                "utf-8"
+            )
+            adapter = Path(__file__).with_name("voice.ps1").read_text(encoding="utf-8")
+            result = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", adapter],
+                input=arg,
+                capture_output=True,
+                timeout=60,
+            )
+            if result.returncode:
+                raise RuntimeError(
+                    "Windows İngilizce ses motoru: " + result.stderr.decode("utf-8", "replace")[:500]
+                )
+        else:
+            exe = shutil.which("espeak-ng") or shutil.which("espeak")
+            if not exe:
+                raise ValueError("İngilizce ses için espeak-ng kurulmalı.")
+            subprocess.run(
+                [exe, "-v", "en", "-s", "155", "-w", str(raw), "--stdin"],
+                input=text.encode(),
+                check=True,
+                timeout=60,
+            )
+        tmp = staging / "ready.wav"
+        ff(
+            "-i",
+            raw,
+            "-af",
+            f"atempo={pace:.2f},apad=pad_dur=0.12",
+            "-ar",
+            "48000",
+            "-ac",
+            "1",
+            "-c:a",
+            "pcm_s16le",
+            tmp,
+        )
+        if marks:
+            staged = staging / "words.json"
+            staged.write_text(json.dumps(marks, ensure_ascii=False), encoding="utf-8")
+            staged.replace(output.with_suffix(".words.json"))
+        os.replace(tmp, output)
