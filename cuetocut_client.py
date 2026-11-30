@@ -221,7 +221,26 @@ def disk_key(value):
     return base64.urlsafe_b64encode(UUID(value).bytes).decode().rstrip("=")
 
 
+def device_path(path):
+    if os.name != "nt":
+        return Path(path)
+    absolute = os.path.abspath(path)
+    if absolute.startswith("\\\\?\\"):
+        return Path(absolute)
+    if absolute.startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + absolute[2:])
+    return Path("\\\\?\\" + absolute)
+
+
+def explorer_path(path):
+    value = str(path)
+    if value.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + value[8:]
+    return value.removeprefix("\\\\?\\")
+
+
 def stage_input(source, project):
+    source = device_path(source)
     suffix = source.suffix.lower()
     kind = LOCAL_MEDIA.get(suffix)
     if kind is None or not source.is_file():
@@ -273,7 +292,7 @@ class JobAgent:
         self.paused = threading.Event()
         self.preparing = threading.Event()
         self.scope = str(uuid5(NAMESPACE_URL, local.path.stem))
-        self.data = local.path.parent / "production"
+        self.data = device_path(local.path.parent / "production")
         self.message = "Üretim bileşenleri kurulmalı."
         self.current = None
         self.readiness = None
@@ -699,7 +718,7 @@ def protect(data, encrypt):
 
 def connection_path():
     data = Path(os.environ.get("CUETOCUT_CLIENT_DATA") or Path(os.environ["LOCALAPPDATA"]) / "CueToCut")
-    return data / "connection.dpapi"
+    return device_path(data) / "connection.dpapi"
 
 
 def write_local(path, data):
@@ -1108,7 +1127,7 @@ def run():
         if agent:
             folder = agent.data / "workspaces" / disk_key(agent.scope) / "projects"
             folder.mkdir(parents=True, exist_ok=True)
-            os.startfile(folder)
+            os.startfile(explorer_path(folder))
 
     def select_studio_media():
         nonlocal studio_media
@@ -1216,7 +1235,7 @@ def run():
         if selected:
             _, final = agent.job_paths({"id": selected[0], "project": selected[0]})
             if (final / "receipt.json").is_file() and (final / "video.mp4").is_file():
-                os.startfile(final / "video.mp4")
+                os.startfile(explorer_path(final / "video.mp4"))
 
     guide = "https://github.com/BaydoganMirac/cuetocut/blob/main/DEVELOPMENT.md#yerel-üretim"
     setup_links = {
@@ -1375,7 +1394,7 @@ def run():
             if url:
                 webbrowser.open(url)
             else:
-                os.startfile(agent.local.path.parent)
+                os.startfile(explorer_path(agent.local.path.parent))
         elif action in setup_work:
             actions = {"engine": agent.prepare_dependencies, "pull-voice": agent.download_voice,
                        "pull-writer": lambda: agent.download_writer(item)}
@@ -1465,6 +1484,7 @@ if __name__ == "__main__":
             if not all((engine / name).is_file() for name in (
                 "client/production_runner.py", "client/comfy_models.py", "client/requirements-engine.txt",
                 "sahnevi/readiness.py", "sahnevi/engine/production.py", "sahnevi/engine/voice.ps1", "yerel-masal-pilot/wan.py",
+                "sahnevi/engine/assets/shore.ogg",
             )):
                 raise SystemExit(2)
     else:
