@@ -305,9 +305,16 @@ def run(path):
     except Exception as error:
         write_local(path.with_name("error.log"), traceback.format_exc(limit=18).encode())
         current = read_json(status) or {}
-        useful = str(error) if isinstance(error, (ValueError, RuntimeError)) else (
-            "Bu aşamada yerel üretim durdu. Tekrar dene veya cihazdaki hata kaydını incele."
-        )
+        if isinstance(error, (ValueError, RuntimeError)):
+            useful = str(error)
+        elif getattr(error, "winerror", None) in (206, 267) or (
+            getattr(error, "winerror", None) == 3 and any(
+                len(str(item or "")) >= 260 for item in (error.filename, error.filename2)
+            )
+        ):
+            useful = "Windows bu aşamada dosya yolunu açamadı. Çalışma klasörünü ve geçici disk alanını kontrol et."
+        else:
+            useful = "Bu aşamada yerel üretim durdu. Tekrar dene veya cihazdaki hata kaydını incele."
         info = [part for part in (current.get("stage"), useful, current.get("error")) if part]
         save(status, {
             "state": "failed", "stage": "Bilgisayarda işlem gerekiyor", "progress": current.get("progress", 0),

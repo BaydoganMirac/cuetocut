@@ -4,12 +4,12 @@ import hashlib
 import json
 import math
 import shutil
-import tempfile
 import textwrap
 import wave
 
 from .action import spoken_anchor, spoken_time
 from .media import (
+    media_scratch,
     FPS,
     action_timing,
     digest,
@@ -215,7 +215,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
         title_on_screen = ""
     if narration_audio and (not recorded or len(recorded["groups"]) != len(story["shots"])):
         raise ValueError("Ses kaydı için zamanlanmış konuşma dökümü gerekli.")
-    with tempfile.TemporaryDirectory(dir=output) as temp:
+    with media_scratch(output) as temp:
         from pathlib import Path
 
         work = Path(temp)
