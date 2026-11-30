@@ -39,6 +39,12 @@ class QualityFailure(ValueError):
     pass
 
 
+class MotionRetake(QualityFailure):
+    def __init__(self, scene, findings):
+        self.scene = scene
+        super().__init__(findings)
+
+
 class RequestedFootageMissing(QualityFailure):
     def __init__(self, scene, query):
         self.scene = scene
@@ -503,7 +509,10 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                     if (generated_motion or layers) and path.suffix.lower() == ".mp4":
                         keep_review_copy(path, cache / (job["id"] + "-review-take.mp4"),
                                          [{"number": i + 1, "start": 0}], [issue])
-                    raise QualityFailure(json.dumps([issue], ensure_ascii=False))
+                    findings = json.dumps([issue], ensure_ascii=False)
+                    if source_method == "generated_video" and drawn_still and job["kind"] == "produce" and issue["retake_motion"]:
+                        raise MotionRetake(i + 1, findings)
+                    raise QualityFailure(findings)
         match = (source.get("action") or {}).get("flat_reframing")
         if not match and prior and previous:
             match = previous["scenes"][i].get("flat_reframing")
@@ -676,6 +685,7 @@ def produce(job, local=None):
     last_rejected_cut = prior_attempt.get("last_rejected_cut") or {}
     localized_feedback_tried = prior_attempt.get("localized_feedback_tried", False)
     missing_originals = prior_attempt.get('missing_originals', {})
+    motion_retries = set(prior_attempt.get("motion_retries", []))
 
     def save_candidate():
         tmp = checkpoint.with_suffix(".tmp")
@@ -691,6 +701,7 @@ def produce(job, local=None):
                     "source_urls": source_urls,
                     "localized_feedback_tried": localized_feedback_tried,
                     "missing_originals": missing_originals,
+                    "motion_retries": sorted(motion_retries),
                 },
                 ensure_ascii=False,
             ),
@@ -720,6 +731,7 @@ def produce(job, local=None):
                     job["provider"], p, profile, sources, preferences, original_story, notes, failures,
                     candidate, planning_frames, rejected_sheet if rejected_sheet.exists() else None,
                 )
+                motion_retries.clear()
                 phase = "review_plan"
                 save_candidate()
                 rejected_sheet.unlink(missing_ok=True)
@@ -923,11 +935,21 @@ def produce(job, local=None):
             if not isinstance(exc, QualityFailure) or not message.startswith("[{"):
                 message = message[:8500]
             failures = (failures + [message])[-3:]
-            phase = "plan"
+            retry_motion = isinstance(exc, MotionRetake) and exc.scene not in motion_retries
+            if retry_motion:
+                motion_retries.add(exc.scene)
+                shot = candidate["shots"][exc.scene - 1]
+                shot["motion_take"] = shot.get("motion_take", 0) + 1
+                phase = "film"
+            else:
+                phase = "plan"
             if visual_notes:
                 localized_feedback_tried = True
             save_candidate()
-            notify(f"Kalite düzeltmesi · {attempt}. deneme", 16)
+            if retry_motion:
+                notify(f"Sahne {exc.scene} · Hareket yeniden çekiliyor", 24)
+            else:
+                notify(f"Kalite düzeltmesi · {attempt}. deneme", 16)
             from ..db import now
 
             if local:
