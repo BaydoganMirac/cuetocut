@@ -260,6 +260,7 @@ def plan(
     writing_candidate, writing_failures = (
         (candidate, failures) if previous is not None else reshoot_context(project, candidate, failures)
     )
+    narration_language = {"en": "English", "tr": "Turkish"}.get(project["language"], project["language"])
     can_use_cutout = project["genre"] == "fiction"
     whole_film_edit = whole_film_feedback(previous, feedback)
     revision_scope = (
@@ -292,7 +293,7 @@ def plan(
         "Start a short spoken sentence with its result and copy the first words of that sentence into action_cue, verbatim."
     )
     prompt = f"""Direct and write a complete ready-to-record short vertical video. Narration, title, platform copy and hashtags
-must be in {project["language"]}. Write visual and motion prompts in English. Make 4 to 6 scenes, one concrete visible beat
+must be in {narration_language}. Write visual and motion prompts in English. Make 4 to 6 scenes, one concrete visible beat
 and 1–2 short spoken sentences per scene. Use consistent identity and prop geometry. Vary compositions. Restrain motion
 to one visible change per shot; score motion_value from 0 to 3. Zero requests a deliberately still shot.
 Give a positive score when the viewer needs to see a change. Aim for around {project.get('target_seconds') or 30} seconds in total. style must be a key from
@@ -470,7 +471,7 @@ in the shot direction and answer their question in your own spoken words."""
                              if uses_layers else "")
         prompt = f"""Write and direct a {target_seconds or 15}-second vertical story in exactly {scene_count} shots.
 Follow the creator's request, including the subject and ending. Write title, narration, Instagram,
-TikTok and tags in {project["language"]}. Give the voice {spoken_budget} without repetition.
+TikTok and tags in {narration_language}. Give the voice {spoken_budget} without repetition.
 Use a visible opening event, a complication, a visible resolution and the consequence. When there are
 six shots, divide the complication and resolution into two distinct visible beats each.
 The selected style is {project["style"]}; choose one of {list(config.STYLES)[1:]} only if the choice is auto.
