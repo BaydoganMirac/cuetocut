@@ -271,13 +271,19 @@ class JobAgent:
                                          json.dumps(payload, ensure_ascii=False).encode(),
                                          {"Content-Type": "application/json"})
 
+    @property
+    def workspace(self):
+        return self.data / "workspaces" / disk_key(self.scope)
+
     def serve(self):
         last_check = 0.0
+        next_result_check = 0.0
         ready = False
         reported = False
         while not self.stop.is_set():
             if not self.local.online.is_set():
                 reported = False
+                next_result_check = 0.0
             elif self.recheck.is_set() or not reported or time.monotonic() - last_check >= 45:
                 try:
                     self.recheck.clear()
@@ -289,21 +295,28 @@ class JobAgent:
                 except CloudError:
                     self.stop.wait(3)
                     continue
-            if ready and not self.paused.is_set() and not self.preparing.is_set() and self.local.online.is_set():
+            can_start = ready and not self.paused.is_set() and not self.preparing.is_set()
+            if self.local.online.is_set():
                 try:
-                    if job := self.send("POST", "claim", {})["job"]:
-                        self.current = job["title"]
-                        while self.preparing.is_set() and not self.stop.wait(.5):
-                            pass
-                        if self.stop.is_set():
-                            return
-                        self.execute(job)
-                    self.message = "Üretim işi bekleniyor."
+                    if can_start:
+                        if job := self.send("POST", "claim", {})["job"]:
+                            self.current = job["title"]
+                            while self.preparing.is_set() and not self.stop.wait(.5):
+                                pass
+                            if self.stop.is_set():
+                                return
+                            self.execute(job)
+                        self.message = "Üretim işi bekleniyor."
+                    elif time.monotonic() >= next_result_check and (self.workspace / "jobs").is_dir():
+                        next_result_check = time.monotonic() + 15
+                        if job := self.local.client.request("GET", "/api/v1/jobs/active")["job"]:
+                            self.execute(job, result_only=True)
                 except CloudError as error:
-                    if error.status in (401, 404):
+                    if error.status == 401 or (can_start and error.status == 404):
                         self.message = "Üretim bağlantısı kullanılamıyor."
                         return
-                    self.message = str(error)
+                    if can_start or error.status not in (404, 405, 409):
+                        self.message = str(error)
                 except (OSError, ValueError, KeyError, TypeError) as error:
                     self.message = "Üretim kaydı açılamadı. " + type(error).__name__
                 finally:
@@ -325,10 +338,10 @@ class JobAgent:
         except (subprocess.TimeoutExpired, OSError, KeyError, ValueError):
             return False, "Üretim hazırlığı denetlenemedi. Windows’taki araçları kontrol et."
 
-    def execute(self, job):
+    def execute(self, job, *, result_only=False):
         jid = str(UUID(job["id"]))
         pid = disk_key(job["project"]) if job["project"] else None
-        workspace = self.data / "workspaces" / disk_key(self.scope)
+        workspace = self.workspace
         state = workspace / "jobs" / disk_key(jid)
         definition, status = state / "job.json", state / "status.json"
         final = workspace / "projects" / pid / "versions" / disk_key(jid) if pid else None
@@ -341,6 +354,8 @@ class JobAgent:
             if result["state"] in ("done", "failed"):
                 self.send("PUT", jid, result)
                 return
+        if result_only:
+            return
         inputs = read_json(definition)
         if inputs is None:
             inputs = {"job": job, "scope": self.scope, "started": time.time()}

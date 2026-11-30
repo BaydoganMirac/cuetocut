@@ -1,14 +1,17 @@
 """Windows client regression tests without a Cloud service or installed AI models."""
 
+import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
-from uuid import UUID
+from unittest.mock import Mock
+from uuid import UUID, uuid4
 
 if __package__:
-    from .cuetocut_client import BLOCK, Client, CloudError, LocalPlayback, disk_key
+    from .cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, disk_key, write_local
 else:
-    from cuetocut_client import BLOCK, Client, CloudError, LocalPlayback, disk_key
+    from cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, disk_key, write_local
 
 
 class LocalPlaybackTests(unittest.TestCase):
@@ -42,3 +45,21 @@ class LocalPlaybackTests(unittest.TestCase):
         key = disk_key(value.hex)
         self.assertRegex(key, r"^[a-zA-Z0-9_-]{22}$")
         self.assertEqual(key, disk_key(str(value)))
+
+    def test_sync_only_reads_existing_terminal_results(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        agent = JobAgent(LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json"), threading.Event())
+        agent.send = Mock()
+        agent.python = Mock(side_effect=AssertionError("Sync must not start a local worker"))
+        job = {"id": str(uuid4()), "project": None}
+        status = agent.workspace / "jobs" / disk_key(job["id"]) / "status.json"
+        agent.execute(job, result_only=True)
+        self.assertFalse(status.parent.exists())
+        write_local(status, b'{"state":"running","progress":25}')
+        agent.execute(job, result_only=True)
+        agent.send.assert_not_called()
+
+        failure = {"state": "failed", "stage": "Fikir üretilemedi", "progress": 25, "error": "Model kapalı"}
+        write_local(status, json.dumps(failure).encode())
+        agent.execute(job, result_only=True)
+        agent.send.assert_called_once_with("PUT", job["id"], failure)
