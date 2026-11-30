@@ -19,6 +19,25 @@ else:
 
 
 class LocalPlaybackTests(unittest.TestCase):
+    def test_finish_keeps_frame_times_and_only_public_scene_fields(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        stage = root / "staging"
+        stage.mkdir()
+        manifest = {"credits": [], "story": {"shots": [{"narration": "İlk çekim."}, {"narration": "İkinci çekim."}]},
+                    "scenes": [
+                        {"number": 1, "start": 0, "end": 4 / 24, "narration": "İlk çekim.", "image": "scene1.png"},
+                        {"number": 2, "start": 4 / 24, "end": 8 / 24, "narration": "İkinci çekim.",
+                         "review_sha256": "internal"},
+                    ]}
+        final = root / "accepted"
+        local = production_runner.LocalProduction({}, root, root / "status.json")
+        local.publish(stage, final, manifest, [{"name": "Kurgu", "passed": True}], 0.332)
+        receipt = json.loads((final / "receipt.json").read_text(encoding="utf-8"))
+        self.assertEqual(receipt["summary"]["scenes"], [
+            {"number": 1, "start_ms": 0, "end_ms": 167, "narration": "İlk çekim."},
+            {"number": 2, "start_ms": 167, "end_ms": 332, "narration": "İkinci çekim."},
+        ])
+
     def test_index_and_seek_without_making_another_media_copy(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         video = root / "original.mp4"
