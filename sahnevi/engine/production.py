@@ -894,7 +894,7 @@ def produce(job, local=None):
                 }
                 final = base / "versions" / vid
                 if local:
-                    local.publish(out, final, manifest, checks, duration)
+                    local.publish(out, final, manifest, checks, duration, previous, notes)
                 else:
                     with database(True) as con:
                         publish_version(con, pid, vid, story["title"], duration, manifest, checks, jid)
