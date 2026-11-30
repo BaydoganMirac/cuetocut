@@ -1,0 +1,157 @@
+"""The ComfyUI weights used by the built-in image and motion workflows."""
+
+import hashlib
+import os
+import shutil
+import stat
+from dataclasses import dataclass
+from http.client import HTTPException
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+
+@dataclass(frozen=True)
+class Model:
+    path: str
+    source: str
+    size: int
+    sha256: str
+
+
+FLUX = "Comfy-Org/Flux-2-Klein-4B/resolve/5b3abca5c0dc1ecd4eaf3340868d09063fc1c965/split_files/"
+WAN = "Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/5df3a4a3ed0628002308022198249dbbbd045d09/split_files/"
+WAN_ENCODER = "Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/d6258323e18f14c60d37899da97ca555f3118259/split_files/"
+MODEL_ORIGIN = "https://huggingface.co/"
+MODELS = (
+    Model("diffusion_models/flux-2-klein-4b-fp8.safetensors",
+          "black-forest-labs/FLUX.2-klein-4b-fp8/resolve/5b4408e59397a4a37ccb46afe426d8ed86379441/flux-2-klein-4b-fp8.safetensors",
+          4070624520, "97ed34fe0567e436200f2faee3939b88f2b5d99f8af2a4dc16532c4245c0ccb6"),
+    Model("text_encoders/qwen_3_4b.safetensors", FLUX + "text_encoders/qwen_3_4b.safetensors",
+          8044982048, "6c671498573ac2f7a5501502ccce8d2b08ea6ca2f661c458e708f36b36edfc5a"),
+    Model("vae/flux2-vae.safetensors", FLUX + "vae/flux2-vae.safetensors",
+          336211292, "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"),
+    Model("diffusion_models/wan2.2_ti2v_5B_fp16.safetensors", WAN + "diffusion_models/wan2.2_ti2v_5B_fp16.safetensors",
+          9999658848, "456f901338bd9eadbded3828b819109a9b68e8a525ca5cf8d0049a69fcfeca1e"),
+    Model("text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+          WAN_ENCODER + "text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+          6735906897, "c3355d30191f1f066b26d93fba017ae9809dce6c627dda5f6a66eaa651204f68"),
+    Model("vae/wan2.2_vae.safetensors", WAN + "vae/wan2.2_vae.safetensors",
+          1409400960, "e40321bd36b9709991dae2530eb4ac303dd168276980d3e9bc4b6e2b75fed156"),
+)
+FOLDERS = {model.path.split("/", 1)[0] for model in MODELS}
+
+
+class ModelSetupError(ValueError):
+    pass
+
+
+def missing_models(paths):
+    known = {f"models/{model.path}": model for model in MODELS}
+    if not paths or any(path not in known for path in paths):
+        raise ModelSetupError("Bu ComfyUI yapılandırması için kurulum kılavuzundaki model yollarını kontrol et.")
+    return tuple(known[path] for path in dict.fromkeys(paths))
+
+
+def models_directory(folder):
+    root = Path(folder).resolve(strict=True)
+    if (root / "models").is_dir():
+        root = (root / "models").resolve(strict=True)
+    if not root.is_dir() or (root.name.lower() != "models" and not any((root / name).is_dir() for name in FOLDERS)):
+        raise ModelSetupError("ComfyUI’nin kullandığı models klasörünü seç.")
+    return root
+
+
+def model_files(root, model):
+    target = root / model.path
+    part = target.with_name(f".{target.name}.cuetocut-{model.sha256[:12]}.part")
+    if target.parent.resolve() != target.parent:
+        raise ModelSetupError("Model klasörü başka bir konuma yönlendiriliyor. ComfyUI’nin asıl model klasörünü seç.")
+    if os.path.lexists(target):
+        raise ModelSetupError(f"{target.name} seçilen klasörde zaten var. ComfyUI’nin bu klasörü kullandığını kontrol et.")
+    try:
+        current = part.lstat()
+    except FileNotFoundError:
+        return target, part, 0
+    if not stat.S_ISREG(current.st_mode) or current.st_size > model.size:
+        raise ModelSetupError(f"{target.name} için yarım indirme dosyası okunamıyor. Klasörü kontrol et.")
+    return target, part, current.st_size
+
+
+def download_size(root, models):
+    remaining = sum(model.size - model_files(root, model)[2] for model in models)
+    free = shutil.disk_usage(root).free
+    if remaining > free:
+        raise ModelSetupError(f"Bu diskte {free / 10**9:.1f} GB boş. İndirme için {remaining / 10**9:.1f} GB gerekiyor.")
+    return remaining
+
+
+def lock_directory(lock):
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as error:
+        raise ModelSetupError("Bu klasörde bir model indirmesi sürüyor.") from error
+
+
+def check_stopped(stopped):
+    if stopped():
+        raise ModelSetupError("İndirme durduruldu. Aynı klasörü seçerek kaldığın yerden devam edebilirsin.")
+
+
+def transfer(model, part, offset, report, stopped):
+    headers = {"Range": f"bytes={offset}-"} if offset else {}
+    request = Request(MODEL_ORIGIN + model.source, headers=headers)
+    with urlopen(request, timeout=25) as response:
+        if response.status == 200:
+            offset = 0
+        elif (not offset or response.status != 206 or
+              response.headers.get("Content-Range") != f"bytes {offset}-{model.size - 1}/{model.size}"):
+            raise ModelSetupError(f"{Path(model.path).name} için indirme sunucusu beklenmeyen bir yanıt verdi. Yeniden dene.")
+        check_stopped(stopped)
+        report(offset)
+        with part.open("ab" if offset else "wb") as output:
+            while offset < model.size:
+                check_stopped(stopped)
+                data = response.read(min(1024**2, model.size - offset))
+                if not data:
+                    raise OSError("Download ended before reaching the expected size")
+                output.write(data)
+                offset += len(data)
+                report(offset)
+
+
+def install_models(root, models, progress, stopped):
+    total = sum(model.size for model in models)
+    completed = 0
+    try:
+        with (root / ".cuetocut-download.lock").open("a+b") as lock:
+            lock.seek(0)
+            lock_directory(lock)
+            download_size(root, models)
+            for model in models:
+                check_stopped(stopped)
+                target, part, offset = model_files(root, model)
+                target.parent.mkdir(exist_ok=True)
+                if offset < model.size:
+                    transfer(model, part, offset, lambda done: progress(completed + done, total), stopped)
+                progress(completed + model.size, total)
+                with part.open("rb") as source:
+                    checksum = hashlib.file_digest(source, "sha256").hexdigest()
+                if checksum != model.sha256:
+                    part.unlink()
+                    raise ModelSetupError(f"{target.name} doğrulanamadı. Bu dosyayı yeniden indir.")
+                check_stopped(stopped)
+                if os.name == "nt":
+                    part.rename(target)
+                else:
+                    os.link(part, target)
+                    part.unlink()
+                completed += model.size
+    except (OSError, HTTPException) as error:
+        raise ModelSetupError("İndirme tamamlanamadı. İnterneti ve disk alanını kontrol et, aynı klasörü seçerek yeniden dene.") from error

@@ -62,28 +62,32 @@ def local_services(config):
                for url in (config.OLLAMA_URL, config.COMFY_URL))
 
 
+def valid_voice_file(path, size, digest):
+    if not isinstance(path, str):
+        return False
+    try:
+        with Path(path).open("rb") as model:
+            return os.fstat(model.fileno()).st_size == size and hashlib.file_digest(model, "sha256").hexdigest() == digest
+    except OSError:
+        return False
+
+
 def voice_cached():
     from huggingface_hub import try_to_load_from_cache
 
-    return all(isinstance(path := try_to_load_from_cache(EMA_REPO, name), str)
-               and Path(path).is_file() and Path(path).stat().st_size == size for name, (size, _) in EMA_FILES.items())
+    return all(valid_voice_file(try_to_load_from_cache(EMA_REPO, name), size, digest)
+               for name, (size, digest) in EMA_FILES.items())
 
 
 def download_voice_files():
     from huggingface_hub import hf_hub_download, try_to_load_from_cache
 
-    def valid(path, size, digest):
-        if not isinstance(path, str) or not Path(path).is_file() or Path(path).stat().st_size != size:
-            return False
-        with Path(path).open("rb") as model:
-            return hashlib.file_digest(model, "sha256").hexdigest() == digest
-
     for name, (size, digest) in EMA_FILES.items():
         cached = try_to_load_from_cache(EMA_REPO, name)
-        if valid(cached, size, digest):
+        if valid_voice_file(cached, size, digest):
             continue
         path = hf_hub_download(EMA_REPO, name, token=False, force_download=isinstance(cached, str))
-        if not valid(path, size, digest):
+        if not valid_voice_file(path, size, digest):
             raise ValueError("Ses modelinin dosya doğrulaması başarısız.")
 
 
@@ -143,8 +147,8 @@ def check_setup():
         if graphics["ready"]:
             check("graphics", True, "Görsel ve hareket modelleri hazır.")
         elif graphics.get("reachable"):
-            check("graphics", False, "ComfyUI açık. Eksik dosyaları belirtilen klasörlere ekle.\n" +
-                  "\n".join(graphics["missing"]), "comfy-models")
+            check("graphics", False, "ComfyUI açık. İndirmeyi başlatıp ComfyUI’nin model klasörünü seç.\n" +
+                  "\n".join(graphics["missing"]), "comfy-models", missing=graphics["missing"])
         else:
             check("graphics", False, f"Yerel ComfyUI’ı aç. Beklenen adres {config.COMFY_URL}.", "comfy")
     else:

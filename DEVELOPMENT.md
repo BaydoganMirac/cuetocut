@@ -13,11 +13,11 @@ Dağıtımda `CUETOCUT_CLOUD_URL` ile başlangıç Cloud adresi verilebilir. HTT
 
 ## Yerel üretim
 
-Kurulum dosyası masaüstü istemcisini ve üretim motoru kaynaklarını taşır. Windows’ta **Üretim hazırlığı** ekranını aç. **Bileşenleri kur**, `requirements-engine.txt` paketleri için ayrı bir Python ortamı hazırlar. Bu ekranda video araçlarını, depolamayı ve modelleri ayrı ayrı denetleyebilir, yazım ve Türkçe anlatım modellerini indirebilirsin. Yerel dosyalar ve iş durumları cihazda saklanır. PostgreSQL Cloud’da çalışır.
+Kurulum dosyası masaüstü istemcisini ve üretim motoru kaynaklarını taşır. Windows’ta **Üretim hazırlığı** ekranını aç. **Bileşenleri kur**, `requirements-engine.txt` paketleri için ayrı bir Python ortamı hazırlar. Bu ekranda video araçlarını ve depolamayı denetleyebilir, gereken modelleri indirebilirsin. Yerel dosyalar ve iş durumları cihazda saklanır. PostgreSQL Cloud’da çalışır.
 
 1. Windows x64 Python paketini kur ve PATH’e ekle. FFmpeg ile FFprobe’u da PATH’e ekledikten sonra CueToCut’u yeniden aç. [Python](https://www.python.org/downloads/windows/) · [FFmpeg](https://ffmpeg.org/download.html)
 2. Ollama’yı aç. **Konu ve senaryo → Yazım modelini indir** varsayılan `qwen3.5:4b` modelini Ollama üzerinden indirir. Ollama modeli doğruladıktan sonra **Yeniden denetle** ile durumu görebilirsin. [Ollama Windows kurulumu](https://docs.ollama.com/windows) · [Qwen 3.5 4B](https://ollama.com/library/qwen3.5:4b)
-3. ComfyUI’ı yerel çalıştır. Resmî model sayfalarından aşağıdaki dosyaları indirip karşılık gelen `models/` klasörlerine koy. Ardından **Yeniden denetle**. [ComfyUI kurulumu](https://docs.comfy.org/installation/desktop/overview) · [FLUX.2 Klein 4B](https://docs.comfy.org/tutorials/flux/flux-2-klein#flux2-klein-4b-model-downloads) · [Wan 2.2 TI2V 5B](https://docs.comfy.org/tutorials/video/wan/wan2_2#2-manually-download-models)
+3. ComfyUI’ı bu bilgisayarda aç. **Görsel ve hareket → Görsel modellerini indir** seçeneğiyle ComfyUI’nin `models` klasörünü seç. CueToCut başlamadan önce indirme miktarını ve diskteki boş alanı gösterir. Altı dosyanın tamamı yaklaşık 30,6 GB. İndirme kesildiyse aynı klasörü seçerek devam edebilirsin. İstemci dosyaları SHA-256 ile doğrular ve ComfyUI’nin onları gördüğünü kontrol eder. [ComfyUI kurulumu](https://docs.comfy.org/installation/desktop/overview) · [FLUX.2 Klein 4B](https://docs.comfy.org/tutorials/flux/flux-2-klein#flux2-klein-4b-model-downloads) · [Wan 2.2 TI2V 5B](https://docs.comfy.org/tutorials/video/wan/wan2_2#2-manually-download-models)
 4. **Türkçe anlatım → Türkçe ses modelini indir** EMA Lightning’in dosyalarını yerel önbelleğe hazırlar. [EMA Lightning](https://huggingface.co/canberkkkkkk/ema-lightning)
 
 | ComfyUI klasörü | Dosyalar |
