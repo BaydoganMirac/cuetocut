@@ -727,7 +727,15 @@ def write_local(path, data):
     try:
         with os.fdopen(fd, "wb") as file:
             file.write(data)
-        os.replace(temporary, path)
+        # Windows may hold the previous file open while the panel reads it.
+        for delay in (0.02, 0.04, 0.08, 0.16, 0.25, 0.35, None):
+            try:
+                os.replace(temporary, path)
+                break
+            except PermissionError as error:
+                if delay is None or getattr(error, "winerror", None) not in (5, 32, 33):
+                    raise
+                time.sleep(delay)
     finally:
         Path(temporary).unlink(missing_ok=True)
 

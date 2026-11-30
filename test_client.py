@@ -2,10 +2,12 @@
 
 import hashlib
 import json
+import os
 import tempfile
 import threading
 import unittest
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 from uuid import UUID, uuid4
@@ -19,6 +21,30 @@ else:
 
 
 class LocalPlaybackTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows file sharing required")
+    def test_atomic_progress_waits_for_a_windows_reader(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        path = root / "status.json"
+        write_local(path, b'{"progress":44}')
+        denied = threading.Event()
+        replace = os.replace
+
+        def replace_with_signal(source, destination):
+            try:
+                replace(source, destination)
+            except PermissionError:
+                denied.set()
+                raise
+
+        with ThreadPoolExecutor(max_workers=1) as pool, patch.object(os, "replace", replace_with_signal):
+            with path.open("rb") as previous:
+                writer = pool.submit(write_local, path, b'{"progress":50}')
+                self.assertTrue(denied.wait(2), "Windows did not observe the sharing conflict")
+                self.assertEqual(json.load(previous), {"progress": 44})
+            writer.result(timeout=2)
+        self.assertEqual(json.loads(path.read_bytes()), {"progress": 50})
+        self.assertEqual(list(root.iterdir()), [path])
+
     def test_finish_keeps_frame_times_and_only_public_scene_fields(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         stage = root / "staging"
