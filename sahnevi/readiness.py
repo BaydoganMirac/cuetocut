@@ -17,7 +17,8 @@ def check_ollama():
     model = os.environ.get("STUDIO_OLLAMA_MODEL", "qwen3.5:4b")
     models = read_json(config.OLLAMA_URL + "/api/tags")["models"]
     ready = any(m.get("name") == model for m in models)
-    return {"name": "Ollama", "reachable": True, "ready": ready, "detail": model if ready else model + " yüklenmeli"}
+    return {"name": "Ollama", "reachable": True, "ready": ready, "model": model,
+            "detail": model if ready else model + " yüklenmeli"}
 
 
 def check_comfy():
@@ -26,11 +27,12 @@ def check_comfy():
     missing = []
     for folder, names in REQUIRED_MODELS.items():
         available = read_json(config.COMFY_URL + "/models/" + folder)
-        missing.extend(name for name in names if name not in available)
+        missing.extend(f"models/{folder}/{name}" for name in names if name not in available)
     return {
         "name": "ComfyUI",
         "reachable": True,
         "ready": not missing,
+        "missing": missing,
         "detail": ", ".join(missing) if missing else "FLUX ve Wan modelleri hazır",
     }
 
