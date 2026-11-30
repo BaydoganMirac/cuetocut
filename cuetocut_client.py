@@ -1,36 +1,36 @@
 """Windows client. Only the versioned cloud API is required."""
 
+import base64
 import ctypes
 import hashlib
 import http.client
 import json
 import os
 import re
+import shutil
 import socket
+import subprocess
 import sys
 import tempfile
+import threading
+import time
 from ctypes import wintypes
 from pathlib import Path
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlsplit
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
+
+from websockets.exceptions import ConnectionClosed, InvalidStatus, WebSocketException
+from websockets.sync.client import connect
 
 
-MAX_CLIP = 24 * 1024**2
-CHUNK_SIZE = 64 * 1024
+BLOCK = 512 * 1024
+JOB_LIMIT = 3450
 
 
 class CloudError(Exception):
     def __init__(self, message, status=None):
         super().__init__(message)
         self.status = status
-
-
-def chunks(source, remaining):
-    while remaining:
-        block = source.read(min(CHUNK_SIZE, remaining))
-        if not block:
-            raise CloudError("Dosya aktarım sırasında değişti. Yeniden seçip gönder.")
-        remaining -= len(block)
-        yield block
 
 
 def cloud_origin(value):
@@ -57,15 +57,17 @@ class Client:
     def request(self, method, path, body=None, headers=None):
         parsed = urlsplit(self.origin)
         connector = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
-        connection = connector(parsed.hostname, parsed.port, timeout=35)
+        timeout = 8 if path.startswith("/api/v1/jobs/") else 15
+        connection = connector(parsed.hostname, parsed.port, timeout=timeout)
         request_headers = dict(headers or {})
         if self.token:
             request_headers["Authorization"] = "Bearer " + self.token
         try:
             connection.request(method, path, body=body, headers=request_headers)
             response = connection.getresponse()
-            raw = response.read(16385)
-            payload = json.loads(raw) if len(raw) <= 16384 else {}
+            limit = 2_000_000 if path == "/api/v1/jobs/claim" else 16_384
+            raw = response.read(limit + 1)
+            payload = json.loads(raw) if len(raw) <= limit else {}
             if response.status < 200 or response.status >= 300:
                 detail = payload.get("detail") if isinstance(payload, dict) else None
                 message = detail if isinstance(detail, str) else "Cloud bu isteği tamamlayamadı."
@@ -84,39 +86,335 @@ class Client:
         code = re.sub(r"[\s-]", "", code).upper()
         if not re.fullmatch(r"[A-HJ-NP-Z2-9]{12}", code):
             raise CloudError("Cloud panelindeki 12 karakterlik eşleme kodunu gir.")
+        health = self.request("GET", "/healthz")
+        if health.get("device_playback") != 1:
+            raise CloudError("Bu Cloud sürümü bilgisayardan video izlemeyi henüz desteklemiyor. Önizleme panelinin adresini gir.")
         body = json.dumps({"code": code, "name": name}).encode()
         return self.request("POST", "/api/v1/pair", body, {"Content-Type": "application/json"})
 
-    def upload(self, file, title):
-        file = Path(file)
-        if not self.token:
-            raise CloudError("Önce cihazını Cloud hesabına bağla.")
-        if file.suffix.lower() != ".mp4":
-            raise CloudError("Bilgisayarından geçerli bir MP4 seç.")
+
+class LocalPlayback:
+    def __init__(self, client, library_file=None):
+        self.client = client
+        key = hashlib.sha256(f"{client.origin}:{client.token}".encode()).hexdigest()
+        self.path = library_file or connection_path().with_name(f"video-{key}.json")
+        try:
+            self.files = json.loads(self.path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            self.files = {}
+        if not isinstance(self.files, dict):
+            raise CloudError("Klip listesi okunamadı.")
+        self.online = threading.Event()
+        self.library_lock = threading.Lock()
+
+    def register(self, file, title):
         if not 1 <= len(title) <= 120 or not title.isprintable():
             raise CloudError("Klip adı 1–120 karakter arasında olmalı.")
+        version, size = self.index(file)
+        body = json.dumps({"title": title, "size": size}).encode()
+        try:
+            saved = self.client.request("PUT", "/api/v1/playback/" + version, body,
+                                        {"Content-Type": "application/json"})
+        except CloudError as error:
+            if error.status == 404:
+                raise CloudError("Cloud adresi bu CueToCut sürümünü desteklemiyor.", 404) from error
+            raise
+        if saved.get("id") != version:
+            raise CloudError("Cloud sürüm kaydını doğrulamadı.")
+        return self.client.origin + "/#version-" + version
+
+    def index(self, file, version=None):
+        file = Path(file).resolve()
+        if file.suffix.lower() != ".mp4":
+            raise CloudError("Bilgisayarından geçerli bir MP4 seç.")
         try:
             with file.open("rb") as clip:
-                size = os.fstat(clip.fileno()).st_size
-                if size > MAX_CLIP:
-                    raise CloudError("Klip en fazla 24 MiB olabilir.")
-                if size < 16 or clip.read(8)[4:8] != b"ftyp":
+                stat = os.fstat(clip.fileno())
+                if not 16 <= stat.st_size <= 2 * 1024**3 or clip.read(8)[4:8] != b"ftyp":
                     raise CloudError("Bilgisayarından geçerli bir MP4 seç.")
-                clip.seek(0)
-                checksum = hashlib.sha256()
-                for block in chunks(clip, size):
-                    checksum.update(block)
-                fingerprint = checksum.hexdigest()
-                clip.seek(0)
-                path = "/api/v1/clips/" + fingerprint + "?" + urlencode({"title": title})
-                saved = self.request("PUT", path, chunks(clip, size), {
-                    "Content-Type": "video/mp4", "Content-Length": str(size),
-                })
         except OSError as error:
             raise CloudError("Dosya okunamadı. Bilgisayarından yeniden seç.") from error
-        if saved.get("id") != fingerprint:
-            raise CloudError("Cloud dosya kaydını doğrulamadı.")
-        return self.origin + "/#clip-" + fingerprint
+        entry = {"path": str(file), "size": stat.st_size, "modified": stat.st_mtime_ns}
+        if version is not None:
+            for asset, name in (("cover", "cover.jpg"), ("package", "publish.zip")):
+                related = file.with_name(name)
+                if related.is_file():
+                    details = related.stat()
+                    entry[asset] = {"path": str(related), "size": details.st_size, "modified": details.st_mtime_ns}
+        with self.library_lock:
+            if version is None:
+                version = next((key for key, value in self.files.items() if value == entry), str(uuid4()))
+            if self.files.get(version) != entry:
+                files = {**self.files, version: entry}
+                write_local(self.path, json.dumps(files).encode())
+                self.files = files
+        return version, stat.st_size
+
+    def read(self, request):
+        try:
+            entry = self.files[request["version"]]
+            artifact = request.get("artifact", "video")
+            if artifact != "video":
+                if artifact not in ("cover", "package"):
+                    return "missing"
+                entry = entry[artifact]
+            offset, length = request["offset"], request["length"]
+            if type(offset) is not int or type(length) is not int or not (
+                0 <= offset and 1 <= length <= BLOCK and offset + length <= entry["size"]
+            ):
+                return "missing"
+            with Path(entry["path"]).open("rb") as clip:
+                stat = os.fstat(clip.fileno())
+                if (stat.st_size, stat.st_mtime_ns) != (entry["size"], entry["modified"]):
+                    return "missing"
+                clip.seek(offset)
+                data = clip.read(length)
+                if len(data) != length or os.fstat(clip.fileno()).st_mtime_ns != entry["modified"]:
+                    return "missing"
+                return data
+        except (KeyError, OSError, TypeError, ValueError):
+            return "missing"
+
+    def serve(self, stop):
+        uri = self.client.origin.replace("http", "ws", 1) + "/api/v1/playback"
+        while not stop.is_set():
+            try:
+                with connect(uri, additional_headers={"Authorization": "Bearer " + self.client.token},
+                             open_timeout=8, close_timeout=1, max_size=4096, compression=None) as socket:
+                    self.online.set()
+                    while not stop.is_set():
+                        try:
+                            message = socket.recv(timeout=0.5)
+                        except TimeoutError:
+                            continue
+                        socket.send(self.read(json.loads(message)))
+            except InvalidStatus as error:
+                if error.response.status_code in (401, 403, 404):
+                    return
+            except ConnectionClosed as error:
+                if error.rcvd and error.rcvd.code in (1008, 4001):
+                    return
+            except (WebSocketException, OSError, ValueError):
+                pass
+            finally:
+                self.online.clear()
+            stop.wait(2)
+
+
+def read_json(path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+
+
+def disk_key(value):
+    # The renderer and Windows media tools create nested files from these IDs.
+    return base64.urlsafe_b64encode(UUID(value).bytes).decode().rstrip("=")
+
+
+class JobAgent:
+    def __init__(self, local, stop):
+        self.local, self.stop = local, stop
+        self.paused = threading.Event()
+        self.preparing = threading.Event()
+        self.scope = str(uuid5(NAMESPACE_URL, local.path.stem))
+        self.data = local.path.parent / "production"
+        self.message = "Üretim bileşenleri kurulmalı."
+        self.current = None
+        self.python_env = local.path.parent / "engine-runtime"
+        self.bootstrap_python = os.environ.get("CUETOCUT_ENGINE_PYTHON")
+        if getattr(sys, "frozen", False):
+            default = Path(sys._MEIPASS) / "engine"
+            self.bootstrap_python = self.bootstrap_python or shutil.which("python")
+        else:
+            here = Path(__file__).resolve().parent
+            default = here.parent if here.name == "client" and (here.parent / "sahnevi").is_dir() else here
+            self.bootstrap_python = self.bootstrap_python or sys.executable
+        if self.bootstrap_python and "WindowsApps" in Path(self.bootstrap_python).parts:
+            self.bootstrap_python = None
+        self.root = Path(os.environ.get("CUETOCUT_ENGINE_HOME", default)).resolve()
+        self.runner = "client.production_runner" if (self.root / "client" / "production_runner.py").is_file() else "production_runner"
+        self.requirements = (
+            self.root / "client" / "requirements-engine.txt" if self.runner == "client.production_runner"
+            else self.root / "requirements-engine.txt"
+        )
+        self.recheck = threading.Event()
+
+    def python(self):
+        virtual = self.python_env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        finished = self.python_env / "setup.ok"
+        return str(virtual) if finished.is_file() and virtual.is_file() else self.bootstrap_python
+
+    def prepare_dependencies(self):
+        if not self.bootstrap_python:
+            raise CloudError("Önce Windows’a Python 3.12 veya daha yeni bir sürüm kur.")
+        if not self.requirements.is_file():
+            raise CloudError("Bu kurulum paketinde üretim bileşenleri eksik. CueToCut’u yeniden kur.")
+        launch = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        log = self.python_env.parent / "setup.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        virtual = self.python_env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        try:
+            with log.open("wb") as diagnostics:
+                subprocess.run([self.bootstrap_python, "-m", "venv", str(self.python_env)], check=True,
+                               stdout=diagnostics, stderr=subprocess.STDOUT, timeout=180, creationflags=launch)
+                subprocess.run([str(virtual), "-m", "pip", "install", "-r", str(self.requirements)], check=True,
+                               stdout=diagnostics, stderr=subprocess.STDOUT, timeout=1800, creationflags=launch)
+        except (OSError, subprocess.SubprocessError) as error:
+            raise CloudError("Bileşen kurulumu tamamlanamadı. Disk alanını ve interneti kontrol edip yeniden dene.") from error
+        write_local(self.python_env / "setup.ok", b"ok")
+        self.recheck.set()
+
+    def send(self, method, endpoint, payload):
+        return self.local.client.request(method, "/api/v1/jobs/" + endpoint,
+                                         json.dumps(payload, ensure_ascii=False).encode(),
+                                         {"Content-Type": "application/json"})
+
+    def serve(self):
+        last_check = 0.0
+        ready = False
+        reported = False
+        while not self.stop.is_set():
+            if not self.local.online.is_set():
+                reported = False
+            elif self.recheck.is_set() or not reported or time.monotonic() - last_check >= 45:
+                try:
+                    self.recheck.clear()
+                    ready, self.message = self.check_runtime()
+                    last_check = time.monotonic()
+                    body = json.dumps({"ready": ready, "message": self.message}, ensure_ascii=False).encode()
+                    self.local.client.request("PUT", "/api/v1/device/status", body, {"Content-Type": "application/json"})
+                    reported = True
+                except CloudError:
+                    self.stop.wait(3)
+                    continue
+            if ready and not self.paused.is_set() and not self.preparing.is_set() and self.local.online.is_set():
+                try:
+                    if job := self.send("POST", "claim", {})["job"]:
+                        self.current = job["title"]
+                        while self.preparing.is_set() and not self.stop.wait(.5):
+                            pass
+                        if self.stop.is_set():
+                            return
+                        self.execute(job)
+                    self.message = "Üretim işi bekleniyor."
+                except CloudError as error:
+                    if error.status in (401, 404):
+                        self.message = "Üretim bağlantısı kullanılamıyor."
+                        return
+                    self.message = str(error)
+                except (OSError, ValueError, KeyError, TypeError) as error:
+                    self.message = "Üretim kaydı açılamadı. " + type(error).__name__
+                finally:
+                    self.current = None
+            self.stop.wait(3)
+
+    def check_runtime(self):
+        python = self.python()
+        if not python or not self.requirements.is_file():
+            return False, "Yerel üretim ortamı kurulmalı."
+        try:
+            result = subprocess.run([python, "-m", self.runner, "--check"], cwd=self.root,
+                                    capture_output=True, timeout=12, env={**os.environ, "SAHNEVI_DATA": str(self.data)},
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if result.returncode:
+                return False, "Yerel Python ve üretim bileşenleri kurulmalı."
+            data = json.loads(result.stdout)
+            return data["ready"], data["message"]
+        except (subprocess.TimeoutExpired, OSError, KeyError, ValueError):
+            return False, "Üretim hazırlığı denetlenemedi. Windows’taki araçları kontrol et."
+
+    def execute(self, job):
+        jid = str(UUID(job["id"]))
+        pid = disk_key(job["project"]) if job["project"] else None
+        workspace = self.data / "workspaces" / disk_key(self.scope)
+        state = workspace / "jobs" / disk_key(jid)
+        definition, status = state / "job.json", state / "status.json"
+        final = workspace / "projects" / pid / "versions" / disk_key(jid) if pid else None
+        if final and (saved := read_json(final / "receipt.json")):
+            _, size = self.local.index(final / "video.mp4", jid)
+            self.send("PUT", jid, {"state": "done", "stage": "İncelemeye hazır", "progress": 100,
+                                   "video": {**saved["summary"], "size": size}})
+            return
+        if result := read_json(status):
+            if result["state"] in ("done", "failed"):
+                self.send("PUT", jid, result)
+                return
+        inputs = read_json(definition)
+        if inputs is None:
+            inputs = {"job": job, "scope": self.scope, "started": time.time()}
+            write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
+        deadline = float(inputs["started"]) + JOB_LIMIT
+        if time.time() >= deadline:
+            current = read_json(status) or {}
+            details = [current.get("stage"), current.get("error")]
+            failed = {"state": "failed", "stage": "Süre doldu", "progress": current.get("progress", 0),
+                      "error": (" · ".join(part for part in details if part) or
+                                "Üretim süre sınırına ulaştı. Cihaz hazırlığını kontrol et.")[:1500]}
+            write_local(status, json.dumps(failed).encode())
+            self.send("PUT", jid, failed)
+            return
+        environment = {**os.environ, "SAHNEVI_DATA": str(self.data), "STUDIO_JOB_SECONDS": str(JOB_LIMIT)}
+        try:
+            process = subprocess.Popen([self.python(), "-m", self.runner, str(definition)],
+                                       cwd=self.root, env=environment, stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except OSError:
+            failed = {"state": "failed", "stage": "Üretim başlatılamadı", "progress": 0,
+                      "error": "Yerel üretim için seçilen Python çalıştırılamadı."}
+            write_local(status, json.dumps(failed).encode())
+            self.send("PUT", jid, failed)
+            return
+        last = None
+        last_update = 0.
+        try:
+            while process.poll() is None and time.time() < deadline:
+                if self.stop.is_set() or self.paused.is_set():
+                    if self.paused.is_set() and not self.stop.is_set():
+                        try:
+                            self.send("PUT", jid, {"state": "running", "stage": "Windows’ta duraklatıldı",
+                                                   "progress": (last or {}).get("progress", 0)})
+                        except CloudError:
+                            pass
+                    return
+                current = read_json(status) or {"state": "running", "stage": "Üretim başlatılıyor", "progress": 0}
+                if current["state"] == "running" and (current != last or time.monotonic() - last_update >= 8):
+                    self.message = current["stage"]
+                    try:
+                        self.send("PUT", jid, current)
+                        last = current
+                        last_update = time.monotonic()
+                    except CloudError as error:
+                        if error.status in (401, 404, 409):
+                            raise
+                self.stop.wait(2)
+        finally:
+            if process.poll() is None:
+                if os.name == "nt":
+                    subprocess.run(["taskkill", "/pid", str(process.pid), "/t", "/f"],
+                                   capture_output=True, timeout=12, creationflags=subprocess.CREATE_NO_WINDOW)
+                else:
+                    process.terminate()
+                process.wait(timeout=12)
+                if pid:
+                    try:
+                        subprocess.run([self.python(), "-m", self.runner, "--cleanup", str(definition)],
+                                       cwd=self.root, env=environment, stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.DEVNULL, timeout=20,
+                                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                    except (OSError, subprocess.TimeoutExpired):
+                        pass
+        if process.returncode == 75:
+            self.message = "Bilgisayardaki etkin üretim bekleniyor."
+            return
+        published = final and (final / "receipt.json").exists()
+        if not published and (read_json(status) or {}).get("state") not in ("done", "failed"):
+            if time.time() < deadline:
+                failed = {"state": "failed", "stage": "Üretim başlatılamadı", "progress": 0,
+                          "error": "Yerel Python, üretim araçları ve model kurulumunu kontrol et."}
+                write_local(status, json.dumps(failed).encode())
+        self.execute(job)
 
 
 class Blob(ctypes.Structure):
@@ -147,19 +445,21 @@ def connection_path():
     return data / "connection.dpapi"
 
 
-def save_connection(origin, token, name):
-    if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
-        raise CloudError("Cloud cihaz bağlantısını doğrulamadı.")
-    path = connection_path()
+def write_local(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
-    protected = protect(json.dumps({"origin": origin, "token": token, "name": name}).encode(), True)
     fd, temporary = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
     try:
         with os.fdopen(fd, "wb") as file:
-            file.write(protected)
+            file.write(data)
         os.replace(temporary, path)
     finally:
         Path(temporary).unlink(missing_ok=True)
+
+
+def save_connection(origin, token, name):
+    if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+        raise CloudError("Cloud cihaz bağlantısını doğrulamadı.")
+    write_local(connection_path(), protect(json.dumps({"origin": origin, "token": token, "name": name}).encode(), True))
 
 
 def load_connection():
@@ -170,8 +470,20 @@ def load_connection():
         return None
 
 
+def windows_light_theme():
+    if os.name != "nt":
+        return False
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
+            return winreg.QueryValueEx(key, "AppsUseLightTheme")[0] == 1
+    except OSError:
+        return False
+
+
 def run():
-    import threading
     import tkinter as tk
     import webbrowser
     from queue import Empty, Queue
@@ -179,18 +491,16 @@ def run():
 
     window = tk.Tk()
     window.title("CueToCut")
-    window.geometry("700x560")
-    window.minsize(560, 540)
+    window.geometry("640x590")
+    window.minsize(560, 570)
 
-    background = "#111118"
-    surface = "#1b1b25"
-    field = "#14141f"
-    border = "#353547"
-    text = "#f6f4fe"
-    muted = "#b8b5ca"
-    accent = "#b9a8ff"
-    success = "#9ce1c2"
-    error_color = "#ffb4ba"
+    light = windows_light_theme()
+    background, surface, border, text, muted, accent, success, error_color = (
+        ("#edf2f6", "#ffffff", "#a6b5c2", "#172737", "#43586b", "#255c73", "#246249", "#9a302d")
+        if light else
+        ("#152131", "#1d2b3d", "#40536a", "#f1f5fa", "#bac9d9", "#9fd0d7", "#9ce1c2", "#ffb4ba")
+    )
+    field = background
     window.configure(background=background)
     window.option_add("*Font", ("Segoe UI", 10))
 
@@ -198,14 +508,14 @@ def run():
     style.theme_use("clam")
     style.configure("Action.TButton", padding=(17, 9), font=("Segoe UI", 10, "bold"), anchor="center")
     for role, fill, foreground, outline, hover in (
-        ("Primary", accent, "#20163f", accent, "#cebeff"),
-        ("Secondary", "#222230", text, border, "#303044"),
+        ("Primary", accent, background, accent, "#1c485c" if light else "#b5e3ea"),
+        ("Secondary", surface, text, border, "#e4edf2" if light else "#293b50"),
     ):
         key = role + ".Action.TButton"
         style.configure(key, background=fill, foreground=foreground, bordercolor=outline,
                         darkcolor=fill, lightcolor=fill, focuscolor=foreground, focusthickness=1)
-        style.map(key, background=[("disabled", "#232331"), ("active", hover)],
-                  foreground=[("disabled", "#b0adbf")], bordercolor=[("focus", accent)])
+        style.map(key, background=[("disabled", surface), ("active", hover)],
+                  foreground=[("disabled", muted)], bordercolor=[("focus", accent)])
     style.configure("Studio.TEntry", padding=(11, 9), foreground=text, fieldbackground=field,
                     bordercolor=border, darkcolor=field, lightcolor=field, insertcolor=text)
     style.map("Studio.TEntry", bordercolor=[("focus", accent)], foreground=[("disabled", muted)])
@@ -225,7 +535,7 @@ def run():
     header.pack(fill="x")
     mark = tk.Canvas(header, width=30, height=30, bg=background, highlightthickness=0)
     mark.create_polygon(2, 2, 28, 2, 28, 28, 2, 28, fill=accent)
-    mark.create_polygon(12, 8, 23, 15, 12, 22, fill="#20163f")
+    mark.create_polygon(12, 8, 23, 15, 12, 22, fill=background)
     mark.pack(side="left", padx=(0, 10))
     label(header, "CueToCut", bg=background, size=15, weight="bold").pack(side="left")
     badge = label(header, bg=background, color=muted, size=10, weight="bold")
@@ -246,17 +556,42 @@ def run():
     status = tk.StringVar()
     notice = label(footer, bg=background, color=muted, textvariable=status, wraplength=490)
     notice.pack(fill="x")
-    origin = tk.StringVar(value=os.environ.get("CUETOCUT_CLOUD_URL", ""))
+    origin = tk.StringVar(value=os.environ.get("CUETOCUT_CLOUD_URL", "https://cuetocut.baydoganmirac.net"))
     code = tk.StringVar()
     title = tk.StringVar()
     connection = None
     source = None
     playback = None
+    server = None
+    agent = None
+    agent_thread = None
+    stop_playback = threading.Event()
     busy = False
 
     def message(value="", color=muted):
         notice.configure(fg=color)
         status.set(value)
+
+    def start_playback(local):
+        nonlocal server, agent, agent_thread, stop_playback
+        stop_playback.set()
+        server = local
+        stop_playback = threading.Event()
+        threading.Thread(target=server.serve, args=(stop_playback,), daemon=True).start()
+        agent = JobAgent(server, stop_playback)
+        agent_thread = threading.Thread(target=agent.serve, daemon=True)
+        agent_thread.start()
+
+    def update_connection():
+        if library.winfo_manager() and server:
+            is_online = server.online.is_set()
+            badge.configure(text="Cloud’a bağlı" if is_online else "Bağlantı bekleniyor",
+                            fg=success if is_online else muted)
+            if agent:
+                job_name.configure(text=f"{agent.current} · {agent.message}" if agent.current else agent.message)
+                pause_button.configure(text="Üretime devam et" if agent.paused.is_set() else "Üretimi duraklat")
+                enabled(prepare_button, not busy and agent.current is None)
+        window.after(600, update_connection)
 
     def entry(parent, caption, value):
         label(parent, caption, weight="bold").pack(fill="x", pady=(7, 4))
@@ -272,10 +607,14 @@ def run():
     setup_actions.pack(fill="x", pady=(15, 0))
 
     library = tk.Frame(card, bg=surface)
+    job_name = label(library, "Üretim durumu yükleniyor", color=muted, wraplength=465)
+    job_name.pack(fill="x", pady=(0, 8))
+    worker_actions = tk.Frame(library, bg=surface)
+    worker_actions.pack(fill="x", pady=(0, 12))
     file_row = tk.Frame(library, bg=field, padx=13, pady=11, highlightthickness=1, highlightbackground=border)
     file_row.pack(fill="x", pady=(1, 9))
     file_text = tk.Frame(file_row, bg=field)
-    label(file_text, "MP4 · En fazla 24 MiB", bg=field, color=accent, size=9, weight="bold").pack(fill="x")
+    label(file_text, "MP4", bg=field, color=accent, size=9, weight="bold").pack(fill="x")
     file_name = label(file_text, "Henüz klip seçilmedi", bg=field, weight="bold", wraplength=330)
     file_name.pack(fill="x", pady=(2, 0))
     file_text.pack(side="left", fill="x", expand=True, padx=(0, 10))
@@ -307,8 +646,8 @@ def run():
             setup.pack(fill="x")
             (code_entry if origin.get() else origin_entry).focus_set()
         else:
-            heading.configure(text="Hazır klip gönder")
-            hint.configure(text="Bilgisayarından bir MP4 seç. Gönderdiğin klip Cloud panelinde açılır.")
+            heading.configure(text="Bu bilgisayardaki klipler")
+            hint.configure(text="Bir MP4 ekle ve Cloud panelinden cihazına bağlanarak izle.")
             badge.configure(text="Bu cihaz eşlendi", fg=success)
             library.pack(fill="x")
             browse_button.focus_set()
@@ -363,14 +702,18 @@ def run():
         def work():
             client = Client(address)
             result = client.pair(entered, name)
+            client.token = result["token"]
+            local = LocalPlayback(client)
             save_connection(client.origin, result["token"], name)
-            return {"origin": client.origin, "token": result["token"], "name": name}
+            return {"origin": client.origin, "token": client.token, "name": name}, local
 
         def complete(result):
             nonlocal connection, playback
-            connection, playback = result, None
-            send_button.configure(text="Cloud’a gönder")
-            origin.set(result["origin"])
+            connection, local = result
+            playback = None
+            start_playback(local)
+            send_button.configure(text="Klip ekle")
+            origin.set(connection["origin"])
             code.set("")
             show("library")
             message("Bilgisayarın Cloud hesabına bağlandı.", success)
@@ -387,32 +730,60 @@ def run():
                 filename = filename[:48] + "…" + filename[-18:]
             file_name.configure(text=filename, wraplength=max(180, file_row.winfo_width() - 175))
             title.set(source.stem[:120])
-            send_button.configure(text="Cloud’a gönder")
+            send_button.configure(text="Klip ekle")
             message()
             update_controls()
             send_button.focus_set()
 
-    def upload():
+    def add_clip():
         if playback:
             webbrowser.open(playback)
             return
-        if not connection or source is None:
+        if server is None or source is None:
             return
         path, clip_title = source, title.get().strip()
-        client = Client(connection["origin"], connection["token"])
 
         def complete(url):
             nonlocal playback
             playback = url
             send_button.configure(text="Cloud’da izle")
-            message("Klip Cloud’a gönderildi.", success)
+            message("Klip projeye eklendi. İzlemek için CueToCut’u açık tut.", success)
 
-        start(lambda: client.upload(path, clip_title), complete, "Klip Cloud’a gönderiliyor…")
+        start(lambda: server.register(path, clip_title), complete, "Klip projeye ekleniyor…")
 
     def change():
         origin.set(connection["origin"])
         message()
         show("setup")
+
+    def pause_work():
+        if not agent:
+            return
+        if agent.paused.is_set():
+            agent.paused.clear()
+        else:
+            agent.paused.set()
+
+    def open_outputs():
+        if agent:
+            folder = agent.data / "workspaces" / disk_key(agent.scope) / "projects"
+            folder.mkdir(parents=True, exist_ok=True)
+            os.startfile(folder)
+
+    def prepare_work():
+        if agent and agent.current is None:
+            current = agent
+            current.preparing.set()
+
+            def prepare():
+                try:
+                    current.prepare_dependencies()
+                finally:
+                    current.preparing.clear()
+
+            start(prepare,
+                  lambda _: message("Üretim bileşenleri kuruldu. Model bağlantıları denetleniyor.", success),
+                  "Üretim bileşenleri indiriliyor. CueToCut’u açık tut.")
 
     panel_button = button(setup_actions, "Cloud panelini aç", lambda: panel(origin.get()))
     panel_button.pack(side="left")
@@ -421,8 +792,13 @@ def run():
     back_button = button(setup_actions, "Vazgeç", lambda: show("library"))
     browse_button = button(file_row, "MP4 seç", browse)
     browse_button.pack(side="right")
-    send_button = button(clip_actions, "Cloud’a gönder", upload, primary=True)
+    send_button = button(clip_actions, "Klip ekle", add_clip, primary=True)
     send_button.pack(side="right")
+    pause_button = button(worker_actions, "Üretimi duraklat", pause_work)
+    pause_button.pack(side="left")
+    prepare_button = button(worker_actions, "Bileşenleri kur", prepare_work)
+    prepare_button.pack(side="left", padx=6)
+    button(worker_actions, "Çıktıları aç", open_outputs).pack(side="right")
     button(library_links, "Cloud panelini aç", lambda: panel(connection["origin"])).pack(side="left")
     change_button = button(library_links, "Bağlantıyı değiştir", change)
     change_button.pack(side="right")
@@ -435,13 +811,20 @@ def run():
         connection = load_connection()
         if connection:
             origin.set(cloud_origin(connection["origin"]))
-            if not isinstance(connection.get("token"), str):
+            if not isinstance(connection.get("token"), str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", connection["token"]):
                 raise ValueError("Invalid stored connection")
+            start_playback(LocalPlayback(Client(connection["origin"], connection["token"])))
     except (CloudError, OSError, ValueError, TypeError, KeyError):
         connection = None
         message("Önceki bağlantı okunamadı. Cloud panelinden yeni eşleme kodu al.", error_color)
     show("library" if connection else "setup")
-    window.mainloop()
+    update_connection()
+    try:
+        window.mainloop()
+    finally:
+        stop_playback.set()
+        if agent_thread:
+            agent_thread.join(15)
 
 
 if __name__ == "__main__":
@@ -455,5 +838,12 @@ if __name__ == "__main__":
         sample = b"cuetocut-windows-smoke-test"
         if protect(protect(sample, True), False) != sample:
             raise SystemExit(1)
+        if getattr(sys, "frozen", False):
+            engine = Path(sys._MEIPASS) / "engine"
+            if not all((engine / name).is_file() for name in (
+                "client/production_runner.py", "client/requirements-engine.txt",
+                "sahnevi/readiness.py", "sahnevi/engine/production.py", "yerel-masal-pilot/wan.py",
+            )):
+                raise SystemExit(2)
     else:
         run()

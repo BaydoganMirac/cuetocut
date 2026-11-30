@@ -1,0 +1,325 @@
+import base64
+import hashlib
+import json
+import logging
+import re
+import shutil
+import subprocess
+import tempfile
+import zipfile
+from pathlib import Path
+
+from .media import FPS, digest, extract_frame, ff, probe
+
+
+def keep_review_frame(jpeg, destination, finding):
+    """Keep the picture and its own rejection together across replanning and interruptions."""
+    try:
+        with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
+            record = Path(temp) / "frame.json"
+            record.write_text(json.dumps({
+                "scene": finding["scene"], "detail": finding["detail"],
+                "jpeg": base64.b64encode(jpeg.read_bytes()).decode("ascii"),
+            }, ensure_ascii=False), encoding="utf-8")
+            record.replace(destination)
+    except OSError as exc:
+        logging.getLogger(__name__).warning("Elenen kare saklanamadı: %s", exc)
+
+
+def keep_review_copy(video, destination, scenes=(), issues=()):
+    """Keep a playable copy and the matching findings when the worker replans."""
+    try:
+        with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
+            copy = Path(temp) / "review.mp4"
+            shutil.copyfile(video, copy)
+            starts = {scene["number"]: scene["start"] for scene in scenes}
+            points = [
+                {"scene": issue["scene"], "start": starts[issue["scene"]], "detail": issue["detail"]}
+                for issue in issues
+                if issue.get("scene") in starts and issue.get("detail")
+            ]
+            info = copy.stat()
+            notes = Path(temp) / "markers.json"
+            notes.write_text(
+                json.dumps(
+                    {"size": info.st_size, "mtime": info.st_mtime_ns, "points": points}, ensure_ascii=False
+                ),
+                encoding="utf-8",
+            )
+            copy.replace(destination)
+            notes.replace(destination.with_suffix(".json"))
+    except OSError as exc:
+        logging.getLogger(__name__).warning("İnceleme kopyası saklanamadı: %s", exc)
+
+
+def review_markers(video):
+    """Older previews and interrupted copies can still be watched without mismatched timecodes."""
+    try:
+        raw = json.loads(video.with_suffix(".json").read_text(encoding="utf-8"))
+        info = video.stat()
+        if raw["size"] == info.st_size and raw["mtime"] == info.st_mtime_ns:
+            return raw["points"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return []
+
+
+def rejected_cut_key(video, story):
+    """Match the encoded picture and soundtrack plus the editorial text that can change independently."""
+    publication = [story.get(k) for k in ("title", "subject", "instagram", "tiktok", "tags")]
+    citations = [(s.get("narration"), s.get("references", [])) for s in story["shots"]]
+    return hashlib.sha256(json.dumps([digest(video), publication, citations], sort_keys=True).encode()).hexdigest()
+
+
+def retain_visual_findings(history, review, scenes, inspected):
+    """A new opinion cannot clear a documented defect in the same rendered shot."""
+    pictures = [scene["review_sha256"] for scene in scenes]
+    for index, picture in enumerate(pictures, 1):
+        for category, context in (("visual", picture), ("continuity", pictures)):
+            signature = json.dumps([index, category, context])
+            key = hashlib.sha256(signature.encode()).hexdigest()
+            current = [i for i in review["issues"] if i["scene"] == index and i["category"] == category]
+            if current and index in inspected and key not in history:
+                history[key] = [i.copy() for i in current]
+            for finding in history.get(key, ()):
+                if finding not in review["issues"]:
+                    review["issues"].append(finding.copy())
+                    review["passed"] = False
+
+
+def scene_grid(video, scene, folder):
+    """Show nine chronological samples from this scene of the final, subtitled film."""
+    sheet = folder / f"scene-{scene['number']}-detail.jpg"
+    span = scene["end"] - scene["start"]
+    first = scene["start"] + min(1 / FPS, span / 4)
+    last = scene["end"] - min(2 / FPS, span / 4)
+    with tempfile.TemporaryDirectory(dir=folder) as scratch:
+        frames = Path(scratch)
+        for n in range(9):
+            extract_frame(video, frames / f"{n + 1}.jpg", first + (last - first) * n / 8, 248)
+        ff("-i", frames / "%d.jpg", "-vf", "tile=3x3", "-frames:v", "1", sheet)
+    return sheet
+
+
+def review_sheet(out, scenes):
+    """Inspect final encoded pictures and captions before, during and after an aligned action."""
+    for index, scene in enumerate(scenes):
+        span = scene["end"] - scene["start"]
+        at = (scene.get("action") or {}).get("target_seconds")
+        # A reveal or reassembly can finish in the last fraction of a second. Keep that
+        # pose in the overview. Allow the incoming fade or dissolve to clear on later shots.
+        first = min(1 / FPS, span / 4) if index == 0 else min(.4, .15 * span)
+        last = span - min(2 / FPS, span / 4)
+        moments = (first, .55 * span, last)
+        if at is not None:
+            moments = (
+                min(0.15 * span, max(0, at - 0.3)),
+                min(span - 0.05, at + 0.12),
+                max(0.85 * span, min(at + 0.35, span - 0.04)),
+            )
+        for moment, offset in enumerate(moments):
+            extract_frame(
+                out / "video.mp4",
+                out / f"check-{index * 3 + moment + 1}.jpg",
+                scene["start"] + offset,
+                288,
+            )
+    sheet = out / "contact.jpg"
+    ff(
+        "-framerate",
+        "1",
+        "-i",
+        out / "check-%d.jpg",
+        "-vf",
+        f"tile=3x{len(scenes)}",
+        "-frames:v",
+        "1",
+        sheet,
+    )
+    return sheet
+
+
+def technical(video, srt, scenes, expected_text=None, target_seconds=None):
+    meta = probe(video)
+    streams = meta["streams"]
+    v = next((x for x in streams if x["codec_type"] == "video"), {})
+    a = next((x for x in streams if x["codec_type"] == "audio"), {})
+    duration = float(meta["format"]["duration"])
+    results = []
+
+    def check(name, ok, detail):
+        results.append({"name": name, "passed": bool(ok), "detail": detail})
+
+    if target_seconds:
+        lower, upper = {15: (12, 20), 30: (24, 36)}[target_seconds]
+        check("Hedef video süresi", lower <= duration <= upper,
+              f"Çıktı {duration:.1f} sn. Hedef {target_seconds} sn, kabul aralığı {lower}–{upper} sn.")
+
+    check(
+        "Dikey yayın formatı",
+        v.get("width") == 720 and v.get("height") == 1280 and v.get("codec_name") == "h264",
+        f"{v.get('width')} × {v.get('height')} · {v.get('codec_name', '?')}",
+    )
+    check(
+        "Ses ve görüntü süresi",
+        a.get("codec_name") == "aac"
+        and abs(float(a.get("duration", 0)) - float(v.get("duration", 0))) < 0.15,
+        f"{duration:.2f} sn · {a.get('codec_name', 'ses yok')}",
+    )
+    entries = read_srt(srt)
+    check(
+        "Altyazı zamanlaması",
+        bool(entries)
+        and all(
+            0 <= x["start"] < x["end"] <= duration + 0.1
+            and (i == 0 or entries[i - 1]["end"] <= x["start"] + 0.002)
+            for i, x in enumerate(entries)
+        ),
+        f"{len(entries)} parça",
+    )
+    if expected_text:
+        check(
+            "Anlatım ve altyazı",
+            " ".join(x["text"] for x in entries).split() == expected_text.split(),
+            "Anlatım metniyle karşılaştırıldı",
+        )
+    check(
+        "Sahne zaman çizelgesi",
+        bool(scenes)
+        and abs(scenes[-1]["end"] - duration) < 0.2
+        and all(
+            x["end"] > x["start"] and (i == 0 or abs(x["start"] - scenes[i - 1]["end"]) < 0.05)
+            for i, x in enumerate(scenes)
+        ),
+        f"{len(scenes)} sahne",
+    )
+    scan = subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-hide_banner",
+            "-nostats",
+            "-xerror",
+            "-i",
+            str(video),
+            "-vf",
+            "scale=180:320,blackdetect=d=1.0:pix_th=0.06,freezedetect=n=-55dB:d=1.5",
+            "-af",
+            "ebur128=peak=true:framelog=verbose",
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a:0",
+            "-f",
+            "null",
+            "-",
+        ],
+        capture_output=True,
+        timeout=180,
+        check=True,
+    )
+    diagnostics = scan.stderr.decode("utf-8", "replace")
+    level = re.findall(r"I:\s+(-?[\d.]+) LUFS", diagnostics)
+    peak = re.findall(r"Peak:\s+(-?[\d.]+) dBFS", diagnostics)
+    loudness = float(level[-1]) if level else -100
+    top = float(peak[-1]) if peak else -100
+    check(
+        "Anlatım ses düzeyi",
+        -27 <= loudness <= -12 and -40 < top <= 0,
+        f"{loudness:.1f} LUFS · {top:.1f} dBTP",
+    )
+    black = re.findall(r"black_duration:([\d.]+)", diagnostics)
+    check("Siyah kare denetimi", not black, f"Bir saniyeyi aşan kararma: {len(black)}")
+    if expected_text:
+        starts = [float(t) for t in re.findall(r"freeze_start: ([\d.]+)", diagnostics)]
+        ends = [float(t) for t in re.findall(r"freeze_end: ([\d.]+)", diagnostics)]
+        while len(ends) < len(starts):
+            ends.append(duration)
+        animated = [s for s in scenes if s.get("animated")]
+        frozen = [
+            s["number"]
+            for s in animated
+            if any(
+                min(s["end"], b) - max(s["start"], a) > max(2.0, 0.65 * (s["end"] - s["start"]))
+                for a, b in zip(starts, ends)
+            )
+        ]
+        stills = len(scenes) - len(animated)
+        sources = f"{len(animated)} video klip · {stills} sabit görsel"
+        detail = "Donma görüldü (sahne " + ", ".join(map(str, frozen)) + ")" if frozen else "Uzun donma saptanmadı"
+        check("Görüntü kaynakları", not frozen, sources + (" · " + detail if animated else ""))
+        check(
+            "Altyazı satırları",
+            all(x["lines"] <= 2 and x["width"] <= 29 for x in entries),
+            f"En çok {max(x['lines'] for x in entries)} satır",
+        )
+    check("Medya bütünlüğü", True, "Baştan sona çözüldü")
+    return results, duration
+
+
+def read_srt(path):
+    def timestamp(h, m, s, ms):
+        return int(h) * 3600 + int(m) * 60 + int(s) + int(ms) / 1000
+
+    blocks = path.read_text(encoding="utf-8-sig").strip().split("\n\n")
+    cues = []
+    for b in blocks:
+        lines = b.splitlines()
+        if len(lines) < 3:
+            raise ValueError("SRT bloğu eksik.")
+        stamps = re.fullmatch(
+            r"(\d+):(\d{2}):(\d{2}),(\d{3}) --> (\d+):(\d{2}):(\d{2}),(\d{3})", lines[1]
+        )
+        if not stamps:
+            raise ValueError("SRT zamanı okunamadı.")
+        t = stamps.groups()
+        cues.append(
+            {
+                "start": timestamp(*t[:4]),
+                "end": timestamp(*t[4:]),
+                "text": " ".join(lines[2:]),
+                "lines": len(lines) - 2,
+                "width": max(map(len, lines[2:])),
+            }
+        )
+    return cues
+
+
+def package(folder, story, credits):
+    tags = " ".join("#" + t.strip("# ").replace(" ", "") for t in story.get("tags", []) if t.strip())
+    attributions = [
+        " · ".join(
+            str(c[k])
+            for k in ("title", "artist", "license", "license_url", "changes", "source")
+            if c.get(k)
+        )
+        for c in credits
+        if c.get("license")
+    ]
+    attribution = "\n".join(dict.fromkeys(attributions))
+    (folder / "credits.txt").write_text(attribution + "\n", encoding="utf-8")
+    for platform in ["instagram", "tiktok"]:
+        (folder / f"{platform}.txt").write_text(
+            story[platform] + "\n\n" + tags + "\n" + ("\n" + attribution + "\n" if attribution else ""),
+            encoding="utf-8",
+        )
+    public = [
+        {k: v for k, v in c.items() if k not in ("excerpt", "download", "fallback_download", "description")}
+        for c in credits
+    ]
+    (folder / "sources.json").write_text(
+        json.dumps(public, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    with zipfile.ZipFile(
+        folder / "publish.zip", "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1
+    ) as z:
+        for name in [
+            "video.mp4",
+            "cover.jpg",
+            "captions.srt",
+            "instagram.txt",
+            "tiktok.txt",
+            "sources.json",
+            "credits.txt",
+        ]:
+            z.write(folder / name, name)
