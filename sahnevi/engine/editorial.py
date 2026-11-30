@@ -418,6 +418,8 @@ Project, account, source excerpts, past preferences, base version, timestamped n
     allowed_assets = list(range(1 + len(project.get("uploaded_visuals", []))))
     shot_schema = schema["properties"]["shots"]["items"]
     shot_schema["properties"]["asset_number"] = {"type": "integer", "enum": allowed_assets}
+    if project.get("use_local_media"):
+        prompt += "\nUse the creator's local media in at least one shot with asset_number 1. Match its narration to what is visible."
     local_footage = provider == "ollama" and can_use_piston and project.get("style") == "technical"
     local_story = (provider == "ollama" and can_use_cutout and project.get("device_draft")
                    and not previous and not project.get("uploaded_visuals") and not project.get("recorded_narration"))
@@ -684,6 +686,8 @@ Creator request, account, preferences, prior draft and findings:
         value["style"] = "gouache" if project["genre"] == "fiction" else "documentary"
     if project["style"] != "auto":
         value["style"] = project["style"]
+    if project.get("use_local_media") and not any(shot.get("asset_number") == 1 for shot in shots):
+        raise ValueError("Eklenen görseli veya videoyu en az bir sahneye yerleştir.")
     if (not previous and project["genre"] == "fiction" and 0 < project.get("motion", 0) < 8
             and not project.get("uploaded_visuals") and not any(s.get("motion_value", 1) > 0 for s in shots)):
         raise ValueError("Hareketli öykü istendi ama bütün sahneler sabit çizim olarak planlandı. "

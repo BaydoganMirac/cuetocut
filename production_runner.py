@@ -198,7 +198,17 @@ class LocalProduction:
             "id": self.job["channel"], "name": self.job["channel_name"], "concept": self.job["concept"],
             "language": self.job["language"], "examples": "", "platforms": "instagram,tiktok",
         }
-        return project, profile, self.job.get("preferences", []), [], previous, notes
+        assets = read_json(self.project_dir / "inputs.json") or []
+        for asset in assets:
+            path = (self.project_dir / asset["relpath"]).resolve()
+            if path.parent != (self.project_dir / "inputs").resolve() or not path.is_file():
+                raise ValueError("Bu projeye eklenen yerel medya bulunamadı.")
+            with path.open("rb") as source:
+                if hashlib.file_digest(source, "sha256").hexdigest() != asset["fingerprint"]:
+                    raise ValueError("Bu projeye eklenen yerel medya değişmiş veya bozulmuş.")
+        if assets:
+            project["use_local_media"] = True
+        return project, profile, self.job.get("preferences", []), assets, previous, notes
 
     def notify(self, stage, progress):
         from sahnevi import storage
