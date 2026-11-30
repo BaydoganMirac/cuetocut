@@ -260,6 +260,7 @@ def plan(
     writing_candidate, writing_failures = (
         (candidate, failures) if previous is not None else reshoot_context(project, candidate, failures)
     )
+    narration_language = {"en": "English", "tr": "Turkish"}.get(project["language"], project["language"])
     can_use_cutout = project["genre"] == "fiction"
     whole_film_edit = whole_film_feedback(previous, feedback)
     revision_scope = (
@@ -292,7 +293,7 @@ def plan(
         "Start a short spoken sentence with its result and copy the first words of that sentence into action_cue, verbatim."
     )
     prompt = f"""Direct and write a complete ready-to-record short vertical video. Narration, title, platform copy and hashtags
-must be in {project["language"]}. Write visual and motion prompts in English. Make 4 to 6 scenes, one concrete visible beat
+must be in {narration_language}. Write visual and motion prompts in English. Make 4 to 6 scenes, one concrete visible beat
 and 1–2 short spoken sentences per scene. Use consistent identity and prop geometry. Vary compositions. Restrain motion
 to one visible change per shot; score motion_value from 0 to 3. Zero requests a deliberately still shot.
 Give a positive score when the viewer needs to see a change. Aim for around {project.get('target_seconds') or 30} seconds in total. style must be a key from
@@ -470,7 +471,7 @@ in the shot direction and answer their question in your own spoken words."""
                              if uses_layers else "")
         prompt = f"""Write and direct a {target_seconds or 15}-second vertical story in exactly {scene_count} shots.
 Follow the creator's request, including the subject and ending. Write title, narration, Instagram,
-TikTok and tags in {project["language"]}. Give the voice {spoken_budget} without repetition.
+TikTok and tags in {narration_language}. Give the voice {spoken_budget} without repetition.
 Use a visible opening event, a complication, a visible resolution and the consequence. When there are
 six shots, divide the complication and resolution into two distinct visible beats each.
 The selected style is {project["style"]}; choose one of {list(config.STYLES)[1:]} only if the choice is auto.
@@ -754,6 +755,12 @@ def repair_shot_directions(provider, story, project, previous=None):
 
     def placeholder(value):
         value = value.strip() if isinstance(value, str) else ""
+        if value.startswith(("{", "[")):
+            try:
+                if isinstance(json.loads(value), (dict, list)):
+                    return True
+            except ValueError:
+                pass
         return not any(c.isalpha() for c in value) or bool(re.fullmatch(r"[\w-]+(?:_[\w-]+)+", value))
 
     requested = {}
@@ -797,6 +804,57 @@ story, shot, narration and style. The brief, style and relevant shots are: """
         if "plate" in fields:
             shot["cutout"] = {**shot["cutout"], "plate": edit["plate"].strip()}
         story["shots"][i] = shot
+    return True
+
+
+def wrong_narration_language(text, language):
+    unquoted = re.sub(r'["“][^"”]*["”]', "", text)
+    words = re.findall(r"[^\W\d_]+", unquoted)
+    if len(words) < 4:
+        return False
+    lower = {word.casefold() for word in words}
+    english = lower.intersection({
+        "a", "an", "the", "and", "with", "from", "into", "before", "after", "when",
+        "while", "because", "his", "her", "their", "this", "that", "it", "were", "inside",
+    })
+    turkish = lower.intersection({
+        "bir", "ve", "ile", "için", "sonra", "ancak", "gibi", "değil", "kadar",
+        "önce", "doğru", "çünkü", "hemen", "daha", "onun", "şimdi", "diye", "tarafından",
+    })
+    marked = {word for word in words if word.islower() and set(word) & set("çğıöşü")}
+    turkish_signals = max(len(turkish), len(marked))
+    if language == "en":
+        return turkish_signals >= 2 and turkish_signals > len(english)
+    return language == "tr" and len(english) >= 2 and len(english) > turkish_signals and turkish_signals <= 1
+
+
+def repair_narration_language(provider, story, language, brief):
+    targets = {f"scene_{i}": shot for i, shot in enumerate(story["shots"], 1)
+               if wrong_narration_language(shot["narration"], language)}
+    if not targets:
+        return False
+    wanted = "English" if language == "en" else "Turkish"
+    schema = obj(**{key: obj(narration=STRING, action_cue=STRING) for key in targets})
+    edits = generate(provider, f"""Correct only these spoken lines to natural {wanted}. Preserve the facts,
+requested events, names, length and meaning. Keep the visual and motion directions as context. If the original
+action cue is present, return an exact phrase in the corrected spoken line referring to the same action.
+Otherwise return an empty action cue. Brief and shots: """ + json.dumps([brief, targets], ensure_ascii=False),
+                     schema, max_tokens=1000)
+    if not isinstance(edits, dict) or edits.keys() != targets.keys():
+        raise ValueError("Seslendirme seçilen dile getirilemedi.")
+    for key, shot in targets.items():
+        edit = edits[key]
+        if not isinstance(edit, dict):
+            raise ValueError(f"{key[6:]}. sahnede seslendirme dili düzeltilemedi.")
+        line, cue = edit.get("narration"), edit.get("action_cue")
+        if (not isinstance(line, str) or not 1 <= len(line.strip()) <= 270 or line.strip() == shot["narration"].strip()
+                or wrong_narration_language(line, language) or not isinstance(cue, str)
+                or bool(cue.strip()) != bool((shot.get("action_cue") or "").strip())
+                or (cue.strip() and cue.strip().casefold() not in line.casefold())):
+            raise ValueError(f"{key[6:]}. sahnede seslendirme dili düzeltilemedi.")
+    for key, shot in targets.items():
+        edit = edits[key]
+        shot.update(narration=edit["narration"].strip(), action_cue=edit["action_cue"].strip(), caption_phrases=[])
     return True
 
 
@@ -1136,11 +1194,16 @@ Anlatıcı bir olayı söylerken görüntü o olayın anlaşılır bir anını g
 Yaratıcının istemediği yeni bir kuralı zorunlu sayma. Dil hatasında sorunlu ifadeyi,
 olay uyuşmazlığında çelişen iki ayrıntıyı açıklamana ekle. Bir bulgu önceki metni
 yanlış yorumladıysa açıklayıp confirmed=false yaz. Belirsiz bir bulgu için karar verme.
+sound alanı ses efektini seçer. narration alanı konuşulan cümledir. Bir bulgu sadece
+efekt seçimi veya efekt zamanıyla ilgiliyse, önceki kategori ne olursa olsun sound_only=true yaz.
+clock efekti sahnenin başlangıcından duyulur veya önceki sahnenin ritmini sürdürür.
+clock_start efekti sahne içinde belirtilen mekanik hareketin başlangıcına bağlanır.
 Bu denetim yalnızca senaryoya ait. Gerçek görüntü denetimi daha sonra yapılacak.
 İstek, sahne metinleri ve denetlenecek bulgular: """ + json.dumps([brief, shots, issues], ensure_ascii=False)
     schema = obj(decisions=array(obj(
         finding={"type": "integer", "enum": list(issues)},
         confirmed={"type": "boolean"},
+        sound_only={"type": "boolean"},
         explanation=STRING,
     )))
     decisions = [
@@ -1148,11 +1211,17 @@ Bu denetim yalnızca senaryoya ait. Gerçek görüntü denetimi daha sonra yapı
         if isinstance(item, dict) and type(item.get("finding")) is int and item["finding"] in issues
     ]
     counts = Counter(item["finding"] for item in decisions)
-    dismissed = {
-        item["finding"] for item in decisions
-        if counts[item["finding"]] == 1 and item.get("confirmed") is False
+    verified = {
+        item["finding"]: item for item in decisions
+        if counts[item["finding"]] == 1
         and isinstance(item.get("explanation"), str) and item["explanation"].strip()
     }
+    dismissed = {number for number, item in verified.items() if item.get("confirmed") is False}
+    if not requested_sound:
+        for number, item in verified.items():
+            if item.get("confirmed") is True and item.get("sound_only") is True:
+                notes.append({**issues[number], "category": "sound", "severity": "note"})
+                dismissed.add(number)
     remaining = [issue for i, issue in issues.items() if i not in dismissed]
     return {**review, "issues": remaining, "passed": not remaining, "notes": notes}
 
