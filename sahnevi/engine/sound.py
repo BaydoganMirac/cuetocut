@@ -113,6 +113,17 @@ def write_effects(path, story, scenes):
                     else math.exp(-phase * fall) * math.sin(2 * math.pi * (freq * phase + 110 * phase**2))
                 )
             sound.append(int(max(-1, min(1, sample)) * 2080 * env))
+    extents = []
+    offset = 0
+    for cue, timing in zip(cues, scenes, strict=True):
+        end = round(timing["end"] * rate)
+        first = next((i for i in range(offset, end) if sound[i]), None) if cue != "none" else None
+        extent = None
+        if first is not None:
+            last = next(i for i in range(end - 1, first - 1, -1) if sound[i])
+            extent = {"kind": "effects", "start": first / rate, "end": (last + 1) / rate}
+        extents.append(extent)
+        offset = end
     if sys.byteorder != "little":
         sound.byteswap()
     with wave.open(str(path), "wb") as out:
@@ -120,3 +131,4 @@ def write_effects(path, story, scenes):
         out.setsampwidth(2)
         out.setframerate(rate)
         out.writeframes(sound.tobytes())
+    return extents

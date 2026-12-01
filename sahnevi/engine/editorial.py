@@ -1182,13 +1182,15 @@ def verify_fiction_plan(provider, review, story, brief):
             issues[i] = finding
     if not issues:
         return {**review, "passed": True, "issues": [], "notes": notes}
-    selected = {issue["scene"] for issue in issues.values()}
     shots = {
         i: {key: shot.get(key, "") for key in ("narration", "visual", "motion", "action_cue", "sound")}
-        for i, shot in enumerate(story["shots"], 1) if i in selected
+        for i, shot in enumerate(story["shots"], 1)
     }
     prompt = """Bu kısa öykü henüz taslak. Önceki inceleme somut sorunlar bildirdi.
 Her bulguyu numarasıyla kontrol et. Sorun taslakta gerçekten varsa confirmed=true yaz.
+Sahneler sırayla tek öykü oluşturur. Bir olay sonraki sahnede açıkça planlanmışsa,
+hazırlık sahnesinde sonuç henüz görülmediği için eksik sayma. Yanlış eylem veya nesne
+iddiasını, ilgili sahnenin kendi görsel ve hareket talimatıyla karşılaştır.
 Bir kaymayı durdurmak gibi bir eylem aynı sahnenin farklı anlarında hareket ve duruş içerebilir.
 Anlatıcı bir olayı söylerken görüntü o olayın anlaşılır bir anını gösterebilir.
 Yaratıcının istemediği yeni bir kuralı zorunlu sayma. Dil hatasında sorunlu ifadeyi,
