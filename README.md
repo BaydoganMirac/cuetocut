@@ -12,6 +12,8 @@ Download the Windows x64 preview, extract the ZIP and open `CueToCut.exe`. In yo
 
 Local ideas, video generation and revisions require a supported model setup. [Model and tool setup](DEVELOPMENT.md#yerel-üretim)
 
+If setup gets stuck, choose **Destek raporu** to save a file you can share with support. It includes the app version, connection and readiness checks. Project files, paths and access keys stay on your PC.
+
 ## Türkçe
 
 **Windows bilgisayarında çalışan kısa video stüdyosu.**
@@ -23,3 +25,5 @@ Reels ve TikTok kanalların için bir üretim akışı kur. Konunu ve görsel ta
 Windows x64 önizlemesini indir, ZIP’i çıkar ve `CueToCut.exe` dosyasını aç. Cloud panelinden **Cihaz bağla** ile aldığın kodu uygulamaya gir. Bilgisayarın bağlıyken kliplerini tarayıcıda izleyebilirsin. [Windows için indir](https://github.com/BaydoganMirac/cuetocut/releases) · [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/)
 
 Yerel fikir, üretim ve revizyon için desteklenen modellerin kurulması gerekir. [Model ve araç kurulumu](DEVELOPMENT.md#yerel-üretim)
+
+Kurulumda sorun yaşarsan **Destek raporu** ile uygulama sürümünü, bağlantı durumunu ve hazırlık denetimlerini kaydedebilirsin. Proje dosyaları, dosya yolları ve erişim anahtarları bilgisayarında kalır.

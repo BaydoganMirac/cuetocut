@@ -33,6 +33,47 @@ JOB_LIMIT = 3450
 LOCAL_MEDIA = {".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "image", ".mp4": "video"}
 SETUP_NAMES = {"engine": "Üretim bileşenleri", "ffmpeg": "Video araçları", "disk": "Depolama",
                "writer": "Konu ve senaryo", "graphics": "Görsel ve hareket", "voice": "Türkçe anlatım"}
+PROBE_PROBLEMS = {
+    "python_missing": "Python 3.14 x64 kur. Ardından CueToCut’u kapatıp yeniden aç.",
+    "package_incomplete": "Bu pakette üretim bileşenleri bulunamadı. Güncel CueToCut paketini indir.",
+    "probe_timeout": "Hazırlık denetimi zamanında yanıt vermedi. Üretim araçlarının çalıştığını kontrol et.",
+    "probe_exit": "Hazırlık denetimi tamamlanamadı. Üretim bileşenlerini yeniden kurup tekrar denetle.",
+    "probe_start": "Hazırlık denetimi başlatılamadı. Python kurulumunu kontrol et.",
+    "probe_response": "Hazırlık sonucu okunamadı. Güncel CueToCut ile yeniden denetle.",
+}
+
+
+def app_version():
+    if getattr(sys, "frozen", False):
+        try:
+            value = (Path(sys._MEIPASS) / "CueToCut.version").read_text(encoding="ascii").strip()
+        except (OSError, UnicodeError):
+            return "unknown"
+        if re.fullmatch(r"[0-9]{1,4}(?:\.[0-9]{1,4}){2}", value):
+            return value
+        return "unknown"
+    return "development"
+
+
+def support_report(readiness, *, paired, connected, producing):
+    # Only fixed identifiers and locally measured values are exported.
+    # Readiness descriptions and runtime output may contain local paths.
+    readiness = readiness or {}
+    checks = readiness.get("checks", {})
+    windows = sys.getwindowsversion() if os.name == "nt" else None
+    return {
+        "report_version": 1,
+        "cuetocut_version": app_version(),
+        "windows_build": windows.build if windows else None,
+        "application_bits": 64 if sys.maxsize > 2**32 else 32,
+        "connection": "connected" if connected else "offline" if paired else "unpaired",
+        "production_active": producing,
+        "readiness": {
+            name: {True: "ready", False: "needs_attention"}.get(checks.get(name, {}).get("ready"), "unchecked")
+            for name in SETUP_NAMES
+        },
+        "probe_problem": next((name for name in PROBE_PROBLEMS if readiness.get("problem") == name), None),
+    }
 
 
 class CloudError(Exception):
@@ -575,26 +616,36 @@ class JobAgent:
     def check_runtime(self):
         python = self.python()
         if not python:
-            return self.setup_problem("Python 3.14 x64 kur. Ardından CueToCut’u kapatıp yeniden aç.", "python")
+            return self.setup_problem("python_missing", "python")
         if not self.requirements.is_file():
-            return self.setup_problem("Bu pakette üretim bileşenleri bulunamadı. Güncel CueToCut paketini indir.", "guide")
+            return self.setup_problem("package_incomplete", "guide")
         try:
             result = subprocess.run([python, "-m", self.runner, "--check"], cwd=self.root,
                                     capture_output=True, timeout=18, env={**os.environ, "SAHNEVI_DATA": str(self.data)},
                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            if not result.returncode:
-                data = json.loads(result.stdout)
-                ready, message = data["ready"], data["message"]
-                self.readiness = data
-                return ready, message
-        except (subprocess.TimeoutExpired, OSError, KeyError, ValueError, TypeError):
-            pass
-        return self.setup_problem("Üretim hazırlığı okunamadı. Üretim bileşenlerini kurup tekrar denetle.", "engine")
+        except subprocess.TimeoutExpired:
+            return self.setup_problem("probe_timeout")
+        except OSError:
+            return self.setup_problem("probe_start", "python")
+        if result.returncode:
+            return self.setup_problem("probe_exit", "engine")
+        try:
+            data = json.loads(result.stdout)
+            ready, message, checks = data["ready"], data["message"], data["checks"]
+            if not isinstance(ready, bool) or not isinstance(message, str) or not isinstance(checks, dict) or any(
+                name not in SETUP_NAMES or not isinstance(check["ready"], bool)
+                or not isinstance(check["detail"], str) for name, check in checks.items()
+            ):
+                raise ValueError("Invalid readiness response")
+        except (KeyError, ValueError, TypeError):
+            return self.setup_problem("probe_response")
+        self.readiness = data
+        return ready, message
 
-    def setup_problem(self, detail, action):
+    def setup_problem(self, problem, action=None):
         message = "Hazırlık gerekiyor. CueToCut’ta Üretim hazırlığına bak."
-        self.readiness = {"ready": False, "message": message,
-                          "checks": {"engine": {"ready": False, "detail": detail, "action": action}}}
+        self.readiness = {"ready": False, "message": message, "problem": problem,
+                          "checks": {"engine": {"ready": False, "detail": PROBE_PROBLEMS[problem], "action": action}}}
         return False, message
 
     def execute(self, job, *, result_only=False, local_job=False):
@@ -1314,8 +1365,13 @@ def run():
             detail.insert("1.0", selected_detail)
             detail.configure(state="disabled")
         action = item.get("action")
-        caption = (setup_work.get(action) or setup_links.get(action) or ("Tamamlandı",))[0]
-        setup_action.configure(text="İndirmeyi durdur" if installing_models else caption)
+        caption = (setup_work.get(action) or setup_links.get(action) or ("",))[0]
+        if caption or installing_models:
+            if not setup_action.winfo_manager():
+                setup_action.pack(side="right")
+            setup_action.configure(text="İndirmeyi durdur" if installing_models else caption)
+        else:
+            setup_action.pack_forget()
         can_start = bool(action) and not busy and (action in setup_links or agent.current is None)
         enabled(setup_action, not stop_models.is_set() if installing_models else can_start)
         enabled(recheck_button, not busy)
@@ -1414,8 +1470,28 @@ def run():
         if not agent.readiness:
             run_setup()
 
+    def save_diagnostics():
+        report = support_report(
+            agent.readiness if agent else None, paired=connection is not None,
+            connected=server is not None and server.online.is_set(),
+            producing=agent is not None and agent.current is not None,
+        )
+        destination = filedialog.asksaveasfilename(
+            parent=window, title=f"CueToCut {report['cuetocut_version']} · Tanılama raporunu kaydet",
+            initialfile="CueToCut-tanilama.json", defaultextension=".json", filetypes=[("JSON", "*.json")],
+        )
+        if not destination:
+            return
+        try:
+            write_local(Path(destination), (json.dumps(report, indent=2) + "\n").encode("utf-8"))
+        except OSError:
+            message("Tanılama raporu kaydedilemedi. Başka bir klasör seç.", error_color)
+            return
+        message("Tanılama raporu kaydedildi. Gerekirse destekle paylaşabilirsin.", success)
+
     panel_button = button(setup_actions, "Cloud panelini aç", lambda: panel(origin.get()))
     panel_button.pack(side="left")
+    button(setup_actions, "Destek raporu", save_diagnostics).pack(side="left", padx=(7, 0))
     pair_button = button(setup_actions, "Cihazı bağla", pair, primary=True)
     pair_button.pack(side="right")
     back_button = button(setup_actions, "Vazgeç", lambda: show("library"))
@@ -1448,8 +1524,8 @@ def run():
     prep_back.pack(side="left")
     recheck_button = button(setup_actions_row, "Yeniden denetle", run_setup)
     recheck_button.pack(side="left", padx=(7, 0))
+    button(setup_actions_row, "Destek raporu", save_diagnostics).pack(side="left", padx=(7, 0))
     setup_action = button(setup_actions_row, "Hazırlık adımı", choose_setup_action, primary=True)
-    setup_action.pack(side="right")
     readiness_list.bind("<<TreeviewSelect>>", lambda _: render_preparation())
     for value in (origin, code, title):
         value.trace_add("write", update_controls)
@@ -1489,7 +1565,7 @@ if __name__ == "__main__":
             raise SystemExit(1)
         if getattr(sys, "frozen", False):
             engine = Path(sys._MEIPASS) / "engine"
-            if not all((engine / name).is_file() for name in (
+            if app_version() == "unknown" or not all((engine / name).is_file() for name in (
                 "client/production_runner.py", "client/comfy_models.py", "client/requirements-engine.txt",
                 "sahnevi/readiness.py", "sahnevi/engine/production.py", "sahnevi/engine/voice.ps1", "yerel-masal-pilot/wan.py",
                 "sahnevi/engine/assets/shore.ogg",
