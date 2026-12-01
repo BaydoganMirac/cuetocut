@@ -51,17 +51,22 @@ class LocalPlaybackTests(unittest.TestCase):
         stage.mkdir()
         manifest = {"credits": [], "story": {"shots": [{"narration": "İlk çekim."}, {"narration": "İkinci çekim."}]},
                     "scenes": [
-                        {"number": 1, "start": 0, "end": 4 / 24, "narration": "İlk çekim.", "image": "scene1.png"},
+                        {"number": 1, "start": 0, "end": 4 / 24, "narration": "İlk çekim.", "image": "scene1.png",
+                         "tracks": [{"kind": "narration", "start": 0.02, "end": 0.15}]},
                         {"number": 2, "start": 4 / 24, "end": 8 / 24, "narration": "İkinci çekim.",
-                         "review_sha256": "internal"},
+                         "review_sha256": "internal", "tracks": [
+                             {"kind": "effects", "start": 0.22, "end": 8 / 24},
+                         ]},
                     ]}
         final = root / "accepted"
         local = production_runner.LocalProduction({}, root, root / "status.json")
         local.publish(stage, final, manifest, [{"name": "Kurgu", "passed": True}], 0.332)
         receipt = json.loads((final / "receipt.json").read_text(encoding="utf-8"))
         self.assertEqual(receipt["summary"]["scenes"], [
-            {"number": 1, "start_ms": 0, "end_ms": 167, "narration": "İlk çekim."},
-            {"number": 2, "start_ms": 167, "end_ms": 332, "narration": "İkinci çekim."},
+            {"number": 1, "start_ms": 0, "end_ms": 167, "narration": "İlk çekim.",
+             "tracks": [{"kind": "narration", "start_ms": 20, "end_ms": 150}]},
+            {"number": 2, "start_ms": 167, "end_ms": 332, "narration": "İkinci çekim.",
+             "tracks": [{"kind": "effects", "start_ms": 220, "end_ms": 332}]},
         ])
 
     def test_index_and_seek_without_making_another_media_copy(self):
