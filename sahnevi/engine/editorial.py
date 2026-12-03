@@ -1210,6 +1210,9 @@ olay uyuşmazlığında çelişen iki ayrıntıyı açıklamana ekle. Bir bulgu 
 yanlış yorumladıysa açıklayıp confirmed=false yaz. Belirsiz bir bulgu için karar verme.
 sound alanı ses efektini seçer. narration alanı konuşulan cümledir. Bir bulgu sadece
 efekt seçimi veya efekt zamanıyla ilgiliyse, önceki kategori ne olursa olsun sound_only=true yaz.
+Doğruladığın bir narration bulgusu için narration_quote alanına ilgili sahnenin narration
+satırından birebir alıntı yaz. Çeviri, özeti veya düzeltme önerisini alıntı olarak kullanma.
+Diğer bulgular için narration_quote boş olsun.
 clock efekti sahnenin başlangıcından duyulur veya önceki sahnenin ritmini sürdürür.
 clock_start efekti sahne içinde belirtilen mekanik hareketin başlangıcına bağlanır.
 Bu denetim yalnızca senaryoya ait. Gerçek görüntü denetimi daha sonra yapılacak.
@@ -1218,6 +1221,7 @@ Bu denetim yalnızca senaryoya ait. Gerçek görüntü denetimi daha sonra yapı
         finding={"type": "integer", "enum": list(issues)},
         confirmed={"type": "boolean"},
         sound_only={"type": "boolean"},
+        narration_quote=STRING,
         explanation=STRING,
     )))
     decisions = [
@@ -1231,10 +1235,19 @@ Bu denetim yalnızca senaryoya ait. Gerçek görüntü denetimi daha sonra yapı
         and isinstance(item.get("explanation"), str) and item["explanation"].strip()
     }
     dismissed = {number for number, item in verified.items() if item.get("confirmed") is False}
-    if not requested_sound:
-        for number, item in verified.items():
-            if item.get("confirmed") is True and item.get("sound_only") is True:
-                notes.append({**issues[number], "category": "sound", "severity": "note"})
+    for number, item in verified.items():
+        if item.get("confirmed") is not True:
+            continue
+        issue = issues[number]
+        if item.get("sound_only") is True:
+            if not requested_sound:
+                notes.append({**issue, "category": "sound", "severity": "note"})
+                dismissed.add(number)
+        elif issue["category"] == "narration":
+            quote = item.get("narration_quote")
+            spoken = shots[issue["scene"]]["narration"]
+            if not isinstance(quote, str) or not quote.strip() or quote.strip().casefold() not in spoken.casefold():
+                notes.append({**issue, "severity": "note"})
                 dismissed.add(number)
     remaining = [issue for i, issue in issues.items() if i not in dismissed]
     return {**review, "issues": remaining, "passed": not remaining, "notes": notes}

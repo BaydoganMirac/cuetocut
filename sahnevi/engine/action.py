@@ -262,6 +262,7 @@ you can name the visible features of a clearly different medium. Use uncertain i
 State the specific visible evidence in one short sentence. Selected style: """ + expected_medium,
             obj(medium=fields["medium"], medium_detail=STRING),
             [image, style_card],
+            max_tokens=400,
         )
         if (correction.get("medium") not in {"compatible", "uncertain", "mismatch"}
                 or not (correction.get("medium_detail") or "").strip()):
