@@ -21,7 +21,6 @@ $output = (New-Item -ItemType Directory -Path $OutputDirectory -Force).FullName
 $icon = Join-Path $work 'CueToCut.ico'
 $dist = Join-Path $work 'dist'
 $bundle = Join-Path $dist 'CueToCut'
-$uninstallFiles = Join-Path $work 'uninstall-files.nsh'
 $versionFile = Join-Path $work 'CueToCut.version'
 Set-Content -LiteralPath $versionFile -Encoding ascii -Value $Version
 
@@ -67,27 +66,14 @@ $websocketsLicense = & python -c 'from importlib.metadata import distribution; d
 if ($LASTEXITCODE -ne 0) { throw 'The WebSocket license path could not be resolved.' }
 Copy-Item -LiteralPath $websocketsLicense -Destination (Join-Path $licenses 'WebSockets.txt')
 
-if ($Portable) {
-    $artifact = Join-Path $output "CueToCut-Portable-$Version-x64.zip"
-    Compress-Archive -LiteralPath $bundle -DestinationPath $artifact -CompressionLevel Optimal -Force
-} else {
-    $artifact = Join-Path $output "CueToCut-Setup-$Version-x64.exe"
-    function Get-InstallRelativePath([string]$FilePath) {
-        return $FilePath.Substring($bundle.Length + 1).Replace('$', '$$')
-    }
-
-    $commands = @(
-        Get-ChildItem -LiteralPath $bundle -Recurse -File | ForEach-Object { '    Delete "$INSTDIR\{0}"' -f (Get-InstallRelativePath $_.FullName) }
-        Get-ChildItem -LiteralPath $bundle -Recurse -Directory | Sort-Object { $_.FullName.Length } -Descending |
-            ForEach-Object { '    RMDir "$INSTDIR\{0}"' -f (Get-InstallRelativePath $_.FullName) }
-    )
-    [System.IO.File]::WriteAllLines($uninstallFiles, [string[]]$commands, [System.Text.UTF8Encoding]::new($true))
-
-    & $MakeNsis '/V2' '/WX' "/DAPP_VERSION=$Version" "/DAPP_ICON=$icon" "/DAPP_BUNDLE=$bundle" `
-        "/DUNINSTALL_FILES=$uninstallFiles" "/DSETUP_EXE=$artifact" (Join-Path $PSScriptRoot 'installer/CueToCut.nsi')
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $artifact -PathType Leaf)) { throw 'The Windows installer could not be built.' }
+if (!$Portable) {
+    & (Join-Path $PSScriptRoot 'installer/build-setup.ps1') -Version $Version -Bundle $bundle -Icon $icon `
+        -MakeNsis $MakeNsis -OutputDirectory $output
+    return
 }
 
+$artifact = Join-Path $output "CueToCut-Portable-$Version-x64.zip"
+Compress-Archive -LiteralPath $bundle -DestinationPath $artifact -CompressionLevel Optimal -Force
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $artifact).Hash.ToLowerInvariant()
 Set-Content -LiteralPath "$artifact.sha256" -Encoding ascii -Value "$hash  $([System.IO.Path]::GetFileName($artifact))"
 Write-Output $artifact
