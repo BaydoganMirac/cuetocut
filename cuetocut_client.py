@@ -826,16 +826,19 @@ def run():
 
     window = tk.Tk()
     window.title("CueToCut")
-    window.geometry("640x590")
+    window.geometry("660x610")
     window.minsize(560, 570)
 
     light = windows_light_theme()
     background, surface, border, text, muted, accent, success, error_color = (
-        ("#edf2f6", "#ffffff", "#a6b5c2", "#172737", "#43586b", "#255c73", "#246249", "#9a302d")
+        ("#eef3f0", "#ffffff", "#c5d4ce", "#172c2c", "#475e5a", "#3549b5", "#176247", "#9f332c")
         if light else
-        ("#152131", "#1d2b3d", "#40536a", "#f1f5fa", "#bac9d9", "#9fd0d7", "#9ce1c2", "#ffb4ba")
+        ("#18242a", "#233238", "#4a6064", "#edf5f2", "#b9cccc", "#acb8ff", "#9ee0bd", "#ffbdb6")
     )
     field = background
+    on_accent = "#ffffff" if light else "#172230"
+    masthead = "#17262c"
+    masthead_text = "#edf5f2"
     window.configure(background=background)
     window.option_add("*Font", ("Segoe UI", 10))
 
@@ -843,8 +846,8 @@ def run():
     style.theme_use("clam")
     style.configure("Action.TButton", padding=(17, 9), font=("Segoe UI", 10, "bold"), anchor="center")
     for role, fill, foreground, outline, hover in (
-        ("Primary", accent, background, accent, "#1c485c" if light else "#b5e3ea"),
-        ("Secondary", surface, text, border, "#e4edf2" if light else "#293b50"),
+        ("Primary", accent, on_accent, accent, "#273993" if light else "#c3cbff"),
+        ("Secondary", surface, text, border, "#e5eafc" if light else "#2b3659"),
     ):
         key = role + ".Action.TButton"
         style.configure(key, background=fill, foreground=foreground, bordercolor=outline,
@@ -856,7 +859,7 @@ def run():
     style.map("Studio.TEntry", bordercolor=[("focus", accent)], foreground=[("disabled", muted)])
     style.configure("Setup.Treeview", background=field, fieldbackground=field, foreground=text, rowheight=22)
     style.configure("Setup.Treeview.Heading", background=surface, foreground=text)
-    style.map("Setup.Treeview", background=[("selected", accent)], foreground=[("selected", background)])
+    style.map("Setup.Treeview", background=[("selected", accent)], foreground=[("selected", on_accent)])
 
     def label(parent, caption="", *, color=text, bg=surface, size=10, weight="normal", **options):
         return tk.Label(parent, text=caption, fg=color, bg=bg, font=("Segoe UI", size, weight),
@@ -869,20 +872,21 @@ def run():
     def enabled(widget, active):
         widget.state(["!disabled" if active else "disabled"])
 
-    header = tk.Frame(window, bg=background, padx=28, pady=17)
+    header = tk.Frame(window, bg=masthead, padx=26, pady=15)
     header.pack(fill="x")
-    mark = tk.Canvas(header, width=30, height=30, bg=background, highlightthickness=0)
-    mark.create_polygon(2, 2, 28, 2, 28, 28, 2, 28, fill=accent)
-    mark.create_polygon(12, 8, 23, 15, 12, 22, fill=background)
+    mark = tk.Canvas(header, width=30, height=30, bg=masthead, highlightthickness=0)
+    mark.create_rectangle(2, 2, 28, 28, fill="#acb8ff", outline="")
+    mark.create_polygon(12, 8, 22, 15, 12, 22, fill=masthead)
     mark.pack(side="left", padx=(0, 10))
-    label(header, "CueToCut", bg=background, size=15, weight="bold").pack(side="left")
-    badge = label(header, bg=background, color=muted, size=10, weight="bold")
+    label(header, "CueToCut", bg=masthead, color=masthead_text, size=16, weight="bold").pack(side="left")
+    badge = label(header, bg=masthead, color=masthead_text, size=10, weight="bold")
     badge.pack(side="right")
     tk.Frame(window, bg=border, height=1).pack(fill="x")
 
     main = tk.Frame(window, bg=background, padx=28, pady=19)
     main.pack(fill="both", expand=True)
     heading = label(main, bg=background, size=23, weight="bold")
+    heading.configure(font=("Bahnschrift", 24, "bold"))
     heading.pack(fill="x")
     hint = label(main, bg=background, color=muted, size=11, wraplength=495)
     hint.pack(fill="x", pady=(1, 16))
@@ -933,7 +937,7 @@ def run():
         if (library.winfo_manager() or preparation.winfo_manager() or studio.winfo_manager()) and server:
             is_online = server.online.is_set()
             badge.configure(text="Cloud’a bağlı" if is_online else "Bağlantı bekleniyor",
-                            fg=success if is_online else muted)
+                            fg="#9ee0bd" if is_online else masthead_text)
             if agent:
                 job_name.configure(text=f"{agent.current} · {agent.message}" if agent.current else agent.message)
                 pause_button.configure(text="Üretime devam et" if agent.paused.is_set() else "Üretimi duraklat")
@@ -950,11 +954,24 @@ def run():
         return widget
 
     setup = tk.Frame(card, bg=surface)
-    origin_entry = entry(setup, "Cloud adresi", origin)
-    label(setup, "Hesabını tarayıcıda açıp Cihaz bağla ile kod al.", color=muted).pack(fill="x", pady=(10, 2))
-    code_entry = entry(setup, "Eşleme kodu", code)
+    label(setup, "Cloud panelinde Bağlantı kodu al’ı seç.", color=muted).pack(fill="x", pady=(0, 3))
+    code_entry = entry(setup, "Bağlantı kodu", code)
+    setup_address = tk.Frame(setup, bg=surface)
+    origin_entry = entry(setup_address, "Cloud adresi", origin)
     setup_actions = tk.Frame(setup, bg=surface)
     setup_actions.pack(fill="x", pady=(15, 0))
+    setup_tools = tk.Frame(setup, bg=surface)
+    setup_tools.pack(fill="x", pady=(8, 0))
+
+    def toggle_address():
+        if setup_address.winfo_manager():
+            setup_address.pack_forget()
+            address_button.configure(text="Bağlantı ayarları")
+            address_button.focus_set()
+        else:
+            setup_address.pack(fill="x", before=setup_actions)
+            address_button.configure(text="Ayarları gizle")
+            origin_entry.focus_set()
 
     library = tk.Frame(card, bg=surface)
     job_name = label(library, "Üretim durumu yükleniyor", color=muted, wraplength=465)
@@ -1049,13 +1066,15 @@ def run():
         studio.pack_forget()
         if target == "setup":
             heading.configure(text="Bilgisayarını bağla")
-            hint.configure(text="Kliplerini Cloud hesabından izlemek için cihazı bir kez eşle.")
-            badge.configure(text="Bağlantı gerekiyor", fg=muted)
+            hint.configure(text="Projelerini tarayıcıda görmek için bu bilgisayarı CueToCut hesabına bağla.")
+            badge.configure(text="Bağlantı gerekiyor", fg=masthead_text)
             setup.pack(fill="x")
-            (code_entry if origin.get() else origin_entry).focus_set()
+            if not origin.get() and not setup_address.winfo_manager():
+                toggle_address()
+            (origin_entry if setup_address.winfo_manager() else code_entry).focus_set()
         elif target == "preparation":
             heading.configure(text="Üretim hazırlığı")
-            hint.configure(text="Araçların ve modellerin durumuna bak.")
+            hint.configure(text="Eksik bir adım varsa seçip nasıl tamamlayacağını gör.")
             preparation.pack(fill="x")
             readiness_list.focus_set()
         elif target == "studio":
@@ -1064,9 +1083,9 @@ def run():
             studio.pack(fill="x")
             studio_topic.focus_set()
         else:
-            heading.configure(text="Bu bilgisayardaki klipler")
-            hint.configure(text="Bir MP4 ekle ve Cloud panelinden cihazına bağlanarak izle.")
-            badge.configure(text="Bu cihaz eşlendi", fg=success)
+            heading.configure(text="Bu bilgisayar")
+            hint.configure(text="Hazır bir klip ekle veya üretim sırasını tarayıcıdan aç.")
+            badge.configure(text="Bu cihaz eşlendi", fg="#9ee0bd")
             library.pack(fill="x")
             browse_button.focus_set()
         if connection and not back_button.winfo_manager():
@@ -1491,7 +1510,9 @@ def run():
 
     panel_button = button(setup_actions, "Cloud panelini aç", lambda: panel(origin.get()))
     panel_button.pack(side="left")
-    button(setup_actions, "Destek raporu", save_diagnostics).pack(side="left", padx=(7, 0))
+    address_button = button(setup_tools, "Bağlantı ayarları", toggle_address)
+    address_button.pack(side="left")
+    button(setup_tools, "Destek raporu", save_diagnostics).pack(side="right")
     pair_button = button(setup_actions, "Cihazı bağla", pair, primary=True)
     pair_button.pack(side="right")
     back_button = button(setup_actions, "Vazgeç", lambda: show("library"))
