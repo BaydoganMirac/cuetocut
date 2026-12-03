@@ -39,10 +39,18 @@ class QualityFailure(ValueError):
     pass
 
 
-class MotionRetake(QualityFailure):
+class ShotRetake(QualityFailure):
     def __init__(self, scene, findings):
         self.scene = scene
         super().__init__(findings)
+
+
+class MotionRetake(ShotRetake):
+    pass
+
+
+class DrawingRetake(ShotRetake):
+    pass
 
 
 class RequestedFootageMissing(QualityFailure):
@@ -178,7 +186,10 @@ def checked_drawing(job, gfx, number, shot, path, portrait=None, next_shot=None,
         detail = first["detail"] if first["state"] == "contradicted" else first["medium_detail"]
         issue = {"scene": number, "category": "visual", "severity": "blocking", "redraw": True, "detail": detail}
         keep_review_frame(rejected, gfx.cache / (job["id"] + "-review-frame.json"), issue)
-        raise QualityFailure(json.dumps([issue], ensure_ascii=False))
+        findings = json.dumps([issue], ensure_ascii=False)
+        if illustrated and gfx.project.get("device_draft") and job.get("kind") == "produce":
+            raise DrawingRetake(number, findings)
+        raise QualityFailure(findings)
     return path
 
 
@@ -688,6 +699,7 @@ def produce(job, local=None):
     localized_feedback_tried = prior_attempt.get("localized_feedback_tried", False)
     missing_originals = prior_attempt.get('missing_originals', {})
     motion_retries = set(prior_attempt.get("motion_retries", []))
+    drawing_retries = set(prior_attempt.get("drawing_retries", []))
 
     def save_candidate():
         tmp = checkpoint.with_suffix(".tmp")
@@ -704,6 +716,7 @@ def produce(job, local=None):
                     "localized_feedback_tried": localized_feedback_tried,
                     "missing_originals": missing_originals,
                     "motion_retries": sorted(motion_retries),
+                    "drawing_retries": sorted(drawing_retries),
                 },
                 ensure_ascii=False,
             ),
@@ -734,6 +747,7 @@ def produce(job, local=None):
                     candidate, planning_frames, rejected_sheet if rejected_sheet.exists() else None,
                 )
                 motion_retries.clear()
+                drawing_retries.clear()
                 phase = "review_plan"
                 save_candidate()
                 rejected_sheet.unlink(missing_ok=True)
@@ -947,19 +961,24 @@ def produce(job, local=None):
             if not isinstance(exc, QualityFailure) or not message.startswith("[{"):
                 message = message[:8500]
             failures = (failures + [message])[-3:]
-            retry_motion = isinstance(exc, MotionRetake) and exc.scene not in motion_retries
-            if retry_motion:
-                motion_retries.add(exc.scene)
+            retake = None
+            if isinstance(exc, MotionRetake) and exc.scene not in motion_retries:
+                retake = (motion_retries, "motion_take", "Hareket yeniden çekiliyor")
+            elif isinstance(exc, DrawingRetake) and exc.scene not in drawing_retries:
+                retake = (drawing_retries, "drawing_take", "İlk kare yeniden çiziliyor")
+            if retake:
+                tried, field, stage = retake
+                tried.add(exc.scene)
                 shot = candidate["shots"][exc.scene - 1]
-                shot["motion_take"] = shot.get("motion_take", 0) + 1
+                shot[field] = shot.get(field, 0) + 1
                 phase = "film"
             else:
                 phase = "plan"
             if visual_notes:
                 localized_feedback_tried = True
             save_candidate()
-            if retry_motion:
-                notify(f"Sahne {exc.scene} · Hareket yeniden çekiliyor", 24)
+            if retake:
+                notify(f"Sahne {exc.scene} · {stage}", 24)
             else:
                 notify(f"Kalite düzeltmesi · {attempt}. deneme", 16)
             from ..db import now

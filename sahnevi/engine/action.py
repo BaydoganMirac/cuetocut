@@ -106,7 +106,8 @@ def inspect_starting_frame(provider, image, shot, cache, brief="", style_card=No
         continuity = {key: next_shot.get(key, "") for key in ("narration", "visual", "motion")}
         inputs.append({"following_shot": continuity})
     if style_card:
-        inputs.append({"medium_review": 2, "sample": digest(style_card), "expected": expected_medium})
+        inputs.append({"medium_review": 3 if expected_medium else 2, "sample": digest(style_card),
+                       "expected": expected_medium})
     if portrait:
         inputs.append({"portrait": digest(portrait)})
     if continuity_frame:
@@ -247,6 +248,25 @@ If the relevant detail is hidden or too small in the earlier shot, that alone is
     if style_card and (result.get("medium") not in {"compatible", "uncertain", "mismatch"}
                        or not (result.get("medium_detail") or "").strip()):
         raise ValueError("Görsel tarz karşılaştırması tamamlanamadı.")
+    if style_card and expected_medium and result["state"] != "contradicted" and result["medium"] == "mismatch":
+        # A dedicated comparison avoids interpreting the scene directions as evidence of the medium.
+        correction = generate(
+            provider,
+            """Compare only the visible art technique. Image 1 is the candidate and image 2 is the style sample.
+Judge the dominant marks and materials on the subject and its background in image 1 at phone size.
+A gouache-style illustration can have opaque layered color, matte highlights, broad brush shapes or
+visible dry strokes. It can also have fine outlines, smooth areas, and small variations in stroke size.
+An image can simulate a painted medium digitally. Focus on visible material, not how the file was created.
+Ignore different subject matter, pose, color palette, composition, and light. Use mismatch only when
+you can name the visible features of a clearly different medium. Use uncertain if the evidence is ambiguous.
+State the specific visible evidence in one short sentence. Selected style: """ + expected_medium,
+            obj(medium=fields["medium"], medium_detail=STRING),
+            [image, style_card],
+        )
+        if (correction.get("medium") not in {"compatible", "uncertain", "mismatch"}
+                or not (correction.get("medium_detail") or "").strip()):
+            raise ValueError("Görsel tarz karşılaştırması tamamlanamadı.")
+        result.update(medium=correction["medium"], medium_detail=correction["medium_detail"])
     with tempfile.TemporaryDirectory(dir=cache) as folder:
         temp = Path(folder) / "review.json"
         temp.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
