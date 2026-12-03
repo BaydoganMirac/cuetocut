@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -13,10 +14,10 @@ from unittest.mock import MagicMock, Mock, patch
 from uuid import UUID, uuid4
 
 if __package__:
-    from .cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, disk_key, write_local
+    from .cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, disk_key, support_report, write_local
     from . import production_runner
 else:
-    from cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, disk_key, write_local
+    from cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, disk_key, support_report, write_local
     import production_runner
 
 
@@ -120,6 +121,53 @@ class LocalPlaybackTests(unittest.TestCase):
 
 
 class PreparationTests(unittest.TestCase):
+    def test_support_report_contains_only_shareable_fields(self):
+        secret = r"C:\Users\Test User\private.mp4?token=private-credential"
+        readiness = {
+            "message": secret,
+            "problem": secret,
+            "hardware": [secret],
+            "checks": {
+                "engine": {"ready": True, "detail": secret},
+                "writer": {"ready": False, "detail": secret, "endpoint": secret},
+                secret: {"ready": False, "detail": secret},
+            },
+        }
+        report = support_report(readiness, paired=True, connected=False, producing=False)
+        self.assertEqual(report["report_version"], 1)
+        self.assertEqual(report["cuetocut_version"], "development")
+        self.assertEqual(report["connection"], "offline")
+        self.assertFalse(report["production_active"])
+        self.assertEqual(report["readiness"], {
+            "engine": "ready", "ffmpeg": "unchecked", "disk": "unchecked",
+            "writer": "needs_attention", "graphics": "unchecked", "voice": "unchecked",
+        })
+        self.assertIsNone(report["probe_problem"])
+        self.assertNotIn("private", json.dumps(report))
+
+    def test_setup_probe_distinguishes_timeout_exit_and_bad_response(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        agent = JobAgent(LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json"), threading.Event())
+        agent.requirements = root / "requirements.txt"
+        agent.requirements.touch()
+        malformed = b'{"ready":true,"message":"ok","checks":{"engine":null}}'
+        for response, problem in (
+            (subprocess.TimeoutExpired("probe", 18), "probe_timeout"),
+            (OSError("local path"), "probe_start"),
+            (subprocess.CompletedProcess([], 1, b"", b"private path"), "probe_exit"),
+            (subprocess.CompletedProcess([], 0, malformed), "probe_response"),
+        ):
+            with self.subTest(problem=problem), patch("subprocess.run", side_effect=[response]):
+                self.assertFalse(agent.check_runtime()[0])
+                report = support_report(agent.readiness, paired=True, connected=True, producing=False)
+                self.assertEqual(report["probe_problem"], problem)
+                self.assertEqual(report["readiness"]["engine"], "needs_attention")
+                self.assertNotIn("private path", json.dumps(report))
+        valid = b'{"ready":true,"message":"ok","checks":{"engine":{"ready":true,"detail":"ok"}}}'
+        with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, valid)):
+            self.assertEqual(agent.check_runtime(), (True, "ok"))
+            self.assertNotIn("problem", agent.readiness)
+
     def test_readiness_keeps_each_remedy_and_checks_local_voice_cache(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch("sahnevi.config.DATA", root))
