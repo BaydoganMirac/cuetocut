@@ -1,8 +1,12 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Installer)
+param(
+    [Parameter(Mandatory)][string]$Installer,
+    [string]$ExpectedBundle
+)
 
 $ErrorActionPreference = 'Stop'
 $Installer = (Resolve-Path -LiteralPath $Installer).Path
+if ($ExpectedBundle) { $ExpectedBundle = (Resolve-Path -LiteralPath $ExpectedBundle).Path }
 $registryKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CueToCut'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'CueToCut.lnk'
 if ((Test-Path -LiteralPath $registryKey) -or (Test-Path -LiteralPath $shortcut)) {
@@ -32,6 +36,21 @@ try {
     if ($installation.InstallLocation -ne $scratch -or $installation.UninstallString -ne ('"{0}"' -f $uninstaller)) {
         throw 'The Windows uninstall entry does not point to this test installation.'
     }
+    $version = (Get-Content -LiteralPath (Join-Path $scratch '_internal/CueToCut.version') -Raw).Trim()
+    if ($installation.DisplayVersion -ne $version -or (Get-Item -LiteralPath $Installer).VersionInfo.FileVersion -ne "$version.0") {
+        throw 'The bundle, installer and Windows uninstall entry must report the same version.'
+    }
+    $shell = New-Object -ComObject WScript.Shell
+    if ($shell.CreateShortcut($shortcut).TargetPath -ne $app) { throw 'The Start Menu shortcut points elsewhere.' }
+    if ($ExpectedBundle) {
+        foreach ($file in Get-ChildItem -LiteralPath $ExpectedBundle -Recurse -File) {
+            $installedFile = Join-Path $scratch $file.FullName.Substring($ExpectedBundle.Length + 1)
+            if ((Get-FileHash -LiteralPath $installedFile -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash) {
+                throw "The installed file does not match the release: $installedFile"
+            }
+        }
+    }
 
     $savedPath = $env:Path
     $savedPythonPath = $env:PYTHONPATH
@@ -49,13 +68,15 @@ try {
 finally {
     if (Test-Path -LiteralPath $uninstaller) {
         Run-Checked $uninstaller @('/S')
-        for ($attempt = 0; $attempt -lt 100 -and (Test-Path -LiteralPath $registryKey); $attempt++) {
+        for ($attempt = 0; $attempt -lt 100 -and ((Test-Path -LiteralPath $registryKey) -or
+                (Test-Path -LiteralPath $uninstaller)); $attempt++) {
             Start-Sleep -Milliseconds 100
         }
     }
 }
 
-if ((Test-Path -LiteralPath $registryKey) -or (Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath $app)) {
+if ((Test-Path -LiteralPath $registryKey) -or (Test-Path -LiteralPath $shortcut) -or
+    (Test-Path -LiteralPath $app) -or (Test-Path -LiteralPath $uninstaller)) {
     throw 'The uninstaller left an application file, registry entry, or shortcut.'
 }
 if (-not (Test-Path -LiteralPath $keep)) { throw 'The uninstaller removed a file it did not install.' }

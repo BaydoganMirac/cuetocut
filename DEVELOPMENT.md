@@ -52,6 +52,8 @@ python -m pip install -r requirements-build.txt
 
 Kurulum paketi ve SHA-256 doğrulama dosyası `dist/` altında oluşur. Paket Python ve Tcl/Tk çalışma zamanını içerir. Kurulum kullanıcı hesabına yapılır ve Başlat menüsüne CueToCut kısayolu eklenir. Sınama için mevcut CueToCut kurulumu bulunmayan bir Windows hesabı kullanılır.
 
+Yayımlanmış bir ZIP’e kurulum paketi eklerken ZIP’in SHA-256 özetini doğrula ve arşivi çıkar. `installer/build-setup.ps1` içindeki `-Bundle` seçeneğine çıkarılan `CueToCut` klasörünü, `-Icon` seçeneğine `installer/create-icon.py` ile oluşturulan simgeyi ver. Özel kurulum sınamasında aynı klasörü `installer/test-install.ps1 -ExpectedBundle` ile vererek kurulan dosyaları ZIP içeriğiyle karşılaştır.
+
 İstemci reposunda `python -m unittest test_client -v` yerel dosya okuma, değişen dosyalar ve HTTPS adres kontrolü sınamalarını çalıştırır.
 
 Taşınabilir önizleme için `./build-windows.ps1 -Version 0.2.0 -Portable` çalıştır. ZIP dosyasını aç ve `CueToCut.exe` dosyasını klasörün içinden başlat. Genel dağıtım için Windows imzası ve kurulum sınaması ayrı yayın koşullarıdır.
