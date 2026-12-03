@@ -22,6 +22,8 @@ $icon = Join-Path $work 'CueToCut.ico'
 $dist = Join-Path $work 'dist'
 $bundle = Join-Path $dist 'CueToCut'
 $uninstallFiles = Join-Path $work 'uninstall-files.nsh'
+$versionFile = Join-Path $work 'CueToCut.version'
+Set-Content -LiteralPath $versionFile -Encoding ascii -Value $Version
 
 & python -B (Join-Path $PSScriptRoot 'installer/create-icon.py') $icon
 if ($LASTEXITCODE -ne 0) { throw 'The app icon could not be built.' }
@@ -47,6 +49,7 @@ $engineData = @(
     }
 )
 & python -m PyInstaller --noconfirm --onedir --windowed --noupx --name CueToCut --icon $icon `
+    "--add-data=$versionFile;." `
     --distpath $dist --workpath (Join-Path $work 'pyinstaller') --specpath $work @engineData `
     (Join-Path $PSScriptRoot 'cuetocut_client.py')
 if ($LASTEXITCODE -ne 0) { throw 'The Windows application could not be built.' }
