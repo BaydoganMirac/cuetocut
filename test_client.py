@@ -323,6 +323,14 @@ class LocalPlaybackTests(unittest.TestCase):
         report = headers["X-CueToCut-Timeout-Report"]
         self.assertTrue(report.isascii())
         self.assertEqual(json.loads(report), summary)
+        agent.send("PUT", "job", {**body, "timeout_report": summary, "can_continue": True})
+        _, _, payload, headers = client.request.call_args.args
+        self.assertEqual(json.loads(payload), body)
+        self.assertEqual(headers["X-CueToCut-Continue-Job"], "1")
+        agent.send("PUT", "job", {**body, "extension_seconds": 900})
+        _, _, payload, headers = client.request.call_args.args
+        self.assertEqual(json.loads(payload), body)
+        self.assertEqual(headers["X-CueToCut-Extension-Seconds"], "900")
 
     def test_scene_example_uses_only_available_local_source_and_midpoint(self):
         from sahnevi.engine import media

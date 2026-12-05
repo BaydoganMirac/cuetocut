@@ -32,7 +32,7 @@ BLOCK = 512 * 1024
 VERSION_FILES = {"cover": "cover.jpg", "package": "publish.zip", "captions": "captions.srt", "production": "production.json"}
 JOB_LIMIT = 3450
 JOB_HEADERS = {"X-CueToCut-Related-Ideas": "1", "X-CueToCut-Script-Input": "1", "X-CueToCut-Draft-Media": "1",
-               "Content-Type": "application/json"}
+               "X-CueToCut-Continue-Job": "1", "Content-Type": "application/json"}
 LOCAL_MEDIA = {".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "image", ".mp4": "video",
                ".wav": "audio", ".mp3": "audio", ".m4a": "audio"}
 MEDIA_FILE_TYPES = [("Görsel, ses veya video", " ".join("*" + suffix for suffix in LOCAL_MEDIA))]
@@ -495,13 +495,14 @@ class JobAgent:
         headers = JOB_HEADERS if endpoint == "claim" else {"Content-Type": "application/json"}
         if ideas_only:
             headers = {**headers, "X-CueToCut-Ideas-Only": "1"}
-        if any(key in payload for key in ("quality_findings", "video", "recent_stages", "timeout_report")):
+        if any(key in payload for key in ("quality_findings", "video", "recent_stages", "timeout_report", "can_continue", "extension_seconds")):
             payload, headers = self.job_update(payload)
         return self.local.client.request(method, "/api/v1/jobs/" + endpoint,
                                          json.dumps(payload, ensure_ascii=False).encode(), headers)
 
     def job_update(self, update):
-        body = {key: value for key, value in update.items() if key not in ("quality_findings", "recent_stages", "timeout_report")}
+        metadata = {"quality_findings", "recent_stages", "timeout_report", "can_continue", "extension_seconds"}
+        body = {key: value for key, value in update.items() if key not in metadata}
         if video := body.get("video"):
             video = body["video"] = video.copy()
             if not self.publication_assets:
@@ -514,6 +515,10 @@ class JobAgent:
             headers["X-CueToCut-Quality-Findings"] = ",".join(findings)
         if timeout := update.get("timeout_report"):
             headers["X-CueToCut-Timeout-Report"] = json.dumps(timeout, ensure_ascii=True, separators=(",", ":"))
+        if update.get("can_continue"):
+            headers["X-CueToCut-Continue-Job"] = "1"
+        if extension := update.get("extension_seconds"):
+            headers["X-CueToCut-Extension-Seconds"] = str(extension)
         return body, headers
 
     @property
@@ -733,7 +738,7 @@ class JobAgent:
                         continue
                 if online and not can_start and time.monotonic() >= next_result_check and (self.workspace / "jobs").is_dir():
                     next_result_check = time.monotonic() + 15
-                    if job := self.local.client.request("GET", "/api/v1/jobs/active")["job"]:
+                    if job := self.local.client.request("GET", "/api/v1/jobs/active", headers=JOB_HEADERS)["job"]:
                         if not self.outbox(job).is_file():
                             self.execute(job, result_only=True)
                 if online and (can_start or ideas_only):
@@ -800,20 +805,42 @@ class JobAgent:
     def execute(self, job, *, result_only=False, local_job=False):
         state, final = self.job_paths(job)
         definition, status = state / "job.json", state / "status.json"
+        extension = job.get("extension_seconds", 0)
+        paused_total = float(job.get("paused_seconds", 0))
+        checkpoint = final.parent.parent / "work" / f"{disk_key(job['id'])}-plan.json" if final else None
 
         def report(update):
+            if extension:
+                update = {**update, "extension_seconds": extension}
             if local_job:
                 self.sync_local(job, update)
             else:
                 self.send("PUT", job["id"], update)
 
+        inputs = read_json(definition) if extension else None
+        if extension and (inputs or {}).get("extension_seconds") != extension:
+            if result_only:
+                return
+            current = read_json(status) or {}
+            resumed = {"state": "running", "stage": "Kayıtlı aşamadan devam ediliyor", "progress": current.get("progress", 0),
+                       "recent_stages": (current.get("timeout_report") or {}).get("recent_stages", current.get("recent_stages", [])),
+                       "quality_findings": current.get("quality_findings", [])}
+            if not inputs or not checkpoint or not checkpoint.is_file():
+                resumed.update(state="failed", stage="Kayıtlı aşama bulunamadı",
+                               error="Bu bilgisayarda devam etmek için gereken üretim kaydı bulunamadı. Baştan deneyebilirsin.")
+            self.outbox(job).unlink(missing_ok=True)
+            write_local(status, json.dumps(resumed, ensure_ascii=False).encode())
+            # Publish the new budget after clearing the previous attempt's terminal status.
+            inputs = {"job": (inputs or {}).get("job", job), "scope": self.scope, "started": time.time() - JOB_LIMIT,
+                      "pause_baseline": paused_total, "extension_seconds": extension}
+            write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
         if result := self.saved_update(job):
             report(result)
             return
         if result_only:
             return
-        inputs = read_json(definition)
-        paused_total = float(job.get("paused_seconds", 0))
+        if not extension:
+            inputs = read_json(definition)
         if inputs is None:
             inputs = {"job": job, "scope": self.scope, "started": time.time(), "pause_baseline": paused_total}
             write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
@@ -821,7 +848,8 @@ class JobAgent:
         if paused != inputs.get("paused_seconds", 0):
             inputs["paused_seconds"] = paused
             write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
-        deadline = float(inputs["started"]) + JOB_LIMIT + paused
+        budget = JOB_LIMIT + extension
+        deadline = float(inputs["started"]) + budget + paused
         if time.time() >= deadline:
             current = read_json(status) or {}
             details = [current.get("stage"), current.get("error")]
@@ -830,12 +858,14 @@ class JobAgent:
                                 "Üretim süre sınırına ulaştı. Cihaz hazırlığını kontrol et.")[:1500],
                       "quality_findings": current.get("quality_findings", [])}
             if job.get("project"):
-                failed["timeout_report"] = {"limit_seconds": JOB_LIMIT,
+                failed["timeout_report"] = {"limit_seconds": budget,
                                             "recent_stages": current.get("recent_stages") or ([current["stage"]] if current.get("stage") else [])}
+                if not extension and checkpoint.is_file():
+                    failed["can_continue"] = True
             write_local(status, json.dumps(failed).encode())
             report(failed)
             return
-        environment = {**os.environ, "SAHNEVI_DATA": str(self.data), "STUDIO_JOB_SECONDS": str(JOB_LIMIT)}
+        environment = {**os.environ, "SAHNEVI_DATA": str(self.data), "STUDIO_JOB_SECONDS": str(budget)}
         try:
             process = subprocess.Popen([self.python(), "-m", self.runner, str(definition)],
                                        cwd=self.root, env=environment, stdout=subprocess.DEVNULL,
