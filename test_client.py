@@ -262,6 +262,27 @@ class LocalPlaybackTests(unittest.TestCase):
              "tracks": [{"kind": "effects", "start_ms": 220, "end_ms": 332}]},
         ])
 
+    def test_quality_findings_survive_resume_and_keep_the_legacy_update_body(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        status = root / "status.json"
+        status.write_text('{"state":"running","stage":"Review","progress":70}', encoding="utf-8")
+        local = production_runner.LocalProduction({}, root, status)
+        finding = {"scene": 2, "severity": "blocking", "category": "continuity", "detail": "Nesne değişti."}
+        local.report(json.dumps([finding, finding, {**finding, "category": "sound", "severity": "note"},
+                                {**finding, "category": "C:/private/location"}]))
+        restarted = production_runner.LocalProduction({}, root, status)
+        restarted.report("Video süresi istenen aralığın dışında.", category="technical")
+        update = json.loads(status.read_bytes())
+        self.assertEqual(update["quality_findings"], ["continuity", "technical"])
+        client = Mock()
+        agent = JobAgent(Mock(client=client, path=root / "videos.json"), threading.Event())
+        agent.send("PUT", "job", update)
+        method, target, body, headers = client.request.call_args.args
+        self.assertEqual((method, target), ("PUT", "/api/v1/jobs/job"))
+        self.assertNotIn("quality_findings", json.loads(body))
+        self.assertEqual(headers["X-CueToCut-Quality-Findings"], "continuity,technical")
+        self.assertNotIn("private", headers["X-CueToCut-Quality-Findings"])
+
     def test_index_and_seek_without_making_another_media_copy(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         video = root / "original.mp4"

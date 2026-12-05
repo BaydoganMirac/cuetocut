@@ -244,12 +244,17 @@ def script_passages(script, seconds):
     return passages
 
 
+QUALITY_FINDINGS = frozenset({"accuracy", "continuity", "visual", "narration", "pacing", "captions", "sound", "technical"})
+
+
 class LocalProduction:
     def __init__(self, job, project_dir, status):
         self.job = job
         self.project_dir = project_dir
         self.status = status
         self.last_report = ""
+        previous = (read_json(status) or {}).get("quality_findings", [])
+        self.quality_findings = {kind for kind in previous if isinstance(kind, str) and kind in QUALITY_FINDINGS}
 
     def inputs(self):
         base = self.job["base"]
@@ -302,21 +307,26 @@ class LocalProduction:
 
         storage.require_space()
         save(self.status, {"state": "running", "stage": stage[:120], "progress": progress,
-                           "error": self.last_report or None})
+                           "error": self.last_report or None, "quality_findings": sorted(self.quality_findings)})
 
-    def report(self, message):
+    def report(self, message, *, category=None):
+        if category in QUALITY_FINDINGS:
+            self.quality_findings.add(category)
         try:
             findings = json.loads(message)
         except ValueError:
             findings = None
         if isinstance(findings, list):
+            self.quality_findings.update(item["category"] for item in findings
+                                         if isinstance(item, dict) and item.get("severity") == "blocking"
+                                         and isinstance(item.get("category"), str) and item["category"] in QUALITY_FINDINGS)
             details = [f"Sahne {item['scene']} — {item['detail']}" for item in findings[:3]
                        if isinstance(item, dict) and type(item.get("scene")) is int and item.get("detail")]
             if details:
                 message = " · ".join(details)
         self.last_report = concise(message, 1000)
         if current := read_json(self.status):
-            save(self.status, {**current, "error": self.last_report})
+            save(self.status, {**current, "error": self.last_report, "quality_findings": sorted(self.quality_findings)})
 
     def publish(self, out, final, manifest, checks, duration, previous=None, notes=()):
         if not checks or not all(check["passed"] for check in checks):
@@ -340,7 +350,8 @@ class LocalProduction:
             file = out / filename
             if file.is_file() and 0 < (size := file.stat().st_size) <= limit:
                 summary[attribute] = size
-        save(out / "receipt.json", {"manifest": manifest, "checks": checks, "summary": summary})
+        save(out / "receipt.json", {"manifest": manifest, "checks": checks, "summary": summary,
+                                    "quality_findings": sorted(self.quality_findings)})
         out.rename(final)
 
 
@@ -432,6 +443,7 @@ def run(path):
         save(status, {
             "state": "failed", "stage": "Bilgisayarda işlem gerekiyor", "progress": current.get("progress", 0),
             "error": concise(" · ".join(info), 1400),
+            "quality_findings": current.get("quality_findings", []),
         })
     finally:
         if engine_job and owns_slot:

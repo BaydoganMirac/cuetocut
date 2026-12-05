@@ -492,8 +492,18 @@ class JobAgent:
         headers = JOB_HEADERS if endpoint == "claim" else {"Content-Type": "application/json"}
         if ideas_only:
             headers = {**headers, "X-CueToCut-Ideas-Only": "1"}
+        if "quality_findings" in payload:
+            payload, headers = self.job_update(payload)
         return self.local.client.request(method, "/api/v1/jobs/" + endpoint,
                                          json.dumps(payload, ensure_ascii=False).encode(), headers)
+
+    @staticmethod
+    def job_update(update):
+        body = {key: value for key, value in update.items() if key != "quality_findings"}
+        headers = {"Content-Type": "application/json"}
+        if findings := update.get("quality_findings"):
+            headers["X-CueToCut-Quality-Findings"] = ",".join(findings)
+        return body, headers
 
     @property
     def workspace(self):
@@ -597,7 +607,8 @@ class JobAgent:
         state, final = self.job_paths(job)
         if final and (saved := read_json(final / "receipt.json")):
             _, size = self.local.index(final / "video.mp4", job["id"])
-            return {"state": "done", "stage": "İncelemeye hazır", "progress": 100, "video": {**saved["summary"], "size": size}}
+            return {"state": "done", "stage": "İncelemeye hazır", "progress": 100, "video": {**saved["summary"], "size": size},
+                    "quality_findings": saved.get("quality_findings", [])}
         update = read_json(state / "status.json")
         return update if update and update["state"] in ("done", "failed") else None
 
@@ -606,11 +617,12 @@ class JobAgent:
         hold = state / "cloud-hold"
         if not self.local.online.is_set():
             return not hold.exists()
+        update, headers = self.job_update(update)
         body = json.dumps({"channel": job["channel"], "topic": job["topic"], **job["options"],
                            "update": update}, ensure_ascii=False).encode()
         try:
             result = self.local.client.request("PUT", "/api/v1/local-jobs/" + job["id"], body,
-                                               {"Content-Type": "application/json"})
+                                               headers)
             if result.get("id") != job["id"]:
                 raise CloudError("Cloud yerel iş kaydını doğrulamadı.")
         except CloudError as error:
@@ -793,7 +805,8 @@ class JobAgent:
             details = [current.get("stage"), current.get("error")]
             failed = {"state": "failed", "stage": "Süre doldu", "progress": current.get("progress", 0),
                       "error": (" · ".join(part for part in details if part) or
-                                "Üretim süre sınırına ulaştı. Cihaz hazırlığını kontrol et.")[:1500]}
+                                "Üretim süre sınırına ulaştı. Cihaz hazırlığını kontrol et.")[:1500],
+                      "quality_findings": current.get("quality_findings", [])}
             write_local(status, json.dumps(failed).encode())
             report(failed)
             return
@@ -851,10 +864,12 @@ class JobAgent:
             self.message = "Bilgisayardaki etkin üretim bekleniyor."
             return
         published = final and (final / "receipt.json").exists()
-        if not published and (read_json(status) or {}).get("state") not in ("done", "failed"):
+        current = read_json(status) or {}
+        if not published and current.get("state") not in ("done", "failed"):
             if time.time() < deadline:
                 failed = {"state": "failed", "stage": "Üretim başlatılamadı", "progress": 0,
-                          "error": "Yerel Python, üretim araçları ve model kurulumunu kontrol et."}
+                          "error": "Yerel Python, üretim araçları ve model kurulumunu kontrol et.",
+                          "quality_findings": current.get("quality_findings", [])}
                 write_local(status, json.dumps(failed).encode())
         self.execute(job, local_job=local_job)
 

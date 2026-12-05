@@ -36,7 +36,9 @@ from .voice import TURKISH_VOICES, turkish_narrator
 
 
 class QualityFailure(ValueError):
-    pass
+    def __init__(self, message, *, category=None):
+        super().__init__(message)
+        self.category = category
 
 
 class MotionRetake(QualityFailure):
@@ -834,7 +836,8 @@ def produce(job, local=None):
                     target_seconds=p.get("target_seconds"),
                 )
                 if not all(c["passed"] for c in checks):
-                    raise QualityFailure(" · ".join(f"{c['name']}: {c['detail']}" for c in checks if not c["passed"]))
+                    raise QualityFailure(" · ".join(f"{c['name']}: {c['detail']}" for c in checks if not c["passed"]),
+                                         category="technical")
                 sheet = review_sheet(out, scenes)
                 positions = motion_positions(sheet, scenes)
                 for scene in scenes:
@@ -973,7 +976,7 @@ def produce(job, local=None):
             from ..db import now
 
             if local:
-                local.report(str(exc))
+                local.report(str(exc), category=getattr(exc, "category", None))
             else:
                 with database(True) as con:
                     con.execute(
