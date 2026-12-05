@@ -473,9 +473,10 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             "-c:a",
             "aac",
             "-b:a",
-            "112k",
+            "128k" if platform_exports else "112k",
             "-movflags",
             "+faststart",
+            *(("-use_editlist", "0", "-maxrate", "25M", "-bufsize", "25M") if platform_exports else ()),
             output / "video.mp4",
             cwd=work,
         )
