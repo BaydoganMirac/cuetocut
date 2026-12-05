@@ -309,6 +309,35 @@ class LocalProduction:
         save(self.status, {"state": "running", "stage": stage[:120], "progress": progress,
                            "error": self.last_report or None, "quality_findings": sorted(self.quality_findings)})
 
+    def example_frames(self, preferences, cache):
+        from sahnevi.engine.media import extract_frame
+
+        frames = {}
+        for rule in preferences:
+            if rule.get("kind") != "example" or not (example := rule.get("example")):
+                continue
+            root = self.project_dir.parent.resolve()
+            try:
+                path = (root / disk_key(example["project"]) / "versions" / disk_key(example["version"]) / "video.mp4").resolve()
+                start, end = example["start_ms"], example["end_ms"]
+                if not path.is_relative_to(root) or not path.is_file() or not 0 <= start < end <= 3_600_000:
+                    continue
+                stat = path.stat()
+                key = hashlib.sha256(f"{example['version']}:{start}:{end}:{stat.st_size}:{stat.st_mtime_ns}".encode()).hexdigest()
+                frame = cache / f"channel-example-{key[:24]}.jpg"
+                if not frame.is_file():
+                    try:
+                        extract_frame(path, frame, (start + end) / 2000, 480)
+                    except (OSError, RuntimeError, subprocess.TimeoutExpired):
+                        frame.unlink(missing_ok=True)
+                        continue
+                frames[rule["rule_id"]] = frame
+                if len(frames) == 2:
+                    break
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        return frames
+
     def report(self, message, *, category=None):
         if category in QUALITY_FINDINGS:
             self.quality_findings.add(category)

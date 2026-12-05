@@ -292,6 +292,30 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertEqual(headers["X-CueToCut-Quality-Findings"], "continuity,technical")
         self.assertNotIn("private", headers["X-CueToCut-Quality-Findings"])
 
+    def test_scene_example_uses_only_available_local_source_and_midpoint(self):
+        from sahnevi.engine import media
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        project, version = str(uuid4()), str(uuid4())
+        origin = root / disk_key(project) / "versions" / disk_key(version)
+        origin.mkdir(parents=True)
+        clip = origin / "video.mp4"
+        clip.write_bytes(b"existing local clip")
+        cache = root / "cache"
+        cache.mkdir()
+        local = production_runner.LocalProduction({}, root / "new-project", root / "status.json")
+        rule = {"kind": "example", "rule_id": str(uuid4()),
+                "example": {"project": project, "version": version, "start_ms": 1000, "end_ms": 3000}}
+        missing = {**rule, "rule_id": str(uuid4()), "example": {**rule["example"], "version": str(uuid4())}}
+        with patch.object(media, "extract_frame", side_effect=lambda _, frame, *_args: frame.write_bytes(b"frame")) as extract:
+            frames = local.example_frames([missing, rule], cache)
+            self.assertEqual(list(frames), [rule["rule_id"]])
+            extract.assert_called_once_with(clip.resolve(), frames[rule["rule_id"]], 2.0, 480)
+            self.assertEqual(local.example_frames([rule], cache), frames)
+            self.assertEqual(extract.call_count, 1)
+            clip.unlink()
+            self.assertEqual(local.example_frames([rule], cache), {})
+
     def test_index_and_seek_without_making_another_media_copy(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         video = root / "original.mp4"

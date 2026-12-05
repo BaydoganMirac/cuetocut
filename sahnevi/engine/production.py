@@ -576,6 +576,9 @@ def produce(job, local=None):
     supplied_narration = p.get("provided_narration") if not audio else None
     input_frames = []
     catalog_frames = []
+    example_frames = local.example_frames(preferences, cache) if local and any(
+        rule.get("kind") == "example" for rule in preferences
+    ) else {}
     visual_assets = [asset for asset in assets if asset["kind"] in ("image", "video")]
     p["uploaded_visuals"] = []
     for index, asset in enumerate(visual_assets, 1):
@@ -734,8 +737,16 @@ def produce(job, local=None):
                     planning_frames.append(piston.stroke_preview(cache, p["language"]))
                 if p["cad_preview"]:
                     planning_frames.append(piston.cad_preview(cache, p["language"]))
+                frame_numbers = {}
+                for rule_id, frame in example_frames.items():
+                    planning_frames.append(frame)
+                    frame_numbers[rule_id] = len(planning_frames)
+                planning_preferences = [
+                    {**rule, "example_image_index": frame_numbers[rule["rule_id"]]}
+                    if rule.get("rule_id") in frame_numbers else rule for rule in preferences
+                ] if frame_numbers else preferences
                 candidate = editorial.plan(
-                    job["provider"], p, profile, sources, preferences, original_story, notes, failures,
+                    job["provider"], p, profile, sources, planning_preferences, original_story, notes, failures,
                     candidate, planning_frames, rejected_sheet if rejected_sheet.exists() else None,
                 )
                 motion_retries.clear()
