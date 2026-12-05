@@ -48,6 +48,8 @@ Proje klasörü artık bu bilgisayarda bulunmuyorsa **Geri yükle** ile doğrula
 
 Windows 0.2.29 ile Cloud’da projeyi açıp **Geri yükle** düğmesini kullanabilirsin. İstek yedeği oluşturan bilgisayar bağlanınca işlenir. Panelde sonucu ve gerekirse yeniden denemek için gereken adımı görürsün.
 
+Windows 0.2.30’da **Arşivle ve yer aç**, seçtiğin tamamlanmış projenin çalışma dosyalarını da yedekler. Uzak kopya doğrulanınca ve Cloud arşiv kaydını kabul edince yerel kopya kaldırılır. Proje panelde **Arşivde** görünür ve **Geri yükle** ile yedeği aldığın bilgisayarda yeniden açılır.
+
 ## Windows kurulum paketi
 
 64 bit Windows ve 64 bit Python 3.14 ile PowerShell'de çalıştır. NSIS 3.13 derleyicisinin `makensis.exe` yolunu ver.

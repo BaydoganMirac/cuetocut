@@ -167,7 +167,7 @@ def remote_key(target, identifier, digest):
     return f"{target.target}/{UUID(identifier)}/{digest}.zip"
 
 
-def archive_project(root, workspace, snapshot, target):
+def archive_project(root, workspace, snapshot, target, *, free_local=None):
     identifier = snapshot["project"]["id"]
     base = project_location(root, workspace, identifier)
     records = json.dumps(snapshot, ensure_ascii=False, sort_keys=True).encode()
@@ -178,7 +178,7 @@ def archive_project(root, workspace, snapshot, target):
         if os.path.lexists(folder) and not file_stat(folder):
             raise ArchiveError("Arşiv kayıtlarının konumu doğrulanamadı.", code="receipt")
         check_versions(base, snapshot)
-        files = archive_stream.media_files(base)
+        files = archive_stream.media_files(base, complete=free_local is not None)
         digest, size = archive_stream.write_bundle(base, files, records)
         key = remote_key(target, identifier, digest)
         parent, name = key.rsplit("/", 1)
@@ -192,6 +192,8 @@ def archive_project(root, workspace, snapshot, target):
                 raise ArchiveError("Uzak arşivin doğrulaması başarısız. Yerel dosyalar korundu.")
         receipt = {"project": identifier, "title": snapshot["project"]["title"], "sha256": digest, "size": size,
                    "target": target.target, "versions": [version["id"] for version in snapshot["versions"]]}
+        if free_local is not None:
+            receipt["full_project"] = True
         key = disk_key(identifier)
         path = folder / f"{key}.json"
         previous = read_receipt(path)
@@ -199,7 +201,44 @@ def archive_project(root, workspace, snapshot, target):
             # A queued Cloud restore may still refer to this exact archive.
             write_local(folder / f"{key}-{previous['sha256']}.receipt", json.dumps(previous).encode())
         write_local(path, json.dumps(receipt).encode())
+        if free_local is not None:
+            release_local_copy(base, snapshot, records, receipt, target, free_local)
         return receipt
+
+
+def reclaim_path(base, digest):
+    parent = base.parent.parent / "reclaim"
+    staged = parent / f"{base.name}-{digest}"
+    if staged.resolve() != base.parent.parent.resolve() / "reclaim" / staged.name:
+        raise ArchiveError("Yer açma klasörünün konumu doğrulanamadı.")
+    return staged
+
+
+def release_local_copy(base, snapshot, records, receipt, target, confirm):
+    digest = receipt["sha256"]
+    staged = reclaim_path(base, digest)
+    if staged.exists():
+        raise ArchiveError("Önce yarım kalan temizliği tamamlamak için projeyi geri yükle.")
+    staged.parent.mkdir(parents=True, exist_ok=True)
+    base.rename(staged)
+    try:
+        current = archive_stream.write_bundle(staged, archive_stream.media_files(staged, complete=True), records)
+        if current != (digest, receipt["size"]):
+            raise ArchiveError("Proje dosyaları arşivleme sırasında değişti. Yerel kopya korundu.")
+        if not target.matches(remote_key(target, receipt["project"], digest), digest):
+            raise ArchiveError("Uzak yedek doğrulanamadı. Yerel kopya korundu.", code="integrity")
+        write_local(staged / ".restore-verified", json.dumps(
+            {"sha256": digest, "snapshot": snapshot, "staged": True}, ensure_ascii=False,
+        ).encode())
+        confirm(receipt)
+    except Exception:
+        if not base.exists():
+            staged.rename(base)
+        raise
+    try:
+        shutil.rmtree(staged)
+    except OSError as error:
+        raise ArchiveError("Arşiv doğrulandı. Yerel temizliği tamamlamak için açık proje dosyalarını kapat ve projeyi geri yükle.") from error
 
 
 def restore_files(bundle, directory, identifier):
@@ -241,8 +280,24 @@ def restore_project(root, workspace, receipt, target):
             recovered = json.loads(marker.read_bytes())
             if recovered["sha256"] != digest or recovered["snapshot"]["project"]["id"] != identifier:
                 raise ArchiveError("Bu bilgisayarda projenin başka bir kopyası var.", code="existing")
+            if recovered.get("staged"):
+                records = json.dumps(recovered["snapshot"], ensure_ascii=False, sort_keys=True).encode()
+                if archive_stream.write_bundle(base, archive_stream.media_files(base, complete=True), records) != (digest, size):
+                    raise ArchiveError("Bu bilgisayardaki proje dosyaları değiştirilmiş. Mevcut dosyalar korundu.", code="existing")
             check_versions(base, recovered["snapshot"])
             return recovered["snapshot"]
+        local_copy = reclaim_path(base, digest)
+        proof = local_copy / ".restore-verified"
+        if receipt.get("full_project") is True and (info := file_stat(proof)) and info.st_size <= RECORD_LIMIT + 4096:
+            try:
+                recovered = json.loads(proof.read_bytes())
+                if recovered["sha256"] == digest and recovered["snapshot"]["project"]["id"] == identifier:
+                    records = json.dumps(recovered["snapshot"], ensure_ascii=False, sort_keys=True).encode()
+                    if archive_stream.write_bundle(local_copy, archive_stream.media_files(local_copy, complete=True), records) == (digest, size):
+                        local_copy.rename(base)
+                        return recovered["snapshot"]
+            except (OSError, KeyError, ValueError, TypeError):
+                pass
         base.parent.mkdir(parents=True, exist_ok=True)
         if shutil.disk_usage(base.parent).free < size:
             raise ArchiveError("Arşivi geri yüklemek için diskte yer aç.", code="space")
@@ -266,4 +321,6 @@ def restore_project(root, workspace, receipt, target):
                 raise ArchiveError("Arşivdeki proje dosyaları okunamadı.", code="integrity") from error
             write_local(directory / ".restore-verified", json.dumps({"sha256": digest, "snapshot": snapshot}, ensure_ascii=False).encode())
             directory.rename(base)
+            if receipt.get("full_project") is True and local_copy.exists():
+                shutil.rmtree(local_copy, ignore_errors=True)
         return snapshot

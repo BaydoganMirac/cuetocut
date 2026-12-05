@@ -28,8 +28,10 @@ class ArchiveStream:
             self.destination.flush()
 
 
-def media_files(base):
-    excluded = {"work", "staging", ".import-verified", ".restore-verified"}
+def media_files(base, *, complete=False):
+    excluded = {".import-verified", ".restore-verified"}
+    if not complete:
+        excluded.update(("work", "staging"))
     if linked(base):
         raise ValueError("Arşivde bağlantılı klasör bulunamaz.")
 

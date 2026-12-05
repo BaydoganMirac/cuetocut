@@ -23,11 +23,11 @@ from websockets.sync.client import connect
 if __package__:
     from . import archives
     from .comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
-    from .local_storage import DeviceBusy, clean_staging, device_path, disk_key, job_titles, storage_report, write_local
+    from .local_storage import DeviceBusy, clean_staging, device_path, device_slot, disk_key, job_titles, storage_report, write_local
 else:
     import archives
     from comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
-    from local_storage import DeviceBusy, clean_staging, device_path, disk_key, job_titles, storage_report, write_local
+    from local_storage import DeviceBusy, clean_staging, device_path, device_slot, disk_key, job_titles, storage_report, write_local
 
 
 BLOCK = 512 * 1024
@@ -373,6 +373,7 @@ class JobAgent:
         self.project_export = False
         self.archive_status = False
         self.archive_restore = False
+        self.archive_space = False
         self.readiness = None
         self.setup_progress = None
         self.python_env = local.path.parent / "engine-runtime"
@@ -522,9 +523,46 @@ class JobAgent:
         final = self.workspace / "projects" / disk_key(job["project"]) / "versions" / key if job["project"] else None
         return state, final
 
-    def archive_project(self, identifier, target):
+    def archive_project(self, identifier, target, *, free_space=False):
+        if free_space and not self.archive_space:
+            raise CloudError("Diskte yer açmak için güncel Cloud paneline bağlan.")
         snapshot = self.local.client.request("GET", f"/api/v1/archive-projects/{UUID(identifier)}")
-        return archives.archive_project(self.data, self.workspace, snapshot, target)
+        return archives.archive_project(self.data, self.workspace, snapshot, target,
+                                        free_local=self.confirm_archive_release if free_space else None)
+
+    def confirm_archive_release(self, receipt):
+        identifier = receipt["project"]
+        self.archive_local_marker(identifier).unlink(missing_ok=True)
+        payload = {key: receipt[key] for key in ("sha256", "size", "versions")}
+        payload["free_local"] = True
+        result = self.local.client.request("PUT", f"/api/v1/archive-projects/{identifier}",
+                                           json.dumps(payload).encode(), JOB_HEADERS)
+        if result.get("archive_only") is not True:
+            raise CloudError("Cloud yer açma işlemini doğrulamadı. Yerel dosyalar korundu.")
+
+    def archive_local_marker(self, identifier):
+        return self.workspace / "archives" / (disk_key(identifier) + ".local")
+
+    def sync_archive_local_copies(self):
+        for identifier, receipt in archives.project_receipts(self.workspace).items():
+            pending = self.archive_local_marker(identifier)
+            if not pending.is_file():
+                continue
+            try:
+                with device_slot(self.data):
+                    with pending.open(encoding="ascii") as stream:
+                        digest = stream.read(65)
+                    base = archives.project_location(self.data, self.workspace, identifier)
+                    if base.is_dir() and receipt["sha256"] == digest:
+                        body = json.dumps({"sha256": digest}).encode()
+                        result = self.local.client.request("PUT", f"/api/v1/archive-projects/{identifier}/local-copy",
+                                                           body, JOB_HEADERS)
+                        if result.get("recorded") is not True:
+                            return
+                    pending.unlink(missing_ok=True)
+            except (DeviceBusy, CloudError, archives.ArchiveError, OSError, ValueError):
+                return
+            break
 
     def sync_archive_status(self):
         attempted = 0
@@ -563,6 +601,8 @@ class JobAgent:
         for version in snapshot["versions"]:
             _, final = self.job_paths({"id": version["id"], "project": snapshot["project"]["id"]})
             self.local.index(final / "video.mp4", version["id"])
+        if receipt.get("full_project") is True:
+            write_local(self.archive_local_marker(receipt["project"]), receipt["sha256"].encode("ascii"))
         return snapshot
 
     def sync_archive_restore(self):
@@ -746,6 +786,7 @@ class JobAgent:
                 self.project_export = False
                 self.archive_status = False
                 self.archive_restore = False
+                self.archive_space = False
                 next_result_check = 0.0
                 next_local_sync = 0.0
             if ((online or pending) and not self.preparing.is_set() and
@@ -758,13 +799,15 @@ class JobAgent:
                     try:
                         headers = {**JOB_HEADERS, "X-CueToCut-Ideas-Ready": "1" if self.ideas_ready else "0",
                                    "X-CueToCut-Publication-Assets": "1", "X-CueToCut-Project-Export": "1",
-                                   "X-CueToCut-Archive-Status": "1", "X-CueToCut-Archive-Restore": "1"}
+                                   "X-CueToCut-Archive-Status": "1", "X-CueToCut-Archive-Restore": "1",
+                                   "X-CueToCut-Archive-Space": "1"}
                         status = self.local.client.request("PUT", "/api/v1/device/status", body, headers)
                         idea_queue = status.get("idea_queue") is True
                         self.publication_assets = status.get("publication_assets") is True
                         self.project_export = status.get("project_export") is True
                         self.archive_status = status.get("archive_status") is True
                         self.archive_restore = status.get("archive_restore") is True
+                        self.archive_space = status.get("archive_space") is True
                         reported = True
                     except CloudError as error:
                         self.local_problem = str(error)
@@ -782,6 +825,8 @@ class JobAgent:
                     next_local_sync = time.monotonic() + 15
                     if self.archive_status and not self.preparing.is_set():
                         self.sync_archive_status()
+                    if self.archive_space and not self.preparing.is_set():
+                        self.sync_archive_local_copies()
                     if self.archive_restore and not self.preparing.is_set():
                         self.sync_archive_restore()
                 for job in pending:
@@ -1575,7 +1620,9 @@ def run():
         drive = archive_drive.get()
         receipt = row[3] if row else None
         known_drive = receipt and receipt["target"].partition(":")[0] in archive_drive["values"]
-        enabled(archive_make, bool(available and drive and row and row[2] and server.online.is_set() and archive_folder.get().strip()))
+        can_archive = bool(available and drive and row and row[2] and server.online.is_set() and archive_folder.get().strip())
+        enabled(archive_make, can_archive)
+        enabled(archive_reclaim, can_archive and agent.archive_space)
         enabled(archive_restore, bool(available and known_drive))
         enabled(archive_back, not busy)
         enabled(archive_refresh, not busy)
@@ -1602,12 +1649,19 @@ def run():
         show("archives")
         refresh_archives()
 
-    def manage_archive(restore=False):
+    def manage_archive(restore=False, *, free_space=False):
         row = selected_archive()
         if not row or not archive_executable or (restore and not row[3]):
             return
-        identifier, _, _, receipt = row
+        identifier, name, _, receipt = row
         address = receipt["target"] if restore else archive_drive.get() + ":" + archive_folder.get()
+        if free_space and not messagebox.askyesno(
+            "Arşivle ve yer aç",
+            f"“{name}” projesi Drive’a arşivlenecek ve yedek doğrulanınca bu bilgisayardaki proje dosyaları kaldırılacak.\n\n"
+            "Daha sonra projeyi arşivden geri yükleyebilirsin.",
+            parent=window,
+        ):
+            return
 
         def work():
             agent.preparing.set()
@@ -1616,7 +1670,7 @@ def run():
                 if restore:
                     agent.restore_archived_project(receipt, target)
                 else:
-                    agent.archive_project(identifier, target)
+                    agent.archive_project(identifier, target, free_space=free_space)
                 return read_archives()
             except DeviceBusy:
                 raise CloudError("Üretim sürüyor. İş bittiğinde tekrar dene.") from None
@@ -1626,7 +1680,8 @@ def run():
 
         def complete(result):
             render_archives(result, identifier)
-            message("Proje geri yüklendi." if restore else "Arşiv doğrulandı.", success)
+            message("Proje geri yüklendi." if restore else
+                    "Arşiv doğrulandı ve diskte yer açıldı." if free_space else "Arşiv doğrulandı.", success)
 
         start(work, complete, "Proje geri yükleniyor…" if restore else "Proje arşivleniyor ve uzak kopya doğrulanıyor…")
 
@@ -2112,6 +2167,8 @@ def run():
     archive_restore.pack(side="right", padx=6)
     archive_refresh = button(archive_controls, "Yenile", refresh_archives)
     archive_refresh.pack(side="left")
+    archive_reclaim = button(archive_controls, "Arşivle ve yer aç", lambda: manage_archive(free_space=True))
+    archive_reclaim.pack(side="left", padx=6)
     button(archive_controls, "Drive kurulum yardımı", lambda: webbrowser.open("https://rclone.org/drive/#configuration")).pack(side="right")
     archive_project_picker.bind("<<ComboboxSelected>>", lambda _: update_archive_controls())
     archive_drive.bind("<<ComboboxSelected>>", lambda _: update_archive_controls())
