@@ -3,6 +3,7 @@
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, build_opener
 
 from . import config
@@ -37,13 +38,23 @@ def check_comfy():
     }
 
 
-def services():
+def local_endpoint(url):
+    try:
+        return urlsplit(url).hostname in ("127.0.0.1", "localhost", "::1")
+    except ValueError:
+        return False
+
+
+def services(*, local_only=False):
     def probe(entry):
-        name, check = entry
+        name, url, check = entry
+        if local_only and not local_endpoint(url):
+            return {"name": name, "ready": False, "local": False, "detail": "Yerel adres kullanılmalı"}
         try:
             return check()
         except (OSError, ValueError, KeyError, TypeError):
             return {"name": name, "ready": False, "detail": "Servise ulaşılamıyor"}
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        return list(pool.map(probe, [("Ollama", check_ollama), ("ComfyUI", check_comfy)]))
+        return list(pool.map(probe, [("Ollama", config.OLLAMA_URL, check_ollama),
+                                     ("ComfyUI", config.COMFY_URL, check_comfy)]))

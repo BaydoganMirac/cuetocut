@@ -22,13 +22,62 @@ else:
 
 
 class LocalPlaybackTests(unittest.TestCase):
+    def test_windows_requests_only_ideas_when_cloud_supports_writer_only_mode(self):
+        for supports_mode in (True, False):
+            with self.subTest(supports_mode=supports_mode), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                client = Client("http://127.0.0.1:8765")
+                stop = threading.Event()
+                playback = LocalPlayback(client, root / "index.json")
+                playback.online.set()
+                worker = JobAgent(playback, stop)
+                worker.readiness = {"ready": False, "message": "Fikirler için hazır", "checks": {"writer": {"ready": True}}}
+                idea = {"id": str(uuid4()), "kind": "ideas", "title": "Fikir önerileri"}
+
+                def request(method, path, payload=None, headers=None):
+                    if path == "/api/v1/device/status":
+                        self.assertEqual(headers["X-CueToCut-Ideas-Ready"], "1")
+                        self.assertFalse(json.loads(payload)["ready"])
+                        return {"ok": True, "idea_queue": True} if supports_mode else {"ok": True}
+                    if path == "/api/v1/channels":
+                        return {"channels": []}
+                    self.assertTrue(supports_mode)
+                    self.assertEqual((method, path, headers.get("X-CueToCut-Ideas-Only")),
+                                     ("POST", "/api/v1/jobs/claim", "1"))
+                    return {"job": idea}
+
+                with (patch.object(client, "request", side_effect=request),
+                      patch.object(worker, "check_runtime", return_value=(False, "Video için hazırlık gerekiyor")),
+                      patch.object(worker, "run_ready") as run,
+                      patch.object(stop, "wait", side_effect=lambda _timeout: stop.set())):
+                    worker.serve()
+                if supports_mode:
+                    run.assert_called_once_with(idea)
+                else:
+                    run.assert_not_called()
+
+    def test_local_writer_probe_works_when_graphics_has_a_nonlocal_address(self):
+        from sahnevi import readiness
+
+        with (patch("sahnevi.config.OLLAMA_URL", "http://localhost:11434"),
+              patch("sahnevi.config.COMFY_URL", "http://192.0.2.10:8188"),
+              patch.object(readiness, "check_ollama", return_value={"ready": True}) as writer,
+              patch.object(readiness, "check_comfy") as graphics):
+            writing, drawing = readiness.services(local_only=True)
+        self.assertTrue(writing["ready"])
+        self.assertFalse(drawing["ready"])
+        self.assertFalse(drawing["local"])
+        writer.assert_called_once()
+        graphics.assert_not_called()
+
     def test_related_ideas_keep_original_topics_or_return_no_connection(self):
         from sahnevi import config
         from sahnevi.engine import editorial
 
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(config, "DATA", root))
-        self.enterContext(patch.object(production_runner, "local_services", return_value=True))
+        self.enterContext(patch.object(config, "OLLAMA_URL", "http://localhost:11434"))
+        self.enterContext(patch.object(config, "COMFY_URL", "http://192.0.2.10:8188"))
         self.enterContext(patch.dict(os.environ))
         provider = self.enterContext(patch.object(editorial, "generate"))
         definition = root / "job.json"

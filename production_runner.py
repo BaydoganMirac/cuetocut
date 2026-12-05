@@ -13,7 +13,6 @@ import time
 import traceback
 from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import urlsplit
 if __package__:
     from .cuetocut_client import disk_key, read_json, write_local
 else:
@@ -113,8 +112,9 @@ def device_slot(root):
 
 
 def local_services(config):
-    return all(urlsplit(url).hostname in ("127.0.0.1", "localhost", "::1")
-               for url in (config.OLLAMA_URL, config.COMFY_URL))
+    from sahnevi.readiness import local_endpoint
+
+    return local_endpoint(config.OLLAMA_URL) and local_endpoint(config.COMFY_URL)
 
 
 def valid_voice_file(path, size, digest):
@@ -189,26 +189,26 @@ def check_setup():
     disk_ready = free >= config.DISK_RESERVE
     disk_detail = f"{free / 1024**3:.1f} GiB boş. Üretim için ayrılan alt sınır {config.DISK_RESERVE / 1024**3:.1f} GiB."
     check("disk", disk_ready, disk_detail if disk_ready else disk_detail + " Alan açıp yeniden denetle.", "disk")
-    if local_services(config):
-        writer, graphics = services()
-        if writer["ready"]:
-            check("writer", True, "Konu ve senaryo modeli hazır.")
-        elif writer.get("reachable"):
-            size = " İndirme yaklaşık 4 GB." if writer["model"] == "qwen3.5:4b" else ""
-            check("writer", False, f"{writer['model']} indirilmeli." + size, "pull-writer",
-                  model=writer["model"], endpoint=config.OLLAMA_URL)
-        else:
-            check("writer", False, "Ollama’yı bu bilgisayarda kurup aç.", "ollama")
-        if graphics["ready"]:
-            check("graphics", True, "Görsel ve hareket modelleri hazır.")
-        elif graphics.get("reachable"):
-            check("graphics", False, "ComfyUI açık. İndirmeyi başlatıp ComfyUI’nin model klasörünü seç.\n" +
-                  "\n".join(graphics["missing"]), "comfy-models", missing=graphics["missing"])
-        else:
-            check("graphics", False, f"Yerel ComfyUI’ı aç. Beklenen adres {config.COMFY_URL}.", "comfy")
+    writer, graphics = services(local_only=True)
+    if writer["ready"]:
+        check("writer", True, "Konu ve senaryo modeli hazır.")
+    elif writer.get("local") is False:
+        check("writer", False, "Fikir modeli bu bilgisayarda çalışmalı. Kurulum kılavuzundan yerel adresi kontrol et.", "guide")
+    elif writer.get("reachable"):
+        size = " İndirme yaklaşık 4 GB." if writer["model"] == "qwen3.5:4b" else ""
+        check("writer", False, f"{writer['model']} indirilmeli." + size, "pull-writer",
+              model=writer["model"], endpoint=config.OLLAMA_URL)
     else:
-        for key in ("writer", "graphics"):
-            check(key, False, "Üretim aracı bu bilgisayarda çalışmalı. Yerel adresi kurulum kılavuzundan kontrol et.", "guide")
+        check("writer", False, "Ollama’yı bu bilgisayarda kurup aç.", "ollama")
+    if graphics["ready"]:
+        check("graphics", True, "Görsel ve hareket modelleri hazır.")
+    elif graphics.get("local") is False:
+        check("graphics", False, "Görsel üretim aracı bu bilgisayarda çalışmalı. Yerel adresi kontrol et.", "guide")
+    elif graphics.get("reachable"):
+        check("graphics", False, "ComfyUI açık. İndirmeyi başlatıp ComfyUI’nin model klasörünü seç.\n" +
+              "\n".join(graphics["missing"]), "comfy-models", missing=graphics["missing"])
+    else:
+        check("graphics", False, f"Yerel ComfyUI’ı aç. Beklenen adres {config.COMFY_URL}.", "comfy")
     if {"ema_lightning", "huggingface_hub"}.intersection(missing):
         check("voice", False, "Önce üretim bileşenlerini kur.", "engine")
     elif voice_cached():
@@ -217,7 +217,10 @@ def check_setup():
         check("voice", False, "Türkçe anlatım için EMA Lightning dosyalarını indir. İndirme yaklaşık 35 MB.", "pull-voice")
 
     ready = all(item["ready"] for item in checks.values())
-    return {"ready": ready, "message": "Üretime hazır" if ready else "Hazırlık gerekiyor. CueToCut’ta Üretim hazırlığına bak.",
+    message = "Üretime hazır" if ready else "Video için hazırlık gerekiyor. CueToCut’ta Üretim hazırlığına bak."
+    if not ready and writer["ready"]:
+        message = "Fikirler için hazır. " + message
+    return {"ready": ready, "message": message,
             "checks": checks, "hardware": computer_resources()}
 
 
@@ -322,15 +325,16 @@ def run(path):
     complete = False
     try:
         from sahnevi import config
+        from sahnevi.readiness import local_endpoint
 
-        if not local_services(config):
-            raise ValueError("Ollama ve ComfyUI bu bilgisayarda çalışmalı.")
-        config.DATA.mkdir(parents=True, exist_ok=True)
         details = json.loads(path.read_text(encoding="utf-8"))
         job = details["job"]
         if job["kind"] == "ideas":
+            if not local_endpoint(config.OLLAMA_URL):
+                raise ValueError("Fikir modeli bu bilgisayarda çalışmalı.")
             from sahnevi.engine.editorial import propose, propose_connection
 
+            config.DATA.mkdir(parents=True, exist_ok=True)
             related = job.get("related_topics")
             stage = "Konular arasındaki bağlantı aranıyor" if related else "Fikirler hazırlanıyor"
             save(status, {"state": "running", "stage": stage, "progress": 25})
@@ -353,6 +357,9 @@ def run(path):
             stage = "Ortak fikir bulunamadı" if related and not ideas else "Fikirler hazır"
             save(status, {"state": "done", "stage": stage, "progress": 100, "ideas": ideas})
             return
+        if not local_services(config):
+            raise ValueError("Ollama ve ComfyUI bu bilgisayarda çalışmalı.")
+        config.DATA.mkdir(parents=True, exist_ok=True)
         from sahnevi import storage
         from sahnevi.engine.production import produce
 

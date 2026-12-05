@@ -438,10 +438,12 @@ class JobAgent:
             connection.close()
             self.setup_progress = None
 
-    def send(self, method, endpoint, payload):
+    def send(self, method, endpoint, payload, *, ideas_only=False):
+        headers = RELATED_IDEAS_HEADERS if endpoint == "claim" else {"Content-Type": "application/json"}
+        if ideas_only:
+            headers = {**headers, "X-CueToCut-Ideas-Only": "1"}
         return self.local.client.request(method, "/api/v1/jobs/" + endpoint,
-                                         json.dumps(payload, ensure_ascii=False).encode(),
-                                         RELATED_IDEAS_HEADERS if endpoint == "claim" else {"Content-Type": "application/json"})
+                                         json.dumps(payload, ensure_ascii=False).encode(), headers)
 
     @property
     def workspace(self):
@@ -545,11 +547,13 @@ class JobAgent:
         next_local_sync = 0.0
         ready = False
         reported = False
+        idea_queue = False
         while not self.stop.is_set():
             online = self.local.online.is_set()
             pending = self.local_jobs()
             if not online:
                 reported = False
+                idea_queue = False
                 next_result_check = 0.0
                 next_local_sync = 0.0
             if ((online or pending) and not self.preparing.is_set() and
@@ -560,7 +564,9 @@ class JobAgent:
                 if online:
                     body = json.dumps({"ready": ready, "message": self.message}, ensure_ascii=False).encode()
                     try:
-                        self.local.client.request("PUT", "/api/v1/device/status", body, RELATED_IDEAS_HEADERS)
+                        headers = {**RELATED_IDEAS_HEADERS, "X-CueToCut-Ideas-Ready": "1" if self.ideas_ready else "0"}
+                        status = self.local.client.request("PUT", "/api/v1/device/status", body, headers)
+                        idea_queue = status.get("idea_queue") is True
                         reported = True
                     except CloudError as error:
                         self.local_problem = str(error)
@@ -568,7 +574,9 @@ class JobAgent:
                         self.refresh_channels()
                     except (CloudError, OSError, KeyError, ValueError):
                         pass
-            can_start = ready and not self.paused.is_set() and not self.preparing.is_set()
+            available = not self.paused.is_set() and not self.preparing.is_set()
+            can_start = available and ready
+            ideas_only = available and not ready and idea_queue and self.ideas_ready
             try:
                 first_local = None
                 sync_due = online and time.monotonic() >= next_local_sync
@@ -598,16 +606,18 @@ class JobAgent:
                         self.run_ready(first_local, local_job=True)
                         self.stop.wait(1)
                         continue
-                if online and can_start:
-                    if job := self.send("POST", "claim", {})["job"]:
-                        self.current = job["title"]
-                        self.run_ready(job)
-                    self.message = "Üretim işi bekleniyor."
-                elif online and time.monotonic() >= next_result_check and (self.workspace / "jobs").is_dir():
+                if online and not can_start and time.monotonic() >= next_result_check and (self.workspace / "jobs").is_dir():
                     next_result_check = time.monotonic() + 15
                     if job := self.local.client.request("GET", "/api/v1/jobs/active")["job"]:
                         if not self.outbox(job).is_file():
                             self.execute(job, result_only=True)
+                if online and (can_start or ideas_only):
+                    if job := self.send("POST", "claim", {}, ideas_only=ideas_only)["job"]:
+                        if ideas_only and job["kind"] != "ideas":
+                            raise CloudError("Cloud bu bilgisayara video üretimi gönderdi. Üretim hazırlığını tamamla.")
+                        self.current = job["title"]
+                        self.run_ready(job)
+                    self.message = "Fikir isteği bekleniyor." if ideas_only else "Üretim işi bekleniyor."
             except CloudError as error:
                 if can_start or error.status not in (404, 405, 409):
                     self.message = str(error)
@@ -622,6 +632,10 @@ class JobAgent:
             pass
         if not self.stop.is_set():
             self.execute(job, local_job=local_job)
+
+    @property
+    def ideas_ready(self):
+        return (self.readiness or {}).get("checks", {}).get("writer", {}).get("ready") is True
 
     def check_runtime(self):
         python = self.python()
@@ -1385,7 +1399,9 @@ def run():
         ready = sum(check["ready"] for check in checks.values())
         progress = agent.setup_progress if agent else None
         summary = "Hazırlık denetleniyor…" if current is None else current["message"]
-        if len(checks) == len(SETUP_NAMES):
+        if current and not current["ready"] and agent.ideas_ready:
+            summary = "Fikirler için hazır · Video için hazırlık gerekiyor"
+        elif len(checks) == len(SETUP_NAMES):
             summary = "Üretime hazır" if current["ready"] else f"{ready}/{len(checks)} hazır"
         elif checks:
             summary = "Önce bu adımı tamamla"
