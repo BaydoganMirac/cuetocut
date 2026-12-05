@@ -29,7 +29,7 @@ else:
 
 
 BLOCK = 512 * 1024
-VERSION_FILES = {"cover": "cover.jpg", "package": "publish.zip", "captions": "captions.srt"}
+VERSION_FILES = {"cover": "cover.jpg", "package": "publish.zip", "captions": "captions.srt", "production": "production.json"}
 JOB_LIMIT = 3450
 JOB_HEADERS = {"X-CueToCut-Related-Ideas": "1", "X-CueToCut-Script-Input": "1", "X-CueToCut-Draft-Media": "1",
                "Content-Type": "application/json"}
@@ -384,6 +384,7 @@ class JobAgent:
         self.message = "Üretim bileşenleri kurulmalı."
         self.current = None
         self.publication_assets = False
+        self.project_export = False
         self.readiness = None
         self.setup_progress = None
         self.python_env = local.path.parent / "engine-runtime"
@@ -501,8 +502,13 @@ class JobAgent:
 
     def job_update(self, update):
         body = {key: value for key, value in update.items() if key != "quality_findings"}
-        if not self.publication_assets and (video := body.get("video")):
-            body["video"] = {key: value for key, value in video.items() if key not in ("captions_size", "publication_copy")}
+        if video := body.get("video"):
+            video = body["video"] = video.copy()
+            if not self.publication_assets:
+                video.pop("captions_size", None)
+                video.pop("publication_copy", None)
+            if not self.project_export:
+                video.pop("production_size", None)
         headers = {"Content-Type": "application/json"}
         if findings := update.get("quality_findings"):
             headers["X-CueToCut-Quality-Findings"] = ",".join(findings)
@@ -667,6 +673,7 @@ class JobAgent:
                 reported = False
                 idea_queue = False
                 self.publication_assets = False
+                self.project_export = False
                 next_result_check = 0.0
                 next_local_sync = 0.0
             if ((online or pending) and not self.preparing.is_set() and
@@ -678,10 +685,11 @@ class JobAgent:
                     body = json.dumps({"ready": ready, "message": self.message}, ensure_ascii=False).encode()
                     try:
                         headers = {**JOB_HEADERS, "X-CueToCut-Ideas-Ready": "1" if self.ideas_ready else "0",
-                                   "X-CueToCut-Publication-Assets": "1"}
+                                   "X-CueToCut-Publication-Assets": "1", "X-CueToCut-Project-Export": "1"}
                         status = self.local.client.request("PUT", "/api/v1/device/status", body, headers)
                         idea_queue = status.get("idea_queue") is True
                         self.publication_assets = status.get("publication_assets") is True
+                        self.project_export = status.get("project_export") is True
                         reported = True
                     except CloudError as error:
                         self.local_problem = str(error)

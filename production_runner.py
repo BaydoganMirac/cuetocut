@@ -247,6 +247,32 @@ def script_passages(script, seconds):
 QUALITY_FINDINGS = frozenset({"accuracy", "continuity", "visual", "narration", "pacing", "captions", "sound", "technical"})
 
 
+def portable_production_record(job, manifest):
+    story = manifest["story"]
+    options = job.get("options", {})
+    models = {"writer_provider": manifest.get("provider"), "narrator": story.get("narrator")}
+    if models["writer_provider"] == "ollama":
+        models["writer_model"] = os.environ.get("STUDIO_OLLAMA_MODEL", "qwen3.5:4b")[:120]
+    if voice := next((credit.get("title") for credit in manifest["credits"] if credit.get("role") == "narrator"), None):
+        models["narrator_model"] = voice
+    scenes = []
+    for scene, shot in zip(manifest["scenes"], story["shots"]):
+        scenes.append({**{key: scene[key] for key in ("number", "start", "end", "source_method") if key in scene},
+                       **{key: shot[key] for key in ("narration", "visual", "motion", "kind", "transition", "sound",
+                                                    "caption_position", "caption_size", "reference_shot") if key in shot}})
+    sources = []
+    for credit in manifest["credits"]:
+        item = {key: credit[key] for key in ("title", "artist", "license", "license_url", "changes", "role") if credit.get(key)}
+        for key in ("source", "url"):
+            if isinstance(credit.get(key), str) and credit[key].startswith("https://"):
+                item[key] = credit[key]
+        if item:
+            sources.append(item)
+    return {"schema_version": 1, "settings": {key: options[key] for key in ("language", "style", "genre", "target_seconds")
+                                               if key in options}, "selected_style": story.get("style"),
+            "models": {key: value for key, value in models.items() if value}, "scenes": scenes, "sources": sources}
+
+
 class LocalProduction:
     def __init__(self, job, project_dir, status):
         self.job = job
@@ -373,9 +399,11 @@ class LocalProduction:
         }
         if previous is not None:
             summary["changes"] = revision_changes(manifest, previous, notes)
+        save(out / "production.json", portable_production_record(self.job, manifest))
         for attribute, filename, limit in (
             ("cover_size", "cover.jpg", 5 * 1024**2), ("package_size", "publish.zip", 4 * 1024**3),
             ("captions_size", "captions.srt", 256 * 1024),
+            ("production_size", "production.json", 512 * 1024),
         ):
             file = out / filename
             if file.is_file() and 0 < (size := file.stat().st_size) <= limit:
