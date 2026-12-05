@@ -410,7 +410,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             cursor += frames
         write_captions(
             work, subtitles, title_on_screen, (720, 1280), columns=24,
-            styles=caption_styles, margins=(65, 108, 220),
+            styles=caption_styles, margins=(65, 108, 220), social=story.get("social_caption_layout", False),
         )
         args = ["-f", "concat", "-safe", "1", "-i", join_list(work, "video.txt", videos)]
         if narration_audio:

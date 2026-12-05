@@ -754,6 +754,7 @@ def produce(job, local=None):
                 save_candidate()
                 rejected_sheet.unlink(missing_ok=True)
             story = candidate
+            story["social_caption_layout"] = original_story.get("social_caption_layout", False) if original_story else True
             if narrator:
                 story["narrator"] = narrator
             motion_changed = job["kind"] == "produce" and editorial.complete_scene_motion(job["provider"], story, p)

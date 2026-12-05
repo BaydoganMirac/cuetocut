@@ -20,7 +20,7 @@ jobs:
           architecture: 'x64'
       - run: python -m pip install -r requirements-build.txt
       - name: Test the client
-        run: python -X utf8 -B -m unittest -v test_client test_comfy_models
+        run: python -X utf8 -B -m unittest -v test_client test_comfy_models test_caption_layout
       - name: Build and verify the portable package
         shell: pwsh
         run: |

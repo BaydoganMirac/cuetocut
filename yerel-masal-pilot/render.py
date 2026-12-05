@@ -171,7 +171,7 @@ def speech_cues(narration: str, index: int, directory: Path, tts, save_wav, voic
 
 def write_captions(work: Path, cues: list[tuple[int, int, str]], title: str, size: tuple[int, int],
                    columns: int | None = None, *, styles: list[tuple[int, str]] | None = None,
-                   margins: tuple[int, int, int] | None = None) -> None:
+                   margins: tuple[int, int, int] | None = None, social: bool = False) -> None:
     def ass_time(frame: int) -> str:
         base, fraction = format_time(frame).split(",")
         return f"{base}.{fraction[:2]}"
@@ -182,6 +182,12 @@ def write_captions(work: Path, cues: list[tuple[int, int, str]], title: str, siz
     width, height = size
     margin = round(height * 0.085)
     left, right, bottom = margins or (26, 26, margin)
+    title_left = title_right = 34
+    caption_box = "&H10251D19,&H70251D19,-1,0,0,0,100,100,0,0,1,2.5,1"
+    if social:
+        left, right, bottom = (math.ceil(width * .08) + 6, math.ceil(width * .18) + 6, math.ceil(height * .35) + 8)
+        title_left, title_right, margin = left, right, math.ceil(height * .14) + 8
+        caption_box = "&H00251D19,&H00251D19,-1,0,0,0,100,100,0,0,3,4,0"
     if styles is not None and len(styles) != len(cues):
         raise ValueError("Altyazı düzeni ile zamanlanmış parçaların sayısı eşleşmiyor.")
     columns = columns or (45 if width > height else 33)
@@ -196,6 +202,8 @@ def write_captions(work: Path, cues: list[tuple[int, int, str]], title: str, siz
             placement = ""
             if band in ("upper", "above_artwork"):
                 placement = rf"\an2\pos({(left + width - right) // 2},{round(height * 0.26)})"
+                if social and start < 3 * FPS:
+                    title = ""
             override = r"{\fs" + str(font) + placement + "}"
         events.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Altyazı,,0,0,0,,{override}{ass_text(text)}")
     (work / "masal.srt").write_text("\n".join(srt), encoding="utf-8")
@@ -218,8 +226,8 @@ WrapStyle: 2
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Altyazı,Arial,{font_size},&H00F7FCFF,&H00FFFFFF,&H10251D19,&H70251D19,-1,0,0,0,100,100,0,0,1,2.5,1,2,{left},{right},{bottom},1
-Style: Başlık,Georgia,{font_size+13},&H00DEEEFF,&H00FFFFFF,&H1030231A,&H7030231A,-1,0,0,0,100,100,0,0,1,3,1,8,34,34,{margin},1
+Style: Altyazı,Arial,{font_size},&H00F7FCFF,&H00FFFFFF,{caption_box},2,{left},{right},{bottom},1
+Style: Başlık,Georgia,{font_size+13},&H00DEEEFF,&H00FFFFFF,&H1030231A,&H7030231A,-1,0,0,0,100,100,0,0,1,3,1,8,{title_left},{title_right},{margin},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
