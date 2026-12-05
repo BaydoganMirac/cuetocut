@@ -22,6 +22,25 @@ else:
 
 
 class LocalPlaybackTests(unittest.TestCase):
+    def test_local_projects_keep_cached_channel_style_and_explicit_duration(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        channel = {"id": str(uuid4()), "name": "Atölye", "concept": "Gündelik aletler\nHedef kitle: Yeni başlayanlar",
+                   "language": "en", "default_style": "ink", "default_seconds": 15}
+        agent = JobAgent(LocalPlayback(client, root / "index.json"), threading.Event())
+        with patch.object(client, "request", return_value={"channels": [channel]}):
+            agent.refresh_channels()
+
+        offline = JobAgent(LocalPlayback(client, root / "index.json"), threading.Event())
+        with patch.object(client, "request", side_effect=AssertionError("Offline job contacted Cloud")):
+            saved = offline.create_local_job(channel["id"], "A practical example", 30)
+        self.assertEqual(saved["concept"], channel["concept"])
+        self.assertEqual(saved["options"], {"language": "en", "target_seconds": 30, "genre": "fiction", "style": "ink"})
+        self.assertEqual(json.loads(offline.outbox(saved).read_text(encoding="utf-8"))["options"], saved["options"])
+        offline.channels[0].pop("default_style")
+        legacy = offline.create_local_job(channel["id"], "A legacy channel", 15)
+        self.assertEqual(legacy["options"]["style"], "auto")
+
     @unittest.skipUnless(os.name == "nt", "Windows file sharing required")
     def test_atomic_progress_waits_for_a_windows_reader(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
