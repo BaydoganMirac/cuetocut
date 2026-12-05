@@ -1,0 +1,137 @@
+"""Measure managed projects and remove only abandoned render staging data."""
+
+import json
+import os
+import re
+import shutil
+import stat
+from contextlib import contextmanager
+
+
+class DeviceBusy(RuntimeError):
+    pass
+
+
+@contextmanager
+def device_slot(root):
+    with (root / "worker.lock").open("a+b") as lock:
+        lock.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise DeviceBusy from None
+        yield
+
+
+def file_stat(path):
+    try:
+        info = path.lstat()
+    except OSError:
+        return None
+    if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        return None
+    return info
+
+
+def directories(parent):
+    if (info := file_stat(parent)) and stat.S_ISDIR(info.st_mode):
+        for path in parent.iterdir():
+            if (info := file_stat(path)) and stat.S_ISDIR(info.st_mode):
+                yield path
+
+
+def measure(root, seen, *, strict=False):
+    pending = [root]
+    size = 0
+    while pending:
+        path = pending.pop()
+        info = file_stat(path)
+        if not info:
+            if strict:
+                return None
+        elif stat.S_ISDIR(info.st_mode):
+            try:
+                pending.extend(path.iterdir())
+            except OSError:
+                if strict:
+                    return None
+        elif stat.S_ISREG(info.st_mode):
+            if info.st_nlink > 1 and info.st_ino:
+                key = (info.st_dev, info.st_ino)
+                if key in seen:
+                    continue
+                seen.add(key)
+            size += info.st_size
+        elif strict:
+            return None
+    return size
+
+
+def temporary_folders(project):
+    for folder in directories(project / "staging"):
+        # The renderer creates each scratch directory with tempfile.TemporaryDirectory.
+        if re.fullmatch(r"tmp[a-z0-9_]{8}", folder.name) and (size := measure(folder, set(), strict=True)) is not None:
+            yield folder, size
+
+
+def job_titles(workspace, project_key):
+    titles = {}
+    for folder in directories(workspace / "jobs"):
+        path = folder / "job.json"
+        info = file_stat(path)
+        if not info or not stat.S_ISREG(info.st_mode) or info.st_size > 512 * 1024:
+            continue
+        try:
+            job = json.loads(path.read_bytes())["job"]
+            if job.get("project") and isinstance(job.get("title"), str) and job["title"].strip():
+                titles[project_key(job["project"])] = job["title"][:120]
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            continue
+    return titles
+
+
+def storage_report(workspace, volume, project_key):
+    projects = []
+    if not file_stat(workspace) or not file_stat(workspace.parent):
+        return {"free": shutil.disk_usage(volume).free, "projects": projects}
+    titles = job_titles(workspace, project_key)
+    for project in directories(workspace / "projects"):
+        seen = set()
+        versions = measure(project / "versions", seen)
+        cache = measure(project / "work", seen)
+        staging = measure(project / "staging", seen)
+        other = sum(measure(path, seen) for path in project.iterdir() if path.name not in {"work", "staging", "versions"})
+        projects.append({"name": titles.get(project.name, "Yerel proje"), "bytes": versions + cache + staging + other,
+                         "cache": cache, "temporary": sum(size for _, size in temporary_folders(project))})
+    return {"free": shutil.disk_usage(volume).free, "projects": sorted(projects, key=lambda row: -row["bytes"])}
+
+
+def clean_staging(root, workspace):
+    removed, failed = 0, 0
+    if not file_stat(workspace) or not file_stat(workspace.parent):
+        return removed, failed
+    with device_slot(root):
+        root = root.resolve()
+        projects = (workspace / "projects").resolve()
+        if projects != root / "workspaces" / workspace.name / "projects":
+            raise ValueError("Project storage is outside the CueToCut data directory.")
+        for project in directories(workspace / "projects"):
+            staging = project / "staging"
+            for folder, size in temporary_folders(project):
+                try:
+                    target = folder.resolve(strict=True)
+                    if target != projects / project.name / staging.name / folder.name:
+                        failed += 1
+                        continue
+                    shutil.rmtree(folder)
+                    removed += size
+                except OSError:
+                    failed += 1
+    return removed, failed

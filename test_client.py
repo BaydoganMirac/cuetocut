@@ -14,11 +14,72 @@ from unittest.mock import MagicMock, Mock, patch
 from uuid import UUID, uuid4
 
 if __package__:
-    from .cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, disk_key, support_report, write_local
+    from .cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, device_path, disk_key, explorer_path, support_report, write_local
+    from .local_storage import DeviceBusy, clean_staging, device_slot, storage_report
     from . import production_runner
 else:
-    from cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, disk_key, support_report, write_local
+    from cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, device_path, disk_key, explorer_path, support_report, write_local
+    from local_storage import DeviceBusy, clean_staging, device_slot, storage_report
     import production_runner
+
+
+class LocalStorageTests(unittest.TestCase):
+    def setUp(self):
+        self.root = device_path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.workspace = self.root / "workspaces" / "paired"
+        identifier = str(uuid4())
+        self.project = self.workspace / "projects" / disk_key(identifier)
+        definition = self.workspace / "jobs" / "example" / "job.json"
+        write_local(definition, json.dumps({"job": {"project": identifier, "title": "Atölye öyküsü"}}).encode())
+        write_local(self.workspace / "jobs" / "damaged" / "job.json", b"{broken")
+
+    def test_storage_counts_shared_media_once_and_only_cleans_abandoned_staging(self):
+        clip = self.project / "versions" / "finished" / "video.mp4"
+        work = self.project / "work"
+        work.mkdir(parents=True)
+        write_local(clip, b"v" * 200)
+        os.link(clip, work / "same-source.mp4")
+        plan = work / "saved-plan.json"
+        write_local(plan, b"p" * 25)
+        original = self.project / "inputs" / "source.png"
+        write_local(original, b"i" * 10)
+        abandoned = self.project / "staging" / "tmpabcdefgh"
+        write_local(abandoned / "preview.mp4", b"t" * 40)
+        unexpected = self.project / "staging" / "manual-export"
+        write_local(unexpected / "user.mp4", b"u" * 12)
+        other_space = self.root / "workspaces" / "other" / "projects" / "project" / "staging" / "tmpabcdefgh" / "preview.mp4"
+        write_local(other_space, b"private")
+
+        summary = storage_report(self.workspace, self.root, disk_key)
+        self.assertEqual(summary["projects"], [{"name": "Atölye öyküsü", "bytes": 287, "cache": 25, "temporary": 40}])
+        self.assertGreater(summary["free"], 0)
+        self.assertEqual(clean_staging(self.root, self.workspace), (40, 0))
+        self.assertFalse(abandoned.exists())
+        for path in (clip, plan, original, unexpected / "user.mp4", other_space):
+            self.assertTrue(path.is_file(), path)
+        self.assertEqual(clean_staging(self.root, self.workspace), (0, 0))
+
+    def test_cleanup_cannot_run_while_production_holds_the_device(self):
+        abandoned = self.project / "staging" / "tmpabcdefgh" / "preview.mp4"
+        write_local(abandoned, b"render in progress")
+        with device_slot(self.root), self.assertRaises(DeviceBusy):
+            clean_staging(self.root, self.workspace)
+        self.assertTrue(abandoned.is_file())
+
+    def test_cleanup_does_not_follow_a_link_out_of_render_staging(self):
+        target = self.root / "other-data"
+        write_local(target / "keep.mp4", b"keep")
+        abandoned = self.project / "staging" / "tmpabcdefgh"
+        abandoned.mkdir(parents=True)
+        linked = abandoned / "linked"
+        if os.name == "nt":
+            subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", explorer_path(linked), explorer_path(target)],
+                           check=True, capture_output=True, timeout=4)
+        else:
+            linked.symlink_to(target, target_is_directory=True)
+        self.assertEqual(clean_staging(self.root, self.workspace), (0, 0))
+        self.assertTrue((target / "keep.mp4").is_file())
+        self.assertTrue(abandoned.exists())
 
 
 class LocalPlaybackTests(unittest.TestCase):

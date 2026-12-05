@@ -13,12 +13,13 @@ import sys
 import textwrap
 import time
 import traceback
-from contextlib import contextmanager
 from pathlib import Path
 if __package__:
     from .cuetocut_client import disk_key, draft_media_manifest, draft_media_metadata, read_json, write_local
+    from .local_storage import DeviceBusy, device_slot
 else:
     from cuetocut_client import disk_key, draft_media_manifest, draft_media_metadata, read_json, write_local
+    from local_storage import DeviceBusy, device_slot
 
 
 EMA_REPO = "canberkkkkkk/ema-lightning"
@@ -93,24 +94,6 @@ def revision_changes(manifest, previous, notes):
         if aspects:
             changes.append({"number": number, "aspects": aspects, "requested": number in targets})
     return changes
-
-
-@contextmanager
-def device_slot(root):
-    with (root / "worker.lock").open("a+b") as lock:
-        lock.seek(0)
-        try:
-            if os.name == "nt":
-                import msvcrt
-
-                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            raise SystemExit(75) from None
-        yield
 
 
 def local_services(config):
@@ -501,6 +484,8 @@ def run(path):
             owns_slot = True
             produce(engine_job, local=local)
             complete = True
+    except DeviceBusy:
+        raise SystemExit(75) from None
     except Exception as error:
         write_local(path.with_name("error.log"), traceback.format_exc(limit=18).encode())
         current = read_json(status) or {}

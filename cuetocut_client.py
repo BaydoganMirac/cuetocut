@@ -24,8 +24,10 @@ from websockets.sync.client import connect
 
 if __package__:
     from .comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
+    from .local_storage import DeviceBusy, clean_staging, storage_report
 else:
     from comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
+    from local_storage import DeviceBusy, clean_staging, storage_report
 
 
 BLOCK = 512 * 1024
@@ -1096,6 +1098,7 @@ def run():
     stop_models = threading.Event()
     model_folder = ""
     installing_models = False
+    storage_temporary = 0
     studio_media = None
     studio_channels = []
     studio_jobs = []
@@ -1120,7 +1123,7 @@ def run():
         agent_thread.start()
 
     def update_connection():
-        if (library.winfo_manager() or preparation.winfo_manager() or studio.winfo_manager()) and server:
+        if (library.winfo_manager() or preparation.winfo_manager() or studio.winfo_manager() or storage.winfo_manager()) and server:
             is_online = server.online.is_set()
             badge.configure(text="Cloud’a bağlı" if is_online else "Bağlantı bekleniyor",
                             fg="#9ee0bd" if is_online else masthead_text)
@@ -1131,6 +1134,8 @@ def run():
                     render_preparation()
                 if studio.winfo_manager():
                     render_studio()
+                if storage.winfo_manager():
+                    enabled(storage_cleanup, not busy and agent.current is None and storage_temporary > 0)
         window.after(600, update_connection)
 
     def entry(parent, caption, value):
@@ -1240,6 +1245,29 @@ def run():
     resources.pack(fill="x")
     rendered_setup = None
 
+    storage = tk.Frame(card, bg=surface)
+    storage_free = label(storage, "Boş alan hesaplanıyor…", size=20, weight="bold")
+    storage_free.pack(fill="x")
+    storage_summary = label(storage, color=muted, wraplength=455)
+    storage_summary.pack(fill="x", pady=(3, 10))
+    storage_table = tk.Frame(storage, bg=surface)
+    storage_table.pack(fill="x")
+    storage_list = ttk.Treeview(storage_table, columns=("total", "cache", "staging"), selectmode="none", height=5,
+                                style="Setup.Treeview")
+    storage_list.heading("#0", text="Proje", anchor="w")
+    storage_list.column("#0", width=190, minwidth=115, stretch=True)
+    for key, caption in (("total", "Toplam"), ("cache", "Önbellek"), ("staging", "Geçici")):
+        storage_list.heading(key, text=caption, anchor="e")
+        storage_list.column(key, width=76, minwidth=65, stretch=False, anchor="e")
+    storage_scroll = ttk.Scrollbar(storage_table, orient="vertical", command=storage_list.yview)
+    storage_list.configure(yscrollcommand=storage_scroll.set)
+    storage_scroll.pack(side="right", fill="y")
+    storage_list.pack(side="left", fill="x", expand=True)
+    storage_hint = label(storage, color=muted, wraplength=455)
+    storage_hint.pack(fill="x", pady=(8, 0))
+    storage_actions = tk.Frame(storage, bg=surface)
+    storage_actions.pack(fill="x", pady=(12, 0))
+
     def update_controls(*_):
         ready = bool(origin.get().strip()) and not busy
         enabled(pair_button, ready and bool(code.get().strip()))
@@ -1254,6 +1282,11 @@ def run():
         enabled(prepare_button, not busy)
         enabled(studio_button, not busy)
         enabled(draft_media_button, not busy)
+        enabled(storage_button, not busy)
+        if storage.winfo_manager():
+            enabled(storage_refresh, not busy)
+            enabled(storage_back, not busy)
+            enabled(storage_cleanup, not busy and agent.current is None and storage_temporary > 0)
         if preparation.winfo_manager():
             render_preparation()
         if studio.winfo_manager():
@@ -1267,6 +1300,7 @@ def run():
         preparation.pack_forget()
         studio.pack_forget()
         draft_files.pack_forget()
+        storage.pack_forget()
         if target == "setup":
             heading.configure(text="Bilgisayarını bağla")
             hint.configure(text="Projelerini tarayıcıda görmek için bu bilgisayarı CueToCut hesabına bağla.")
@@ -1290,6 +1324,11 @@ def run():
             hint.configure(text="Görsel, anlatım kaydı veya klip ekle. Dosyalar bu bilgisayarda kalır.")
             draft_files.pack(fill="x")
             draft_picker.focus_set()
+        elif target == "storage":
+            heading.configure(text="Depolama")
+            hint.configure(text="Bu diskteki boş alanı ve projelerinin kullanımını gör.")
+            storage.pack(fill="x")
+            storage_list.focus_set()
         else:
             heading.configure(text="Bu bilgisayar")
             hint.configure(text="Hazır bir klip ekle veya üretim sırasını tarayıcıdan aç.")
@@ -1339,6 +1378,66 @@ def run():
             message(str(error), error_color)
             return
         webbrowser.open(address + "/")
+
+    def size_label(size):
+        for unit, divisor in (("GB", 10**9), ("MB", 10**6), ("KB", 1000)):
+            if size >= divisor:
+                return f"{size / divisor:.1f}".replace(".", ",") + " " + unit
+        return f"{size} B"
+
+    def read_storage():
+        return storage_report(agent.workspace, agent.local.path.parent, disk_key)
+
+    def render_storage(report):
+        nonlocal storage_temporary
+        rows = report["projects"]
+        storage_free.configure(text=size_label(report["free"]) + " boş")
+        storage_summary.configure(text=(f"{len(rows)} yerel proje · {size_label(sum(row['bytes'] for row in rows))}" if rows
+                                        else "Bu hesapta yerel proje dosyası yok."))
+        storage_list.delete(*storage_list.get_children())
+        for row in rows:
+            storage_list.insert("", "end", text=row["name"],
+                                values=tuple(size_label(row[key]) for key in ("bytes", "cache", "temporary")))
+        storage_temporary = sum(row["temporary"] for row in rows)
+        storage_hint.configure(text=(f"{size_label(storage_temporary)} yarım kalmış render dosyası temizlenebilir."
+                                     if storage_temporary else "Temizlenebilecek geçici render dosyası yok."))
+
+    def refresh_storage():
+        def complete(report):
+            render_storage(report)
+            message()
+
+        start(read_storage, complete, "Disk kullanımı hesaplanıyor…")
+
+    def show_storage():
+        show("storage")
+        refresh_storage()
+
+    def clear_temporary():
+        if not messagebox.askokcancel("Geçici dosyaları temizle", parent=window, message=(
+                "Yarım kalmış render dosyaları silinecek. Videolar, proje dosyaları ve kayıtlı üretim planları korunacak.")):
+            return
+
+        def work():
+            agent.preparing.set()
+            try:
+                result = clean_staging(agent.data, agent.workspace)
+                return result, read_storage()
+            except DeviceBusy:
+                raise CloudError("Bu bilgisayarda üretim sürüyor. İş bittiğinde tekrar dene.") from None
+            finally:
+                agent.preparing.clear()
+                agent.recheck.set()
+
+        def complete(result):
+            (removed, failed), report = result
+            render_storage(report)
+            if failed:
+                message(f"{size_label(removed)} temizlendi. Bazı klasörler açık veya erişilemiyor.", error_color)
+            else:
+                message(f"{size_label(removed)} geçici dosya temizlendi.", success)
+
+        start(work, complete, "Geçici dosyalar temizleniyor…")
 
     def pair():
         address, entered = origin.get(), code.get()
@@ -1604,7 +1703,7 @@ def run():
         "ollama": ("Ollama’yı indir", "https://ollama.com/download/windows"),
         "comfy": ("ComfyUI kurulumunu aç", "https://docs.comfy.org/installation/desktop/overview"),
         "guide": ("Kurulum kılavuzunu aç", guide),
-        "disk": ("Depolama klasörünü aç", None),
+        "disk": ("Depolamayı aç", None),
     }
     setup_work = {
         "engine": ("Bileşenleri kur", "Üretim bileşenleri indiriliyor…"),
@@ -1761,7 +1860,7 @@ def run():
             if url:
                 webbrowser.open(url)
             else:
-                os.startfile(explorer_path(agent.local.path.parent))
+                show_storage()
         elif action in setup_work:
             actions = {"engine": agent.prepare_dependencies, "pull-voice": agent.download_voice,
                        "pull-writer": lambda: agent.download_writer(item)}
@@ -1804,6 +1903,14 @@ def run():
     browse_button.pack(side="right")
     send_button = button(clip_actions, "Klip ekle", add_clip, primary=True)
     send_button.pack(side="right")
+    storage_button = button(clip_actions, "Depolama", show_storage)
+    storage_button.pack(side="left")
+    storage_back = button(storage_actions, "Klipler", lambda: show("library"))
+    storage_back.pack(side="left")
+    storage_refresh = button(storage_actions, "Yenile", refresh_storage)
+    storage_refresh.pack(side="left", padx=6)
+    storage_cleanup = button(storage_actions, "Geçici dosyaları temizle", clear_temporary, primary=True)
+    storage_cleanup.pack(side="right")
     pause_button = button(worker_actions, "Üretimi duraklat", pause_work)
     pause_button.pack(side="left")
     prepare_button = button(worker_actions, "Üretim hazırlığı", prepare_work)
@@ -1885,7 +1992,7 @@ if __name__ == "__main__":
         if getattr(sys, "frozen", False):
             engine = Path(sys._MEIPASS) / "engine"
             if app_version() == "unknown" or not all((engine / name).is_file() for name in (
-                "client/production_runner.py", "client/comfy_models.py", "client/requirements-engine.txt",
+                "client/production_runner.py", "client/comfy_models.py", "client/local_storage.py", "client/requirements-engine.txt",
                 "sahnevi/readiness.py", "sahnevi/engine/production.py", "sahnevi/engine/voice.ps1", "yerel-masal-pilot/wan.py",
                 "sahnevi/engine/assets/shore.ogg",
             )):
