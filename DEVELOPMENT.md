@@ -40,6 +40,12 @@ Model hazırlığı tamamlandığında iş bilgisayarda çalışır. **Yerel iş
 
 Çevrimdışı üretim kabul sınaması, `CUETOCUT_TEST_OFFLINE_RENDER=1` ile `test_cloud.CloudFlow.test_real_offline_local_studio` üzerinden çalışır. Windows’ta kurulu Ollama, ComfyUI ve anlatıcı modeli gerekir. İş yerelde başlar, kaliteyi geçen çıktıyı bağlantı döndüğünde oynatır ve tek sürüm kaydını denetler. `CUETOCUT_TEST_DURATION` ile 15 veya 30 saniye, `CUETOCUT_TEST_REVISION=1` ile bir altyazı revizyonu denenebilir.
 
+## Proje arşivi
+
+Windows uygulamasında **Bu bilgisayar → Depolama → Proje arşivi** yolunu aç. rclone ile önceden bağladığın Google Drive hesabını, projeyi ve arşiv klasörünü seç. rclone Windows PATH’inde olmalı. Arşiv, bu bilgisayarda bulunan sürümleri, kaynak dosyalarını ve Cloud’daki yorumları içerir. Uygulama aktarımın sonunda uzak dosyayı baştan sona doğrular ve doğrulama kaydını bu bilgisayara yazar.
+
+Proje klasörü boşaldığında **Geri yükle** ile doğrulanmış kopyayı aynı eşlenmiş bilgisayara alabilirsin. Arşivleme sırasında yerel dosyalar korunur. [Google Drive bağlantısını hazırlama](https://rclone.org/drive/#configuration)
+
 ## Windows kurulum paketi
 
 64 bit Windows ve 64 bit Python 3.14 ile PowerShell'de çalıştır. NSIS 3.13 derleyicisinin `makensis.exe` yolunu ver.

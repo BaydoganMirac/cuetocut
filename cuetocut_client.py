@@ -1,6 +1,5 @@
 """Windows client. Only the versioned cloud API is required."""
 
-import base64
 import ctypes
 import hashlib
 import http.client
@@ -11,7 +10,6 @@ import shutil
 import socket
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from ctypes import wintypes
@@ -23,11 +21,13 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus, WebSocketExce
 from websockets.sync.client import connect
 
 if __package__:
+    from . import archives
     from .comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
-    from .local_storage import DeviceBusy, clean_staging, storage_report
+    from .local_storage import DeviceBusy, clean_staging, device_path, disk_key, job_titles, storage_report, write_local
 else:
+    import archives
     from comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
-    from local_storage import DeviceBusy, clean_staging, storage_report
+    from local_storage import DeviceBusy, clean_staging, device_path, disk_key, job_titles, storage_report, write_local
 
 
 BLOCK = 512 * 1024
@@ -270,22 +270,6 @@ def read_json(path):
         return json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None
-
-
-def disk_key(value):
-    # The renderer and Windows media tools create nested files from these IDs.
-    return base64.urlsafe_b64encode(UUID(value).bytes).decode().rstrip("=")
-
-
-def device_path(path):
-    if os.name != "nt":
-        return Path(path)
-    absolute = os.path.abspath(path)
-    if absolute.startswith("\\\\?\\"):
-        return Path(absolute)
-    if absolute.startswith("\\\\"):
-        return Path("\\\\?\\UNC\\" + absolute[2:])
-    return Path("\\\\?\\" + absolute)
 
 
 def explorer_path(path):
@@ -535,6 +519,17 @@ class JobAgent:
         state = self.workspace / "jobs" / key
         final = self.workspace / "projects" / disk_key(job["project"]) / "versions" / key if job["project"] else None
         return state, final
+
+    def archive_project(self, identifier, target):
+        snapshot = self.local.client.request("GET", f"/api/v1/archive-projects/{UUID(identifier)}")
+        return archives.archive_project(self.data, self.workspace, snapshot, target)
+
+    def restore_archived_project(self, receipt, target):
+        snapshot = archives.restore_project(self.data, self.workspace, receipt, target)
+        for version in snapshot["versions"]:
+            _, final = self.job_paths({"id": version["id"], "project": snapshot["project"]["id"]})
+            self.local.index(final / "video.mp4", version["id"])
+        return snapshot
 
     def local_jobs(self):
         jobs = []
@@ -959,25 +954,6 @@ def connection_path():
     return device_path(data) / "connection.dpapi"
 
 
-def write_local(path, data):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as file:
-            file.write(data)
-        # Windows may hold the previous file open while the panel reads it.
-        for delay in (0.02, 0.04, 0.08, 0.16, 0.25, 0.35, None):
-            try:
-                os.replace(temporary, path)
-                break
-            except PermissionError as error:
-                if delay is None or getattr(error, "winerror", None) not in (5, 32, 33):
-                    raise
-                time.sleep(delay)
-    finally:
-        Path(temporary).unlink(missing_ok=True)
-
-
 def save_connection(origin, token, name):
     if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
         raise CloudError("Cloud cihaz bağlantısını doğrulamadı.")
@@ -1099,6 +1075,8 @@ def run():
     model_folder = ""
     installing_models = False
     storage_temporary = 0
+    archive_entries = []
+    archive_executable = None
     studio_media = None
     studio_channels = []
     studio_jobs = []
@@ -1123,7 +1101,8 @@ def run():
         agent_thread.start()
 
     def update_connection():
-        if (library.winfo_manager() or preparation.winfo_manager() or studio.winfo_manager() or storage.winfo_manager()) and server:
+        if (library.winfo_manager() or preparation.winfo_manager() or studio.winfo_manager() or storage.winfo_manager()
+                or archive_view.winfo_manager()) and server:
             is_online = server.online.is_set()
             badge.configure(text="Cloud’a bağlı" if is_online else "Bağlantı bekleniyor",
                             fg="#9ee0bd" if is_online else masthead_text)
@@ -1136,6 +1115,8 @@ def run():
                     render_studio()
                 if storage.winfo_manager():
                     enabled(storage_cleanup, not busy and agent.current is None and storage_temporary > 0)
+                if archive_view.winfo_manager():
+                    update_archive_controls()
         window.after(600, update_connection)
 
     def entry(parent, caption, value):
@@ -1268,6 +1249,24 @@ def run():
     storage_actions = tk.Frame(storage, bg=surface)
     storage_actions.pack(fill="x", pady=(12, 0))
 
+    archive_view = tk.Frame(card, bg=surface)
+    archive_feedback = label(archive_view, color=muted, wraplength=455)
+    archive_feedback.pack(fill="x", pady=(0, 6))
+    label(archive_view, "Proje", weight="bold").pack(fill="x")
+    archive_project_picker = ttk.Combobox(archive_view, state="readonly", style="Studio.TEntry")
+    archive_project_picker.pack(fill="x", pady=(4, 9))
+    label(archive_view, "Google Drive hesabı", weight="bold").pack(fill="x")
+    archive_drive = ttk.Combobox(archive_view, state="readonly", style="Studio.TEntry")
+    archive_drive.pack(fill="x", pady=(4, 3))
+    archive_folder = tk.StringVar(value="CueToCut")
+    entry(archive_view, "Drive’daki arşiv klasörü", archive_folder)
+    archive_state = label(archive_view, color=muted, wraplength=455)
+    archive_state.pack(fill="x", pady=(8, 0))
+    archive_actions = tk.Frame(archive_view, bg=surface)
+    archive_actions.pack(fill="x", pady=(10, 0))
+    archive_controls = tk.Frame(archive_view, bg=surface)
+    archive_controls.pack(fill="x", pady=(7, 0))
+
     def update_controls(*_):
         ready = bool(origin.get().strip()) and not busy
         enabled(pair_button, ready and bool(code.get().strip()))
@@ -1287,6 +1286,9 @@ def run():
             enabled(storage_refresh, not busy)
             enabled(storage_back, not busy)
             enabled(storage_cleanup, not busy and agent.current is None and storage_temporary > 0)
+            enabled(storage_archive, not busy)
+        if archive_view.winfo_manager():
+            update_archive_controls()
         if preparation.winfo_manager():
             render_preparation()
         if studio.winfo_manager():
@@ -1301,6 +1303,7 @@ def run():
         studio.pack_forget()
         draft_files.pack_forget()
         storage.pack_forget()
+        archive_view.pack_forget()
         if target == "setup":
             heading.configure(text="Bilgisayarını bağla")
             hint.configure(text="Projelerini tarayıcıda görmek için bu bilgisayarı CueToCut hesabına bağla.")
@@ -1329,6 +1332,11 @@ def run():
             hint.configure(text="Bu diskteki boş alanı ve projelerinin kullanımını gör.")
             storage.pack(fill="x")
             storage_list.focus_set()
+        elif target == "archives":
+            heading.configure(text="Proje arşivi")
+            hint.configure(text="Projenin sürümlerini ve yorumlarını Google Drive’a sakla veya geri yükle.")
+            archive_view.pack(fill="x")
+            archive_project_picker.focus_set()
         else:
             heading.configure(text="Bu bilgisayar")
             hint.configure(text="Hazır bir klip ekle veya üretim sırasını tarayıcıdan aç.")
@@ -1351,7 +1359,7 @@ def run():
         def task():
             try:
                 responses.put((work(), None))
-            except (CloudError, OSError, ValueError, KeyError, TypeError) as error:
+            except (archives.ArchiveError, CloudError, OSError, ValueError, KeyError, TypeError) as error:
                 responses.put((None, error))
 
         def check():
@@ -1363,7 +1371,8 @@ def run():
                 return
             busy = False
             if error:
-                message(str(error) if isinstance(error, CloudError) else "İşlem tamamlanamadı. Tekrar dene.", error_color)
+                message(str(error) if isinstance(error, (archives.ArchiveError, CloudError))
+                        else "İşlem tamamlanamadı. Tekrar dene.", error_color)
             else:
                 complete(result)
             update_controls()
@@ -1438,6 +1447,113 @@ def run():
                 message(f"{size_label(removed)} geçici dosya temizlendi.", success)
 
         start(work, complete, "Geçici dosyalar temizleniyor…")
+
+    def read_archives():
+        executable = shutil.which("rclone")
+        drives = archives.drive_accounts(executable) if executable else []
+        receipts = archives.project_receipts(agent.workspace)
+        names = {identifier: row["title"] for identifier, row in receipts.items()}
+        names.update(job_titles(agent.workspace, lambda value: str(UUID(value))))
+        entries = []
+        for identifier, name in names.items():
+            path = archives.project_location(agent.data, agent.workspace, identifier)
+            receipt = receipts.get(identifier)
+            if receipt or (path / "versions").is_dir():
+                entries.append((identifier, name, path.is_dir(), receipt))
+        entries.sort(key=lambda row: row[1].casefold())
+        return executable, drives, entries
+
+    def render_archives(result, identifier=None):
+        nonlocal archive_executable, archive_entries
+        archive_executable, drives, archive_entries = result
+        labels = []
+        used = set()
+        for _, name, _, _ in archive_entries:
+            display = name
+            copy = 2
+            while display in used:
+                display = f"{name} ({copy})"
+                copy += 1
+            used.add(display)
+            labels.append(display)
+        archive_project_picker.configure(values=labels)
+        if archive_entries:
+            archive_project_picker.current(next((i for i, row in enumerate(archive_entries) if row[0] == identifier), 0))
+        else:
+            archive_project_picker.set("")
+        existing = archive_drive.get()
+        archive_drive.configure(values=drives)
+        if drives:
+            archive_drive.current(drives.index(existing) if existing in drives else 0)
+        else:
+            archive_drive.set("")
+        archive_feedback.configure(text="" if drives else "Bu bilgisayarda yapılandırılmış Google Drive bağlantısı bulunamadı. Kurulum yardımına bak.")
+        update_archive_controls()
+
+    def selected_archive():
+        index = archive_project_picker.current()
+        return archive_entries[index] if 0 <= index < len(archive_entries) else None
+
+    def update_archive_controls():
+        row = selected_archive()
+        available = not busy and agent is not None and agent.current is None
+        drive = archive_drive.get()
+        receipt = row[3] if row else None
+        known_drive = receipt and receipt["target"].partition(":")[0] in archive_drive["values"]
+        enabled(archive_make, bool(available and drive and row and row[2] and server.online.is_set() and archive_folder.get().strip()))
+        enabled(archive_restore, bool(available and known_drive))
+        enabled(archive_back, not busy)
+        enabled(archive_refresh, not busy)
+        if receipt:
+            state = "Doğrulanmış arşiv var" + (" · Proje bu bilgisayarda" if row[2] else " · Geri yüklenebilir")
+            if not known_drive:
+                state = "Arşivi açmak için kayıtlı Drive hesabını bağla."
+        elif row:
+            state = "Cloud’a bağlanınca projeyi arşivleyebilirsin." if not server.online.is_set() else "Proje bu bilgisayarda."
+        else:
+            state = "Arşivlenecek yerel sürüm bulunamadı."
+        archive_state.configure(text=state)
+
+    def refresh_archives():
+        row = selected_archive()
+
+        def complete(result):
+            render_archives(result, row[0] if row else None)
+            message()
+
+        start(read_archives, complete, "Arşivler kontrol ediliyor…")
+
+    def show_archives():
+        show("archives")
+        refresh_archives()
+
+    def manage_archive(restore=False):
+        row = selected_archive()
+        if not row or not archive_executable or (restore and not row[3]):
+            return
+        identifier, _, _, receipt = row
+        address = receipt["target"] if restore else archive_drive.get() + ":" + archive_folder.get()
+
+        def work():
+            agent.preparing.set()
+            try:
+                target = archives.RcloneTarget(archive_executable, address)
+                if restore:
+                    agent.restore_archived_project(receipt, target)
+                else:
+                    agent.archive_project(identifier, target)
+                return read_archives()
+            except DeviceBusy:
+                raise CloudError("Üretim sürüyor. İş bittiğinde tekrar dene.") from None
+            finally:
+                agent.preparing.clear()
+                agent.recheck.set()
+
+        def complete(result):
+            render_archives(result, identifier)
+            message("Proje geri yüklendi." if restore else "Arşiv doğrulandı.", success)
+
+        start(work, complete, "Proje geri yükleniyor…" if restore else "Proje arşivleniyor ve uzak kopya doğrulanıyor…")
 
     def pair():
         address, entered = origin.get(), code.get()
@@ -1911,6 +2027,20 @@ def run():
     storage_refresh.pack(side="left", padx=6)
     storage_cleanup = button(storage_actions, "Geçici dosyaları temizle", clear_temporary, primary=True)
     storage_cleanup.pack(side="right")
+    storage_archive = button(storage_actions, "Proje arşivi", show_archives)
+    storage_archive.pack(side="left")
+    archive_back = button(archive_actions, "Depolama", show_storage)
+    archive_back.pack(side="left")
+    archive_make = button(archive_actions, "Arşivle", manage_archive, primary=True)
+    archive_make.pack(side="right")
+    archive_restore = button(archive_actions, "Geri yükle", lambda: manage_archive(True))
+    archive_restore.pack(side="right", padx=6)
+    archive_refresh = button(archive_controls, "Yenile", refresh_archives)
+    archive_refresh.pack(side="left")
+    button(archive_controls, "Drive kurulum yardımı", lambda: webbrowser.open("https://rclone.org/drive/#configuration")).pack(side="right")
+    archive_project_picker.bind("<<ComboboxSelected>>", lambda _: update_archive_controls())
+    archive_drive.bind("<<ComboboxSelected>>", lambda _: update_archive_controls())
+    archive_folder.trace_add("write", lambda *_: update_archive_controls())
     pause_button = button(worker_actions, "Üretimi duraklat", pause_work)
     pause_button.pack(side="left")
     prepare_button = button(worker_actions, "Üretim hazırlığı", prepare_work)
@@ -1992,8 +2122,9 @@ if __name__ == "__main__":
         if getattr(sys, "frozen", False):
             engine = Path(sys._MEIPASS) / "engine"
             if app_version() == "unknown" or not all((engine / name).is_file() for name in (
-                "client/production_runner.py", "client/comfy_models.py", "client/local_storage.py", "client/requirements-engine.txt",
-                "sahnevi/readiness.py", "sahnevi/engine/production.py", "sahnevi/engine/voice.ps1", "yerel-masal-pilot/wan.py",
+                "client/production_runner.py", "client/comfy_models.py", "client/local_storage.py", "client/archives.py",
+                "client/requirements-engine.txt", "sahnevi/archive_stream.py", "sahnevi/readiness.py",
+                "sahnevi/engine/production.py", "sahnevi/engine/voice.ps1", "yerel-masal-pilot/wan.py",
                 "sahnevi/engine/assets/shore.ogg",
             )):
                 raise SystemExit(2)

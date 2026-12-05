@@ -1,0 +1,235 @@
+"""Create independently verified backups of Windows production projects."""
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+from uuid import UUID
+
+if not __package__ and not getattr(sys, "frozen", False):
+    source = Path(__file__).resolve().parent
+    if source.name == "client" and (source.parent / "sahnevi" / "archive_stream.py").is_file():
+        sys.path.insert(0, str(source.parent))
+
+from sahnevi import archive_stream
+
+if __package__:
+    from .local_storage import device_path, device_slot, directories, disk_key, file_stat, write_local
+else:
+    from local_storage import device_path, device_slot, directories, disk_key, file_stat, write_local
+
+
+RECORD_LIMIT = 32 * 1024**2
+VERSION_ARTIFACTS = {"cover_size": "cover.jpg", "package_size": "publish.zip", "captions_size": "captions.srt",
+                     "production_size": "production.json"}
+WINDOWS_RESERVED = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\..*)?", re.I)
+REMOTE_ALIAS = re.compile(r"[A-Za-z0-9][A-Za-z0-9_. -]{0,63}")
+DIGEST = re.compile(r"[0-9a-f]{64}")
+
+
+class ArchiveError(RuntimeError):
+    pass
+
+
+class RcloneTarget:
+    def __init__(self, executable, target, config_path=None):
+        alias, separator, folder = target.strip().partition(":")
+        if not separator or not REMOTE_ALIAS.fullmatch(alias) or alias.endswith(" ") or not folder:
+            raise ArchiveError("Arşiv için bağlı bir depolama hesabı ve klasör seç.")
+        if not all(safe_component(part) for part in folder.split("/")):
+            raise ArchiveError("Arşiv klasörü adı geçersiz.")
+        self.executable = executable
+        self.target = f"{alias}:{folder}"
+        self.config_path = config_path
+
+    def run(self, *args, output=subprocess.PIPE):
+        config = ["--config", str(self.config_path)] if self.config_path else []
+        try:
+            return subprocess.run(
+                [self.executable, *map(str, args), *config, "--retries", "2", "--contimeout", "15s", "--timeout", "2m"],
+                stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.PIPE, check=True, timeout=1800,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            ).stdout
+        except (OSError, subprocess.SubprocessError) as error:
+            raise ArchiveError("Depolamaya erişilemedi. Bağlantıyı ve boş alanı kontrol et.") from error
+
+    def matches(self, key, digest):
+        rows = self.run("hashsum", "sha256", key, "--download").splitlines()
+        return len(rows) == 1 and rows[0].split()[:1] == [digest.encode("ascii")]
+
+    def upload(self, key, expected, base, files, records):
+        try:
+            archive_stream.upload(self.executable, key, expected, base, files, records, config_path=self.config_path)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            raise ArchiveError("Arşiv aktarımı tamamlanamadı. Yerel dosyalar korundu.") from error
+
+
+def drive_accounts(executable):
+    try:
+        result = subprocess.run([executable, "listremotes", "--long"], capture_output=True, check=True, timeout=20,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError) as error:
+        raise ArchiveError("Google Drive bağlantıları okunamadı.") from error
+    accounts = []
+    for line in result.stdout.decode("utf-8", errors="replace").splitlines():
+        parts = line.rsplit(None, 1)
+        if len(parts) == 2 and parts[1] == "drive" and parts[0].endswith(":"):
+            alias = parts[0][:-1]
+            if REMOTE_ALIAS.fullmatch(alias) and not alias.endswith(" "):
+                accounts.append(alias)
+    return sorted(set(accounts), key=str.casefold)
+
+
+def safe_component(name):
+    return (bool(name) and name == name.strip() and not name.endswith(".") and not WINDOWS_RESERVED.fullmatch(name)
+            and not re.search(r'[<>:"/\\|?*\x00-\x1f]', name))
+
+
+def project_location(root, workspace, identifier):
+    projects = workspace / "projects"
+    canonical = root.resolve() / "workspaces" / workspace.name / "projects"
+    path = projects / disk_key(str(UUID(identifier)))
+    if projects.resolve() != canonical or path.resolve() != canonical / path.name:
+        raise ArchiveError("Proje klasörünün konumu doğrulanamadı.")
+    return path
+
+
+def project_receipts(workspace):
+    folder = workspace / "archives"
+    if not (info := file_stat(folder)) or not stat.S_ISDIR(info.st_mode):
+        return {}
+    receipts = {}
+    for path in folder.glob("*.json"):
+        info = file_stat(path)
+        if not info or not stat.S_ISREG(info.st_mode) or info.st_size > 8192:
+            continue
+        try:
+            record = json.loads(path.read_bytes())
+            identifier = record["project"]
+            if (identifier == str(UUID(identifier)) and path.stem == disk_key(identifier)
+                    and all(isinstance(record[key], str) and record[key].strip() for key in ("title", "target", "sha256"))
+                    and DIGEST.fullmatch(record["sha256"]) and type(record["size"]) is int and record["size"] > 0):
+                receipts[identifier] = record
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return receipts
+
+
+def check_versions(base, snapshot):
+    versions = snapshot["versions"]
+    expected = {disk_key(version["id"]): version for version in versions}
+    found = {folder.name for folder in directories(base / "versions")}
+    if not expected or len(expected) != len(versions) or found != expected.keys():
+        raise ArchiveError("Projenin tüm sürümleri bu bilgisayarda bulunamadı.")
+    for key, version in expected.items():
+        folder = base / "versions" / key
+        details = version.get("details") or {}
+        required = {"video.mp4": version["size"], **{name: details[field] for field, name in VERSION_ARTIFACTS.items()
+                                                       if details.get(field)}}
+        for name, size in required.items():
+            info = file_stat(folder / name)
+            if not info or not stat.S_ISREG(info.st_mode) or info.st_size != size:
+                raise ArchiveError("Bir sürümün video veya yayın dosyası eksik ya da değişmiş.")
+
+
+def remote_key(target, identifier, digest):
+    return f"{target.target}/{UUID(identifier)}/{digest}.zip"
+
+
+def archive_project(root, workspace, snapshot, target):
+    identifier = snapshot["project"]["id"]
+    base = project_location(root, workspace, identifier)
+    records = json.dumps(snapshot, ensure_ascii=False, sort_keys=True).encode()
+    if len(records) > RECORD_LIMIT:
+        raise ArchiveError("Proje kayıtları arşiv için çok büyük.")
+    with device_slot(root):
+        check_versions(base, snapshot)
+        files = archive_stream.media_files(base)
+        digest, size = archive_stream.write_bundle(base, files, records)
+        key = remote_key(target, identifier, digest)
+        parent, name = key.rsplit("/", 1)
+        target.run("mkdir", parent)
+        exists = name.encode() in target.run("lsf", parent, "--files-only", "--max-depth", "1", "--include", name).splitlines()
+        if not (exists and target.matches(key, digest)):
+            pending = f"{parent}/.upload-{digest}.part"
+            target.upload(pending, (digest, size), base, files, records)
+            target.run("moveto", pending, key, "--ignore-times")
+            if not target.matches(key, digest):
+                raise ArchiveError("Uzak arşivin doğrulaması başarısız. Yerel dosyalar korundu.")
+        receipt = {"project": identifier, "title": snapshot["project"]["title"], "sha256": digest, "size": size, "target": target.target}
+        write_local(workspace / "archives" / (disk_key(identifier) + ".json"), json.dumps(receipt).encode())
+        return receipt
+
+
+def restore_files(bundle, directory, identifier):
+    with zipfile.ZipFile(bundle) as archive:
+        info = archive.getinfo("studio-records.json")
+        if info.file_size > RECORD_LIMIT:
+            raise ArchiveError("Arşivdeki proje kayıtları okunamadı.")
+        snapshot = json.loads(archive.read(info))
+        if snapshot.get("schema_version") != 1 or snapshot["project"]["id"] != identifier:
+            raise ArchiveError("Arşiv seçilen projeye ait değil.")
+        if shutil.disk_usage(directory).free < sum(item.file_size for item in archive.infolist()):
+            raise ArchiveError("Proje dosyalarını açmak için diskte yer aç.")
+        for item in archive.infolist():
+            if item.filename == "studio-records.json":
+                continue
+            parts = item.filename.split("/")
+            if (len(parts) < 2 or parts[0] != "media" or not all(safe_component(part) for part in parts[1:])
+                    or stat.S_ISLNK(item.external_attr >> 16)):
+                raise ArchiveError("Arşivde geçersiz bir dosya yolu var.")
+            destination = directory.joinpath(*parts[1:])
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(item) as source, destination.open("xb") as output:
+                shutil.copyfileobj(source, output)
+    check_versions(directory, snapshot)
+    return snapshot
+
+
+def restore_project(root, workspace, receipt, target):
+    identifier, digest, size = receipt["project"], receipt["sha256"], receipt["size"]
+    if not isinstance(digest, str) or not DIGEST.fullmatch(digest) or type(size) is not int or size < 1 or receipt["target"] != target.target:
+        raise ArchiveError("Doğrulanmış proje arşivi bulunamadı.")
+    base = project_location(root, workspace, identifier)
+    with device_slot(root):
+        if base.exists():
+            marker = base / ".restore-verified"
+            info = file_stat(marker)
+            if not info or not stat.S_ISREG(info.st_mode) or info.st_size > RECORD_LIMIT + 4096:
+                raise ArchiveError("Bu bilgisayarda proje zaten var. Önce mevcut dosyalarını koru.")
+            recovered = json.loads(marker.read_bytes())
+            if recovered["sha256"] != digest or recovered["snapshot"]["project"]["id"] != identifier:
+                raise ArchiveError("Bu bilgisayarda projenin başka bir kopyası var.")
+            check_versions(base, recovered["snapshot"])
+            return recovered["snapshot"]
+        base.parent.mkdir(parents=True, exist_ok=True)
+        if shutil.disk_usage(base.parent).free < size:
+            raise ArchiveError("Arşivi geri yüklemek için diskte yer aç.")
+        with tempfile.TemporaryDirectory(dir=base.parent) as folder:
+            staging = device_path(Path(folder))
+            bundle = staging / "restore.zip"
+            key = remote_key(target, identifier, digest)
+            remote = json.loads(target.run("lsjson", "--stat", key))
+            if remote.get("IsDir") or remote.get("Size") != size:
+                raise ArchiveError("Uzak arşiv dosyası beklenen boyutla eşleşmedi.")
+            with bundle.open("xb") as sink:
+                target.run("cat", key, "--count", size + 1, output=sink)
+            with bundle.open("rb") as stream:
+                if os.fstat(stream.fileno()).st_size != size or hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+                    raise ArchiveError("Uzak arşiv dosyası beklenen özetle eşleşmedi.")
+            directory = staging / "project"
+            directory.mkdir()
+            try:
+                snapshot = restore_files(bundle, directory, identifier)
+            except (zipfile.BadZipFile, KeyError, ValueError, TypeError, AttributeError, NotImplementedError) as error:
+                raise ArchiveError("Arşivdeki proje dosyaları okunamadı.") from error
+            write_local(directory / ".restore-verified", json.dumps({"sha256": digest, "snapshot": snapshot}, ensure_ascii=False).encode())
+            directory.rename(base)
+        return snapshot

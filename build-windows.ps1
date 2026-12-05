@@ -29,7 +29,7 @@ if ($LASTEXITCODE -ne 0) { throw 'The app icon could not be built.' }
 $repo = Split-Path -Parent $PSScriptRoot
 if (-not (Test-Path -LiteralPath (Join-Path $repo 'sahnevi/engine/production.py'))) { $repo = $PSScriptRoot }
 $engineData = @(
-    foreach ($name in @('__init__.py', 'config.py', 'db.py', 'library.py', 'preferences.py', 'readiness.py', 'storage.py')) {
+    foreach ($name in @('__init__.py', 'archive_stream.py', 'config.py', 'db.py', 'library.py', 'preferences.py', 'readiness.py', 'storage.py')) {
         "--add-data=$(Join-Path $repo "sahnevi/$name");engine/sahnevi"
     }
     foreach ($module in Get-ChildItem -LiteralPath (Join-Path $repo 'sahnevi/engine') -File -Filter '*.py') {
@@ -43,7 +43,7 @@ $engineData = @(
     foreach ($style in Get-ChildItem -LiteralPath (Join-Path $repo 'frontend/assets/styles') -File -Filter '*.webp') {
         "--add-data=$($style.FullName);engine/frontend/assets/styles"
     }
-    foreach ($name in @('production_runner.py', 'cuetocut_client.py', 'comfy_models.py', 'local_storage.py', 'requirements-engine.txt')) {
+    foreach ($name in @('production_runner.py', 'cuetocut_client.py', 'comfy_models.py', 'local_storage.py', 'archives.py', 'requirements-engine.txt')) {
         "--add-data=$(Join-Path $PSScriptRoot $name);engine/client"
     }
 )

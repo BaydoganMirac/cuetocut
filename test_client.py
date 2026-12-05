@@ -8,19 +8,56 @@ import tempfile
 import threading
 import unittest
 import sys
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 from uuid import UUID, uuid4
 
 if __package__:
+    from . import archives
     from .cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, device_path, disk_key, explorer_path, support_report, write_local
     from .local_storage import DeviceBusy, clean_staging, device_slot, storage_report
     from . import production_runner
 else:
+    import archives
     from cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, device_path, disk_key, explorer_path, support_report, write_local
     from local_storage import DeviceBusy, clean_staging, device_slot, storage_report
     import production_runner
+
+
+class ArchiveTests(unittest.TestCase):
+    def test_only_drive_accounts_are_displayed(self):
+        output = b"Work Backup: drive\nLocal: local\nPersonal: drive\nwrong!: drive\nWork Backup: drive\n"
+        with patch.object(archives.subprocess, "run", return_value=Mock(stdout=output)):
+            self.assertEqual(archives.drive_accounts("rclone"), ["Personal", "Work Backup"])
+
+    def test_ignore_damaged_receipts(self):
+        workspace = device_path(self.enterContext(tempfile.TemporaryDirectory()))
+        project = str(uuid4())
+        receipt = {"project": project, "title": "Atölye", "target": "Drive:Atölye", "size": 60, "sha256": "f" * 64}
+        path = workspace / "archives" / (disk_key(project) + ".json")
+        for invalid in ({"title": []}, {"target": 12}, {"sha256": "f"}, {"size": True}):
+            write_local(path, json.dumps({**receipt, **invalid}).encode())
+            self.assertEqual(archives.project_receipts(workspace), {})
+        write_local(path, json.dumps(receipt).encode())
+        self.assertEqual(archives.project_receipts(workspace), {project: receipt})
+
+    def test_archive_cannot_restore_files_outside_the_project(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        identifier = str(uuid4())
+        records = {"schema_version": 1, "project": {"id": identifier}, "versions": []}
+        bundle = root / "restore.zip"
+        destination = root / "staging"
+        destination.mkdir()
+        for unsafe in ("media/../outside.txt", "media/NUL.txt", "media/video.mp4:stream"):
+            with zipfile.ZipFile(bundle, "w") as writer:
+                writer.writestr("studio-records.json", json.dumps(records))
+                writer.writestr(unsafe, "unsafe")
+            with self.assertRaisesRegex(archives.ArchiveError, "geçersiz bir dosya yolu"):
+                archives.restore_files(bundle, destination, identifier)
+        self.assertEqual(list(destination.iterdir()), [])
+        self.assertFalse((root / "outside.txt").exists())
 
 
 class LocalStorageTests(unittest.TestCase):

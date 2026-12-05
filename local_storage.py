@@ -1,11 +1,51 @@
 """Measure managed projects and remove only abandoned render staging data."""
 
+import base64
 import json
 import os
 import re
 import shutil
 import stat
+import tempfile
+import time
 from contextlib import contextmanager
+from pathlib import Path
+from uuid import UUID
+
+
+def disk_key(value):
+    # The renderer and Windows media tools create nested files from these IDs.
+    return base64.urlsafe_b64encode(UUID(value).bytes).decode().rstrip("=")
+
+
+def device_path(path):
+    if os.name != "nt":
+        return Path(path)
+    absolute = os.path.abspath(path)
+    if absolute.startswith("\\\\?\\"):
+        return Path(absolute)
+    if absolute.startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + absolute[2:])
+    return Path("\\\\?\\" + absolute)
+
+
+def write_local(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as file:
+            file.write(data)
+        # Windows may hold the previous file open while the panel reads it.
+        for delay in (0.02, 0.04, 0.08, 0.16, 0.25, 0.35, None):
+            try:
+                os.replace(temporary, path)
+                break
+            except PermissionError as error:
+                if delay is None or getattr(error, "winerror", None) not in (5, 32, 33):
+                    raise
+                time.sleep(delay)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
 
 
 class DeviceBusy(RuntimeError):
