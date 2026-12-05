@@ -619,12 +619,19 @@ class JobAgent:
             if not task["current"]:
                 raise archives.ArchiveError("Yedek güncellemesi gerekiyor.", code="outdated")
             receipt = archives.receipt_for_restore(self.workspace, task["project"], task["sha256"])
-            if not receipt:
+            if not receipt and not task.get("relocate"):
                 raise archives.ArchiveError("Bu bilgisayarda doğrulama kaydı bulunamadı.", code="receipt")
             executable = shutil.which("rclone")
             if not executable:
                 raise archives.ArchiveError("Google Drive bağlantısını denetle.", code="setup")
-            self.restore_archived_project(receipt, archives.RcloneTarget(executable, receipt["target"]))
+            if receipt:
+                self.restore_archived_project(receipt, archives.RcloneTarget(executable, receipt["target"]))
+            else:
+                target = archives.transfer_target(self.workspace, executable)
+                receipt = {key: task[key] for key in ("project", "title", "sha256", "size", "versions")}
+                receipt["target"] = target.target
+                self.restore_archived_project(receipt, target)
+                archives.save_receipt(self.workspace, receipt)
         except DeviceBusy:
             return
         except archives.ArchiveError as error:
@@ -800,7 +807,7 @@ class JobAgent:
                         headers = {**JOB_HEADERS, "X-CueToCut-Ideas-Ready": "1" if self.ideas_ready else "0",
                                    "X-CueToCut-Publication-Assets": "1", "X-CueToCut-Project-Export": "1",
                                    "X-CueToCut-Archive-Status": "1", "X-CueToCut-Archive-Restore": "1",
-                                   "X-CueToCut-Archive-Space": "1"}
+                                   "X-CueToCut-Archive-Space": "1", "X-CueToCut-Archive-Transfer": "1"}
                         status = self.local.client.request("PUT", "/api/v1/device/status", body, headers)
                         idea_queue = status.get("idea_queue") is True
                         self.publication_assets = status.get("publication_assets") is True
@@ -1378,7 +1385,7 @@ def run():
     label(archive_view, "Google Drive hesabı", weight="bold").pack(fill="x")
     archive_drive = ttk.Combobox(archive_view, state="readonly", style="Studio.TEntry")
     archive_drive.pack(fill="x", pady=(4, 3))
-    archive_folder = tk.StringVar(value="CueToCut")
+    archive_folder = tk.StringVar(value=archives.DEFAULT_FOLDER)
     entry(archive_view, "Drive’daki arşiv klasörü", archive_folder)
     archive_state = label(archive_view, color=muted, wraplength=455)
     archive_state.pack(fill="x", pady=(8, 0))
@@ -1624,6 +1631,7 @@ def run():
         enabled(archive_make, can_archive)
         enabled(archive_reclaim, can_archive and agent.archive_space)
         enabled(archive_restore, bool(available and known_drive))
+        enabled(archive_save_location, bool(available and drive and archive_folder.get().strip()))
         enabled(archive_back, not busy)
         enabled(archive_refresh, not busy)
         if receipt:
@@ -1633,7 +1641,7 @@ def run():
         elif row:
             state = "Cloud’a bağlanınca projeyi arşivleyebilirsin." if not server.online.is_set() else "Proje bu bilgisayarda."
         else:
-            state = "Arşivlenecek yerel sürüm bulunamadı."
+            state = "Bu bilgisayarda arşivlenecek proje yok. Cloud’dan geri yükleyebilirsin."
         archive_state.configure(text=state)
 
     def refresh_archives():
@@ -1646,8 +1654,23 @@ def run():
         start(read_archives, complete, "Arşivler kontrol ediliyor…")
 
     def show_archives():
+        try:
+            drive, _, folder = archives.saved_restore_target(agent.workspace).partition(":")
+        except (OSError, UnicodeError):
+            drive, folder = "", ""
+        archive_drive.set(drive)
+        archive_folder.set(folder or archives.DEFAULT_FOLDER)
         show("archives")
         refresh_archives()
+
+    def save_archive_location():
+        try:
+            target = archives.RcloneTarget(archive_executable, archive_drive.get() + ":" + archive_folder.get())
+            write_local(agent.workspace / "archive-target.txt", target.target.encode("utf-8"))
+        except (archives.ArchiveError, OSError) as error:
+            message(str(error) if isinstance(error, archives.ArchiveError) else "Arşiv konumu kaydedilemedi.", error_color)
+            return
+        message("Arşiv konumu kaydedildi. Cloud’dan bu bilgisayara geri yükleyebilirsin.", success)
 
     def manage_archive(restore=False, *, free_space=False):
         row = selected_archive()
@@ -2169,6 +2192,8 @@ def run():
     archive_refresh.pack(side="left")
     archive_reclaim = button(archive_controls, "Arşivle ve yer aç", lambda: manage_archive(free_space=True))
     archive_reclaim.pack(side="left", padx=6)
+    archive_save_location = button(archive_controls, "Arşiv konumunu kaydet", save_archive_location)
+    archive_save_location.pack(side="left", padx=6)
     button(archive_controls, "Drive kurulum yardımı", lambda: webbrowser.open("https://rclone.org/drive/#configuration")).pack(side="right")
     archive_project_picker.bind("<<ComboboxSelected>>", lambda _: update_archive_controls())
     archive_drive.bind("<<ComboboxSelected>>", lambda _: update_archive_controls())

@@ -28,6 +28,7 @@ else:
 
 RECORD_LIMIT = 32 * 1024**2
 RECEIPT_LIMIT = 64 * 1024
+DEFAULT_FOLDER = "CueToCut"
 VERSION_ARTIFACTS = {"cover_size": "cover.jpg", "package_size": "publish.zip", "captions_size": "captions.srt",
                      "production_size": "production.json"}
 WINDOWS_RESERVED = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\..*)?", re.I)
@@ -146,6 +147,39 @@ def receipt_for_restore(workspace, identifier, digest):
     return None
 
 
+def saved_restore_target(workspace):
+    path = workspace / "archive-target.txt"
+    info = file_stat(path)
+    if info and stat.S_ISREG(info.st_mode) and info.st_size <= 4096:
+        return path.read_text(encoding="utf-8").strip()
+    return ""
+
+
+def transfer_target(workspace, executable):
+    target = saved_restore_target(workspace)
+    if target:
+        return RcloneTarget(executable, target)
+    drives = drive_accounts(executable)
+    if len(drives) == 1:
+        return RcloneTarget(executable, f"{drives[0]}:{DEFAULT_FOLDER}")
+    if not drives:
+        raise ArchiveError("Bu bilgisayarda Google Drive bağlantısını hazırla.", code="setup")
+    raise ArchiveError("Windows’ta arşivin bulunduğu Drive hesabını ve klasörü kaydet.", code="location")
+
+
+def save_receipt(workspace, receipt):
+    folder = workspace / "archives"
+    if os.path.lexists(folder) and not file_stat(folder):
+        raise ArchiveError("Arşiv kayıtlarının konumu doğrulanamadı.", code="receipt")
+    key, digest = disk_key(receipt["project"]), receipt["sha256"]
+    path = folder / f"{key}.json"
+    previous = read_receipt(path)
+    if previous and previous["project"] == receipt["project"] and previous["sha256"] != digest:
+        # A queued Cloud restore may still refer to this exact archive.
+        write_local(folder / f"{key}-{previous['sha256']}.receipt", json.dumps(previous).encode())
+    write_local(path, json.dumps(receipt).encode())
+
+
 def check_versions(base, snapshot):
     versions = snapshot["versions"]
     expected = {disk_key(version["id"]): version for version in versions}
@@ -194,13 +228,7 @@ def archive_project(root, workspace, snapshot, target, *, free_local=None):
                    "target": target.target, "versions": [version["id"] for version in snapshot["versions"]]}
         if free_local is not None:
             receipt["full_project"] = True
-        key = disk_key(identifier)
-        path = folder / f"{key}.json"
-        previous = read_receipt(path)
-        if previous and previous["project"] == identifier and previous["sha256"] != digest:
-            # A queued Cloud restore may still refer to this exact archive.
-            write_local(folder / f"{key}-{previous['sha256']}.receipt", json.dumps(previous).encode())
-        write_local(path, json.dumps(receipt).encode())
+        save_receipt(workspace, receipt)
         if free_local is not None:
             release_local_copy(base, snapshot, records, receipt, target, free_local)
         return receipt

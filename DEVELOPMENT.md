@@ -50,6 +50,8 @@ Windows 0.2.29 ile Cloud’da projeyi açıp **Geri yükle** düğmesini kullana
 
 Windows 0.2.30’da **Arşivle ve yer aç**, seçtiğin tamamlanmış projenin çalışma dosyalarını da yedekler. Uzak kopya doğrulanınca ve Cloud arşiv kaydını kabul edince yerel kopya kaldırılır. Proje panelde **Arşivde** görünür ve **Geri yükle** ile yedeği aldığın bilgisayarda yeniden açılır.
 
+Windows 0.2.31’de aynı çalışma alanına bağlı başka bir bilgisayarı da seçebilirsin. Yeni bilgisayarda CueToCut’u aç ve aynı Google Drive hesabını bağla. Birden fazla Drive hesabı bağlıysa veya arşivi farklı bir klasöre aldıysan **Proje arşivi** ekranında hesabı ve klasörü seçip **Arşiv konumunu kaydet**. Cloud’da projeyi aç, bilgisayarı seç ve **Geri yükle** düğmesine bas. Geri yükleme tamamlanınca mevcut sürümler yeni bilgisayardan izlenebilir.
+
 ## Windows kurulum paketi
 
 64 bit Windows ve 64 bit Python 3.14 ile PowerShell'de çalıştır. NSIS 3.13 derleyicisinin `makensis.exe` yolunu ver.
