@@ -1,6 +1,7 @@
 """Measure managed projects and remove only abandoned render staging data."""
 
 import base64
+import ctypes
 import json
 import os
 import re
@@ -9,6 +10,7 @@ import stat
 import tempfile
 import time
 from contextlib import contextmanager
+from ctypes import wintypes
 from pathlib import Path
 from uuid import UUID
 
@@ -27,6 +29,29 @@ def device_path(path):
     if absolute.startswith("\\\\"):
         return Path("\\\\?\\UNC\\" + absolute[2:])
     return Path("\\\\?\\" + absolute)
+
+
+class Blob(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("data", ctypes.POINTER(ctypes.c_ubyte))]
+
+
+def protect(data, encrypt):
+    crypt = ctypes.WinDLL("crypt32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    method = crypt.CryptProtectData if encrypt else crypt.CryptUnprotectData
+    method.argtypes = [ctypes.POINTER(Blob), ctypes.c_void_p, ctypes.POINTER(Blob), ctypes.c_void_p,
+                       ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(Blob)]
+    method.restype = wintypes.BOOL
+    kernel.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel.LocalFree.restype = ctypes.c_void_p
+    buffer = (ctypes.c_ubyte * len(data)).from_buffer_copy(data)
+    source, output = Blob(len(data), buffer), Blob()
+    if not method(ctypes.byref(source), None, None, None, None, 1, ctypes.byref(output)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        return ctypes.string_at(output.data, output.size)
+    finally:
+        kernel.LocalFree(output.data)
 
 
 def write_local(path, data):

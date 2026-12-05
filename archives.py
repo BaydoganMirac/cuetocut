@@ -4,13 +4,16 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from pathlib import Path
+from urllib.request import Request, urlopen
 from uuid import UUID
 
 if not __package__ and not getattr(sys, "frozen", False):
@@ -21,14 +24,19 @@ if not __package__ and not getattr(sys, "frozen", False):
 from sahnevi import archive_stream
 
 if __package__:
-    from .local_storage import device_path, device_slot, directories, disk_key, file_stat, write_local
+    from .local_storage import device_path, device_slot, directories, disk_key, file_stat, protect, write_local
 else:
-    from local_storage import device_path, device_slot, directories, disk_key, file_stat, write_local
+    from local_storage import device_path, device_slot, directories, disk_key, file_stat, protect, write_local
 
 
 RECORD_LIMIT = 32 * 1024**2
 RECEIPT_LIMIT = 64 * 1024
 DEFAULT_FOLDER = "CueToCut"
+MANAGED_DRIVE = "Google Drive (CueToCut)"
+RCLONE_PACKAGE = "rclone-v1.76.0-windows-amd64"
+RCLONE_URL = f"https://downloads.rclone.org/v1.76.0/{RCLONE_PACKAGE}.zip"
+RCLONE_ZIP_SIZE = 32193987
+RCLONE_ZIP_HASH = "8b4fd2737ade4e70c057ef4a49deb7cffe94b0fb9d7587c189d149823f21a1dc"
 VERSION_ARTIFACTS = {"cover_size": "cover.jpg", "package_size": "publish.zip", "captions_size": "captions.srt",
                      "production_size": "production.json"}
 WINDOWS_RESERVED = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\..*)?", re.I)
@@ -43,7 +51,7 @@ class ArchiveError(RuntimeError):
 
 
 class RcloneTarget:
-    def __init__(self, executable, target, config_path=None):
+    def __init__(self, executable, target, config_path=None, *, address=None, env=None):
         alias, separator, folder = target.strip().partition(":")
         if not separator or not REMOTE_ALIAS.fullmatch(alias) or alias.endswith(" ") or not folder:
             raise ArchiveError("Arşiv için bağlı bir depolama hesabı ve klasör seç.")
@@ -51,14 +59,16 @@ class RcloneTarget:
             raise ArchiveError("Arşiv klasörü adı geçersiz.")
         self.executable = executable
         self.target = f"{alias}:{folder}"
+        self.address = address or self.target
         self.config_path = config_path
+        self.env = env
 
     def run(self, *args, output=subprocess.PIPE):
         config = ["--config", str(self.config_path)] if self.config_path else []
         try:
             return subprocess.run(
                 [self.executable, *map(str, args), *config, "--retries", "2", "--contimeout", "15s", "--timeout", "2m"],
-                stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.PIPE, check=True, timeout=1800,
+                stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.PIPE, check=True, timeout=1800, env=self.env,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             ).stdout
         except (OSError, subprocess.SubprocessError) as error:
@@ -70,7 +80,7 @@ class RcloneTarget:
 
     def upload(self, key, expected, base, files, records):
         try:
-            archive_stream.upload(self.executable, key, expected, base, files, records, config_path=self.config_path)
+            archive_stream.upload(self.executable, key, expected, base, files, records, config_path=self.config_path, env=self.env)
         except (OSError, RuntimeError, subprocess.SubprocessError) as error:
             raise ArchiveError("Arşiv aktarımı tamamlanamadı. Yerel dosyalar korundu.") from error
 
@@ -89,6 +99,131 @@ def drive_accounts(executable):
             if REMOTE_ALIAS.fullmatch(alias) and not alias.endswith(" "):
                 accounts.append(alias)
     return sorted(set(accounts), key=str.casefold)
+
+
+def drive_files(workspace):
+    folder = workspace / "drive"
+    return folder / "archive.conf", folder / "key.dpapi"
+
+
+def drive_connected(workspace):
+    return all((info := file_stat(path)) and stat.S_ISREG(info.st_mode) for path in drive_files(workspace))
+
+
+def helper_path(root):
+    return root / "tools" / RCLONE_PACKAGE / "rclone.exe"
+
+
+def archive_helper(root):
+    path = helper_path(root)
+    return str(path) if file_stat(path) else shutil.which("rclone")
+
+
+def download_helper(root, cancelled):
+    executable = helper_path(root)
+    if file_stat(executable):
+        return str(executable)
+    executable.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with tempfile.TemporaryDirectory(dir=executable.parent) as temporary:
+            stage = Path(temporary)
+            package = stage / "rclone.zip"
+            digest = hashlib.sha256()
+            remaining = RCLONE_ZIP_SIZE
+            request = Request(RCLONE_URL, headers={"User-Agent": "CueToCut/0.2 Windows archive helper"})
+            with urlopen(request, timeout=25) as response, package.open("xb") as sink:
+                while chunk := response.read(min(remaining + 1, 1024 * 1024)):
+                    if cancelled():
+                        raise ArchiveError("Google Drive bağlantısı iptal edildi.", code="setup")
+                    remaining -= len(chunk)
+                    if remaining < 0:
+                        raise ValueError("Unexpected download size")
+                    digest.update(chunk)
+                    sink.write(chunk)
+            if remaining or digest.hexdigest() != RCLONE_ZIP_HASH:
+                raise ValueError("Unexpected download digest")
+            candidate = stage / "rclone.exe"
+            with zipfile.ZipFile(package) as bundle, bundle.open(f"{RCLONE_PACKAGE}/rclone.exe") as source:
+                with candidate.open("xb") as output:
+                    shutil.copyfileobj(source, output)
+            os.replace(candidate, executable)
+    except (OSError, ValueError, zipfile.BadZipFile, KeyError) as error:
+        raise ArchiveError("Drive bağlantısı için gereken yardımcı indirilemedi. İnternet bağlantısını kontrol et.", code="setup") from error
+    return str(executable)
+
+
+def drive_environment(password):
+    environment = {key: value for key, value in os.environ.items() if not key.upper().startswith(("RCLONE_", "_RCLONE_"))}
+    return {**environment, "RCLONE_CONFIG_PASS": password}
+
+
+def archive_target(executable, workspace, address):
+    alias, _, folder = address.strip().partition(":")
+    if alias != MANAGED_DRIVE:
+        return RcloneTarget(executable, address)
+    if not drive_connected(workspace):
+        raise ArchiveError("Windows’ta Google Drive hesabını yeniden bağla.", code="setup")
+    config, key = drive_files(workspace)
+    password = protect(key.read_bytes(), False).decode("ascii")
+    return RcloneTarget(executable, f"cuetocut:{folder}", config, address=f"{alias}:{folder}", env=drive_environment(password))
+
+
+def connect_drive(root, workspace, client_id, client_secret, cancelled):
+    if not re.fullmatch(r"[A-Za-z0-9_-]+\.apps\.googleusercontent\.com", client_id) or not re.fullmatch(r"[A-Za-z0-9_-]+", client_secret):
+        raise ArchiveError("Google Drive bağlantısı henüz etkinleştirilmedi.", code="setup")
+    with device_slot(root):
+        config, key = drive_files(workspace)
+        if drive_connected(workspace):
+            return
+        executable = download_helper(root, cancelled)
+        config.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=config.parent) as directory:
+            temporary = Path(directory) / config.name
+            password = secrets.token_urlsafe(32)
+            env = drive_environment(password)
+            command = [executable, "--config", str(temporary), "--ask-password=false"]
+            options = {"env": env, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "check": True,
+                       "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+            try:
+                subprocess.run([*command, "config", "encryption", "set"], input=((password + "\n") * 2).encode(),
+                               timeout=20, **options)
+                authorize = [*command, "config", "create", "cuetocut", "drive", f"client_id={client_id}",
+                             f"client_secret={client_secret}", "scope=drive.file", "--no-output"]
+                launch = {name: value for name, value in options.items() if name != "check"}
+                deadline = time.monotonic() + 220
+                with subprocess.Popen(authorize, stdin=subprocess.DEVNULL, **launch) as flow:
+                    try:
+                        while flow.poll() is None and not cancelled() and time.monotonic() < deadline:
+                            time.sleep(.2)
+                        if cancelled():
+                            raise ArchiveError("Google Drive bağlantısı iptal edildi.", code="setup")
+                        if flow.returncode is None:
+                            raise subprocess.TimeoutExpired(authorize, 220)
+                        if flow.returncode:
+                            raise subprocess.CalledProcessError(flow.returncode, authorize)
+                    finally:
+                        if flow.poll() is None:
+                            flow.kill()
+                subprocess.run([*command, "config", "encryption", "check"], stdin=subprocess.DEVNULL, timeout=20, **options)
+                subprocess.run([*command, "lsf", "cuetocut:", "--dirs-only", "--max-depth", "1", "--retries", "1"],
+                               stdin=subprocess.DEVNULL, timeout=25, **options)
+            except subprocess.TimeoutExpired as error:
+                raise ArchiveError("Google onayı zamanında tamamlanmadı. Bağlanmayı yeniden dene.", code="setup") from error
+            except (OSError, subprocess.SubprocessError) as error:
+                raise ArchiveError("Google Drive bağlanamadı. Tarayıcıdaki Google onayını kontrol et ve tekrar dene.", code="setup") from error
+            if cancelled():
+                raise ArchiveError("Google Drive bağlantısı iptal edildi.", code="setup")
+            write_local(key, protect(password.encode("ascii"), True))
+            os.replace(temporary, config)
+
+
+def disconnect_drive(root, workspace):
+    with device_slot(root):
+        config, key = drive_files(workspace)
+        config.unlink(missing_ok=True)
+        key.unlink(missing_ok=True)
+        if saved_restore_target(workspace).partition(":")[0] == MANAGED_DRIVE:
+            (workspace / "archive-target.txt").unlink(missing_ok=True)
 
 
 def safe_component(name):
@@ -158,7 +293,9 @@ def saved_restore_target(workspace):
 def transfer_target(workspace, executable):
     target = saved_restore_target(workspace)
     if target:
-        return RcloneTarget(executable, target)
+        return archive_target(executable, workspace, target)
+    if drive_connected(workspace):
+        return archive_target(executable, workspace, f"{MANAGED_DRIVE}:{DEFAULT_FOLDER}")
     drives = drive_accounts(executable)
     if len(drives) == 1:
         return RcloneTarget(executable, f"{drives[0]}:{DEFAULT_FOLDER}")
@@ -225,7 +362,7 @@ def archive_project(root, workspace, snapshot, target, *, free_local=None):
             if not target.matches(key, digest):
                 raise ArchiveError("Uzak arşivin doğrulaması başarısız. Yerel dosyalar korundu.")
         receipt = {"project": identifier, "title": snapshot["project"]["title"], "sha256": digest, "size": size,
-                   "target": target.target, "versions": [version["id"] for version in snapshot["versions"]]}
+                   "target": target.address, "versions": [version["id"] for version in snapshot["versions"]]}
         if free_local is not None:
             receipt["full_project"] = True
         save_receipt(workspace, receipt)
@@ -296,7 +433,7 @@ def restore_files(bundle, directory, identifier):
 
 def restore_project(root, workspace, receipt, target):
     identifier, digest, size = receipt["project"], receipt["sha256"], receipt["size"]
-    if not isinstance(digest, str) or not DIGEST.fullmatch(digest) or type(size) is not int or size < 1 or receipt["target"] != target.target:
+    if not isinstance(digest, str) or not DIGEST.fullmatch(digest) or type(size) is not int or size < 1 or receipt["target"] != target.address:
         raise ArchiveError("Doğrulanmış proje arşivi bulunamadı.", code="receipt")
     base = project_location(root, workspace, identifier)
     with device_slot(root):

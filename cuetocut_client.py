@@ -1,6 +1,5 @@
 """Windows client. Only the versioned cloud API is required."""
 
-import ctypes
 import hashlib
 import http.client
 import json
@@ -12,7 +11,6 @@ import subprocess
 import sys
 import threading
 import time
-from ctypes import wintypes
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
@@ -23,11 +21,11 @@ from websockets.sync.client import connect
 if __package__:
     from . import archives
     from .comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
-    from .local_storage import DeviceBusy, clean_staging, device_path, device_slot, disk_key, job_titles, storage_report, write_local
+    from .local_storage import DeviceBusy, clean_staging, device_path, device_slot, disk_key, job_titles, protect, storage_report, write_local
 else:
     import archives
     from comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
-    from local_storage import DeviceBusy, clean_staging, device_path, device_slot, disk_key, job_titles, storage_report, write_local
+    from local_storage import DeviceBusy, clean_staging, device_path, device_slot, disk_key, job_titles, protect, storage_report, write_local
 
 
 BLOCK = 512 * 1024
@@ -373,6 +371,7 @@ class JobAgent:
         self.project_export = False
         self.archive_status = False
         self.archive_restore = False
+        self.archive_drive_setup = None
         self.archive_space = False
         self.readiness = None
         self.setup_progress = None
@@ -621,15 +620,15 @@ class JobAgent:
             receipt = archives.receipt_for_restore(self.workspace, task["project"], task["sha256"])
             if not receipt and not task.get("relocate"):
                 raise archives.ArchiveError("Bu bilgisayarda doğrulama kaydı bulunamadı.", code="receipt")
-            executable = shutil.which("rclone")
+            executable = archives.archive_helper(self.data)
             if not executable:
                 raise archives.ArchiveError("Google Drive bağlantısını denetle.", code="setup")
             if receipt:
-                self.restore_archived_project(receipt, archives.RcloneTarget(executable, receipt["target"]))
+                self.restore_archived_project(receipt, archives.archive_target(executable, self.workspace, receipt["target"]))
             else:
                 target = archives.transfer_target(self.workspace, executable)
                 receipt = {key: task[key] for key in ("project", "title", "sha256", "size", "versions")}
-                receipt["target"] = target.target
+                receipt["target"] = target.address
                 self.restore_archived_project(receipt, target)
                 archives.save_receipt(self.workspace, receipt)
         except DeviceBusy:
@@ -807,7 +806,8 @@ class JobAgent:
                         headers = {**JOB_HEADERS, "X-CueToCut-Ideas-Ready": "1" if self.ideas_ready else "0",
                                    "X-CueToCut-Publication-Assets": "1", "X-CueToCut-Project-Export": "1",
                                    "X-CueToCut-Archive-Status": "1", "X-CueToCut-Archive-Restore": "1",
-                                   "X-CueToCut-Archive-Space": "1", "X-CueToCut-Archive-Transfer": "1"}
+                                   "X-CueToCut-Archive-Space": "1", "X-CueToCut-Archive-Transfer": "1",
+                                   "X-CueToCut-Archive-Drive": "1" if archives.drive_connected(self.workspace) else "0"}
                         status = self.local.client.request("PUT", "/api/v1/device/status", body, headers)
                         idea_queue = status.get("idea_queue") is True
                         self.publication_assets = status.get("publication_assets") is True
@@ -815,6 +815,7 @@ class JobAgent:
                         self.archive_status = status.get("archive_status") is True
                         self.archive_restore = status.get("archive_restore") is True
                         self.archive_space = status.get("archive_space") is True
+                        self.archive_drive_setup = status.get("archive_drive_setup") is True
                         reported = True
                     except CloudError as error:
                         self.local_problem = str(error)
@@ -1051,29 +1052,6 @@ class JobAgent:
                           "quality_findings": current.get("quality_findings", [])}
                 write_local(status, json.dumps(failed).encode())
         self.execute(job, local_job=local_job)
-
-
-class Blob(ctypes.Structure):
-    _fields_ = [("size", wintypes.DWORD), ("data", ctypes.POINTER(ctypes.c_ubyte))]
-
-
-def protect(data, encrypt):
-    crypt = ctypes.WinDLL("crypt32", use_last_error=True)
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    method = crypt.CryptProtectData if encrypt else crypt.CryptUnprotectData
-    method.argtypes = [ctypes.POINTER(Blob), ctypes.c_void_p, ctypes.POINTER(Blob), ctypes.c_void_p,
-                       ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(Blob)]
-    method.restype = wintypes.BOOL
-    kernel.LocalFree.argtypes = [ctypes.c_void_p]
-    kernel.LocalFree.restype = ctypes.c_void_p
-    buffer = (ctypes.c_ubyte * len(data)).from_buffer_copy(data)
-    source, output = Blob(len(data), buffer), Blob()
-    if not method(ctypes.byref(source), None, None, None, None, 1, ctypes.byref(output)):
-        raise ctypes.WinError(ctypes.get_last_error())
-    try:
-        return ctypes.string_at(output.data, output.size)
-    finally:
-        kernel.LocalFree(output.data)
 
 
 def connection_path():
@@ -1379,6 +1357,10 @@ def run():
     archive_view = tk.Frame(card, bg=surface)
     archive_feedback = label(archive_view, color=muted, wraplength=455)
     archive_feedback.pack(fill="x", pady=(0, 6))
+    drive_actions = tk.Frame(archive_view, bg=surface)
+    drive_actions.pack(fill="x", pady=(0, 10))
+    drive_cancel = threading.Event()
+    linking_drive = False
     label(archive_view, "Proje", weight="bold").pack(fill="x")
     archive_project_picker = ttk.Combobox(archive_view, state="readonly", style="Studio.TEntry")
     archive_project_picker.pack(fill="x", pady=(4, 9))
@@ -1576,8 +1558,16 @@ def run():
         start(work, complete, "Geçici dosyalar temizleniyor…")
 
     def read_archives():
-        executable = shutil.which("rclone")
-        drives = archives.drive_accounts(executable) if executable else []
+        executable = archives.archive_helper(agent.data)
+        managed = archives.drive_connected(agent.workspace)
+        try:
+            drives = archives.drive_accounts(executable) if executable else []
+        except archives.ArchiveError:
+            if not managed:
+                raise
+            drives = []
+        if managed:
+            drives.insert(0, archives.MANAGED_DRIVE)
         receipts = archives.project_receipts(agent.workspace)
         names = {identifier: row["title"] for identifier, row in receipts.items()}
         names.update(job_titles(agent.workspace, lambda value: str(UUID(value))))
@@ -1614,7 +1604,6 @@ def run():
             archive_drive.current(drives.index(existing) if existing in drives else 0)
         else:
             archive_drive.set("")
-        archive_feedback.configure(text="" if drives else "Bu bilgisayarda yapılandırılmış Google Drive bağlantısı bulunamadı. Kurulum yardımına bak.")
         update_archive_controls()
 
     def selected_archive():
@@ -1622,6 +1611,9 @@ def run():
         return archive_entries[index] if 0 <= index < len(archive_entries) else None
 
     def update_archive_controls():
+        nonlocal linking_drive
+        if not busy:
+            linking_drive = False
         row = selected_archive()
         available = not busy and agent is not None and agent.current is None
         drive = archive_drive.get()
@@ -1632,6 +1624,13 @@ def run():
         enabled(archive_reclaim, can_archive and agent.archive_space)
         enabled(archive_restore, bool(available and known_drive))
         enabled(archive_save_location, bool(available and drive and archive_folder.get().strip()))
+        linked = archives.MANAGED_DRIVE in archive_drive["values"]
+        setup_allowed = agent and agent.archive_drive_setup is not False
+        archive_feedback.configure(text="Google Drive bağlı." if linked else
+                                   "Bu Cloud adresinde yeni Google Drive bağlantıları henüz açık değil." if not setup_allowed else
+                                   "Yedeklerini Google Drive’da saklamak için hesabını bağla.")
+        archive_connect.configure(text="Vazgeç" if linking_drive else "Bu bilgisayardan ayır" if linked else "Google Drive’ı bağla")
+        enabled(archive_connect, linking_drive or bool(available and (linked or (setup_allowed and server.online.is_set()))))
         enabled(archive_back, not busy)
         enabled(archive_refresh, not busy)
         if receipt:
@@ -1665,12 +1664,59 @@ def run():
 
     def save_archive_location():
         try:
-            target = archives.RcloneTarget(archive_executable, archive_drive.get() + ":" + archive_folder.get())
-            write_local(agent.workspace / "archive-target.txt", target.target.encode("utf-8"))
+            target = archives.archive_target(archive_executable, agent.workspace, archive_drive.get() + ":" + archive_folder.get())
+            write_local(agent.workspace / "archive-target.txt", target.address.encode("utf-8"))
         except (archives.ArchiveError, OSError) as error:
             message(str(error) if isinstance(error, archives.ArchiveError) else "Arşiv konumu kaydedilemedi.", error_color)
             return
         message("Arşiv konumu kaydedildi. Cloud’dan bu bilgisayara geri yükleyebilirsin.", success)
+
+    def configure_archive_drive():
+        nonlocal linking_drive
+        if linking_drive:
+            drive_cancel.set()
+            message("Google Drive bağlantısı iptal ediliyor…", muted)
+            return
+        current = agent
+        row = selected_archive()
+        unlink = archives.drive_connected(current.workspace)
+        if unlink and not messagebox.askyesno(
+            "Google Drive bağlantısı",
+            "Google Drive bu bilgisayardan ayrılacak. Yedeklerin Drive’da kalacak.", parent=window,
+        ):
+            return
+        drive_cancel.clear()
+        linking_drive = not unlink
+
+        def work():
+            current.preparing.set()
+            try:
+                if unlink:
+                    archives.disconnect_drive(current.data, current.workspace)
+                else:
+                    try:
+                        credentials = current.local.client.request("GET", "/api/v1/archive-drive/config")
+                    except CloudError as error:
+                        if error.status == 404:
+                            raise CloudError("Cloud, Drive bağlantısını henüz desteklemiyor.") from None
+                        raise
+                    archives.connect_drive(current.data, current.workspace, credentials["client_id"], credentials["client_secret"],
+                                           lambda: drive_cancel.is_set() or current.stop.is_set())
+                return read_archives()
+            except DeviceBusy:
+                raise CloudError("Bilgisayarda başka bir işlem sürüyor. İş bittiğinde tekrar dene.") from None
+            finally:
+                current.preparing.clear()
+                current.recheck.set()
+
+        def complete(result):
+            if not unlink:
+                archive_drive.set(archives.MANAGED_DRIVE)
+            render_archives(result, row[0] if row else None)
+            message("Google Drive bağlantısı kaldırıldı." if unlink else "Google Drive bağlandı.", success)
+
+        start(work, complete, "Google Drive bağlantısı kaldırılıyor…" if unlink else
+              "Google Drive hazırlanıyor. Tarayıcı açıldığında Google hesabınla izin ver.")
 
     def manage_archive(restore=False, *, free_space=False):
         row = selected_archive()
@@ -1689,7 +1735,7 @@ def run():
         def work():
             agent.preparing.set()
             try:
-                target = archives.RcloneTarget(archive_executable, address)
+                target = archives.archive_target(archive_executable, agent.workspace, address)
                 if restore:
                     agent.restore_archived_project(receipt, target)
                 else:
@@ -2188,13 +2234,15 @@ def run():
     archive_make.pack(side="right")
     archive_restore = button(archive_actions, "Geri yükle", lambda: manage_archive(True))
     archive_restore.pack(side="right", padx=6)
+    archive_connect = button(drive_actions, "Google Drive’ı bağla", configure_archive_drive)
+    archive_connect.pack(side="left")
+    button(drive_actions, "Drive yardımı", lambda: webbrowser.open("https://rclone.org/drive/#configuration")).pack(side="right")
     archive_refresh = button(archive_controls, "Yenile", refresh_archives)
     archive_refresh.pack(side="left")
     archive_reclaim = button(archive_controls, "Arşivle ve yer aç", lambda: manage_archive(free_space=True))
     archive_reclaim.pack(side="left", padx=6)
     archive_save_location = button(archive_controls, "Arşiv konumunu kaydet", save_archive_location)
     archive_save_location.pack(side="left", padx=6)
-    button(archive_controls, "Drive kurulum yardımı", lambda: webbrowser.open("https://rclone.org/drive/#configuration")).pack(side="right")
     archive_project_picker.bind("<<ComboboxSelected>>", lambda _: update_archive_controls())
     archive_drive.bind("<<ComboboxSelected>>", lambda _: update_archive_controls())
     archive_folder.trace_add("write", lambda *_: update_archive_controls())

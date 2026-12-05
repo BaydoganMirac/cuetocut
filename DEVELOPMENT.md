@@ -52,6 +52,8 @@ Windows 0.2.30’da **Arşivle ve yer aç**, seçtiğin tamamlanmış projenin �
 
 Windows 0.2.31’de aynı çalışma alanına bağlı başka bir bilgisayarı da seçebilirsin. Yeni bilgisayarda CueToCut’u aç ve aynı Google Drive hesabını bağla. Birden fazla Drive hesabı bağlıysa veya arşivi farklı bir klasöre aldıysan **Proje arşivi** ekranında hesabı ve klasörü seçip **Arşiv konumunu kaydet**. Cloud’da projeyi aç, bilgisayarı seç ve **Geri yükle** düğmesine bas. Geri yükleme tamamlanınca mevcut sürümler yeni bilgisayardan izlenebilir.
 
+Windows 0.2.32’de Cloud’da Drive bağlantısı açıksa **Proje arşivi → Google Drive’ı bağla** ile tarayıcıda Google hesabına izin verebilirsin. CueToCut’un arşiv erişimi, uygulamanın oluşturduğu dosyalarla sınırlıdır. Yeni bilgisayarda aynı Google hesabını kullan. Önceki rclone bağlantınla alınmış yedekler için o bağlantıyı seçebilirsin. **Bu bilgisayardan ayır** bağlantıyı cihazdan kaldırır ve Drive’daki yedekler saklanır. [Google hesabındaki bağlantıları yönet](https://myaccount.google.com/connections)
+
 ## Windows kurulum paketi
 
 64 bit Windows ve 64 bit Python 3.14 ile PowerShell'de çalıştır. NSIS 3.13 derleyicisinin `makensis.exe` yolunu ver.

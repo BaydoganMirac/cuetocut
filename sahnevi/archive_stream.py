@@ -69,7 +69,7 @@ def write_bundle(base, files, records, destination=None):
     return stream.hash.hexdigest(), stream.size
 
 
-def upload(executable, target, expected, base, files, records, *, config_path=None):
+def upload(executable, target, expected, base, files, records, *, config_path=None, env=None):
     digest, size = expected
     with subprocess.Popen(
         [
@@ -89,6 +89,7 @@ def upload(executable, target, expected, base, files, records, *, config_path=No
         stdin=subprocess.PIPE,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        env=env,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
     ) as proc:
         try:

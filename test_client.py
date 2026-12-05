@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import subprocess
 import tempfile
 import threading
@@ -10,8 +11,12 @@ import unittest
 import sys
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from queue import Queue
 from unittest.mock import MagicMock, Mock, patch
+from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.request import urlopen
 from uuid import UUID, uuid4
 
 if __package__:
@@ -77,6 +82,130 @@ class ArchiveTests(unittest.TestCase):
         output = b"Work Backup: drive\nLocal: local\nPersonal: drive\nwrong!: drive\nWork Backup: drive\n"
         with patch.object(archives.subprocess, "run", return_value=Mock(stdout=output)):
             self.assertEqual(archives.drive_accounts("rclone"), ["Personal", "Work Backup"])
+
+    @unittest.skipUnless(os.name == "nt" and os.environ.get("CUETOCUT_TEST_RCLONE"), "Windows and rclone required")
+    def test_drive_connection_keeps_tokens_local_and_archives_with_encrypted_config(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        workspace = root / "workspaces" / "paired"
+        executable = os.environ["CUETOCUT_TEST_RCLONE"]
+        permissions = []
+
+        class OAuthFixture(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                return
+
+            def do_GET(self):
+                fields = parse_qs(urlsplit(self.path).query)
+                permissions.extend(fields["scope"])
+                callback = fields["redirect_uri"][0] + "?" + urlencode({"state": fields["state"][0], "code": "fixture"})
+                self.send_response(302)
+                self.send_header("Location", callback)
+                self.end_headers()
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"access_token":"private-fixture-oauth-token","refresh_token":"fixture-refresh",'
+                                 b'"token_type":"Bearer","expires_in":3600}')
+
+        oauth = self.enterContext(ThreadingHTTPServer(("127.0.0.1", 0), OAuthFixture))
+        thread = threading.Thread(target=oauth.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 2)
+        self.addCleanup(oauth.shutdown)
+        origin = f"http://127.0.0.1:{oauth.server_port}"
+        launch, run = subprocess.Popen, subprocess.run
+
+        def browser_fixture(command, **options):
+            if "scope=drive.file" not in command:
+                return launch(command, **options)
+            options["stderr"] = subprocess.PIPE
+            process = launch([*command, "config_auth_no_browser=true", f"auth_url={origin}/auth", f"token_url={origin}/token"], **options)
+            links = Queue()
+
+            def read_link():
+                for line in iter(process.stderr.readline, b""):
+                    if match := re.search(rb"http://127\.0\.0\.1:53682/auth\?state=\S+", line):
+                        links.put(match[0].decode())
+                        return
+                links.put(None)
+
+            reader = threading.Thread(target=read_link, daemon=True)
+            reader.start()
+            try:
+                link = links.get(timeout=12)
+                self.assertIsNotNone(link, "rclone did not start the browser authorization flow")
+                with urlopen(link, timeout=5) as response:
+                    self.assertEqual(response.status, 200)
+                return process
+            except BaseException:
+                if process.poll() is None:
+                    process.kill()
+                reader.join(3)
+                process.communicate(timeout=6)
+                raise
+
+        def verify_fixture(command, **options):
+            if "lsf" in command and "cuetocut:" in command:
+                dump = run([*command[:command.index("lsf")], "config", "dump"],
+                           env=options["env"], capture_output=True, timeout=8, check=True)
+                token = json.loads(json.loads(dump.stdout)["cuetocut"]["token"])
+                self.assertEqual(token["refresh_token"], "fixture-refresh")
+                return subprocess.CompletedProcess(command, 0)
+            return run(command, **options)
+
+        with patch.object(archives, "download_helper", return_value=executable), patch.object(
+            archives.subprocess, "Popen", side_effect=browser_fixture,
+        ), patch.object(archives.subprocess, "run", side_effect=verify_fixture):
+            archives.connect_drive(root, workspace, "fixture.apps.googleusercontent.com", "fixture-secret", lambda: False)
+        self.assertEqual(permissions, ["https://www.googleapis.com/auth/drive.file"])
+        self.assertTrue(archives.drive_connected(workspace))
+        config, key = archives.drive_files(workspace)
+        self.assertIn(b"RCLONE_ENCRYPT_V0:", config.read_bytes())
+        self.assertNotIn(b"private-fixture-oauth-token", config.read_bytes())
+        self.assertNotIn(archives.protect(key.read_bytes(), False), key.read_bytes())
+        address = f"{archives.MANAGED_DRIVE}:CueToCut"
+        target = archives.archive_target(executable, workspace, address)
+        self.assertEqual((target.address, target.target), (address, "cuetocut:CueToCut"))
+
+        # Use the same encrypted configuration and rclone data path against isolated local storage.
+        remote = root / "remote"
+        command = [executable, "--config", str(config), "--ask-password=false", "config"]
+        run([*command, "delete", "cuetocut"], env=target.env, capture_output=True, timeout=8, check=True)
+        run([*command, "create", "cuetocut", "alias", f"remote={remote.as_posix()}", "--no-output"],
+            env=target.env, capture_output=True, timeout=8, check=True)
+        project, version = str(uuid4()), str(uuid4())
+        snapshot = {"schema_version": 1, "project": {"id": project, "title": "Atölye"},
+                    "versions": [{"id": version, "size": 20}]}
+        base = archives.project_location(root, workspace, project)
+        write_local(base / "versions" / disk_key(version) / "video.mp4", b"x" * 20)
+        receipt = archives.archive_project(root, workspace, snapshot, target)
+        self.assertEqual(receipt["target"], address)
+        base.rename(base.with_name("fixture-before-restore"))
+        self.assertEqual(archives.restore_project(root, workspace, receipt, target), snapshot)
+        copy = remote / "CueToCut" / project / (receipt["sha256"] + ".zip")
+        self.assertTrue(copy.is_file())
+        write_local(workspace / "archive-target.txt", address.encode())
+        archives.disconnect_drive(root, workspace)
+        self.assertFalse(archives.drive_connected(workspace))
+        self.assertEqual(archives.saved_restore_target(workspace), "")
+        self.assertTrue(copy.is_file())
+
+    def test_cancelled_drive_setup_does_not_save_a_connection(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        workspace = root / "workspaces" / "paired"
+        flow = MagicMock(returncode=None)
+        flow.__enter__.return_value = flow
+        flow.poll.return_value = None
+        with patch.object(archives, "download_helper", return_value="fixture.exe"), patch.object(
+            archives.subprocess, "run",
+        ), patch.object(archives.subprocess, "Popen", return_value=flow):
+            with self.assertRaisesRegex(archives.ArchiveError, "iptal edildi"):
+                archives.connect_drive(root, workspace, "fixture.apps.googleusercontent.com", "fixture-secret", lambda: True)
+        flow.kill.assert_called_once_with()
+        self.assertFalse(archives.drive_connected(workspace))
 
     def test_ignore_damaged_receipts(self):
         workspace = device_path(self.enterContext(tempfile.TemporaryDirectory()))
