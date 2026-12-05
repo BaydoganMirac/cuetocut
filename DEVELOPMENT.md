@@ -67,3 +67,9 @@ Yayımlanmış bir ZIP’e kurulum paketi eklerken ZIP’in SHA-256 özetini do�
 İstemci reposunda `python -m unittest test_client -v` yerel dosya okuma, değişen dosyalar ve HTTPS adres kontrolü sınamalarını çalıştırır.
 
 Taşınabilir önizleme için `./build-windows.ps1 -Version 0.2.0 -Portable` çalıştır. ZIP dosyasını aç ve `CueToCut.exe` dosyasını klasörün içinden başlat. Genel dağıtım için Windows imzası ve kurulum sınaması ayrı yayın koşullarıdır.
+
+## Bakım yayını
+
+Commit oluşturmadan önce `git var GIT_AUTHOR_IDENT` ve `git var GIT_COMMITTER_IDENT` ile GitHub hesabına bağlı kimliği doğrula. Göndermeden önce `git show --no-patch --format=fuller HEAD` ile commit’in yazarını, oluşturanını ve ortak yazar kayıtlarını kontrol et.
+
+Sınanan bakım değişikliğini doğrudan `main` dalına gönder. Windows sürüm etiketini, kurulumu sınanan paketin derlendiği commit’e koy. Yayımlanan ZIP ve EXE dosyalarının SHA-256 özetlerini sürüm kaydından doğrula.
