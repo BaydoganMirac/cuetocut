@@ -524,11 +524,12 @@ def run(path):
             save(status, {"state": "running", "stage": stage, "progress": 25})
             profile = {**{key: job[key] for key in ("concept", "language")}, "name": job["channel_name"]}
             history = job.get("history", [])
+            performance = json.loads(os.environ.pop("CUETOCUT_IDEA_PERFORMANCE", "null"))
             with device_slot(config.DATA):
                 if related:
-                    suggestions = propose_connection("ollama", profile, related, history)
+                    suggestions = propose_connection("ollama", profile, related, history, performance)
                 else:
-                    suggestions = propose("ollama", profile, job["topic"], 3, history)
+                    suggestions = propose("ollama", profile, job["topic"], 3, history, performance)
             limits = {"title": 100, "hook": 220, "angle": 260, "reason": 220}
             ideas = []
             for item in suggestions:

@@ -33,7 +33,7 @@ VERSION_FILES = {"cover": "cover.jpg", "package": "publish.zip", "captions": "ca
                  **archives.PLATFORM_FILES}
 JOB_LIMIT = 3450
 JOB_HEADERS = {"X-CueToCut-Related-Ideas": "1", "X-CueToCut-Script-Input": "1", "X-CueToCut-Draft-Media": "1",
-               "X-CueToCut-Continue-Job": "1", "Content-Type": "application/json"}
+               "X-CueToCut-Continue-Job": "1", "X-CueToCut-Idea-Performance": "1", "Content-Type": "application/json"}
 LOCAL_MEDIA = {".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "image", ".mp4": "video",
                ".wav": "audio", ".mp3": "audio", ".m4a": "audio"}
 MEDIA_FILE_TYPES = [("Görsel, ses veya video", " ".join("*" + suffix for suffix in LOCAL_MEDIA))]
@@ -1037,7 +1037,8 @@ class JobAgent:
         if not extension:
             inputs = read_json(definition)
         if inputs is None:
-            inputs = {"job": job, "scope": self.scope, "started": time.time(), "pause_baseline": paused_total}
+            saved_job = {key: value for key, value in job.items() if key != "idea_performance"}
+            inputs = {"job": saved_job, "scope": self.scope, "started": time.time(), "pause_baseline": paused_total}
             write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
         paused = max(float(inputs.get("paused_seconds", 0)), paused_total - float(inputs.get("pause_baseline", 0)))
         if paused != inputs.get("paused_seconds", 0):
@@ -1061,6 +1062,8 @@ class JobAgent:
             report(failed)
             return
         environment = {**os.environ, "SAHNEVI_DATA": str(self.data), "STUDIO_JOB_SECONDS": str(budget)}
+        if performance := job.get("idea_performance"):
+            environment["CUETOCUT_IDEA_PERFORMANCE"] = json.dumps(performance, ensure_ascii=False)
         try:
             process = subprocess.Popen([self.python(), "-m", self.runner, str(definition)],
                                        cwd=self.root, env=environment, stdout=subprocess.DEVNULL,

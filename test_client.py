@@ -481,6 +481,46 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertIn("\"kind\": \"saved\"", prompt)
         self.assertIn(history[0]["title"], prompt)
 
+    def test_idea_worker_uses_channel_goal_and_publication_observations(self):
+        from sahnevi import config
+        from sahnevi.engine import editorial
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(config, "DATA", root))
+        self.enterContext(patch.object(config, "OLLAMA_URL", "http://localhost:11434"))
+        self.enterContext(patch.dict(os.environ))
+        provider = self.enterContext(patch.object(editorial, "generate"))
+        suggestion = {"title": "Kol boyu", "hook": "Bir santim fark eder mi?", "angle": "İki kol boyunu aynı somunda göster.",
+                      "reason": "Yakın plan girişinin izleme süresini karşılaştırır."}
+        provider.return_value = {"ideas": [suggestion]}
+        client = Client("http://127.0.0.1:8765")
+        agent = JobAgent(LocalPlayback(client, root / "index.json"), threading.Event())
+        agent.send = Mock()
+        agent.python = Mock(return_value=sys.executable)
+        job = {"id": str(uuid4()), "project": None, "kind": "ideas", "topic": "Tork",
+               "language": "tr", "concept": "Yeni başlayanlara aletler",
+               "channel_name": "Atölye", "idea_performance": {"goal": "watch", "examples": [
+                   {"title": "Anahtarın kolu", "opening": "Bir kolu yaklaştır.", "watch_percent": 40.0},
+               ]}}
+
+        def local_process(args, *, env, **_kwargs):
+            with patch.dict(os.environ, env):
+                production_runner.run(Path(args[-1]))
+            return Mock(returncode=0, poll=Mock(return_value=0))
+
+        with patch.object(subprocess, "Popen", side_effect=local_process):
+            agent.execute(job)
+            empty = {**job, "id": str(uuid4()), "idea_performance": {"goal": "watch", "examples": []}}
+            first_prompt = provider.call_args.args[1]
+            self.assertEqual(agent.send.call_args.args[2]["ideas"], [suggestion])
+            definition = agent.job_paths(job)[0] / "job.json"
+            self.assertNotIn("idea_performance", json.loads(definition.read_text(encoding="utf-8"))["job"])
+            agent.execute(empty)
+        self.assertIn("longer viewing", first_prompt)
+        self.assertIn('"watch_percent": 40.0', first_prompt)
+        self.assertIn("Bir kolu yaklaştır.", first_prompt)
+        self.assertIn("too little comparable publication data", provider.call_args.args[1])
+
     def test_related_ideas_keep_original_topics_or_return_no_connection(self):
         from sahnevi import config
         from sahnevi.engine import editorial
