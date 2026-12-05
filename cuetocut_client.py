@@ -373,6 +373,7 @@ class JobAgent:
         self.archive_restore = False
         self.archive_drive_setup = None
         self.archive_space = False
+        self.archive_schedule = False
         self.readiness = None
         self.setup_progress = None
         self.python_env = local.path.parent / "engine-runtime"
@@ -522,22 +523,31 @@ class JobAgent:
         final = self.workspace / "projects" / disk_key(job["project"]) / "versions" / key if job["project"] else None
         return state, final
 
-    def archive_project(self, identifier, target, *, free_space=False):
+    def archive_project(self, identifier, target, *, free_space=False, schedule=None):
         if free_space and not self.archive_space:
             raise CloudError("Diskte yer açmak için güncel Cloud paneline bağlan.")
         snapshot = self.local.client.request("GET", f"/api/v1/archive-projects/{UUID(identifier)}")
+        confirm = self.confirm_archive_release
+        if schedule:
+            confirm = lambda receipt: self.confirm_archive_release(receipt, schedule=schedule)
         return archives.archive_project(self.data, self.workspace, snapshot, target,
-                                        free_local=self.confirm_archive_release if free_space else None)
+                                        free_local=confirm if free_space else None, schedule=schedule)
 
-    def confirm_archive_release(self, receipt):
+    def confirm_archive_release(self, receipt, *, schedule=None):
         identifier = receipt["project"]
         self.archive_local_marker(identifier).unlink(missing_ok=True)
-        payload = {key: receipt[key] for key in ("sha256", "size", "versions")}
-        payload["free_local"] = True
-        result = self.local.client.request("PUT", f"/api/v1/archive-projects/{identifier}",
-                                           json.dumps(payload).encode(), JOB_HEADERS)
+        result = self.send_archive_receipt(receipt, free_local=True, schedule=schedule)
         if result.get("archive_only") is not True:
             raise CloudError("Cloud yer açma işlemini doğrulamadı. Yerel dosyalar korundu.")
+
+    def send_archive_receipt(self, receipt, *, free_local=False, schedule=None):
+        payload = {key: receipt[key] for key in ("sha256", "size", "versions")}
+        if free_local:
+            payload["free_local"] = True
+        if schedule:
+            payload["schedule"] = schedule
+        return self.local.client.request("PUT", f"/api/v1/archive-projects/{receipt['project']}",
+                                         json.dumps(payload).encode(), JOB_HEADERS)
 
     def archive_local_marker(self, identifier):
         return self.workspace / "archives" / (disk_key(identifier) + ".local")
@@ -569,7 +579,7 @@ class JobAgent:
             if self.stop.is_set():
                 return
             versions = receipt.get("versions")
-            if not isinstance(versions, list) or not 1 <= len(versions) <= 1000:
+            if receipt.get("schedule") or not isinstance(versions, list) or not 1 <= len(versions) <= 1000:
                 continue
             marker = self.workspace / "archives" / (disk_key(identifier) + ".recorded")
             try:
@@ -580,10 +590,8 @@ class JobAgent:
                 pass
             except OSError:
                 continue
-            payload = {key: receipt[key] for key in ("sha256", "size", "versions")}
             try:
-                result = self.local.client.request("PUT", f"/api/v1/archive-projects/{identifier}",
-                                                   json.dumps(payload).encode(), JOB_HEADERS)
+                result = self.send_archive_receipt(receipt)
                 if result.get("recorded") is True:
                     write_local(marker, receipt["sha256"].encode("ascii"))
             except CloudError as error:
@@ -594,6 +602,52 @@ class JobAgent:
             attempted += 1
             if attempted >= 5:
                 return
+
+    def sync_archive_schedule(self):
+        task = self.local.client.request("POST", "/api/v1/archive-schedules/next", b"{}", JOB_HEADERS).get("archive")
+        if not task or self.stop.is_set():
+            return
+        identifier, run = str(UUID(task["project"])), str(UUID(task["run"]))
+        previous_message = self.message
+        self.current, self.message = task["title"], "Proje Drive’a arşivleniyor."
+        free_space = task["mode"] == "space"
+        problem = None
+        try:
+            executable = archives.archive_helper(self.data)
+            if not executable:
+                raise archives.ArchiveError("Google Drive bağlantısını hazırla.", code="setup")
+            if task["state"] == "cleanup":
+                receipt = archives.receipt_for_restore(self.workspace, identifier, task["sha256"])
+                if not receipt or receipt.get("schedule") != run:
+                    raise archives.ArchiveError("Yer açma kaydı bu bilgisayarda bulunamadı.", code="cleanup")
+                target = archives.archive_target(executable, self.workspace, receipt["target"])
+                archives.finish_scheduled_cleanup(self.data, self.workspace, receipt, target,
+                                                  lambda record: self.confirm_archive_release(record, schedule=run))
+            else:
+                target = archives.transfer_target(self.workspace, executable)
+                receipt = self.archive_project(identifier, target, free_space=free_space, schedule=run)
+                if not free_space:
+                    self.send_archive_receipt(receipt, schedule=run)
+        except DeviceBusy:
+            return
+        except CloudError as error:
+            if error.status is None or error.status >= 429:
+                return
+            problem = "files"
+        except archives.ArchiveError as error:
+            problem = error.code if error.code in ("setup", "location", "integrity", "cleanup") else "transfer"
+        except (OSError, ValueError, KeyError, TypeError):
+            problem = "files"
+        finally:
+            self.current = None
+            self.message = previous_message
+        if problem or free_space:
+            try:
+                self.local.client.request("PUT", f"/api/v1/archive-schedules/{identifier}/{run}",
+                                          json.dumps({"problem": problem}).encode(), JOB_HEADERS)
+            except CloudError as error:
+                if error.status != 404:
+                    raise
 
     def restore_archived_project(self, receipt, target):
         snapshot = archives.restore_project(self.data, self.workspace, receipt, target)
@@ -793,6 +847,7 @@ class JobAgent:
                 self.archive_status = False
                 self.archive_restore = False
                 self.archive_space = False
+                self.archive_schedule = False
                 next_result_check = 0.0
                 next_local_sync = 0.0
             if ((online or pending) and not self.preparing.is_set() and
@@ -806,7 +861,7 @@ class JobAgent:
                         headers = {**JOB_HEADERS, "X-CueToCut-Ideas-Ready": "1" if self.ideas_ready else "0",
                                    "X-CueToCut-Publication-Assets": "1", "X-CueToCut-Project-Export": "1",
                                    "X-CueToCut-Archive-Status": "1", "X-CueToCut-Archive-Restore": "1",
-                                   "X-CueToCut-Archive-Space": "1", "X-CueToCut-Archive-Transfer": "1",
+                                   "X-CueToCut-Archive-Space": "1", "X-CueToCut-Archive-Transfer": "1", "X-CueToCut-Archive-Schedule": "1",
                                    "X-CueToCut-Archive-Drive": "1" if archives.drive_connected(self.workspace) else "0"}
                         status = self.local.client.request("PUT", "/api/v1/device/status", body, headers)
                         idea_queue = status.get("idea_queue") is True
@@ -815,6 +870,7 @@ class JobAgent:
                         self.archive_status = status.get("archive_status") is True
                         self.archive_restore = status.get("archive_restore") is True
                         self.archive_space = status.get("archive_space") is True
+                        self.archive_schedule = status.get("archive_schedule") is True
                         self.archive_drive_setup = status.get("archive_drive_setup") is True
                         reported = True
                     except CloudError as error:
@@ -837,6 +893,8 @@ class JobAgent:
                         self.sync_archive_local_copies()
                     if self.archive_restore and not self.preparing.is_set():
                         self.sync_archive_restore()
+                    if self.archive_schedule and available:
+                        self.sync_archive_schedule()
                 for job in pending:
                     try:
                         result = self.saved_update(job)

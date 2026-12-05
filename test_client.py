@@ -78,6 +78,39 @@ class ArchiveTests(unittest.TestCase):
             restarted.sync_archive_status()
             self.assertEqual(request.call_count, 3)
 
+    def test_scheduled_receipt_cannot_be_reported_as_a_manual_backup(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:1", "a" * 43)
+        agent = JobAgent(LocalPlayback(client, root / "videos.json"), threading.Event())
+        project, version = str(uuid4()), str(uuid4())
+        archives.save_receipt(agent.workspace, {"project": project, "title": "Sınama", "target": "Drive:CueToCut",
+                                               "sha256": "b" * 64, "size": 2048, "versions": [version],
+                                               "schedule": str(uuid4())})
+        with patch.object(client, "request") as request:
+            agent.sync_archive_status()
+            request.assert_not_called()
+
+    def test_resumed_scheduled_cleanup_preserves_changed_local_files(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        workspace = root / "workspaces" / "paired"
+        project = str(uuid4())
+        base = archives.project_location(root, workspace, project)
+        source = base / "work" / "source.txt"
+        write_local(source, b"first")
+        snapshot = {"project": {"id": project}}
+        contents = json.dumps(snapshot, ensure_ascii=False, sort_keys=True).encode()
+        digest, size = archives.archive_stream.write_bundle(base, [source], contents)
+        write_local(base / ".restore-verified", json.dumps({"sha256": digest, "snapshot": snapshot, "staged": True}).encode())
+        write_local(source, b"later")
+        target, confirm = Mock(), Mock()
+        with self.assertRaises(archives.ArchiveError) as failed:
+            archives.finish_scheduled_cleanup(root, workspace, {"project": project, "sha256": digest, "size": size},
+                                              target, confirm)
+        self.assertEqual(failed.exception.code, "cleanup")
+        self.assertEqual(source.read_bytes(), b"later")
+        target.matches.assert_not_called()
+        confirm.assert_not_called()
+
     def test_only_drive_accounts_are_displayed(self):
         output = b"Work Backup: drive\nLocal: local\nPersonal: drive\nwrong!: drive\nWork Backup: drive\n"
         with patch.object(archives.subprocess, "run", return_value=Mock(stdout=output)):

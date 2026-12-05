@@ -338,7 +338,7 @@ def remote_key(target, identifier, digest):
     return f"{target.target}/{UUID(identifier)}/{digest}.zip"
 
 
-def archive_project(root, workspace, snapshot, target, *, free_local=None):
+def archive_project(root, workspace, snapshot, target, *, free_local=None, schedule=None):
     identifier = snapshot["project"]["id"]
     base = project_location(root, workspace, identifier)
     records = json.dumps(snapshot, ensure_ascii=False, sort_keys=True).encode()
@@ -348,6 +348,12 @@ def archive_project(root, workspace, snapshot, target, *, free_local=None):
         folder = workspace / "archives"
         if os.path.lexists(folder) and not file_stat(folder):
             raise ArchiveError("Arşiv kayıtlarının konumu doğrulanamadı.", code="receipt")
+        if schedule and not base.exists():
+            previous = read_receipt(folder / (base.name + ".json"))
+            if previous and previous["project"] == identifier and previous.get("schedule") == schedule and previous.get("full_project") is True:
+                staged = reclaim_path(base, previous["sha256"])
+                if (info := file_stat(staged)) and stat.S_ISDIR(info.st_mode):
+                    staged.rename(base)
         check_versions(base, snapshot)
         files = archive_stream.media_files(base, complete=free_local is not None)
         digest, size = archive_stream.write_bundle(base, files, records)
@@ -365,6 +371,8 @@ def archive_project(root, workspace, snapshot, target, *, free_local=None):
                    "target": target.address, "versions": [version["id"] for version in snapshot["versions"]]}
         if free_local is not None:
             receipt["full_project"] = True
+        if schedule:
+            receipt["schedule"] = schedule
         save_receipt(workspace, receipt)
         if free_local is not None:
             release_local_copy(base, snapshot, records, receipt, target, free_local)
@@ -404,6 +412,39 @@ def release_local_copy(base, snapshot, records, receipt, target, confirm):
         shutil.rmtree(staged)
     except OSError as error:
         raise ArchiveError("Arşiv doğrulandı. Yerel temizliği tamamlamak için açık proje dosyalarını kapat ve projeyi geri yükle.") from error
+
+
+def finish_scheduled_cleanup(root, workspace, receipt, target, confirm):
+    identifier, digest, size = receipt["project"], receipt["sha256"], receipt["size"]
+    base = project_location(root, workspace, identifier)
+    with device_slot(root):
+        staged = reclaim_path(base, digest)
+        if not base.exists() and not staged.exists():
+            return
+        if base.exists() and staged.exists():
+            raise ArchiveError("Birden fazla yerel kopya bulundu. Yer açma durduruldu.", code="cleanup")
+        source = staged if staged.exists() else base
+        proof = source / ".restore-verified"
+        try:
+            info = file_stat(proof)
+            if not info or not stat.S_ISREG(info.st_mode) or info.st_size > RECORD_LIMIT + 4096:
+                raise ValueError("Missing cleanup proof")
+            saved = json.loads(proof.read_bytes())
+            snapshot = saved["snapshot"]
+            if not saved.get("staged") or saved["sha256"] != digest or snapshot["project"]["id"] != identifier:
+                raise ValueError("Cleanup proof does not match")
+            records = json.dumps(snapshot, ensure_ascii=False, sort_keys=True).encode()
+            if archive_stream.write_bundle(source, archive_stream.media_files(source, complete=True), records) != (digest, size):
+                raise ValueError("Local files do not match the verified archive")
+            if source == base:
+                release_local_copy(base, snapshot, records, receipt, target, confirm)
+                return
+            if not target.matches(remote_key(target, identifier, digest), digest):
+                raise ValueError("Remote archive no longer matches")
+            confirm(receipt)
+            shutil.rmtree(staged)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise ArchiveError("Yer açma tamamlanamadı. Dosyaları korumak için projeyi geri yükle.", code="cleanup") from error
 
 
 def restore_files(bundle, directory, identifier):
