@@ -328,3 +328,34 @@ def package(folder, story, credits):
             "credits.txt",
         ]:
             z.write(folder / name, name)
+    if (folder / "platform-render").is_dir():
+        platform_exports(folder)
+
+
+def platform_exports(folder):
+    work = folder / "platform-render"
+    source = folder / "video.mp4"
+    video = work / "tiktok-video.mp4"
+    cover = work / "tiktok-cover.jpg"
+    profile_cover = work / "reels-cover.jpg"
+    try:
+        ff("-i", "picture.mp4", "-i", source, "-map", "0:v:0", "-map", "1:a:0", "-vf", "ass=tiktok.ass",
+           "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p", "-c:a", "copy",
+           "-movflags", "+faststart", video, cwd=work)
+        info = probe(video)
+        picture = next(stream for stream in info["streams"] if stream["codec_type"] == "video")
+        elapsed = float(info["format"]["duration"])
+        if ((picture["codec_name"], picture["width"], picture["height"]) != ("h264", 720, 1280)
+                or not any(stream["codec_type"] == "audio" for stream in info["streams"])
+                or abs(elapsed - float(probe(source)["format"]["duration"])) > 2 / FPS):
+            raise ValueError("TikTok çıktısının görüntü, ses veya süre denetimi başarısız.")
+        extract_frame(video, cover, min(1, elapsed / 2))
+        ff("-i", folder / "cover.jpg", "-vf", "crop=iw:iw*4/3", "-frames:v", "1", profile_cover)
+        for asset in (video, cover, profile_cover):
+            asset.replace(folder / asset.name)
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+        logging.getLogger(__name__).warning("Platform dosyaları hazırlanamadı: %s", error)
+    finally:
+        for name in ("picture.mp4", "tiktok.ass", video.name, cover.name, profile_cover.name):
+            (work / name).unlink(missing_ok=True)
+        work.rmdir()

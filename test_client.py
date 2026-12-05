@@ -618,18 +618,20 @@ class LocalPlaybackTests(unittest.TestCase):
         agent = JobAgent(Mock(client=client, path=root / "videos.json"), threading.Event())
         video = {"size": 2000, "duration_ms": 15000, "quality_passed": True, "package_size": 3000, "production_size": 250,
                  "source_records": [{"title": "Atölye", "kind": "media", "scenes": [1]}],
+                 "platform_assets": {"reels_cover": 80, "tiktok_video": 1600, "tiktok_cover": 100},
                  "captions_size": 75, "publication_copy": {"instagram": "Metin #Kare\nAtıf\n", "tiktok": "Diğer metin\n"}}
         update = {"state": "done", "stage": "İncelemeye hazır", "progress": 100, "video": video}
         agent.send("PUT", "job", update)
         old_body = json.loads(client.request.call_args.args[2])
-        optional = {"captions_size", "publication_copy", "production_size", "source_records"}
+        optional = {"captions_size", "publication_copy", "production_size", "source_records", "platform_assets"}
         self.assertEqual(old_body["video"], {k: v for k, v in video.items() if k not in optional})
         agent.publication_assets = True
         agent.send("PUT", "job", update)
         self.assertEqual(json.loads(client.request.call_args.args[2])["video"],
-                         {k: v for k, v in video.items() if k not in {"production_size", "source_records"}})
+                         {k: v for k, v in video.items() if k not in {"production_size", "source_records", "platform_assets"}})
         agent.project_export = True
         agent.source_records = True
+        agent.platform_assets = True
         agent.send("PUT", "job", update)
         self.assertEqual(json.loads(client.request.call_args.args[2]), update)
 

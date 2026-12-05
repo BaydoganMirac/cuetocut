@@ -2,8 +2,10 @@
 
 import hashlib
 import json
+import logging
 import math
 import shutil
+import subprocess
 import textwrap
 import wave
 
@@ -226,7 +228,7 @@ def reframe_video(source, destination, dx, dy):
     ff("-i", source, "-vf", filters, "-c:v", "libx264", "-pix_fmt", "yuv420p", destination)
 
 
-def assemble(story, media, output, cache, language, narration_audio, notify, recorded=None):
+def assemble(story, media, output, cache, language, narration_audio, notify, recorded=None, *, platform_exports=False):
     output.mkdir(parents=True, exist_ok=True)
     voice = Voice(language, cache, story.get("narrator"))
     subtitles = []
@@ -478,5 +480,17 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             cwd=work,
         )
         shutil.copyfile(work / "masal.srt", output / "captions.srt")
+        if platform_exports and story.get("social_caption_layout"):
+            variants = output / "platform-render"
+            variants.mkdir()
+            try:
+                ff("-f", "concat", "-safe", "1", "-i", "video.txt", "-an", "-c:v", "copy", variants / "picture.mp4", cwd=work)
+                write_captions(work, subtitles, title_on_screen, (720, 1280), columns=24, styles=caption_styles, social="tiktok")
+                shutil.copyfile(work / "baslik-ve-altyazi.ass", variants / "tiktok.ass")
+            except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+                for name in ("picture.mp4", "tiktok.ass"):
+                    (variants / name).unlink(missing_ok=True)
+                variants.rmdir()
+                logging.getLogger(__name__).warning("Platform çıktısının görüntüsü hazırlanamadı: %s", error)
     extract_frame(output / "video.mp4", output / "cover.jpg", min(1, cursor / FPS / 2))
     return scene_map

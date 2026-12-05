@@ -39,6 +39,7 @@ RCLONE_ZIP_SIZE = 32193987
 RCLONE_ZIP_HASH = "8b4fd2737ade4e70c057ef4a49deb7cffe94b0fb9d7587c189d149823f21a1dc"
 VERSION_ARTIFACTS = {"cover_size": "cover.jpg", "package_size": "publish.zip", "captions_size": "captions.srt",
                      "production_size": "production.json"}
+PLATFORM_FILES = {"reels_cover": "reels-cover.jpg", "tiktok_video": "tiktok-video.mp4", "tiktok_cover": "tiktok-cover.jpg"}
 WINDOWS_RESERVED = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\..*)?", re.I)
 REMOTE_ALIAS = re.compile(r"[A-Za-z0-9][A-Za-z0-9_. -]{0,63}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
@@ -328,6 +329,8 @@ def check_versions(base, snapshot):
         details = version.get("details") or {}
         required = {"video.mp4": version["size"], **{name: details[field] for field, name in VERSION_ARTIFACTS.items()
                                                        if details.get(field)}}
+        platform_assets = details.get("platform_assets") or {}
+        required.update({name: platform_assets[key] for key, name in PLATFORM_FILES.items() if key in platform_assets})
         for name, size in required.items():
             info = file_stat(folder / name)
             if not info or not stat.S_ISREG(info.st_mode) or info.st_size != size:

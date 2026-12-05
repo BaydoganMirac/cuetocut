@@ -171,7 +171,7 @@ def speech_cues(narration: str, index: int, directory: Path, tts, save_wav, voic
 
 def write_captions(work: Path, cues: list[tuple[int, int, str]], title: str, size: tuple[int, int],
                    columns: int | None = None, *, styles: list[tuple[int, str]] | None = None,
-                   margins: tuple[int, int, int] | None = None, social: bool = False) -> None:
+                   margins: tuple[int, int, int] | None = None, social: bool | str = False) -> None:
     def ass_time(frame: int) -> str:
         base, fraction = format_time(frame).split(",")
         return f"{base}.{fraction[:2]}"
@@ -185,8 +185,9 @@ def write_captions(work: Path, cues: list[tuple[int, int, str]], title: str, siz
     title_left = title_right = 34
     caption_box = "&H10251D19,&H70251D19,-1,0,0,0,100,100,0,0,1,2.5,1"
     if social:
-        left, right, bottom = (math.ceil(width * .08) + 6, math.ceil(width * .18) + 6, math.ceil(height * .35) + 8)
-        title_left, title_right, margin = left, right, math.ceil(height * .14) + 8
+        top_ratio, bottom_ratio = (.12, .32) if social == "tiktok" else (.14, .35)
+        left, right, bottom = (math.ceil(width * .08) + 6, math.ceil(width * .18) + 6, math.ceil(height * bottom_ratio) + 8)
+        title_left, title_right, margin = left, right, math.ceil(height * top_ratio) + 8
         caption_box = "&H00251D19,&H00251D19,-1,0,0,0,100,100,0,0,3,4,0"
     if styles is not None and len(styles) != len(cues):
         raise ValueError("Altyazı düzeni ile zamanlanmış parçaların sayısı eşleşmiyor.")

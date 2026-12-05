@@ -55,13 +55,18 @@ class CaptionLayoutTests(unittest.TestCase):
         self.assertIn("3,4,0,2,64,136,456,1", updated)
         self.assertNotIn("Başlık,,0,0,0,,", updated)
         self.assertEqual((work / "masal.srt").read_bytes(), previous_srt)
+        tiktok = write_style(work, social="tiktok", band="upper", title="Yağmur")
+        self.assertIn("3,4,0,2,64,136,418,1", tiktok)
+        self.assertIn(r"\pos(324,333)", tiktok)
+        self.assertEqual((work / "masal.srt").read_bytes(), previous_srt)
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg with libass is not available")
     def test_caption_pixels_fit_both_guides(self):
         work = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        for band, minimum, maximum in (("lower", 550, 832), ("upper", 180, 365)):
-            with self.subTest(band=band):
-                write_style(work, social=True, band=band)
+        for band, profile, minimum, maximum in (("lower", True, 550, 832), ("upper", True, 180, 365),
+                                                 ("lower", "tiktok", 590, 870)):
+            with self.subTest(band=band, profile=profile):
+                write_style(work, social=profile, band=band)
                 pixels = subprocess.check_output([
                     "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=white:s=720x1280",
                     "-vf", "ass=baslik-ve-altyazi.ass,format=gray", "-frames:v", "1", "-f", "rawvideo", "-",

@@ -835,7 +835,7 @@ def produce(job, local=None):
             vid = jid if local else uid()
             with tempfile.TemporaryDirectory(dir=staging) as t:
                 out = Path(t) / "revision"
-                scenes = assemble(story, media, out, cache, p["language"], audio, notify, recorded)
+                scenes = assemble(story, media, out, cache, p["language"], audio, notify, recorded, platform_exports=bool(local))
                 cut_key = rejected_cut_key(out / "video.mp4", story)
                 if cut_key == last_rejected_cut.get("key") and last_rejected_cut.get("issues"):
                     notify("Kurgu aynı kaldı · önceki bulgu yeniden çekime gönderiliyor", 85)

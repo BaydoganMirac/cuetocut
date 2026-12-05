@@ -17,9 +17,11 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 if __package__:
+    from .archives import PLATFORM_FILES
     from .cuetocut_client import disk_key, draft_media_manifest, draft_media_metadata, read_json, write_local
     from .local_storage import DeviceBusy, device_slot
 else:
+    from archives import PLATFORM_FILES
     from cuetocut_client import disk_key, draft_media_manifest, draft_media_metadata, read_json, write_local
     from local_storage import DeviceBusy, device_slot
 
@@ -482,6 +484,16 @@ class LocalProduction:
                 break
         if len(copy) == 2:
             summary["publication_copy"] = copy
+        if len(copy) == 2 and summary.get("captions_size"):
+            platform_assets = {}
+            for artifact, name in PLATFORM_FILES.items():
+                file = out / name
+                limit = 2 * 1024**3 if file.suffix == ".mp4" else 5 * 1024**2
+                if not file.is_file() or not 16 <= (size := file.stat().st_size) <= limit:
+                    break
+                platform_assets[artifact] = size
+            if platform_assets.keys() == PLATFORM_FILES.keys():
+                summary["platform_assets"] = platform_assets
         save(out / "receipt.json", {"manifest": manifest, "checks": checks, "summary": summary,
                                     "quality_findings": sorted(self.quality_findings)})
         out.rename(final)
