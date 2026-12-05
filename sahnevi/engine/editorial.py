@@ -112,6 +112,44 @@ Account, topics, feedback and previous productions:
     return list(unique.values())[:count]
 
 
+RELATED_IDEAS = obj(ideas={
+    **array(obj(title=STRING, hook=STRING, angle=STRING, reason=STRING, connection=obj(
+        topics={**array(INT), "minItems": 2, "maxItems": 2},
+        explanation=STRING,
+    ))),
+    "maxItems": 1,
+})
+
+
+def propose_connection(provider, profile, topics, history):
+    indexed_topics = dict(enumerate(topics, 1))
+    prompt = f"""Find at most one original, filmable vertical video idea that connects two of the supplied topics.
+Write for language {profile["language"]}. The angle must depend on both topics and fit this channel.
+Use a specific shared mechanism, documented relationship, or a concrete contrast that gives the viewer a new insight.
+A shared category, a list of facts, or a forced metaphor is insufficient. If there is no clear connection, return {{"ideas":[]}}.
+Name a practical opening and explain why this angle works. In connection.topics return the two original topic numbers.
+In connection.explanation describe the specific relationship in one sentence. Do not invent links or repeat past videos.
+Keep the title under 70 characters and each other text field to one short sentence under 140 characters.
+Account, numbered topics and past productions:
+{json.dumps([profile, indexed_topics, history], ensure_ascii=False)}"""
+    ideas = generate(provider, prompt, RELATED_IDEAS, max_tokens=1600).get("ideas")
+    if not isinstance(ideas, list) or len(ideas) != 1 or not isinstance(ideas[0], dict):
+        return []
+    idea = ideas[0]
+    connection = idea.get("connection")
+    if not isinstance(connection, dict):
+        return []
+    pair = connection.get("topics")
+    explanation = connection.get("explanation")
+    if (not isinstance(pair, list) or len(pair) != 2
+            or any(type(number) is not int or number not in indexed_topics for number in pair)
+            or pair[0] == pair[1] or not isinstance(explanation, str) or len(" ".join(explanation.split())) < 10):
+        return []
+    if not all(isinstance(idea.get(key), str) and idea[key].strip() for key in ("title", "hook", "angle", "reason")):
+        return []
+    return [idea]
+
+
 def reshoot_context(project, candidate, failures):
     """Restage a generated scene when successive attempts fail to depict its action."""
     if not candidate or len(failures) < 2:

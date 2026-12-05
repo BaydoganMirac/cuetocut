@@ -30,6 +30,7 @@ else:
 
 BLOCK = 512 * 1024
 JOB_LIMIT = 3450
+RELATED_IDEAS_HEADERS = {"X-CueToCut-Related-Ideas": "1", "Content-Type": "application/json"}
 LOCAL_MEDIA = {".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "image", ".mp4": "video"}
 LOCAL_STYLES = {"auto": "Stüdyo seçsin", "gouache": "Guaj illüstrasyon", "cinema": "Sinematik gerçekçilik",
                 "documentary": "Belgesel", "ink": "Mürekkep çizim", "clay": "Kil animasyonu", "technical": "Teknik şema",
@@ -440,7 +441,7 @@ class JobAgent:
     def send(self, method, endpoint, payload):
         return self.local.client.request(method, "/api/v1/jobs/" + endpoint,
                                          json.dumps(payload, ensure_ascii=False).encode(),
-                                         {"Content-Type": "application/json"})
+                                         RELATED_IDEAS_HEADERS if endpoint == "claim" else {"Content-Type": "application/json"})
 
     @property
     def workspace(self):
@@ -559,7 +560,7 @@ class JobAgent:
                 if online:
                     body = json.dumps({"ready": ready, "message": self.message}, ensure_ascii=False).encode()
                     try:
-                        self.local.client.request("PUT", "/api/v1/device/status", body, {"Content-Type": "application/json"})
+                        self.local.client.request("PUT", "/api/v1/device/status", body, RELATED_IDEAS_HEADERS)
                         reported = True
                     except CloudError as error:
                         self.local_problem = str(error)

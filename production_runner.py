@@ -321,8 +321,7 @@ def run(path):
     owns_slot = False
     complete = False
     try:
-        from sahnevi import config, storage
-        from sahnevi.engine.production import produce
+        from sahnevi import config
 
         if not local_services(config):
             raise ValueError("Ollama ve ComfyUI bu bilgisayarda çalışmalı.")
@@ -330,16 +329,33 @@ def run(path):
         details = json.loads(path.read_text(encoding="utf-8"))
         job = details["job"]
         if job["kind"] == "ideas":
-            from sahnevi.engine.editorial import propose
+            from sahnevi.engine.editorial import propose, propose_connection
 
-            save(status, {"state": "running", "stage": "Fikirler hazırlanıyor", "progress": 25})
+            related = job.get("related_topics")
+            stage = "Konular arasındaki bağlantı aranıyor" if related else "Fikirler hazırlanıyor"
+            save(status, {"state": "running", "stage": stage, "progress": 25})
             profile = {**{key: job[key] for key in ("concept", "language")}, "name": job["channel_name"]}
+            history = job.get("history", [])
             with device_slot(config.DATA):
-                suggestions = propose("ollama", profile, job["topic"], 3, job.get("history", []))
+                if related:
+                    suggestions = propose_connection("ollama", profile, related, history)
+                else:
+                    suggestions = propose("ollama", profile, job["topic"], 3, history)
             limits = {"title": 100, "hook": 220, "angle": 260, "reason": 220}
-            ideas = [{key: concise(item[key], size) for key, size in limits.items()} for item in suggestions]
-            save(status, {"state": "done", "stage": "Fikirler hazır", "progress": 100, "ideas": ideas})
+            ideas = []
+            for item in suggestions:
+                result = {key: concise(item[key], size) for key, size in limits.items()}
+                if related:
+                    connection = item["connection"]
+                    result["connection"] = {"topics": connection["topics"],
+                                            "explanation": concise(connection["explanation"], 220)}
+                ideas.append(result)
+            stage = "Ortak fikir bulunamadı" if related and not ideas else "Fikirler hazır"
+            save(status, {"state": "done", "stage": stage, "progress": 100, "ideas": ideas})
             return
+        from sahnevi import storage
+        from sahnevi.engine.production import produce
+
         workspace = disk_key(details["scope"])
         project_id, job_id = disk_key(job["project"]), disk_key(job["id"])
         project_dir = config.project_dir(workspace, project_id)

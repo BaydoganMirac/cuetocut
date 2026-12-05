@@ -22,6 +22,39 @@ else:
 
 
 class LocalPlaybackTests(unittest.TestCase):
+    def test_related_ideas_keep_original_topics_or_return_no_connection(self):
+        from sahnevi import config
+        from sahnevi.engine import editorial
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(config, "DATA", root))
+        self.enterContext(patch.object(production_runner, "local_services", return_value=True))
+        self.enterContext(patch.dict(os.environ))
+        provider = self.enterContext(patch.object(editorial, "generate"))
+        definition = root / "job.json"
+        topics = ["Disk fren ısısı", "Motor soğutma kanalları"]
+        job = {"kind": "ideas", "topic": "Ortak fikir", "related_topics": topics, "language": "tr",
+               "concept": "Otomobil tekniği", "channel_name": "Atölye", "history": [{"title": "Termostat"}]}
+        definition.write_text(json.dumps({"job": job}), encoding="utf-8")
+        idea = {"title": "Isıya iki çıkış yolu", "hook": "Aynı ısı neden iki farklı yol izliyor?",
+                "angle": "Fren diskindeki hava akışı ile motorun sıvı devresini karşılaştır.",
+                "reason": "Isının izlediği yol çekimde gösterilebilir.",
+                "connection": {"topics": [1, 2], "explanation": "İki sistem ısıyı farklı taşıyıcılarla uzaklaştırıyor."}}
+        for proposed, expected in (([idea], [idea]), ([], []),
+                                   ([idea | {"connection": {"topics": [1, 1], "explanation": "Aynı konu tekrarlanıyor."}}], []),
+                                   ([idea | {"connection": {"topics": [1, 3], "explanation": "Bu konu verilmemişti."}}], [])):
+            with self.subTest(proposed=proposed):
+                provider.return_value = {"ideas": proposed}
+                production_runner.run(definition)
+                result = json.loads((root / "status.json").read_text(encoding="utf-8"))
+                self.assertEqual((result["state"], result["ideas"], result["progress"]), ("done", expected, 100))
+                provider_name, prompt, schema = provider.call_args.args
+                self.assertEqual(provider_name, "ollama")
+                self.assertIn('"1": "Disk fren ısısı"', prompt)
+                self.assertIn('"2": "Motor soğutma kanalları"', prompt)
+                self.assertIn("Termostat", prompt)
+                self.assertEqual(schema["properties"]["ideas"]["maxItems"], 1)
+
     def test_local_projects_keep_cached_channel_style_and_explicit_duration(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         client = Client("http://127.0.0.1:8765")
