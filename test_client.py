@@ -27,6 +27,37 @@ else:
 
 
 class ArchiveTests(unittest.TestCase):
+    def test_archive_status_retries_after_restart_without_sharing_drive_location(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:1", "a" * 43)
+        data = root / "videos.json"
+        agent = JobAgent(LocalPlayback(client, data), threading.Event())
+        identifier, version = str(uuid4()), str(uuid4())
+        receipt = {"project": identifier, "title": "Sınama", "target": "Private Drive:CueToCut",
+                   "sha256": "b" * 64, "size": 2048}
+        folder = agent.workspace / "archives"
+        path = folder / (disk_key(identifier) + ".json")
+        write_local(path, json.dumps(receipt).encode())
+        with patch.object(client, "request", side_effect=[CloudError("Kesildi", 503), {"recorded": True},
+                                                         {"recorded": True}]) as request:
+            agent.sync_archive_status()
+            request.assert_not_called()
+            write_local(path, json.dumps({**receipt, "versions": [version]}).encode())
+            agent.sync_archive_status()
+            self.assertEqual(request.call_count, 1)
+            self.assertEqual(list(folder.glob("*.recorded")), [])
+            restarted = JobAgent(LocalPlayback(client, data), threading.Event())
+            restarted.sync_archive_status()
+            self.assertEqual(request.call_count, 2)
+            method, endpoint, body, _ = request.call_args.args
+            self.assertEqual((method, endpoint), ("PUT", f"/api/v1/archive-projects/{identifier}"))
+            self.assertEqual(json.loads(body), {"sha256": "b" * 64, "size": 2048, "versions": [version]})
+            restarted.sync_archive_status()
+            self.assertEqual(request.call_count, 2)
+            write_local(path, json.dumps({**receipt, "sha256": "c" * 64, "versions": [version]}).encode())
+            restarted.sync_archive_status()
+            self.assertEqual(request.call_count, 3)
+
     def test_only_drive_accounts_are_displayed(self):
         output = b"Work Backup: drive\nLocal: local\nPersonal: drive\nwrong!: drive\nWork Backup: drive\n"
         with patch.object(archives.subprocess, "run", return_value=Mock(stdout=output)):

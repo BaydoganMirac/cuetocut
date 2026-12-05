@@ -371,6 +371,7 @@ class JobAgent:
         self.current = None
         self.publication_assets = False
         self.project_export = False
+        self.archive_status = False
         self.readiness = None
         self.setup_progress = None
         self.python_env = local.path.parent / "engine-runtime"
@@ -523,6 +524,38 @@ class JobAgent:
     def archive_project(self, identifier, target):
         snapshot = self.local.client.request("GET", f"/api/v1/archive-projects/{UUID(identifier)}")
         return archives.archive_project(self.data, self.workspace, snapshot, target)
+
+    def sync_archive_status(self):
+        attempted = 0
+        for identifier, receipt in archives.project_receipts(self.workspace).items():
+            if self.stop.is_set():
+                return
+            versions = receipt.get("versions")
+            if not isinstance(versions, list) or not 1 <= len(versions) <= 1000:
+                continue
+            marker = self.workspace / "archives" / (disk_key(identifier) + ".recorded")
+            try:
+                with marker.open("rb") as stream:
+                    if stream.read(65) == receipt["sha256"].encode("ascii"):
+                        continue
+            except FileNotFoundError:
+                pass
+            except OSError:
+                continue
+            payload = {key: receipt[key] for key in ("sha256", "size", "versions")}
+            try:
+                result = self.local.client.request("PUT", f"/api/v1/archive-projects/{identifier}",
+                                                   json.dumps(payload).encode(), JOB_HEADERS)
+                if result.get("recorded") is True:
+                    write_local(marker, receipt["sha256"].encode("ascii"))
+            except CloudError as error:
+                if error.status not in (404, 422):
+                    return
+            except OSError:
+                return
+            attempted += 1
+            if attempted >= 5:
+                return
 
     def restore_archived_project(self, receipt, target):
         snapshot = archives.restore_project(self.data, self.workspace, receipt, target)
@@ -678,6 +711,7 @@ class JobAgent:
                 idea_queue = False
                 self.publication_assets = False
                 self.project_export = False
+                self.archive_status = False
                 next_result_check = 0.0
                 next_local_sync = 0.0
             if ((online or pending) and not self.preparing.is_set() and
@@ -689,11 +723,13 @@ class JobAgent:
                     body = json.dumps({"ready": ready, "message": self.message}, ensure_ascii=False).encode()
                     try:
                         headers = {**JOB_HEADERS, "X-CueToCut-Ideas-Ready": "1" if self.ideas_ready else "0",
-                                   "X-CueToCut-Publication-Assets": "1", "X-CueToCut-Project-Export": "1"}
+                                   "X-CueToCut-Publication-Assets": "1", "X-CueToCut-Project-Export": "1",
+                                   "X-CueToCut-Archive-Status": "1"}
                         status = self.local.client.request("PUT", "/api/v1/device/status", body, headers)
                         idea_queue = status.get("idea_queue") is True
                         self.publication_assets = status.get("publication_assets") is True
                         self.project_export = status.get("project_export") is True
+                        self.archive_status = status.get("archive_status") is True
                         reported = True
                     except CloudError as error:
                         self.local_problem = str(error)
@@ -709,6 +745,8 @@ class JobAgent:
                 sync_due = online and time.monotonic() >= next_local_sync
                 if sync_due:
                     next_local_sync = time.monotonic() + 15
+                    if self.archive_status and not self.preparing.is_set():
+                        self.sync_archive_status()
                 for job in pending:
                     try:
                         result = self.saved_update(job)

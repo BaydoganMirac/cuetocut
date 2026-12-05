@@ -44,7 +44,7 @@ Model hazırlığı tamamlandığında iş bilgisayarda çalışır. **Yerel iş
 
 Windows uygulamasında **Bu bilgisayar → Depolama → Proje arşivi** yolunu aç. rclone ile önceden bağladığın Google Drive hesabını, projeyi ve arşiv klasörünü seç. rclone Windows PATH’inde olmalı. Arşiv, bu bilgisayarda bulunan sürümleri, kaynak dosyalarını ve Cloud’daki yorumları içerir. Uygulama aktarımın sonunda uzak dosyayı baştan sona doğrular ve doğrulama kaydını bu bilgisayara yazar.
 
-Proje klasörü boşaldığında **Geri yükle** ile doğrulanmış kopyayı aynı eşlenmiş bilgisayara alabilirsin. Arşivleme sırasında yerel dosyalar korunur. [Google Drive bağlantısını hazırlama](https://rclone.org/drive/#configuration)
+Proje klasörü artık bu bilgisayarda bulunmuyorsa **Geri yükle** ile doğrulanmış kopyayı aynı eşlenmiş bilgisayara alabilirsin. Arşivleme sırasında yerel dosyalar korunur. Windows 0.2.28, doğrulanan arşivin hangi sürümleri kapsadığını Cloud’a eşitler. 0.2.27 ile alınan bir yedeği panelde görmek için aynı projeyi ve hedefi seçip **Arşivle** ile yeniden doğrula. [Google Drive bağlantısını hazırlama](https://rclone.org/drive/#configuration)
 
 ## Windows kurulum paketi
 

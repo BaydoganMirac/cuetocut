@@ -27,6 +27,7 @@ else:
 
 
 RECORD_LIMIT = 32 * 1024**2
+RECEIPT_LIMIT = 64 * 1024
 VERSION_ARTIFACTS = {"cover_size": "cover.jpg", "package_size": "publish.zip", "captions_size": "captions.srt",
                      "production_size": "production.json"}
 WINDOWS_RESERVED = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\..*)?", re.I)
@@ -108,7 +109,7 @@ def project_receipts(workspace):
     receipts = {}
     for path in folder.glob("*.json"):
         info = file_stat(path)
-        if not info or not stat.S_ISREG(info.st_mode) or info.st_size > 8192:
+        if not info or not stat.S_ISREG(info.st_mode) or info.st_size > RECEIPT_LIMIT:
             continue
         try:
             record = json.loads(path.read_bytes())
@@ -163,7 +164,8 @@ def archive_project(root, workspace, snapshot, target):
             target.run("moveto", pending, key, "--ignore-times")
             if not target.matches(key, digest):
                 raise ArchiveError("Uzak arşivin doğrulaması başarısız. Yerel dosyalar korundu.")
-        receipt = {"project": identifier, "title": snapshot["project"]["title"], "sha256": digest, "size": size, "target": target.target}
+        receipt = {"project": identifier, "title": snapshot["project"]["title"], "sha256": digest, "size": size,
+                   "target": target.target, "versions": [version["id"] for version in snapshot["versions"]]}
         write_local(workspace / "archives" / (disk_key(identifier) + ".json"), json.dumps(receipt).encode())
         return receipt
 
