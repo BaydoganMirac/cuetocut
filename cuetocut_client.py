@@ -29,6 +29,7 @@ else:
 
 
 BLOCK = 512 * 1024
+VERSION_FILES = {"cover": "cover.jpg", "package": "publish.zip", "captions": "captions.srt"}
 JOB_LIMIT = 3450
 JOB_HEADERS = {"X-CueToCut-Related-Ideas": "1", "X-CueToCut-Script-Input": "1", "X-CueToCut-Draft-Media": "1",
                "Content-Type": "application/json"}
@@ -197,9 +198,9 @@ class LocalPlayback:
             raise CloudError("Dosya okunamadı. Bilgisayarından yeniden seç.") from error
         entry = {"path": str(file), "size": stat.st_size, "modified": stat.st_mtime_ns}
         if version is not None:
-            for asset, name in (("cover", "cover.jpg"), ("package", "publish.zip")):
-                related = file.with_name(name)
-                if related.is_file():
+            for asset, name in VERSION_FILES.items():
+                related = file.with_name(name).resolve()
+                if related.parent == file.parent and related.is_file():
                     details = related.stat()
                     entry[asset] = {"path": str(related), "size": details.st_size, "modified": details.st_mtime_ns}
         with self.library_lock:
@@ -216,7 +217,7 @@ class LocalPlayback:
             entry = self.files[request["version"]]
             artifact = request.get("artifact", "video")
             if artifact != "video":
-                if artifact not in ("cover", "package"):
+                if artifact not in VERSION_FILES:
                     return "missing"
                 entry = entry[artifact]
             offset, length = request["offset"], request["length"]
@@ -382,6 +383,7 @@ class JobAgent:
         self.data = device_path(local.path.parent / "production")
         self.message = "Üretim bileşenleri kurulmalı."
         self.current = None
+        self.publication_assets = False
         self.readiness = None
         self.setup_progress = None
         self.python_env = local.path.parent / "engine-runtime"
@@ -492,14 +494,15 @@ class JobAgent:
         headers = JOB_HEADERS if endpoint == "claim" else {"Content-Type": "application/json"}
         if ideas_only:
             headers = {**headers, "X-CueToCut-Ideas-Only": "1"}
-        if "quality_findings" in payload:
+        if "quality_findings" in payload or "video" in payload:
             payload, headers = self.job_update(payload)
         return self.local.client.request(method, "/api/v1/jobs/" + endpoint,
                                          json.dumps(payload, ensure_ascii=False).encode(), headers)
 
-    @staticmethod
-    def job_update(update):
+    def job_update(self, update):
         body = {key: value for key, value in update.items() if key != "quality_findings"}
+        if not self.publication_assets and (video := body.get("video")):
+            body["video"] = {key: value for key, value in video.items() if key not in ("captions_size", "publication_copy")}
         headers = {"Content-Type": "application/json"}
         if findings := update.get("quality_findings"):
             headers["X-CueToCut-Quality-Findings"] = ",".join(findings)
@@ -663,6 +666,7 @@ class JobAgent:
             if not online:
                 reported = False
                 idea_queue = False
+                self.publication_assets = False
                 next_result_check = 0.0
                 next_local_sync = 0.0
             if ((online or pending) and not self.preparing.is_set() and
@@ -673,9 +677,11 @@ class JobAgent:
                 if online:
                     body = json.dumps({"ready": ready, "message": self.message}, ensure_ascii=False).encode()
                     try:
-                        headers = {**JOB_HEADERS, "X-CueToCut-Ideas-Ready": "1" if self.ideas_ready else "0"}
+                        headers = {**JOB_HEADERS, "X-CueToCut-Ideas-Ready": "1" if self.ideas_ready else "0",
+                                   "X-CueToCut-Publication-Assets": "1"}
                         status = self.local.client.request("PUT", "/api/v1/device/status", body, headers)
                         idea_queue = status.get("idea_queue") is True
+                        self.publication_assets = status.get("publication_assets") is True
                         reported = True
                     except CloudError as error:
                         self.local_problem = str(error)

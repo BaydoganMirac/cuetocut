@@ -374,11 +374,27 @@ class LocalProduction:
         if previous is not None:
             summary["changes"] = revision_changes(manifest, previous, notes)
         for attribute, filename, limit in (
-            ("cover_size", "cover.jpg", 5 * 1024**2), ("package_size", "publish.zip", 4 * 1024**3)
+            ("cover_size", "cover.jpg", 5 * 1024**2), ("package_size", "publish.zip", 4 * 1024**3),
+            ("captions_size", "captions.srt", 256 * 1024),
         ):
             file = out / filename
             if file.is_file() and 0 < (size := file.stat().st_size) <= limit:
                 summary[attribute] = size
+        copy = {}
+        for platform in ("instagram", "tiktok"):
+            path = out / f"{platform}.txt"
+            if not path.is_file():
+                break
+            with path.open("rb") as text:
+                data = text.read(6001)
+            if not 0 < len(data) <= 6000:
+                break
+            try:
+                copy[platform] = data.decode("utf-8")
+            except UnicodeDecodeError:
+                break
+        if len(copy) == 2:
+            summary["publication_copy"] = copy
         save(out / "receipt.json", {"manifest": manifest, "checks": checks, "summary": summary,
                                     "quality_findings": sorted(self.quality_findings)})
         out.rename(final)

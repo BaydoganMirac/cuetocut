@@ -292,6 +292,20 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertEqual(headers["X-CueToCut-Quality-Findings"], "continuity,technical")
         self.assertNotIn("private", headers["X-CueToCut-Quality-Findings"])
 
+    def test_publication_assets_only_use_negotiated_metadata_fields(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Mock()
+        agent = JobAgent(Mock(client=client, path=root / "videos.json"), threading.Event())
+        video = {"size": 2000, "duration_ms": 15000, "quality_passed": True, "package_size": 3000,
+                 "captions_size": 75, "publication_copy": {"instagram": "Metin #Kare\nAtıf\n", "tiktok": "Diğer metin\n"}}
+        update = {"state": "done", "stage": "İncelemeye hazır", "progress": 100, "video": video}
+        agent.send("PUT", "job", update)
+        old_body = json.loads(client.request.call_args.args[2])
+        self.assertEqual(old_body["video"], {k: v for k, v in video.items() if k not in ("captions_size", "publication_copy")})
+        agent.publication_assets = True
+        agent.send("PUT", "job", update)
+        self.assertEqual(json.loads(client.request.call_args.args[2]), update)
+
     def test_scene_example_uses_only_available_local_source_and_midpoint(self):
         from sahnevi.engine import media
 
