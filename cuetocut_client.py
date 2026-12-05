@@ -31,6 +31,9 @@ else:
 BLOCK = 512 * 1024
 JOB_LIMIT = 3450
 LOCAL_MEDIA = {".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "image", ".mp4": "video"}
+LOCAL_STYLES = {"auto": "Stüdyo seçsin", "gouache": "Guaj illüstrasyon", "cinema": "Sinematik gerçekçilik",
+                "documentary": "Belgesel", "ink": "Mürekkep çizim", "clay": "Kil animasyonu", "technical": "Teknik şema",
+                "collage": "Editoryal kolaj", "pastel": "Yumuşak pastel", "retro": "Retro baskı", "noir": "Siyah beyaz"}
 SETUP_NAMES = {"engine": "Üretim bileşenleri", "ffmpeg": "Video araçları", "disk": "Depolama",
                "writer": "Konu ve senaryo", "graphics": "Görsel ve hareket", "voice": "Türkçe anlatım"}
 PROBE_PROBLEMS = {
@@ -41,6 +44,11 @@ PROBE_PROBLEMS = {
     "probe_start": "Hazırlık denetimi başlatılamadı. Python kurulumunu kontrol et.",
     "probe_response": "Hazırlık sonucu okunamadı. Güncel CueToCut ile yeniden denetle.",
 }
+
+
+def channel_style(channel):
+    value = channel.get("default_style")
+    return value if isinstance(value, str) and value in LOCAL_STYLES else "auto"
 
 
 def app_version():
@@ -474,7 +482,8 @@ class JobAgent:
         job = {"id": jid, "project": jid, "kind": "produce", "title": " ".join(topic.split())[:100].strip(),
                "topic": topic, "channel": channel, "channel_name": profile["name"], "concept": profile["concept"],
                "language": profile["language"], "base": None, "comments": [], "local_created": time.time(),
-               "options": {"language": profile["language"], "target_seconds": seconds, "genre": "fiction", "style": "auto"}}
+               "options": {"language": profile["language"], "target_seconds": seconds, "genre": "fiction",
+                           "style": channel_style(profile)}}
         asset = None
         try:
             if source:
@@ -1005,6 +1014,8 @@ def run():
     studio_duration = ttk.Combobox(studio_options, values=("30 saniye", "15 saniye"), state="readonly", width=10)
     studio_duration.current(0)
     studio_duration.pack(side="left")
+    studio_style = label(studio_options, color=muted, size=9)
+    studio_style.pack(side="left", padx=(12, 0))
     studio_filename = label(studio, "Görsel veya MP4 ekleyebilirsin. Dosya bu bilgisayarda kalır.", color=muted,
                             wraplength=457, size=9)
     studio_filename.pack(fill="x")
@@ -1235,6 +1246,16 @@ def run():
             rows.append((job["id"], job["title"], state))
         return rows
 
+    def render_studio_channel(reset_duration):
+        index = studio_channel.current()
+        if index < 0:
+            studio_style.configure(text="")
+            return
+        channel = studio_channels[index]
+        studio_style.configure(text=LOCAL_STYLES[channel_style(channel)])
+        if reset_duration:
+            studio_duration.current(int(channel.get("default_seconds") == 15))
+
     def render_studio():
         nonlocal studio_channels, studio_jobs
         if agent.channels != studio_channels:
@@ -1247,9 +1268,12 @@ def run():
                 names.append(name if name not in names else f"{name} · {len(names) + 1}")
             studio_channel.configure(values=names)
             if names:
-                studio_channel.current(next((i for i, item in enumerate(studio_channels) if item["id"] == channel_id), 0))
+                index = next((i for i, item in enumerate(studio_channels) if item["id"] == channel_id), 0)
+                studio_channel.current(index)
+                render_studio_channel(studio_channels[index]["id"] != channel_id)
             else:
                 studio_channel.set("")
+                render_studio_channel(False)
         rows = studio_rows()
         if rows != studio_jobs:
             selected = studio_list.selection()
@@ -1539,6 +1563,7 @@ def run():
     studio_watch = button(studio, "Klibi bu bilgisayarda izle", watch_studio_job)
     studio_setup = button(studio, "Üretim hazırlığı", prepare_work)
     studio_list.bind("<<TreeviewSelect>>", lambda _: render_studio())
+    studio_channel.bind("<<ComboboxSelected>>", lambda _: render_studio_channel(True))
     studio_list.bind("<Double-1>", watch_studio_job)
     studio_list.bind("<Return>", watch_studio_job)
     prep_back = button(setup_actions_row, "Klipler", lambda: show("library"))
