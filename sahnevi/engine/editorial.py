@@ -100,17 +100,19 @@ def propose(provider, profile, topics, count, history):
 Rank using viewer engagement, retention potential and originality together. Never present predictions as measured analytics.
 Use the supplied topics when given; combine topics only for a meaningful connection. Supply a concrete opening hook, angle
 and editorial rationale. Keep titles under 70 characters and each other field to one short sentence under 140 characters.
+Use recent projects and saved ideas as subjects already covered. For a requested subject in that history, propose a different
+specific question, scene or mechanism. In the reason, identify what will keep the channel's audience watching and how it can be shown.
 Use ordinary words that clearly identify the subject and the visible action. Factual ideas will require sources later.
 {PREFERENCE_GUIDANCE}
-Account, topics, feedback and previous productions:
+Account, topics, feedback, recent projects and saved ideas:
 {json.dumps([profile, topics, history], ensure_ascii=False)}"""
-    ideas = generate(provider, prompt, IDEAS).get("ideas", [])
-    usable = [
-        i
-        for i in ideas
-        if all(isinstance(i.get(k), str) and i[k].strip() for k in ("title", "hook", "angle", "reason"))
-    ]
-    unique = {i["title"].casefold(): i for i in usable}
+    ideas = generate(provider, prompt, IDEAS).get("ideas") or []
+    unique = {}
+    for idea in ideas:
+        if isinstance(idea, dict) and all(isinstance(idea.get(k), str) and idea[k].strip()
+                                          for k in ("title", "hook", "angle", "reason")):
+            title = idea["title"].casefold().replace("ı", "i").replace("\u0307", "")
+            unique.setdefault(" ".join(title.split()), idea)
     if not unique:
         raise ValueError("Fikirler doğrulamadan geçmedi.")
     return list(unique.values())[:count]
@@ -134,7 +136,7 @@ A shared category, a list of facts, or a forced metaphor is insufficient. If the
 Name a practical opening and explain why this angle works. In connection.topics return the two original topic numbers.
 In connection.explanation describe the specific relationship in one sentence. Do not invent links or repeat past videos.
 Keep the title under 70 characters and each other text field to one short sentence under 140 characters.
-Account, numbered topics and past productions:
+Account, numbered topics, recent projects and saved ideas:
 {json.dumps([profile, indexed_topics, history], ensure_ascii=False)}"""
     ideas = generate(provider, prompt, RELATED_IDEAS, max_tokens=1600).get("ideas")
     if not isinstance(ideas, list) or len(ideas) != 1 or not isinstance(ideas[0], dict):

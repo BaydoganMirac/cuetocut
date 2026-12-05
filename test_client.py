@@ -467,6 +467,20 @@ class LocalPlaybackTests(unittest.TestCase):
         writer.assert_called_once()
         graphics.assert_not_called()
 
+    def test_idea_prompt_uses_saved_history_and_keeps_the_first_ranked_duplicate(self):
+        from sahnevi.engine import editorial
+
+        profile = {"language": "tr", "name": "Araç tekniği", "concept": "Atölye"}
+        history = [{"kind": "saved", "title": "Turbo testi", "topic": "Basınç göstergesini göster"}]
+        first = {"title": "Turbo basıncı", "hook": "Gösterge neden dalgalanır?", "angle": "Göstergeyi yakından çek.",
+                 "reason": "İzleyici önce farkı görür, sonra sebebini öğrenir."}
+        second = {**first, "title": "  TURBO BASINCI ", "reason": "Daha zayıf bir gerekçe"}
+        with patch.object(editorial, "generate", return_value={"ideas": [first, second]}) as model:
+            self.assertEqual(editorial.propose("ollama", profile, "Turbo", 3, history), [first])
+        prompt = model.call_args.args[1]
+        self.assertIn("\"kind\": \"saved\"", prompt)
+        self.assertIn(history[0]["title"], prompt)
+
     def test_related_ideas_keep_original_topics_or_return_no_connection(self):
         from sahnevi import config
         from sahnevi.engine import editorial
