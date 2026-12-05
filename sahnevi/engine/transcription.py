@@ -47,7 +47,7 @@ def transcript(path, cache, language):
         return json.loads(result.read_text(encoding="utf-8"))
     model = model_path()
     if not model.is_file():
-        raise RuntimeError("Ses kaydı için yerel modeli kurun: python -m sahnevi setup-transcription")
+        raise RuntimeError("Windows’ta Taslak dosyaları bölümünden Anlatım kaydını hazırla seçeneğini kullan.")
     with tempfile.TemporaryDirectory(dir=cache) as t:
         work = Path(t)
         cli = shutil.which("whisper-cli")

@@ -568,6 +568,8 @@ def produce(job, local=None):
         script = next((base / a["relpath"] for a in assets if a["kind"] == "script"), None)
         if script:
             recorded = align_script(recorded, script.read_text(encoding="utf-8-sig"))
+        elif p.get("provided_narration"):
+            recorded = align_script(recorded, " ".join(p.pop("provided_narration")))
         p["recorded_narration"] = [" ".join(c["text"] for c in group) for group in recorded["groups"]]
     supplied_narration = p.get("provided_narration") if not audio else None
     input_frames = []

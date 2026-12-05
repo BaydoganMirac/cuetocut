@@ -22,6 +22,58 @@ else:
 
 
 class LocalPlaybackTests(unittest.TestCase):
+    def test_draft_media_keeps_files_local_and_reads_the_cloud_snapshot(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        worker = JobAgent(LocalPlayback(client, root / "library.json"), threading.Event())
+        draft = {"id": str(uuid4()), "media_version": None, "media_items": []}
+        image, audio = root / "wheel.png", root / "voice.wav"
+        image.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(24))
+        audio.write_bytes(b"RIFF" + bytes(4) + b"WAVE" + bytes(24))
+        requests = []
+
+        def accept(method, path, body, headers):
+            self.assertEqual((method, path), ("PUT", f"/api/v1/drafts/{draft['id']}/media"))
+            payload = json.loads(body)
+            requests.append(payload)
+            if len(requests) == 1:
+                raise CloudError("Temporary timeout")
+            return {key: payload[key] for key in ("version", "items")}
+
+        with patch.object(client, "request", side_effect=accept):
+            saved = worker.set_draft_media(draft, [image, audio])
+            self.assertEqual(requests[0], requests[1])
+            self.assertEqual(requests[1]["items"], [{"kind": "image", "name": image.name, "size": 32},
+                                                   {"kind": "audio", "name": audio.name, "size": 36}])
+            self.assertNotIn(str(root), json.dumps(requests[1]))
+
+        cloud_media = {"version": saved["media_version"], "items": saved["media_items"]}
+        job = {"base": None, "kind": "produce", "project": draft["id"], "channel": str(uuid4()), "title": "Teker",
+               "topic": "Teker örneği", "channel_name": "Atölye", "concept": "Mekanik", "language": "tr",
+               "options": {"style": "ink"}, "media": cloud_media}
+        project_root = worker.workspace / "projects" / disk_key(draft["id"])
+        local = production_runner.LocalProduction(job, project_root, root / "status.json")
+        project, _, _, assets, _, _ = local.inputs()
+        self.assertTrue(project["use_local_media"])
+        self.assertEqual([(project_root / asset["relpath"]).read_bytes() for asset in assets],
+                         [image.read_bytes(), audio.read_bytes()])
+        with patch.object(client, "request", side_effect=CloudError("Draft changed", 409)):
+            with self.assertRaisesRegex(CloudError, "Draft changed"):
+                worker.set_draft_media(saved, [image])
+        self.assertEqual(len(list((project_root / "inputs").iterdir())), 2)
+        with patch.object(client, "request", side_effect=accept):
+            replaced = worker.set_draft_media(saved, [audio])
+        self.assertEqual(requests[-1]["previous"], saved["media_version"])
+        self.assertEqual(len(list((project_root / "inputs").iterdir())), 1)
+        with self.assertRaisesRegex(ValueError, "Taslağa eklenen dosyalar"):
+            local.inputs()
+        job["media"] = {"version": replaced["media_version"], "items": replaced["media_items"]}
+        project, _, _, assets, _, _ = local.inputs()
+        self.assertNotIn("use_local_media", project)
+        self.assertEqual([asset["kind"] for asset in assets], ["audio"])
+        self.assertTrue(image.is_file())
+        self.assertTrue(audio.is_file())
+
     def test_supplied_script_is_used_verbatim_instead_of_model_rewrites(self):
         from sahnevi.engine import editorial
 

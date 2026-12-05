@@ -30,8 +30,11 @@ else:
 
 BLOCK = 512 * 1024
 JOB_LIMIT = 3450
-JOB_HEADERS = {"X-CueToCut-Related-Ideas": "1", "X-CueToCut-Script-Input": "1", "Content-Type": "application/json"}
-LOCAL_MEDIA = {".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "image", ".mp4": "video"}
+JOB_HEADERS = {"X-CueToCut-Related-Ideas": "1", "X-CueToCut-Script-Input": "1", "X-CueToCut-Draft-Media": "1",
+               "Content-Type": "application/json"}
+LOCAL_MEDIA = {".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "image", ".mp4": "video",
+               ".wav": "audio", ".mp3": "audio", ".m4a": "audio"}
+MEDIA_FILE_TYPES = [("Görsel, ses veya video", " ".join("*" + suffix for suffix in LOCAL_MEDIA))]
 LOCAL_STYLES = {"auto": "Stüdyo seçsin", "gouache": "Guaj illüstrasyon", "cinema": "Sinematik gerçekçilik",
                 "documentary": "Belgesel", "ink": "Mürekkep çizim", "clay": "Kil animasyonu", "technical": "Teknik şema",
                 "collage": "Editoryal kolaj", "pastel": "Yumuşak pastel", "retro": "Retro baskı", "noir": "Siyah beyaz"}
@@ -123,7 +126,7 @@ class Client:
         try:
             connection.request(method, path, body=body, headers=request_headers)
             response = connection.getresponse()
-            limit = 2_000_000 if path in ("/api/v1/jobs/claim", "/api/v1/channels") else 16_384
+            limit = 2_000_000 if path in ("/api/v1/jobs/claim", "/api/v1/channels", "/api/v1/drafts") else 16_384
             raw = response.read(limit + 1)
             payload = json.loads(raw) if len(raw) <= limit else {}
             if response.status < 200 or response.status >= 300:
@@ -289,27 +292,31 @@ def explorer_path(path):
     return value.removeprefix("\\\\?\\")
 
 
-def stage_input(source, project):
+def copy_input(source, project, file_id, reserve=0):
     source = device_path(source)
     suffix = source.suffix.lower()
     kind = LOCAL_MEDIA.get(suffix)
     if kind is None or not source.is_file():
-        raise CloudError("Bilgisayarından bir JPG, PNG, WebP veya MP4 seç.")
+        raise CloudError("Bilgisayarından JPG, PNG, WebP, WAV, MP3, M4A veya MP4 dosyası seç.")
     with source.open("rb") as original:
         size = os.fstat(original.fileno()).st_size
         header = original.read(16)
         signatures = {".jpg": b"\xff\xd8\xff", ".jpeg": b"\xff\xd8\xff", ".png": b"\x89PNG\r\n\x1a\n"}
-        if kind == "video":
+        if suffix in (".mp4", ".m4a"):
             valid = header[4:8] == b"ftyp"
         elif suffix == ".webp":
             valid = header[:4] == b"RIFF" and header[8:12] == b"WEBP"
+        elif suffix == ".wav":
+            valid = header[:4] == b"RIFF" and header[8:12] == b"WAVE"
+        elif suffix == ".mp3":
+            valid = header.startswith(b"ID3") or (len(header) >= 2 and header[0] == 255 and header[1] & 224 == 224)
         else:
             valid = header.startswith(signatures[suffix])
         if not valid or not 16 <= size <= 2 * 1024**3:
-            raise CloudError("Dosya açılamadı. 2 GB’a kadar geçerli bir görsel veya MP4 seç.")
-        if shutil.disk_usage(project.parent).free < size:
+            raise CloudError("Dosya açılamadı. 2 GB’a kadar geçerli bir görsel, ses veya video seç.")
+        if shutil.disk_usage(project.parent).free < size + reserve:
             raise CloudError("Bu dosyayı projeye eklemek için diskte yer aç.")
-        path = project / "inputs" / ("source" + suffix)
+        path = project / "inputs" / (file_id + suffix)
         path.parent.mkdir(parents=True, exist_ok=True)
         checksum = hashlib.sha256()
         original.seek(0)
@@ -326,14 +333,44 @@ def stage_input(source, project):
                     remaining -= len(chunk)
                 if original.read(1):
                     raise CloudError("Dosya kopyalanırken değişti. Dosyayı yeniden seç.")
-            write_local(project / "inputs.json", json.dumps([{
-                "id": "local-input", "kind": kind, "relpath": path.relative_to(project).as_posix(),
-                "filename": source.name, "fingerprint": checksum.hexdigest(),
-            }], ensure_ascii=False).encode())
         except (OSError, CloudError):
             path.unlink(missing_ok=True)
             raise
+    return {"id": file_id, "kind": kind, "relpath": path.relative_to(project).as_posix(),
+            "filename": source.name, "size": size, "fingerprint": checksum.hexdigest()}
+
+
+def stage_input(source, project):
+    asset = copy_input(source, project, "source")
+    path = project / asset["relpath"]
+    try:
+        write_local(project / "inputs.json", json.dumps([asset], ensure_ascii=False).encode())
+    except OSError:
+        path.unlink(missing_ok=True)
+        raise
     return path
+
+
+def draft_media_manifest(project, version):
+    return project / ("inputs-" + disk_key(version) + ".json")
+
+
+def draft_media_metadata(assets):
+    return [{"kind": asset["kind"], "name": asset["filename"], "size": asset["size"]} for asset in assets]
+
+
+def discard_draft_media(project, version, assets=None):
+    manifest = draft_media_manifest(project, version)
+    try:
+        entries = assets if assets is not None else (read_json(manifest) or [])
+        prefix = disk_key(version) + "-"
+        for asset in entries:
+            path = (project / asset["relpath"]).resolve()
+            if path.parent == (project / "inputs").resolve() and path.name.startswith(prefix):
+                path.unlink(missing_ok=True)
+        manifest.unlink(missing_ok=True)
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
 
 
 class JobAgent:
@@ -404,6 +441,19 @@ class JobAgent:
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except (OSError, subprocess.SubprocessError) as error:
             raise CloudError("Ses modeli indirilemedi. İnternet bağlantısını ve disk alanını kontrol edip yeniden dene.") from error
+
+    def prepare_draft_audio(self):
+        if not self.python():
+            raise CloudError("Önce CueToCut’ta Üretim hazırlığı bölümünü tamamla.")
+        try:
+            result = subprocess.run([self.python(), "-m", self.runner, "--prepare-draft-audio"], cwd=self.root,
+                                    env={**os.environ, "SAHNEVI_DATA": str(self.data)}, capture_output=True,
+                                    check=True, timeout=600, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            response = json.loads(result.stdout)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            raise CloudError("Anlatım kaydı hazırlığı tamamlanamadı. İnternet bağlantısını ve disk alanını kontrol et.") from error
+        if not response.get("ok"):
+            raise CloudError(response.get("error") or "Anlatım kaydı hazırlığı tamamlanamadı.")
 
     def download_writer(self, check):
         url = urlsplit(check["endpoint"])
@@ -501,6 +551,47 @@ class JobAgent:
             raise CloudError("Yerel proje kaydedilemedi. Disk alanını ve seçilen dosyayı kontrol et.") from error
         self.recheck.set()
         return job
+
+    def media_drafts(self):
+        return self.local.client.request("GET", "/api/v1/drafts")["drafts"]
+
+    def set_draft_media(self, draft, sources):
+        if len(sources) > 6 or sum(LOCAL_MEDIA.get(Path(source).suffix.lower()) == "audio" for source in sources) > 1:
+            raise CloudError("En fazla altı dosya seç. Yalnızca bir anlatım kaydı eklenebilir.")
+        version = str(uuid4())
+        prefix = disk_key(version)
+        previous = draft.get("media_version")
+        project = self.workspace / "projects" / disk_key(draft["id"])
+        project.parent.mkdir(parents=True, exist_ok=True)
+        reserve = max(0, int(os.environ.get("STUDIO_DISK_RESERVE_MIB", "1024"))) * 1024**2
+        assets = []
+        try:
+            for index, source in enumerate(sources, 1):
+                assets.append(copy_input(source, project, f"{prefix}-{index}", reserve))
+            if assets:
+                write_local(draft_media_manifest(project, version), json.dumps(assets, ensure_ascii=False).encode())
+        except (OSError, CloudError):
+            discard_draft_media(project, version, assets)
+            raise
+        items = draft_media_metadata(assets)
+        body = json.dumps({"previous": previous, "version": version, "items": items}, ensure_ascii=False).encode()
+        path = f"/api/v1/drafts/{draft['id']}/media"
+        try:
+            try:
+                saved = self.local.client.request("PUT", path, body, {"Content-Type": "application/json"})
+            except CloudError as error:
+                if error.status is not None:
+                    raise
+                saved = self.local.client.request("PUT", path, body, {"Content-Type": "application/json"})
+        except CloudError as error:
+            if error.status is not None and 400 <= error.status < 500:
+                discard_draft_media(project, version, assets)
+            raise
+        if saved != {"version": version, "items": items}:
+            raise CloudError("Cloud dosya kaydını doğrulamadı. Taslak listesini yenile.")
+        if previous:
+            discard_draft_media(project, previous)
+        return {**draft, "media_version": version, "media_items": items}
 
     def saved_update(self, job):
         state, final = self.job_paths(job)
@@ -938,6 +1029,7 @@ def run():
     studio_media = None
     studio_channels = []
     studio_jobs = []
+    cloud_drafts = []
     busy = False
 
     def message(value="", color=muted):
@@ -1015,6 +1107,17 @@ def run():
     library_links = tk.Frame(library, bg=surface)
     library_links.pack(fill="x", pady=(10, 0))
 
+    draft_files = tk.Frame(card, bg=surface)
+    label(draft_files, "Cloud taslağı", weight="bold").pack(fill="x")
+    draft_picker = ttk.Combobox(draft_files, state="readonly", height=8)
+    draft_picker.pack(fill="x", pady=(3, 8))
+    draft_files_text = label(draft_files, color=muted, wraplength=465)
+    draft_files_text.pack(fill="x", pady=(0, 8))
+    draft_file_actions = tk.Frame(draft_files, bg=surface)
+    draft_file_actions.pack(fill="x")
+    draft_audio_actions = tk.Frame(draft_files, bg=surface)
+    draft_audio_actions.pack(fill="x", pady=(8, 0))
+
     studio = tk.Frame(card, bg=surface)
     label(studio, "Kanal", weight="bold").pack(fill="x")
     studio_channel = ttk.Combobox(studio, state="readonly", height=8)
@@ -1031,7 +1134,7 @@ def run():
     studio_duration.pack(side="left")
     studio_style = label(studio_options, color=muted, size=9)
     studio_style.pack(side="left", padx=(12, 0))
-    studio_filename = label(studio, "Görsel veya MP4 ekleyebilirsin. Dosya bu bilgisayarda kalır.", color=muted,
+    studio_filename = label(studio, "Görsel, ses veya video ekleyebilirsin. Dosya bu bilgisayarda kalır.", color=muted,
                             wraplength=457, size=9)
     studio_filename.pack(fill="x")
     studio_actions = tk.Frame(studio, bg=surface)
@@ -1080,16 +1183,20 @@ def run():
         enabled(back_button, not busy)
         enabled(prepare_button, not busy)
         enabled(studio_button, not busy)
+        enabled(draft_media_button, not busy)
         if preparation.winfo_manager():
             render_preparation()
         if studio.winfo_manager():
             render_studio()
+        if draft_files.winfo_manager():
+            render_draft_files()
 
     def show(target):
         setup.pack_forget()
         library.pack_forget()
         preparation.pack_forget()
         studio.pack_forget()
+        draft_files.pack_forget()
         if target == "setup":
             heading.configure(text="Bilgisayarını bağla")
             hint.configure(text="Projelerini tarayıcıda görmek için bu bilgisayarı CueToCut hesabına bağla.")
@@ -1108,6 +1215,11 @@ def run():
             hint.configure(text="Hikâyeyi bilgisayarında hazırla. Cloud bağlantısı dönünce projeni oradan da açabilirsin.")
             studio.pack(fill="x")
             studio_topic.focus_set()
+        elif target == "draft-files":
+            heading.configure(text="Taslak dosyaları")
+            hint.configure(text="Görsel, anlatım kaydı veya klip ekle. Dosyalar bu bilgisayarda kalır.")
+            draft_files.pack(fill="x")
+            draft_picker.focus_set()
         else:
             heading.configure(text="Bu bilgisayar")
             hint.configure(text="Hazır bir klip ekle veya üretim sırasını tarayıcıdan aç.")
@@ -1237,15 +1349,76 @@ def run():
         nonlocal studio_media
         if studio_media:
             studio_media = None
-            studio_filename.configure(text="Görsel veya MP4 ekleyebilirsin. Dosya bu bilgisayarda kalır.")
+            studio_filename.configure(text="Görsel, ses veya video ekleyebilirsin. Dosya bu bilgisayarda kalır.")
             studio_asset.configure(text="Dosya ekle")
             return
         folder = filedialog.askopenfilename(parent=window, title="Videoda kullanılacak dosyayı seç",
-                                            filetypes=[("Görsel veya MP4", "*.jpg *.jpeg *.png *.webp *.mp4")])
+                                            filetypes=MEDIA_FILE_TYPES)
         if folder:
             studio_media = Path(folder)
             studio_filename.configure(text=studio_media.name[:120])
             studio_asset.configure(text="Dosyayı kaldır")
+
+    def selected_draft():
+        index = draft_picker.current()
+        return cloud_drafts[index] if 0 <= index < len(cloud_drafts) else None
+
+    def render_draft_files():
+        draft = selected_draft()
+        items = draft["media_items"] if draft else []
+        names = "\n".join(item["name"] for item in items)
+        if not cloud_drafts:
+            names = "Cloud’da bir taslak kaydet ve listeyi yenile."
+        elif not names:
+            names = "Bu taslağa henüz dosya eklenmedi."
+        draft_files_text.configure(text=names)
+        enabled(draft_add, not busy and draft is not None)
+        enabled(draft_clear, not busy and bool(items))
+        enabled(draft_check_audio, not busy)
+        enabled(draft_refresh, not busy)
+        enabled(draft_back, not busy)
+        draft_picker.configure(state="disabled" if busy else "readonly")
+        draft_add.configure(text="Dosyaları değiştir" if items else "Dosya ekle")
+
+    def refresh_draft_files():
+        previous = selected_draft()
+
+        def complete(rows):
+            nonlocal cloud_drafts
+            cloud_drafts = rows
+            draft_picker.configure(values=[f"{row['title']} · {row['channel'] or ''}" for row in rows])
+            if rows:
+                draft_picker.current(next((i for i, row in enumerate(rows) if previous and row["id"] == previous["id"]), 0))
+            else:
+                draft_picker.set("")
+            message()
+
+        start(agent.media_drafts, complete, "Cloud taslakları okunuyor…")
+
+    def show_draft_files():
+        if agent:
+            show("draft-files")
+            refresh_draft_files()
+
+    def choose_draft_files(clear=False):
+        draft = selected_draft()
+        if not draft:
+            return
+        paths = () if clear else filedialog.askopenfilenames(parent=window, title="Taslağa eklenecek dosyaları seç",
+                                                              filetypes=MEDIA_FILE_TYPES)
+        if not clear and not paths:
+            return
+
+        def complete(saved):
+            index = next(i for i, row in enumerate(cloud_drafts) if row["id"] == saved["id"])
+            cloud_drafts[index] = saved
+            message("Taslağın dosyaları güncellendi. Cloud panelinden devam edebilirsin.", success)
+
+        start(lambda: agent.set_draft_media(draft, paths), complete, "Dosyalar bu bilgisayarda hazırlanıyor…")
+
+    def prepare_recording():
+        start(agent.prepare_draft_audio, lambda _: message("Anlatım kayıtları için hazırlık tamamlandı.", success),
+              "Anlatım kaydı hazırlığı denetleniyor…")
 
     def studio_rows():
         rows = []
@@ -1569,6 +1742,8 @@ def run():
     button(library_links, "Cloud panelini aç", lambda: panel(connection["origin"])).pack(side="left")
     studio_button = button(library_links, "Yerel stüdyo", lambda: show("studio"))
     studio_button.pack(side="left", padx=6)
+    draft_media_button = button(library_links, "Taslak dosyaları", show_draft_files)
+    draft_media_button.pack(side="left")
     change_button = button(library_links, "Bağlantıyı değiştir", change)
     change_button.pack(side="right")
     studio_back = button(studio_actions, "Klipler", lambda: show("library"))
@@ -1583,6 +1758,17 @@ def run():
     studio_channel.bind("<<ComboboxSelected>>", lambda _: render_studio_channel(True))
     studio_list.bind("<Double-1>", watch_studio_job)
     studio_list.bind("<Return>", watch_studio_job)
+    draft_back = button(draft_file_actions, "Klipler", lambda: show("library"))
+    draft_back.pack(side="left")
+    draft_refresh = button(draft_file_actions, "Yenile", refresh_draft_files)
+    draft_refresh.pack(side="left", padx=6)
+    draft_add = button(draft_file_actions, "Dosya ekle", choose_draft_files, primary=True)
+    draft_add.pack(side="right")
+    draft_clear = button(draft_file_actions, "Kaldır", lambda: choose_draft_files(True))
+    draft_clear.pack(side="right", padx=6)
+    draft_check_audio = button(draft_audio_actions, "Anlatım kaydını hazırla", prepare_recording)
+    draft_check_audio.pack(side="left")
+    draft_picker.bind("<<ComboboxSelected>>", lambda _: render_draft_files())
     prep_back = button(setup_actions_row, "Klipler", lambda: show("library"))
     prep_back.pack(side="left")
     recheck_button = button(setup_actions_row, "Yeniden denetle", run_setup)

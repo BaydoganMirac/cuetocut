@@ -16,9 +16,9 @@ import traceback
 from contextlib import contextmanager
 from pathlib import Path
 if __package__:
-    from .cuetocut_client import disk_key, read_json, write_local
+    from .cuetocut_client import disk_key, draft_media_manifest, draft_media_metadata, read_json, write_local
 else:
-    from cuetocut_client import disk_key, read_json, write_local
+    from cuetocut_client import disk_key, draft_media_manifest, draft_media_metadata, read_json, write_local
 
 
 EMA_REPO = "canberkkkkkk/ema-lightning"
@@ -280,7 +280,12 @@ class LocalProduction:
             "id": self.job["channel"], "name": self.job["channel_name"], "concept": self.job["concept"],
             "language": self.job["language"], "examples": "", "platforms": "instagram,tiktok",
         }
-        assets = read_json(self.project_dir / "inputs.json") or []
+        if media := self.job.get("media"):
+            assets = read_json(draft_media_manifest(self.project_dir, media["version"]))
+            if not assets or draft_media_metadata(assets) != media["items"]:
+                raise ValueError("Taslağa eklenen dosyalar bu bilgisayarda bulunamadı. Yerel taslak dosyalarını kontrol et.")
+        else:
+            assets = read_json(self.project_dir / "inputs.json") or []
         for asset in assets:
             path = (self.project_dir / asset["relpath"]).resolve()
             if path.parent != (self.project_dir / "inputs").resolve() or not path.is_file():
@@ -288,7 +293,7 @@ class LocalProduction:
             with path.open("rb") as source:
                 if hashlib.file_digest(source, "sha256").hexdigest() != asset["fingerprint"]:
                     raise ValueError("Bu projeye eklenen yerel medya değişmiş veya bozulmuş.")
-        if assets:
+        if any(asset["kind"] in ("image", "video") for asset in assets):
             project["use_local_media"] = True
         return project, profile, self.job.get("preferences", []), assets, previous, notes
 
@@ -439,11 +444,29 @@ def run(path):
                 write_local(path.with_name("cleanup.log"), traceback.format_exc(limit=10).encode())
 
 
+def prepare_draft_audio():
+    from sahnevi.engine.transcription import install_model
+
+    if shutil.which("whisper-cli") is None:
+        result = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, timeout=12)
+        if result.returncode or not re.search(rb"\bwhisper\b", result.stdout):
+            raise ValueError("Anlatım kaydı için whisper-cli veya Whisper destekli FFmpeg kur.")
+    install_model()
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--check"]:
         print(json.dumps(check_setup()))
     elif sys.argv[1:] == ["--download-voice"]:
         download_voice_files()
+    elif sys.argv[1:] == ["--prepare-draft-audio"]:
+        try:
+            prepare_draft_audio()
+            print(json.dumps({"ok": True}))
+        except FileNotFoundError:
+            print(json.dumps({"error": "Anlatım kaydı için whisper-cli veya Whisper destekli FFmpeg kur."}))
+        except ValueError as error:
+            print(json.dumps({"error": str(error)}))
     elif len(sys.argv) == 3 and sys.argv[1] == "--cleanup":
         from sahnevi import config
         from sahnevi.engine.comfy import release, yield_idle_gpu
