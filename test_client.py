@@ -311,6 +311,19 @@ class LocalPlaybackTests(unittest.TestCase):
         agent.send("PUT", "job", update)
         self.assertEqual(json.loads(client.request.call_args.args[2]), update)
 
+    def test_timeout_report_preserves_the_payload_for_older_cloud(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Mock()
+        agent = JobAgent(Mock(client=client, path=root / "videos.json"), threading.Event())
+        body = {"state": "failed", "stage": "Süre doldu", "progress": 56}
+        summary = {"limit_seconds": 3450, "recent_stages": ["Sahne 2 · Görüntü"]}
+        agent.send("PUT", "job", {**body, "timeout_report": summary})
+        _, _, payload, headers = client.request.call_args.args
+        self.assertEqual(json.loads(payload), body)
+        report = headers["X-CueToCut-Timeout-Report"]
+        self.assertTrue(report.isascii())
+        self.assertEqual(json.loads(report), summary)
+
     def test_scene_example_uses_only_available_local_source_and_midpoint(self):
         from sahnevi.engine import media
 

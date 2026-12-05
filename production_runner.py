@@ -279,8 +279,9 @@ class LocalProduction:
         self.project_dir = project_dir
         self.status = status
         self.last_report = ""
-        previous = (read_json(status) or {}).get("quality_findings", [])
-        self.quality_findings = {kind for kind in previous if isinstance(kind, str) and kind in QUALITY_FINDINGS}
+        previous = read_json(status) or {}
+        self.quality_findings = {kind for kind in previous.get("quality_findings", []) if isinstance(kind, str) and kind in QUALITY_FINDINGS}
+        self.recent_stages = previous.get("recent_stages", [])[-6:]
 
     def inputs(self):
         base = self.job["base"]
@@ -332,7 +333,10 @@ class LocalProduction:
         from sahnevi import storage
 
         storage.require_space()
-        save(self.status, {"state": "running", "stage": stage[:120], "progress": progress,
+        label = concise(stage, 120)
+        if label and self.recent_stages[-1:] != [label]:
+            self.recent_stages = (self.recent_stages + [label])[-6:]
+        save(self.status, {"state": "running", "stage": label, "progress": progress, "recent_stages": self.recent_stages,
                            "error": self.last_report or None, "quality_findings": sorted(self.quality_findings)})
 
     def example_frames(self, preferences, cache):

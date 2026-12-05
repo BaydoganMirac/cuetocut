@@ -495,13 +495,13 @@ class JobAgent:
         headers = JOB_HEADERS if endpoint == "claim" else {"Content-Type": "application/json"}
         if ideas_only:
             headers = {**headers, "X-CueToCut-Ideas-Only": "1"}
-        if "quality_findings" in payload or "video" in payload:
+        if any(key in payload for key in ("quality_findings", "video", "recent_stages", "timeout_report")):
             payload, headers = self.job_update(payload)
         return self.local.client.request(method, "/api/v1/jobs/" + endpoint,
                                          json.dumps(payload, ensure_ascii=False).encode(), headers)
 
     def job_update(self, update):
-        body = {key: value for key, value in update.items() if key != "quality_findings"}
+        body = {key: value for key, value in update.items() if key not in ("quality_findings", "recent_stages", "timeout_report")}
         if video := body.get("video"):
             video = body["video"] = video.copy()
             if not self.publication_assets:
@@ -512,6 +512,8 @@ class JobAgent:
         headers = {"Content-Type": "application/json"}
         if findings := update.get("quality_findings"):
             headers["X-CueToCut-Quality-Findings"] = ",".join(findings)
+        if timeout := update.get("timeout_report"):
+            headers["X-CueToCut-Timeout-Report"] = json.dumps(timeout, ensure_ascii=True, separators=(",", ":"))
         return body, headers
 
     @property
@@ -827,6 +829,9 @@ class JobAgent:
                       "error": (" · ".join(part for part in details if part) or
                                 "Üretim süre sınırına ulaştı. Cihaz hazırlığını kontrol et.")[:1500],
                       "quality_findings": current.get("quality_findings", [])}
+            if job.get("project"):
+                failed["timeout_report"] = {"limit_seconds": JOB_LIMIT,
+                                            "recent_stages": current.get("recent_stages") or ([current["stage"]] if current.get("stage") else [])}
             write_local(status, json.dumps(failed).encode())
             report(failed)
             return
