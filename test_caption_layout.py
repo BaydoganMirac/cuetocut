@@ -1,4 +1,4 @@
-"""Check the caption styles sent to libass without running production."""
+"""Check caption timing and styles without running production."""
 
 import importlib
 import shutil
@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
+from sahnevi.engine.captions import CaptionTimingError, fast_caption_starts, fit_caption_cues
 
 
 def write_style(work, *, social, band, title="", narration="Yağmur bahçeye ulaştı ve yaprakları ıslattı."):
@@ -23,6 +25,24 @@ def write_style(work, *, social, band, title="", narration="Yağmur bahçeye ula
 
 
 class CaptionLayoutTests(unittest.TestCase):
+    def test_short_cue_uses_the_gap_and_preserves_the_spoken_text(self):
+        cues = [(10, 19, "Yağmur yine başladı."), (30, 59, "Gökyüzü açıldı.")]
+        fitted = fit_caption_cues(cues, scene_end=65, scene=1, fps=24)
+        self.assertEqual(fitted, [(10, 34, cues[0][2]), (34, 59, cues[1][2])])
+        self.assertEqual(fit_caption_cues(fitted, 65, 1, 24), fitted)
+
+    def test_retained_speed_still_has_to_fit_the_scene_and_the_spoken_starts(self):
+        with self.assertRaisesRegex(CaptionTimingError, "Sahne 2, 00:05"):
+            fit_caption_cues([(120, 125, "Yağmur yine başladı.")], 140, 2, 24)
+        with self.assertRaisesRegex(CaptionTimingError, "Sahne 3, 00:05"):
+            fit_caption_cues([(120, 124, "Yağmur yine başladı."), (126, 170, "Sonra durdu.")], 180, 3, 24)
+
+    def test_caption_speed_uses_the_written_letters_and_millisecond_duration(self):
+        self.assertEqual(fast_caption_starts([
+            {"text": "go\u0308l!", "start": 15.25, "end": 15.45},
+            {"text": "göl!", "start": 22.125, "end": 22.324},
+        ]), [22.125])
+
     def test_social_margins_and_opaque_background_preserve_srt(self):
         work = Path(self.enterContext(tempfile.TemporaryDirectory()))
         previous = write_style(work, social=False, band="upper", title="Yağmur")

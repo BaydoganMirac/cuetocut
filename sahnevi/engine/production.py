@@ -12,6 +12,7 @@ from ..db import database, project, rows, uid
 from ..library import event, mark_applied, publish_version
 from ..preferences import preference_history
 from . import action, cutout, editorial, footage, paint, piston, research, retouch, schematic, surface
+from .captions import CaptionTimingError
 from .cut import assemble, narration_order_options, opening_duration
 from .framing import (
     detail_positions,
@@ -574,6 +575,7 @@ def produce(job, local=None):
             recorded = align_script(recorded, " ".join(p.pop("provided_narration")))
         p["recorded_narration"] = [" ".join(c["text"] for c in group) for group in recorded["groups"]]
     supplied_narration = p.get("provided_narration") if not audio else None
+    fixed_narration = bool(supplied_narration or any(a["kind"] == "script" for a in assets))
     input_frames = []
     catalog_frames = []
     example_frames = local.example_frames(preferences, cache) if local and any(
@@ -755,6 +757,7 @@ def produce(job, local=None):
                 rejected_sheet.unlink(missing_ok=True)
             story = candidate
             story["social_caption_layout"] = original_story.get("social_caption_layout", False) if original_story else True
+            story["check_caption_speed"] = original_story.get("check_caption_speed", False) if original_story else True
             if narrator:
                 story["narrator"] = narrator
             motion_changed = job["kind"] == "produce" and editorial.complete_scene_motion(job["provider"], story, p)
@@ -846,6 +849,7 @@ def produce(job, local=None):
                     scenes,
                     " ".join(s["narration"] for s in story["shots"]),
                     target_seconds=p.get("target_seconds"),
+                    check_caption_speed=story["check_caption_speed"],
                 )
                 if not all(c["passed"] for c in checks):
                     raise QualityFailure(" · ".join(f"{c['name']}: {c['detail']}" for c in checks if not c["passed"]),
@@ -959,6 +963,14 @@ def produce(job, local=None):
                     logging.getLogger(__name__).warning("Eski inceleme kopyası kaldırılamadı: %s", exc)
                 return {"version": vid}
         except (QualityFailure, ValueError) as exc:
+            if isinstance(exc, CaptionTimingError) and (audio or fixed_narration or job["kind"] == "revise"):
+                if audio:
+                    action_needed = "Bu bölümü daha yavaş okuyup yeni kaydı ekle."
+                elif fixed_narration:
+                    action_needed = "Hazır metindeki bu bölümü kısaltıp yeniden dene."
+                else:
+                    action_needed = "Bu sahnenin anlatımını kısaltan bir yorum bırak."
+                raise QualityFailure(f"{exc} {action_needed}", category="captions") from exc
             if isinstance(exc, RequestedFootageMissing):
                 queries = missing_originals.setdefault(str(exc.scene), [])
                 queries.append(exc.query)

@@ -9,6 +9,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from .captions import fast_caption_starts
 from .media import FPS, digest, extract_frame, ff, probe
 
 
@@ -139,7 +140,7 @@ def review_sheet(out, scenes):
     return sheet
 
 
-def technical(video, srt, scenes, expected_text=None, target_seconds=None):
+def technical(video, srt, scenes, expected_text=None, target_seconds=None, check_caption_speed=False):
     meta = probe(video)
     streams = meta["streams"]
     v = next((x for x in streams if x["codec_type"] == "video"), {})
@@ -177,6 +178,10 @@ def technical(video, srt, scenes, expected_text=None, target_seconds=None):
         ),
         f"{len(entries)} parça",
     )
+    if check_caption_speed:
+        fast = fast_caption_starts(entries)
+        check("Altyazı okuma hızı", not fast,
+              f"İlk hızlı altyazı {fast[0]:.1f}. saniyede." if fast else "Altyazıların ekranda kalma süresi ölçüldü.")
     if expected_text:
         check(
             "Anlatım ve altyazı",

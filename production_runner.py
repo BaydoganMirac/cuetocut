@@ -502,10 +502,14 @@ def run(path):
         else:
             useful = "Bu aşamada yerel üretim durdu. Tekrar dene veya cihazdaki hata kaydını incele."
         info = [part for part in (current.get("stage"), useful, current.get("error")) if part]
+        findings = {kind for kind in current.get("quality_findings", []) if isinstance(kind, str) and kind in QUALITY_FINDINGS}
+        category = getattr(error, "category", None)
+        if isinstance(category, str) and category in QUALITY_FINDINGS:
+            findings.add(category)
         save(status, {
             "state": "failed", "stage": "Bilgisayarda işlem gerekiyor", "progress": current.get("progress", 0),
             "error": concise(" · ".join(info), 1400),
-            "quality_findings": current.get("quality_findings", []),
+            "quality_findings": sorted(findings),
         })
     finally:
         if engine_job and owns_slot:

@@ -8,6 +8,7 @@ import textwrap
 import wave
 
 from .action import spoken_anchor, spoken_time
+from .captions import CaptionTimingError, fit_caption_cues
 from .media import (
     media_scratch,
     FPS,
@@ -169,6 +170,27 @@ def readable_cues(cues, phrases=(), speech_files=None):
     return result
 
 
+def captioned_narration(voice, shot, cursor, min_frames, scene, check_speed, notify):
+    pace = shot.get("pace", 1)
+    attempts = (pace, .8) if check_speed and pace > .8 else (pace,)
+    for speed in attempts:
+        if speed != pace:
+            notify(f"Sahne {scene} · Altyazı için anlatım yavaşlatılıyor")
+        spoken, files, seconds = speech_timeline(spoken_audio(voice, {**shot, "pace": speed}), cursor)
+        frames = max(min_frames, narration_frames(seconds))
+        captions = readable_cues(spoken, shot.get("caption_phrases", []), files if voice.narrator == "ema" else None)
+        if check_speed:
+            try:
+                captions = fit_caption_cues(captions, cursor + frames, scene, FPS)
+            except CaptionTimingError:
+                if speed == attempts[-1]:
+                    raise
+                continue
+        if speed != pace:
+            shot["pace"] = speed
+        return spoken, files, captions, frames
+
+
 def fit_documentary_photo(source, target, region=None, caption_above=False):
     foreground = ""
     if region:
@@ -212,6 +234,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
     scene_map = []
     cursor = 0
     opening = story["shots"][0]
+    check_caption_speed = story.get("check_caption_speed", False)
     title_on_screen = story["title"]
     if opening.get("piston_view") in STROKES and opening.get("kind") == "diagram" and not opening.get("asset_number"):
         title_on_screen = ""
@@ -233,14 +256,21 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             if narration_audio:
                 groups = recorded["groups"]
                 frames = recorded_frames(recorded, i, cursor)
+                spoken_cues = []
                 for cue in groups[i]:
                     begin = max(cursor, round(cue["start"] * FPS))
                     end = min(cursor + frames, round(cue["end"] * FPS))
                     if end > begin:
-                        subtitles.append((begin, end, cue["text"]))
+                        spoken_cues.append((begin, end, cue["text"]))
+                captions = readable_cues(spoken_cues, shot.get("caption_phrases", []))
+                if check_caption_speed:
+                    captions = fit_caption_cues(captions, cursor + frames, i + 1, FPS)
             else:
-                cues, files, audio_seconds = speech_timeline(spoken_audio(voice, shot), cursor)
-                subtitles.extend(cues)
+                min_frames = math.ceil(length * FPS / 1.35) if fit_short_clip else 0
+                spoken_cues, files, captions, frames = captioned_narration(
+                    voice, shot, cursor, min_frames, i + 1, check_caption_speed,
+                    lambda stage: notify(stage, 56 + int(25 * i / len(media))),
+                )
                 if voice.narrator == "ema":
                     speech_files = files
                 parts = []
@@ -248,9 +278,6 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                     dest = work / f"a{i}_{j}.wav"
                     shutil.copyfile(wav, dest)
                     parts.append(dest)
-                frames = narration_frames(audio_seconds)
-                if fit_short_clip:
-                    frames = max(frames, math.ceil(length * FPS / 1.35))
                 audio = work / f"sound{i}.wav"
                 ff(
                     "-f",
@@ -269,16 +296,15 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                     cwd=work,
                 )
                 audios.append(audio)
-            anchor = spoken_anchor(source.get("action"), subtitles[first_cue:], cursor, speech_files)
+            subtitles.extend(captions)
+            anchor = spoken_anchor(source.get("action"), spoken_cues, cursor, speech_files)
             clock_onset = None
             if shot.get("sound") == "clock_start" and speech_files:
                 clock_onset = anchor[1] if anchor else spoken_time(
-                    shot.get("action_cue", ""), subtitles[first_cue:], cursor, speech_files)
-            spoken_cues = subtitles[first_cue:]
-            subtitles[first_cue:] = readable_cues(spoken_cues, shot.get("caption_phrases", []), speech_files)
+                    shot.get("action_cue", ""), spoken_cues, cursor, speech_files)
             tracks = [
                 {"kind": kind, "start": cues[0][0] / FPS, "end": cues[-1][1] / FPS}
-                for kind, cues in (("narration", spoken_cues), ("captions", subtitles[first_cue:])) if cues
+                for kind, cues in (("narration", spoken_cues), ("captions", captions)) if cues
             ]
             vid = work / f"shot{i}.mp4"
             documentary_photo = source.get("documentary") and not source["video"]
