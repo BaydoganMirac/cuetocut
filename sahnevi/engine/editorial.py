@@ -1037,6 +1037,11 @@ balance or exact effect timing from pictures."""
 beats against the numbered shot descriptions, the language of the spoken lines and factual evidence. Judge each
 shot against the corresponding beat, in order. A requested change of direction between shots is intentional.
 For a blocking narrative or continuity finding, identify the conflicting words in the brief or draft.
+The narration can refer to an established person by pronoun or focus on what their action causes.
+A close-up can exclude the main character while showing the prop, hands, or result that carries
+the beat. The show_character flag controls the main character reference for the illustrator.
+Do not demand a repeated name, a face in every shot, or literal wording for an understandable metaphor.
+Flag a missing actor only if the plan leaves a required event unreadable across the relevant shots.
 Anchor style objections in an explicit requirement or a concrete problem with comprehension.
 Check translated titles and names against the cited original. When a factual explainer promises an
 answer, identify the line and visible detail that explain it. Flag a mistranslation that changes the
@@ -1233,6 +1238,7 @@ def verify_fiction_plan(provider, review, story, brief):
         return {**review, "passed": True, "issues": [], "notes": notes}
     shots = {
         i: {key: shot.get(key, "") for key in ("narration", "visual", "motion", "action_cue", "sound")}
+        | {"show_character": shot.get("show_character", True)}
         for i, shot in enumerate(story["shots"], 1)
     }
     prompt = """Bu kısa öykü henüz taslak. Önceki inceleme somut sorunlar bildirdi.
@@ -1242,11 +1248,20 @@ hazırlık sahnesinde sonuç henüz görülmediği için eksik sayma. Yanlış e
 iddiasını, ilgili sahnenin kendi görsel ve hareket talimatıyla karşılaştır.
 Bir kaymayı durdurmak gibi bir eylem aynı sahnenin farklı anlarında hareket ve duruş içerebilir.
 Anlatıcı bir olayı söylerken görüntü o olayın anlaşılır bir anını gösterebilir.
+Önceki sahnede tanıtılan kişi her anlatım cümlesinde tekrarlanmak zorunda değildir.
+Nesneye, ellere veya eylemin sonucuna yakın çekim yapılabilir. show_character=false
+ana karakterin referans portresini çekime taşımaz. Bunun tek başına öyküye bir etkisi yoktur.
+Ancak kadrajlar istenen eylemi yapan kişiyi veya eylemin kendisini anlaşılmaz kılıyorsa
+hangi sahnelerde hangi bağlantının eksik olduğunu belirt. Mecazı cümlenin ve sahnenin
+bağlamında oku. Anlamı açık kaldığında daha düz bir ifade tercih etmek engel değildir.
 Yaratıcının istemediği yeni bir kuralı zorunlu sayma. Dil hatasında sorunlu ifadeyi,
 olay uyuşmazlığında çelişen iki ayrıntıyı açıklamana ekle. Bir bulgu önceki metni
 yanlış yorumladıysa açıklayıp confirmed=false yaz. Belirsiz bir bulgu için karar verme.
 sound alanı ses efektini seçer. narration alanı konuşulan cümledir. Bir bulgu sadece
 efekt seçimi veya efekt zamanıyla ilgiliyse, önceki kategori ne olursa olsun sound_only=true yaz.
+Doğruladığın bir narration bulgusu için narration_quote alanına ilgili sahnenin narration
+satırından birebir alıntı yaz. Çeviri, özeti veya düzeltme önerisini alıntı olarak kullanma.
+Diğer bulgular için narration_quote boş olsun.
 clock efekti sahnenin başlangıcından duyulur veya önceki sahnenin ritmini sürdürür.
 clock_start efekti sahne içinde belirtilen mekanik hareketin başlangıcına bağlanır.
 Bu denetim yalnızca senaryoya ait. Gerçek görüntü denetimi daha sonra yapılacak.
@@ -1255,6 +1270,7 @@ Bu denetim yalnızca senaryoya ait. Gerçek görüntü denetimi daha sonra yapı
         finding={"type": "integer", "enum": list(issues)},
         confirmed={"type": "boolean"},
         sound_only={"type": "boolean"},
+        narration_quote=STRING,
         explanation=STRING,
     )))
     decisions = [
@@ -1268,10 +1284,19 @@ Bu denetim yalnızca senaryoya ait. Gerçek görüntü denetimi daha sonra yapı
         and isinstance(item.get("explanation"), str) and item["explanation"].strip()
     }
     dismissed = {number for number, item in verified.items() if item.get("confirmed") is False}
-    if not requested_sound:
-        for number, item in verified.items():
-            if item.get("confirmed") is True and item.get("sound_only") is True:
-                notes.append({**issues[number], "category": "sound", "severity": "note"})
+    for number, item in verified.items():
+        if item.get("confirmed") is not True:
+            continue
+        issue = issues[number]
+        if item.get("sound_only") is True:
+            if not requested_sound:
+                notes.append({**issue, "category": "sound", "severity": "note"})
+                dismissed.add(number)
+        elif issue["category"] == "narration":
+            quote = item.get("narration_quote")
+            spoken = shots[issue["scene"]]["narration"]
+            if not isinstance(quote, str) or not quote.strip() or quote.strip().casefold() not in spoken.casefold():
+                notes.append({**issue, "severity": "note"})
                 dismissed.add(number)
     remaining = [issue for i, issue in issues.items() if i not in dismissed]
     return {**review, "issues": remaining, "passed": not remaining, "notes": notes}
