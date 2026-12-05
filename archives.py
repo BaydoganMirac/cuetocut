@@ -36,7 +36,9 @@ DIGEST = re.compile(r"[0-9a-f]{64}")
 
 
 class ArchiveError(RuntimeError):
-    pass
+    def __init__(self, message, *, code="transfer"):
+        super().__init__(message)
+        self.code = code
 
 
 class RcloneTarget:
@@ -102,25 +104,46 @@ def project_location(root, workspace, identifier):
     return path
 
 
+def read_receipt(path):
+    info = file_stat(path)
+    if not info or not stat.S_ISREG(info.st_mode) or info.st_size > RECEIPT_LIMIT:
+        return None
+    try:
+        record = json.loads(path.read_bytes())
+        identifier = record["project"]
+        if (identifier == str(UUID(identifier))
+                and all(isinstance(record[key], str) and record[key].strip() for key in ("title", "target", "sha256"))
+                and DIGEST.fullmatch(record["sha256"]) and type(record["size"]) is int and record["size"] > 0):
+            return record
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return None
+
+
 def project_receipts(workspace):
     folder = workspace / "archives"
     if not (info := file_stat(folder)) or not stat.S_ISDIR(info.st_mode):
         return {}
     receipts = {}
     for path in folder.glob("*.json"):
-        info = file_stat(path)
-        if not info or not stat.S_ISREG(info.st_mode) or info.st_size > RECEIPT_LIMIT:
-            continue
-        try:
-            record = json.loads(path.read_bytes())
-            identifier = record["project"]
-            if (identifier == str(UUID(identifier)) and path.stem == disk_key(identifier)
-                    and all(isinstance(record[key], str) and record[key].strip() for key in ("title", "target", "sha256"))
-                    and DIGEST.fullmatch(record["sha256"]) and type(record["size"]) is int and record["size"] > 0):
-                receipts[identifier] = record
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            continue
+        record = read_receipt(path)
+        if record and path.stem == disk_key(record["project"]):
+            receipts[record["project"]] = record
     return receipts
+
+
+def receipt_for_restore(workspace, identifier, digest):
+    if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
+        return None
+    folder = workspace / "archives"
+    if not (info := file_stat(folder)) or not stat.S_ISDIR(info.st_mode):
+        return None
+    key = disk_key(identifier)
+    for path in (folder / f"{key}.json", folder / f"{key}-{digest}.receipt"):
+        if record := read_receipt(path):
+            if (record["project"], record["sha256"]) == (identifier, digest):
+                return record
+    return None
 
 
 def check_versions(base, snapshot):
@@ -151,6 +174,9 @@ def archive_project(root, workspace, snapshot, target):
     if len(records) > RECORD_LIMIT:
         raise ArchiveError("Proje kayıtları arşiv için çok büyük.")
     with device_slot(root):
+        folder = workspace / "archives"
+        if os.path.lexists(folder) and not file_stat(folder):
+            raise ArchiveError("Arşiv kayıtlarının konumu doğrulanamadı.", code="receipt")
         check_versions(base, snapshot)
         files = archive_stream.media_files(base)
         digest, size = archive_stream.write_bundle(base, files, records)
@@ -166,7 +192,13 @@ def archive_project(root, workspace, snapshot, target):
                 raise ArchiveError("Uzak arşivin doğrulaması başarısız. Yerel dosyalar korundu.")
         receipt = {"project": identifier, "title": snapshot["project"]["title"], "sha256": digest, "size": size,
                    "target": target.target, "versions": [version["id"] for version in snapshot["versions"]]}
-        write_local(workspace / "archives" / (disk_key(identifier) + ".json"), json.dumps(receipt).encode())
+        key = disk_key(identifier)
+        path = folder / f"{key}.json"
+        previous = read_receipt(path)
+        if previous and previous["project"] == identifier and previous["sha256"] != digest:
+            # A queued Cloud restore may still refer to this exact archive.
+            write_local(folder / f"{key}-{previous['sha256']}.receipt", json.dumps(previous).encode())
+        write_local(path, json.dumps(receipt).encode())
         return receipt
 
 
@@ -179,7 +211,7 @@ def restore_files(bundle, directory, identifier):
         if snapshot.get("schema_version") != 1 or snapshot["project"]["id"] != identifier:
             raise ArchiveError("Arşiv seçilen projeye ait değil.")
         if shutil.disk_usage(directory).free < sum(item.file_size for item in archive.infolist()):
-            raise ArchiveError("Proje dosyalarını açmak için diskte yer aç.")
+            raise ArchiveError("Proje dosyalarını açmak için diskte yer aç.", code="space")
         for item in archive.infolist():
             if item.filename == "studio-records.json":
                 continue
@@ -198,40 +230,40 @@ def restore_files(bundle, directory, identifier):
 def restore_project(root, workspace, receipt, target):
     identifier, digest, size = receipt["project"], receipt["sha256"], receipt["size"]
     if not isinstance(digest, str) or not DIGEST.fullmatch(digest) or type(size) is not int or size < 1 or receipt["target"] != target.target:
-        raise ArchiveError("Doğrulanmış proje arşivi bulunamadı.")
+        raise ArchiveError("Doğrulanmış proje arşivi bulunamadı.", code="receipt")
     base = project_location(root, workspace, identifier)
     with device_slot(root):
         if base.exists():
             marker = base / ".restore-verified"
             info = file_stat(marker)
             if not info or not stat.S_ISREG(info.st_mode) or info.st_size > RECORD_LIMIT + 4096:
-                raise ArchiveError("Bu bilgisayarda proje zaten var. Önce mevcut dosyalarını koru.")
+                raise ArchiveError("Bu bilgisayarda proje zaten var. Mevcut dosyalar korundu.", code="existing")
             recovered = json.loads(marker.read_bytes())
             if recovered["sha256"] != digest or recovered["snapshot"]["project"]["id"] != identifier:
-                raise ArchiveError("Bu bilgisayarda projenin başka bir kopyası var.")
+                raise ArchiveError("Bu bilgisayarda projenin başka bir kopyası var.", code="existing")
             check_versions(base, recovered["snapshot"])
             return recovered["snapshot"]
         base.parent.mkdir(parents=True, exist_ok=True)
         if shutil.disk_usage(base.parent).free < size:
-            raise ArchiveError("Arşivi geri yüklemek için diskte yer aç.")
+            raise ArchiveError("Arşivi geri yüklemek için diskte yer aç.", code="space")
         with tempfile.TemporaryDirectory(dir=base.parent) as folder:
             staging = device_path(Path(folder))
             bundle = staging / "restore.zip"
             key = remote_key(target, identifier, digest)
             remote = json.loads(target.run("lsjson", "--stat", key))
             if remote.get("IsDir") or remote.get("Size") != size:
-                raise ArchiveError("Uzak arşiv dosyası beklenen boyutla eşleşmedi.")
+                raise ArchiveError("Uzak arşiv dosyası beklenen boyutla eşleşmedi.", code="integrity")
             with bundle.open("xb") as sink:
                 target.run("cat", key, "--count", size + 1, output=sink)
             with bundle.open("rb") as stream:
                 if os.fstat(stream.fileno()).st_size != size or hashlib.file_digest(stream, "sha256").hexdigest() != digest:
-                    raise ArchiveError("Uzak arşiv dosyası beklenen özetle eşleşmedi.")
+                    raise ArchiveError("Uzak arşiv dosyası beklenen özetle eşleşmedi.", code="integrity")
             directory = staging / "project"
             directory.mkdir()
             try:
                 snapshot = restore_files(bundle, directory, identifier)
             except (zipfile.BadZipFile, KeyError, ValueError, TypeError, AttributeError, NotImplementedError) as error:
-                raise ArchiveError("Arşivdeki proje dosyaları okunamadı.") from error
+                raise ArchiveError("Arşivdeki proje dosyaları okunamadı.", code="integrity") from error
             write_local(directory / ".restore-verified", json.dumps({"sha256": digest, "snapshot": snapshot}, ensure_ascii=False).encode())
             directory.rename(base)
         return snapshot

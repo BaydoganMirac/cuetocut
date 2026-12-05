@@ -27,6 +27,21 @@ else:
 
 
 class ArchiveTests(unittest.TestCase):
+    def test_restore_uses_the_receipt_for_the_requested_digest(self):
+        workspace = device_path(self.enterContext(tempfile.TemporaryDirectory()))
+        project, version = str(uuid4()), str(uuid4())
+        folder = workspace / "archives"
+        key = disk_key(project)
+        previous = {"project": project, "title": "Atölye", "target": "Original:Fixture", "sha256": "c" * 64,
+                    "size": 8192, "versions": [version]}
+        latest = {**previous, "target": "Updated:Fixture", "sha256": "d" * 64}
+        write_local(folder / f"{key}.json", json.dumps(latest).encode())
+        write_local(folder / f"{key}-{previous['sha256']}.receipt", json.dumps(previous).encode())
+        self.assertEqual(archives.receipt_for_restore(workspace, project, previous["sha256"]), previous)
+        self.assertEqual(archives.receipt_for_restore(workspace, project, latest["sha256"]), latest)
+        self.assertIsNone(archives.receipt_for_restore(workspace, project, "0" * 64))
+        self.assertEqual(archives.project_receipts(workspace), {project: latest})
+
     def test_archive_status_retries_after_restart_without_sharing_drive_location(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         client = Client("http://127.0.0.1:1", "a" * 43)

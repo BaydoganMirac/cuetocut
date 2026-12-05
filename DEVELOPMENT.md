@@ -46,6 +46,8 @@ Windows uygulamasında **Bu bilgisayar → Depolama → Proje arşivi** yolunu a
 
 Proje klasörü artık bu bilgisayarda bulunmuyorsa **Geri yükle** ile doğrulanmış kopyayı aynı eşlenmiş bilgisayara alabilirsin. Arşivleme sırasında yerel dosyalar korunur. Windows 0.2.28, doğrulanan arşivin hangi sürümleri kapsadığını Cloud’a eşitler. 0.2.27 ile alınan bir yedeği panelde görmek için aynı projeyi ve hedefi seçip **Arşivle** ile yeniden doğrula. [Google Drive bağlantısını hazırlama](https://rclone.org/drive/#configuration)
 
+Windows 0.2.29 ile Cloud’da projeyi açıp **Geri yükle** düğmesini kullanabilirsin. İstek yedeği oluşturan bilgisayar bağlanınca işlenir. Panelde sonucu ve gerekirse yeniden denemek için gereken adımı görürsün.
+
 ## Windows kurulum paketi
 
 64 bit Windows ve 64 bit Python 3.14 ile PowerShell'de çalıştır. NSIS 3.13 derleyicisinin `makensis.exe` yolunu ver.

@@ -372,6 +372,7 @@ class JobAgent:
         self.publication_assets = False
         self.project_export = False
         self.archive_status = False
+        self.archive_restore = False
         self.readiness = None
         self.setup_progress = None
         self.python_env = local.path.parent / "engine-runtime"
@@ -564,6 +565,38 @@ class JobAgent:
             self.local.index(final / "video.mp4", version["id"])
         return snapshot
 
+    def sync_archive_restore(self):
+        if self.stop.is_set():
+            return
+        task = self.local.client.request("GET", "/api/v1/archive-restores/next").get("restore")
+        if not task or self.stop.is_set():
+            return
+        previous_message = self.message
+        self.current = task["title"]
+        self.message = "Proje arşivden geri yükleniyor."
+        problem = None
+        try:
+            if not task["current"]:
+                raise archives.ArchiveError("Yedek güncellemesi gerekiyor.", code="outdated")
+            receipt = archives.receipt_for_restore(self.workspace, task["project"], task["sha256"])
+            if not receipt:
+                raise archives.ArchiveError("Bu bilgisayarda doğrulama kaydı bulunamadı.", code="receipt")
+            executable = shutil.which("rclone")
+            if not executable:
+                raise archives.ArchiveError("Google Drive bağlantısını denetle.", code="setup")
+            self.restore_archived_project(receipt, archives.RcloneTarget(executable, receipt["target"]))
+        except DeviceBusy:
+            return
+        except archives.ArchiveError as error:
+            problem = error.code
+        except (CloudError, OSError, ValueError, KeyError, TypeError):
+            problem = "transfer"
+        finally:
+            self.current = None
+            self.message = previous_message
+        self.local.client.request("PUT", f"/api/v1/archive-restores/{UUID(task['id'])}",
+                                  json.dumps({"problem": problem}).encode(), JOB_HEADERS)
+
     def local_jobs(self):
         jobs = []
         for path in (self.workspace / "outbox").glob("*.json"):
@@ -712,6 +745,7 @@ class JobAgent:
                 self.publication_assets = False
                 self.project_export = False
                 self.archive_status = False
+                self.archive_restore = False
                 next_result_check = 0.0
                 next_local_sync = 0.0
             if ((online or pending) and not self.preparing.is_set() and
@@ -724,12 +758,13 @@ class JobAgent:
                     try:
                         headers = {**JOB_HEADERS, "X-CueToCut-Ideas-Ready": "1" if self.ideas_ready else "0",
                                    "X-CueToCut-Publication-Assets": "1", "X-CueToCut-Project-Export": "1",
-                                   "X-CueToCut-Archive-Status": "1"}
+                                   "X-CueToCut-Archive-Status": "1", "X-CueToCut-Archive-Restore": "1"}
                         status = self.local.client.request("PUT", "/api/v1/device/status", body, headers)
                         idea_queue = status.get("idea_queue") is True
                         self.publication_assets = status.get("publication_assets") is True
                         self.project_export = status.get("project_export") is True
                         self.archive_status = status.get("archive_status") is True
+                        self.archive_restore = status.get("archive_restore") is True
                         reported = True
                     except CloudError as error:
                         self.local_problem = str(error)
@@ -747,6 +782,8 @@ class JobAgent:
                     next_local_sync = time.monotonic() + 15
                     if self.archive_status and not self.preparing.is_set():
                         self.sync_archive_status()
+                    if self.archive_restore and not self.preparing.is_set():
+                        self.sync_archive_restore()
                 for job in pending:
                     try:
                         result = self.saved_update(job)
