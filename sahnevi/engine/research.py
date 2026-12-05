@@ -7,6 +7,7 @@ import math
 import os
 import re
 import time
+from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from urllib.error import HTTPError
 from urllib.parse import unquote, urlencode, urlsplit
@@ -300,6 +301,12 @@ def catalog_rights(sources, assets):
     ]
 
 
+def dated_catalog_license(candidate):
+    if candidate.get("license") and not candidate.get("license_checked_on"):
+        return {**candidate, "license_checked_on": datetime.now(timezone.utc).date().isoformat()}
+    return candidate
+
+
 def project_evidence(project, provider, receipt, notes=(), previous=None, *, search_since=0, notify=None):
     """Reuse reviewed evidence only for this job and the same editorial brief."""
     from .providers import STRING, array, generate, obj
@@ -506,6 +513,7 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
     elif coverage.get('requested_scenes'):
         coverage['state'] = 'supplied' if project.get('uploaded_visuals') else 'matched'
         project['footage_search'] = coverage
+    assets = [dated_catalog_license(asset) for asset in assets]
     sources = catalog_rights(sources, assets)
     temp = receipt.with_suffix(".tmp")
     temp.write_text(

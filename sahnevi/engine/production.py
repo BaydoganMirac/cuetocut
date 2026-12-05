@@ -85,7 +85,7 @@ def documentary_media(provider, shot, cache, linked=()):
     for catalog in (research.commons_candidates, research.museum_candidates):
         try:
             candidate = choose_photo(provider, shot, catalog(shot["query"]))
-            return research.download(candidate, cache)
+            return research.download(research.dated_catalog_license(candidate), cache)
         except OSError as error:
             limited = error
         except QualityFailure as error:
@@ -934,7 +934,7 @@ def produce(job, local=None):
                 if narrator:
                     credits.append({**TURKISH_VOICES[narrator], "role": "narrator"})
                 if any(shot.get("sound") == "shore" for shot in story["shots"]):
-                    credits.append(SHORE_CREDIT)
+                    credits.append({**SHORE_CREDIT, "role": "sound"})
                 package(out, story, sources + credits)
                 manifest = {
                     "scenes": scenes,

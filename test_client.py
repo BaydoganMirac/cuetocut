@@ -617,19 +617,37 @@ class LocalPlaybackTests(unittest.TestCase):
         client = Mock()
         agent = JobAgent(Mock(client=client, path=root / "videos.json"), threading.Event())
         video = {"size": 2000, "duration_ms": 15000, "quality_passed": True, "package_size": 3000, "production_size": 250,
+                 "source_records": [{"title": "Atölye", "kind": "media", "scenes": [1]}],
                  "captions_size": 75, "publication_copy": {"instagram": "Metin #Kare\nAtıf\n", "tiktok": "Diğer metin\n"}}
         update = {"state": "done", "stage": "İncelemeye hazır", "progress": 100, "video": video}
         agent.send("PUT", "job", update)
         old_body = json.loads(client.request.call_args.args[2])
-        optional = {"captions_size", "publication_copy", "production_size"}
+        optional = {"captions_size", "publication_copy", "production_size", "source_records"}
         self.assertEqual(old_body["video"], {k: v for k, v in video.items() if k not in optional})
         agent.publication_assets = True
         agent.send("PUT", "job", update)
         self.assertEqual(json.loads(client.request.call_args.args[2])["video"],
-                         {k: v for k, v in video.items() if k != "production_size"})
+                         {k: v for k, v in video.items() if k not in {"production_size", "source_records"}})
         agent.project_export = True
+        agent.source_records = True
         agent.send("PUT", "job", update)
         self.assertEqual(json.loads(client.request.call_args.args[2]), update)
+
+    def test_review_sources_keep_scene_links_and_exclude_local_paths_and_credentials(self):
+        manifest = {"story": {"shots": [{"references": ["S1"]}, {"references": ["S1"]}]}, "credits": [
+            {"title": "Teknik açıklama", "id": "S1", "url": "https://example.com/technical", "excerpt": "Alıntı"},
+            {"title": "Görsel kaydı", "source": "https://example.com/image", "download": "https://example.com/image?private=1",
+             "license": "CC BY 4.0", "license_checked_on": "2026-12-05", "license_proof": "wikimedia_imageinfo", "scene": 2},
+            {"title": "Kişisel-dosya.jpg", "source": "Kullanıcı yüklemesi", "path": "C:/private/file.jpg", "scene": 1},
+            {"title": "Kötü bağlantı", "source": "https://person:password@example.com/secret", "scene": 1},
+        ]}
+        media, upload, invalid, reference = production_runner.review_sources(manifest)
+        self.assertEqual((reference["kind"], reference["scenes"]), ("reference", [1, 2]))
+        self.assertEqual((media["kind"], media["scenes"], media["license_checked_on"]), ("media", [2], "2026-12-05"))
+        self.assertEqual(upload, {"kind": "upload", "title": "Eklediğin görsel veya klip", "scenes": [1]})
+        self.assertNotIn("url", invalid)
+        self.assertNotIn("download", media)
+        self.assertNotIn("excerpt", reference)
 
     def test_timeout_report_preserves_the_payload_for_older_cloud(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

@@ -13,7 +13,9 @@ import sys
 import textwrap
 import time
 import traceback
+from datetime import date
 from pathlib import Path
+from urllib.parse import urlsplit
 if __package__:
     from .cuetocut_client import disk_key, draft_media_manifest, draft_media_metadata, read_json, write_local
     from .local_storage import DeviceBusy, device_slot
@@ -230,6 +232,73 @@ def script_passages(script, seconds):
 QUALITY_FINDINGS = frozenset({"accuracy", "continuity", "visual", "narration", "pacing", "captions", "sound", "technical"})
 
 
+def source_link(value):
+    if not isinstance(value, str) or len(value) > 500 or any(char.isspace() for char in value) or "\\" in value:
+        return None
+    try:
+        url = urlsplit(value)
+        if url.scheme == "https" and url.hostname and not (url.username or url.password):
+            return value
+    except ValueError:
+        return None
+    return None
+
+
+def review_sources(manifest):
+    shots = manifest["story"]["shots"]
+    records = {}
+    for credit in manifest["credits"]:
+        scene = credit.get("scene")
+        scenes = [scene] if type(scene) is int and 1 <= scene <= len(shots) else []
+        label = credit.get("title")
+        link = source_link(credit.get("source")) or source_link(credit.get("url"))
+        role = credit.get("role")
+        if credit.get("source") == "Kullanıcı yüklemesi":
+            kind, label = "upload", "Eklediğin görsel veya klip"
+        elif role in ("narrator", "sound"):
+            kind = role
+        elif scenes:
+            kind = "media"
+        elif link:
+            kind = "reference"
+            reference = credit.get("id")
+            if reference:
+                scenes = [number for number, shot in enumerate(shots, 1) if reference in (shot.get("references") or [])]
+        else:
+            continue
+        if not isinstance(label, str) or not label.strip():
+            label = "Kaynak kaydı"
+        record = {"kind": kind, "title": concise(label, 180)}
+        if kind != "upload":
+            for field, limit in (("artist", 180), ("license", 100), ("changes", 240), ("license_proof", 60)):
+                if isinstance(credit.get(field), str) and credit[field].strip():
+                    record[field] = concise(credit[field], limit)
+            if link:
+                record["url"] = link
+            if license_url := source_link(credit.get("license_url")):
+                record["license_url"] = license_url
+            checked_on = credit.get("license_checked_on")
+            if "license" in record and isinstance(checked_on, str):
+                try:
+                    record["license_checked_on"] = date.fromisoformat(checked_on).isoformat()
+                except ValueError:
+                    pass
+        key = tuple(record.items())
+        previous = records.setdefault(key, {**record, "scenes": []})
+        previous["scenes"] = sorted(set(previous["scenes"]).union(scenes))
+
+    selected = []
+    remaining = 12 * 1024
+    for record in sorted(records.values(), key=lambda item: item["kind"] == "reference"):
+        size = len(json.dumps(record, ensure_ascii=False).encode()) + 2
+        if size <= remaining:
+            selected.append(record)
+            remaining -= size
+        if len(selected) == 24:
+            break
+    return selected
+
+
 def portable_production_record(job, manifest):
     story = manifest["story"]
     options = job.get("options", {})
@@ -245,7 +314,8 @@ def portable_production_record(job, manifest):
                                                     "caption_position", "caption_size", "reference_shot") if key in shot}})
     sources = []
     for credit in manifest["credits"]:
-        item = {key: credit[key] for key in ("title", "artist", "license", "license_url", "changes", "role") if credit.get(key)}
+        item = {key: credit[key] for key in ("title", "artist", "license", "license_url", "license_proof",
+                                             "license_checked_on", "changes", "role", "scene") if credit.get(key)}
         for key in ("source", "url"):
             if isinstance(credit.get(key), str) and credit[key].startswith("https://"):
                 item[key] = credit[key]
@@ -386,6 +456,8 @@ class LocalProduction:
         }
         if previous is not None:
             summary["changes"] = revision_changes(manifest, previous, notes)
+        if source_records := review_sources(manifest):
+            summary["source_records"] = source_records
         save(out / "production.json", portable_production_record(self.job, manifest))
         for attribute, filename, limit in (
             ("cover_size", "cover.jpg", 5 * 1024**2), ("package_size", "publish.zip", 4 * 1024**3),

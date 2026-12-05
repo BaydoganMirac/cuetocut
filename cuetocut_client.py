@@ -369,6 +369,7 @@ class JobAgent:
         self.current = None
         self.publication_assets = False
         self.project_export = False
+        self.source_records = False
         self.archive_status = False
         self.archive_restore = False
         self.archive_drive_setup = None
@@ -499,6 +500,8 @@ class JobAgent:
                 video.pop("publication_copy", None)
             if not self.project_export:
                 video.pop("production_size", None)
+            if not self.source_records:
+                video.pop("source_records", None)
         headers = {"Content-Type": "application/json"}
         if findings := update.get("quality_findings"):
             headers["X-CueToCut-Quality-Findings"] = ",".join(findings)
@@ -844,6 +847,7 @@ class JobAgent:
                 idea_queue = False
                 self.publication_assets = False
                 self.project_export = False
+                self.source_records = False
                 self.archive_status = False
                 self.archive_restore = False
                 self.archive_space = False
@@ -860,6 +864,7 @@ class JobAgent:
                     try:
                         headers = {**JOB_HEADERS, "X-CueToCut-Ideas-Ready": "1" if self.ideas_ready else "0",
                                    "X-CueToCut-Publication-Assets": "1", "X-CueToCut-Project-Export": "1",
+                                   "X-CueToCut-Source-Records": "1",
                                    "X-CueToCut-Archive-Status": "1", "X-CueToCut-Archive-Restore": "1",
                                    "X-CueToCut-Archive-Space": "1", "X-CueToCut-Archive-Transfer": "1", "X-CueToCut-Archive-Schedule": "1",
                                    "X-CueToCut-Archive-Drive": "1" if archives.drive_connected(self.workspace) else "0"}
@@ -867,6 +872,7 @@ class JobAgent:
                         idea_queue = status.get("idea_queue") is True
                         self.publication_assets = status.get("publication_assets") is True
                         self.project_export = status.get("project_export") is True
+                        self.source_records = status.get("source_records") is True
                         self.archive_status = status.get("archive_status") is True
                         self.archive_restore = status.get("archive_restore") is True
                         self.archive_space = status.get("archive_space") is True
