@@ -22,6 +22,45 @@ else:
 
 
 class LocalPlaybackTests(unittest.TestCase):
+    def test_supplied_script_is_used_verbatim_instead_of_model_rewrites(self):
+        from sahnevi.engine import editorial
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        script = "Assis?  Küçük vida döner.\nYivler ilerler. Uç yüzeye ulaşır."
+        job = {"base": None, "kind": "produce", "project": str(uuid4()), "channel": str(uuid4()), "title": "Vida",
+               "topic": "Vidanın ilerlemesi", "channel_name": "Atölye", "concept": "Gündelik aletler", "language": "tr",
+               "options": {"script": script, "style": "clay", "language": "tr", "genre": "fiction", "target_seconds": 15}}
+        project = production_runner.LocalProduction(job, root, root / "status.json").inputs()[0]
+        passages = project["provided_narration"]
+        self.assertEqual(" ".join(passages), " ".join(script.split()))
+        self.assertEqual(passages, ["Assis?", "Küçük vida döner.", "Yivler ilerler.", "Uç yüzeye ulaşır."])
+        self.assertEqual(" ".join(production_runner.script_passages("Küçük vida tam şimdi dönüyor", 15)),
+                         "Küçük vida tam şimdi dönüyor")
+        reply = {"title": "Vida", "style": "clay",
+                 "shots": [{"narration": "Model metni değiştirdi.", "visual": "The screw head rotates", "motion_value": 1}
+                           for _ in passages]}
+        with patch.object(editorial, "generate", return_value=reply) as provider:
+            planned = editorial.plan("ollama", project, {}, [], [])
+        schema = provider.call_args.args[2]["properties"]["shots"]
+        self.assertEqual((schema["minItems"], schema["maxItems"]), (4, 4))
+        self.assertEqual([shot["narration"] for shot in planned["shots"]], passages)
+
+        base = str(uuid4())
+        receipt = root / "versions" / disk_key(base) / "receipt.json"
+        receipt.parent.mkdir(parents=True)
+        previous = {"story": {"shots": [{"narration": "Önceki sürümün sözü."}]}, "scenes": [
+            {"number": 1, "start": 0, "end": 2},
+        ]}
+        receipt.write_text(json.dumps({"manifest": previous}), encoding="utf-8")
+        revision = job | {"kind": "revise", "base": base, "comments": [
+            {"channel": "visual", "start_ms": 0, "end_ms": 900, "body": "Daha yakın kadraj"},
+        ]}
+        with patch.dict(sys.modules, {"sahnevi.engine.production": Mock(note_scenes=lambda notes, _previous: notes)}):
+            self.assertEqual(production_runner.LocalProduction(revision, root, root / "status.json").inputs()[0]["provided_narration"],
+                             ["Önceki sürümün sözü."])
+            revision["comments"][0]["channel"] = "narration"
+            self.assertNotIn("provided_narration", production_runner.LocalProduction(revision, root, root / "status.json").inputs()[0])
+
     def test_windows_requests_only_ideas_when_cloud_supports_writer_only_mode(self):
         for supports_mode in (True, False):
             with self.subTest(supports_mode=supports_mode), tempfile.TemporaryDirectory() as folder:

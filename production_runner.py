@@ -6,9 +6,11 @@ import hashlib
 import json
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
+import textwrap
 import time
 import traceback
 from contextlib import contextmanager
@@ -224,6 +226,24 @@ def check_setup():
             "checks": checks, "hardware": computer_resources()}
 
 
+def script_passages(script, seconds):
+    text = " ".join(script.split())
+    words = text.split()
+    if len(words) < 3:
+        raise ValueError("Hazır senaryo için en az üç kelime yaz.")
+    sentences = re.split(r"(?<=[.!?…]) +", text)
+    if 3 <= len(sentences) <= 8 and all(len(sentence) <= 270 for sentence in sentences):
+        return sentences
+    count = min(len(words), 6 if seconds == 30 else 4)
+    passages = []
+    for number in range(count):
+        passage = " ".join(words[number * len(words) // count:(number + 1) * len(words) // count])
+        passages.extend(textwrap.wrap(passage, width=270, break_long_words=False, break_on_hyphens=False))
+    if len(passages) > 8 or any(len(passage) > 270 for passage in passages):
+        raise ValueError("Hazır senaryoyu daha kısa cümlelerle düzenle.")
+    return passages
+
+
 class LocalProduction:
     def __init__(self, job, project_dir, status):
         self.job = job
@@ -232,12 +252,12 @@ class LocalProduction:
         self.last_report = ""
 
     def inputs(self):
-        from sahnevi.engine.production import note_scenes
-
         base = self.job["base"]
         previous = None
         notes = []
         if self.job["kind"] == "revise":
+            from sahnevi.engine.production import note_scenes
+
             base = disk_key(base)
             path = self.project_dir / "versions" / base / "receipt.json"
             if not path.is_file():
@@ -252,6 +272,10 @@ class LocalProduction:
             "id": self.job["project"], "title": self.job["title"], "brief": self.job["topic"], "profile_id": self.job["channel"],
             "current_version": base, "motion": 8, "device_draft": True, **self.job["options"],
         }
+        script = project.pop("script", None)
+        if script and not any(note["channel"] == "narration" for note in notes):
+            project["provided_narration"] = ([shot["narration"] for shot in previous["story"]["shots"]] if previous
+                                             else script_passages(script, project["target_seconds"]))
         profile = {
             "id": self.job["channel"], "name": self.job["channel_name"], "concept": self.job["concept"],
             "language": self.job["language"], "examples": "", "platforms": "instagram,tiktok",

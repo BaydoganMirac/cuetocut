@@ -30,7 +30,7 @@ else:
 
 BLOCK = 512 * 1024
 JOB_LIMIT = 3450
-RELATED_IDEAS_HEADERS = {"X-CueToCut-Related-Ideas": "1", "Content-Type": "application/json"}
+JOB_HEADERS = {"X-CueToCut-Related-Ideas": "1", "X-CueToCut-Script-Input": "1", "Content-Type": "application/json"}
 LOCAL_MEDIA = {".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "image", ".mp4": "video"}
 LOCAL_STYLES = {"auto": "Stüdyo seçsin", "gouache": "Guaj illüstrasyon", "cinema": "Sinematik gerçekçilik",
                 "documentary": "Belgesel", "ink": "Mürekkep çizim", "clay": "Kil animasyonu", "technical": "Teknik şema",
@@ -439,7 +439,7 @@ class JobAgent:
             self.setup_progress = None
 
     def send(self, method, endpoint, payload, *, ideas_only=False):
-        headers = RELATED_IDEAS_HEADERS if endpoint == "claim" else {"Content-Type": "application/json"}
+        headers = JOB_HEADERS if endpoint == "claim" else {"Content-Type": "application/json"}
         if ideas_only:
             headers = {**headers, "X-CueToCut-Ideas-Only": "1"}
         return self.local.client.request(method, "/api/v1/jobs/" + endpoint,
@@ -564,7 +564,7 @@ class JobAgent:
                 if online:
                     body = json.dumps({"ready": ready, "message": self.message}, ensure_ascii=False).encode()
                     try:
-                        headers = {**RELATED_IDEAS_HEADERS, "X-CueToCut-Ideas-Ready": "1" if self.ideas_ready else "0"}
+                        headers = {**JOB_HEADERS, "X-CueToCut-Ideas-Ready": "1" if self.ideas_ready else "0"}
                         status = self.local.client.request("PUT", "/api/v1/device/status", body, headers)
                         idea_queue = status.get("idea_queue") is True
                         reported = True

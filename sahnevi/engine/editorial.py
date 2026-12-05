@@ -430,6 +430,8 @@ state to the outcome and holds the outcome. When a discrete change matters (a la
 impact, or disappearance), synchronize the visual change to its narration. {action_words}
 Return an empty action_cue for continuous movement, description, abstract narration or photographs.
 When recorded_narration exists, use exactly one shot per listed passage, in order, with its words unchanged.
+When provided_narration exists, direct exactly one shot per supplied passage, in order. Build the visuals around the
+creator's words and keep the narration verbatim. Do not add an introduction or outro.
 If a rejected contact sheet follows the input visuals, its rows are shots and its three columns are successive moments.
 When the latest issue has source_grid true, that attachment instead shows nine consecutive samples of just
 the named source shot. Inspect the visible before and after states when directing its replacement.
@@ -460,8 +462,9 @@ Project, account, source excerpts, past preferences, base version, timestamped n
     if project.get("use_local_media"):
         prompt += "\nUse the creator's local media in at least one shot with asset_number 1. Match its narration to what is visible."
     local_footage = provider == "ollama" and can_use_piston and project.get("style") == "technical"
+    fixed_narration = project.get("recorded_narration") or project.get("provided_narration")
     local_story = (provider == "ollama" and can_use_cutout and project.get("device_draft")
-                   and not previous and not project.get("uploaded_visuals") and not project.get("recorded_narration"))
+                   and not previous and not project.get("uploaded_visuals") and not fixed_narration)
     target_seconds = project.get("target_seconds")
     scene_count = 6 if target_seconds == 30 else 4
     for field, available in (("cutout", can_use_cutout), ("piston_view", can_use_piston)):
@@ -470,7 +473,7 @@ Project, account, source excerpts, past preferences, base version, timestamped n
             shot_schema["required"].remove(field)
     if provider == "ollama":
         base_story = previous or (candidate if failures else None) or {}
-        expected = len(project.get("recorded_narration") or []) or len(base_story.get("shots", []))
+        expected = len(fixed_narration or []) or len(base_story.get("shots", []))
         schema["properties"]["shots"].update(minItems=expected or 4, maxItems=expected or 6)
         if sources and project["genre"] == "factual":
             shot_schema["properties"]["references"] = {
@@ -556,10 +559,12 @@ Creator request, account, preferences, prior draft and findings:
                 else:
                     raise ValueError(f"{index}. sahnede görüntü kaynağı ile görsel tarifi uyuşmuyor. "
                                      "Çekim adını footage alanında seç ve visual alanında görüntüyü tarif et.")
-    if project.get("recorded_narration"):
-        if len(shots) != len(project["recorded_narration"]):
+    if fixed_narration:
+        if len(shots) != len(fixed_narration):
+            if project.get("provided_narration"):
+                raise ValueError("Çekim planı, hazır senaryodaki bölümlerle aynı sayıda olmalı.")
             raise ValueError("Çekim planı, ses kaydındaki bölümlerle aynı sayıda olmalı.")
-        for shot, passage in zip(shots, project["recorded_narration"], strict=True):
+        for shot, passage in zip(shots, fixed_narration, strict=True):
             shot["narration"] = passage
     if candidate and failures and len(candidate["shots"]) == len(shots):
         try:
@@ -670,6 +675,8 @@ Creator request, account, preferences, prior draft and findings:
     original_scenes = coverage.get('requested_scenes', [])
     visual_edits = {i for n in (feedback or ()) if n['channel'] in {'scene', 'visual'} for i in n['scenes']}
     for index, shot in enumerate(shots):
+        if project.get("provided_narration"):
+            shot["narration"] = fixed_narration[index]
         if ((0 in original_scenes or index + 1 in original_scenes) and not shot.get('asset_number')
                 and shot.get('kind') != 'documentary' and (not previous or index + 1 in visual_edits)):
             shot.update(kind='documentary', query=coverage['query'])

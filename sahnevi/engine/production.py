@@ -569,6 +569,7 @@ def produce(job, local=None):
         if script:
             recorded = align_script(recorded, script.read_text(encoding="utf-8-sig"))
         p["recorded_narration"] = [" ".join(c["text"] for c in group) for group in recorded["groups"]]
+    supplied_narration = p.get("provided_narration") if not audio else None
     input_frames = []
     catalog_frames = []
     visual_assets = [asset for asset in assets if asset["kind"] in ("image", "video")]
@@ -746,6 +747,7 @@ def produce(job, local=None):
                 save_candidate()
                 notify("Hareket ve arka plan tarifleri düzeltildi", 17)
             local_narration = bool(local and job["kind"] == "produce" and p["genre"] == "fiction" and not audio
+                                   and not supplied_narration
                                    and not any(a["kind"] == "script" for a in assets))
             if local_narration and editorial.repair_narration_language(job["provider"], story, p["language"], p["brief"]):
                 phase = "review_plan"
@@ -783,6 +785,7 @@ def produce(job, local=None):
 
                 assessment = check_plan(planned_hold)
                 if (local and job["kind"] == "produce" and p["genre"] == "fiction" and not assessment["passed"]
+                        and not supplied_narration
                         and editorial.repair_fiction_narration(job["provider"], story, p["brief"], assessment["issues"])):
                     if local_narration:
                         editorial.repair_narration_language(job["provider"], story, p["language"], p["brief"])
@@ -800,6 +803,7 @@ def produce(job, local=None):
                 job["kind"] == "produce"
                 and p["genre"] == "fiction"
                 and not audio
+                and not supplied_narration
                 and not any(a["kind"] == "script" for a in assets)
             ):
                 options = narration_order_options(story, media, cache, p["language"], p["brief"])
@@ -807,6 +811,8 @@ def produce(job, local=None):
                 if local_narration:
                     editorial.repair_narration_language(job["provider"], story, p["language"], p["brief"])
                 save_candidate()
+            if supplied_narration and [shot["narration"] for shot in story["shots"]] != supplied_narration:
+                raise ValueError("Çekim planındaki anlatım hazır senaryo ile eşleşmiyor.")
             vid = jid if local else uid()
             with tempfile.TemporaryDirectory(dir=staging) as t:
                 out = Path(t) / "revision"
