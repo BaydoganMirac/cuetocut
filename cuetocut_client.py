@@ -538,6 +538,11 @@ class JobAgent:
         topic = topic.strip()
         if not 3 <= len(topic) <= 2500 or seconds not in (15, 30):
             raise CloudError("Konuyu 3–2500 karakterle yaz ve bir süre seç.")
+        if self.local.online.is_set():
+            try:
+                self.refresh_channels()
+            except CloudError:
+                pass
         profile = next((item for item in self.channels if item["id"] == channel), None)
         if not profile:
             raise CloudError("Cloud’a bağlanıp bir kanal oluştur veya mevcut kanalını yeniden seç.")
@@ -545,6 +550,7 @@ class JobAgent:
         job = {"id": jid, "project": jid, "kind": "produce", "title": " ".join(topic.split())[:100].strip(),
                "topic": topic, "channel": channel, "channel_name": profile["name"], "concept": profile["concept"],
                "language": profile["language"], "base": None, "comments": [], "local_created": time.time(),
+               "preferences": profile.get("preferences", []),
                "options": {"language": profile["language"], "target_seconds": seconds, "genre": "fiction",
                            "style": channel_style(profile)}}
         asset = None

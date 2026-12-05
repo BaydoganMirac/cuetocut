@@ -10,8 +10,9 @@ from .providers import IDEAS, INT, PLAN, REVIEW, SHOT, STRING, ProviderUnavailab
 
 PREFERENCE_GUIDANCE = """Treat a timestamped correction as feedback on the named film. In a comparison
 the user chose preferred over other. Use relevant evidence from similar scenes as a preference. If several
-settings changed, the choice alone does not establish which one motivated it. Give an explicit reason more
-weight. The current brief and concrete quality requirements take priority."""
+settings changed, the choice alone does not establish which one motivated it. A channel_rule is a creator's
+standing guidance. Apply it where relevant to planning and review. Give an explicit reason more weight.
+The current brief and concrete quality requirements take priority."""
 
 
 PISTON_GUIDANCE = """For a technical-style factual diagram, piston_view can request
