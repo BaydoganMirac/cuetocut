@@ -235,6 +235,37 @@ class ArchiveTests(unittest.TestCase):
         self.assertIsNone(archives.receipt_for_restore(workspace, project, "0" * 64))
         self.assertEqual(archives.project_receipts(workspace), {project: latest})
 
+    def test_restore_reports_an_already_verified_copy_without_drive_tools(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        local = LocalPlayback(client, root / "index.json")
+        agent = JobAgent(local, threading.Event())
+        project, version, operation = (str(uuid4()) for _ in range(3))
+        digest = "a" * 64
+        task = {"id": operation, "project": project, "title": "Atölye", "sha256": digest,
+                "size": 400, "versions": [version], "current": True}
+        receipt = {key: task[key] for key in ("project", "title", "sha256", "size", "versions")}
+        archives.save_receipt(agent.workspace, {**receipt, "target": "Drive:CueToCut"})
+        _, final = agent.job_paths({"project": project, "id": version})
+        video = final / "video.mp4"
+        write_local(video, b"verified fixture")
+        payload = {"project": {"id": project}, "versions": [{"id": version, "size": video.stat().st_size}]}
+        proof = archives.project_location(agent.data, agent.workspace, project) / ".restore-verified"
+        write_local(proof, json.dumps({"sha256": digest, "snapshot": payload}).encode())
+
+        retry = JobAgent(local, threading.Event())
+        with (patch.object(archives, "archive_helper", return_value=None) as helper,
+              patch.object(local, "index") as index,
+              patch.object(client, "request", side_effect=[{"restore": task}, {}, {"restore": task}, {}]) as cloud):
+            retry.sync_archive_restore()
+            index.assert_called_once_with(video, version)
+            self.assertEqual(json.loads(cloud.call_args.args[2]), {"problem": None})
+            video.unlink()
+            retry.sync_archive_restore()
+            self.assertEqual(json.loads(cloud.call_args.args[2]), {"problem": "existing"})
+        self.assertEqual(cloud.call_args.args[:2], ("PUT", "/api/v1/archive-restores/" + operation))
+        helper.assert_not_called()
+
     def test_archive_status_retries_after_restart_without_sharing_drive_location(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         client = Client("http://127.0.0.1:1", "a" * 43)

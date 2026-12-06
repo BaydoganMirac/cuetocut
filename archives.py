@@ -318,12 +318,12 @@ def save_receipt(workspace, receipt):
     write_local(path, json.dumps(receipt).encode())
 
 
-def check_versions(base, snapshot):
+def check_versions(base, snapshot, *, problem="integrity"):
     versions = snapshot["versions"]
     expected = {disk_key(version["id"]): version for version in versions}
     found = {folder.name for folder in directories(base / "versions")}
     if not expected or len(expected) != len(versions) or found != expected.keys():
-        raise ArchiveError("Projenin tüm sürümleri bu bilgisayarda bulunamadı.")
+        raise ArchiveError("Projenin tüm sürümleri bu bilgisayarda bulunamadı.", code=problem)
     for key, version in expected.items():
         folder = base / "versions" / key
         details = version.get("details") or {}
@@ -334,7 +334,7 @@ def check_versions(base, snapshot):
         for name, size in required.items():
             info = file_stat(folder / name)
             if not info or not stat.S_ISREG(info.st_mode) or info.st_size != size:
-                raise ArchiveError("Bir sürümün video veya yayın dosyası eksik ya da değişmiş.")
+                raise ArchiveError("Bir sürümün video veya yayın dosyası eksik ya da değişmiş.", code=problem)
 
 
 def remote_key(target, identifier, digest):
@@ -357,7 +357,7 @@ def archive_project(root, workspace, snapshot, target, *, free_local=None, sched
                 staged = reclaim_path(base, previous["sha256"])
                 if (info := file_stat(staged)) and stat.S_ISDIR(info.st_mode):
                     staged.rename(base)
-        check_versions(base, snapshot)
+        check_versions(base, snapshot, problem="files")
         files = archive_stream.media_files(base, complete=free_local is not None)
         digest, size = archive_stream.write_bundle(base, files, records)
         key = remote_key(target, identifier, digest)
@@ -369,7 +369,7 @@ def archive_project(root, workspace, snapshot, target, *, free_local=None, sched
             target.upload(pending, (digest, size), base, files, records)
             target.run("moveto", pending, key, "--ignore-times")
             if not target.matches(key, digest):
-                raise ArchiveError("Uzak arşivin doğrulaması başarısız. Yerel dosyalar korundu.")
+                raise ArchiveError("Uzak arşivin doğrulaması başarısız. Yerel dosyalar korundu.", code="integrity")
         receipt = {"project": identifier, "title": snapshot["project"]["title"], "sha256": digest, "size": size,
                    "target": target.address, "versions": [version["id"] for version in snapshot["versions"]]}
         if free_local is not None:
@@ -475,9 +475,10 @@ def restore_files(bundle, directory, identifier):
     return snapshot
 
 
-def restore_project(root, workspace, receipt, target):
+def restore_project(root, workspace, receipt, target=None):
     identifier, digest, size = receipt["project"], receipt["sha256"], receipt["size"]
-    if not isinstance(digest, str) or not DIGEST.fullmatch(digest) or type(size) is not int or size < 1 or receipt["target"] != target.address:
+    if (not isinstance(digest, str) or not DIGEST.fullmatch(digest) or type(size) is not int or size < 1
+            or (target is not None and receipt["target"] != target.address)):
         raise ArchiveError("Doğrulanmış proje arşivi bulunamadı.", code="receipt")
     base = project_location(root, workspace, identifier)
     with device_slot(root):
@@ -493,7 +494,7 @@ def restore_project(root, workspace, receipt, target):
                 records = json.dumps(recovered["snapshot"], ensure_ascii=False, sort_keys=True).encode()
                 if archive_stream.write_bundle(base, archive_stream.media_files(base, complete=True), records) != (digest, size):
                     raise ArchiveError("Bu bilgisayardaki proje dosyaları değiştirilmiş. Mevcut dosyalar korundu.", code="existing")
-            check_versions(base, recovered["snapshot"])
+            check_versions(base, recovered["snapshot"], problem="existing")
             return recovered["snapshot"]
         local_copy = reclaim_path(base, digest)
         proof = local_copy / ".restore-verified"
@@ -507,6 +508,8 @@ def restore_project(root, workspace, receipt, target):
                         return recovered["snapshot"]
             except (OSError, KeyError, ValueError, TypeError):
                 pass
+        if target is None:
+            return None
         base.parent.mkdir(parents=True, exist_ok=True)
         if shutil.disk_usage(base.parent).free < size:
             raise ArchiveError("Arşivi geri yüklemek için diskte yer aç.", code="space")

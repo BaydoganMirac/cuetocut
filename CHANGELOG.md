@@ -6,6 +6,7 @@ CueToCut Cloud ve Windows uygulamasındaki yeni özellikleri ve düzeltmeleri bu
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Eski projelerde arşiv ayarları.** Arşiv ayarlarını kütüphanenin daha eski sayfalarından açtığın projelerde de kaydedebilirsin. Geri yükleme bilgisayarı çevrimdışıysa panel, bağlantı döndüğünde işlemin devam edeceğini gösterir.
 - **Üretim sırasında bilgisayar bağlantısını takip et.** Projeler ve Üretim sırası, işi alan bilgisayar çevrimdışı olduğunda bunu gösterir. Bilgisayar bağlıyken son ilerleme bildirimi gecikirse proje ekranı son aşamayı ve süre ölçümünü gösterir. Yeni bildirim geldiğinde aynı işin durumu güncellenir.
 - **Örnek klibe yorum bırak.** Windows bilgisayarını bağlamadan bir klibi oynat, istediğin saniyede yorum yaz ve yorumdan aynı ana dön. Bilgisayar hazırlanırken kanalını oluşturabilir, alıştırmayı sonradan **Projeler → Örnek klibi incele** üzerinden yeniden açabilirsin.
 - **Üretim sırası seçilen dili dikkate alır.** CueToCut, Türkçe ve İngilizce işleri o dil için hazır bilgisayara verir. Bekleyen projede hangi dilin hazırlanması gerektiğini görebilirsin. Otomatik bilgisayar seçimi Windows 0.2.40 ile dil hazırlığını kullanır.
@@ -47,6 +48,10 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## Windows · Sonraki paket için hazırlanan yenilikler
+
+- **Geri yükleme sonucunu bağlantı döndüğünde eşitle.** Dosyalar doğrulanıp bilgisayara geri geldiğinde CueToCut yerel kaydı kullanarak Cloud’a sonucu bildirir. Yedeği yeniden indirmesi gerekmez. Yedek doğrulanamadığında veya yerel dosyalar eksik olduğunda Cloud ilgili nedeni gösterir.
 
 ## Windows 0.2.41 · Yayın bekleyen önizleme
 

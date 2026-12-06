@@ -809,7 +809,7 @@ class JobAgent:
                 return
             problem = "files"
         except archives.ArchiveError as error:
-            problem = error.code if error.code in ("setup", "location", "integrity", "cleanup") else "transfer"
+            problem = error.code if error.code in ("setup", "location", "integrity", "files", "cleanup") else "transfer"
         except (OSError, ValueError, KeyError, TypeError):
             problem = "files"
         finally:
@@ -823,8 +823,10 @@ class JobAgent:
                 if error.status != 404:
                     raise
 
-    def restore_archived_project(self, receipt, target):
+    def restore_archived_project(self, receipt, target=None):
         snapshot = archives.restore_project(self.data, self.workspace, receipt, target)
+        if snapshot is None:
+            return None
         for version in snapshot["versions"]:
             _, final = self.job_paths({"id": version["id"], "project": snapshot["project"]["id"]})
             self.local.index(final / "video.mp4", version["id"])
@@ -848,17 +850,19 @@ class JobAgent:
             receipt = archives.receipt_for_restore(self.workspace, task["project"], task["sha256"])
             if not receipt and not task.get("relocate"):
                 raise archives.ArchiveError("Bu bilgisayarda doğrulama kaydı bulunamadı.", code="receipt")
-            executable = archives.archive_helper(self.data)
-            if not executable:
-                raise archives.ArchiveError("Google Drive bağlantısını denetle.", code="setup")
-            if receipt:
-                self.restore_archived_project(receipt, archives.archive_target(executable, self.workspace, receipt["target"]))
-            else:
-                target = archives.transfer_target(self.workspace, executable)
-                receipt = {key: task[key] for key in ("project", "title", "sha256", "size", "versions")}
-                receipt["target"] = target.address
-                self.restore_archived_project(receipt, target)
-                archives.save_receipt(self.workspace, receipt)
+            if not receipt or not self.restore_archived_project(receipt):
+                executable = archives.archive_helper(self.data)
+                if not executable:
+                    raise archives.ArchiveError("Google Drive bağlantısını denetle.", code="setup")
+                if receipt:
+                    target = archives.archive_target(executable, self.workspace, receipt["target"])
+                    self.restore_archived_project(receipt, target)
+                else:
+                    target = archives.transfer_target(self.workspace, executable)
+                    receipt = {key: task[key] for key in ("project", "title", "sha256", "size", "versions")}
+                    receipt["target"] = target.address
+                    self.restore_archived_project(receipt, target)
+                    archives.save_receipt(self.workspace, receipt)
         except DeviceBusy:
             return
         except archives.ArchiveError as error:
