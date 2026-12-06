@@ -2,7 +2,7 @@
 
 CueToCut Cloud ve Windows uygulamasında nelerin eklendiğini, değiştiğini ve düzeltildiğini burada takip edebilirsin. Her özellik doğrulandığında kayda girer. Tarihli sürüm notları, kullanıma açılan değişiklikleri ve indirme bağlantılarını gösterir.
 
-**Son indirilebilir Windows önizlemesi 0.2.38.** Hazırlanan 0.2.44 paketi GitHub yayını bekliyor. Cloud yeniliklerinin dağıtım durumunu aşağıdaki başlıklarda görebilirsin.
+**Son indirilebilir Windows önizlemesi 0.2.38.** Hazırlanan 0.2.45 paketi GitHub yayını bekliyor. Cloud yeniliklerinin dağıtım durumunu aşağıdaki başlıklarda görebilirsin.
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.38’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.38-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
@@ -62,15 +62,13 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
 
-## Windows · Sonraki paket için hazırlanan yenilikler
+## Windows 0.2.45 · Yayın bekleyen önizleme
+
+Kurulum dosyası ve taşınabilir ZIP hazır. Taşınabilir uygulamada, hazır senaryolu yerel işin Cloud’a eşitlenmesi ve mevcut klibin tarayıcıdan izlenmesi sınandı. Aynı bağlantıyla 0.2.44’e dönüldüğünde ve 0.2.45 tekrar açıldığında proje ve klip erişilebilir kaldı. Kurulum dosyasının ve ZIP’in SHA-256 özeti doğrulandı. Temiz Windows hesabında kurulum sınaması ve GitHub yayını bekliyor.
 
 - **Hazır senaryonu çevrimdışıyken kullan.** **Yerel stüdyo → Hazır senaryom var** ile metni yapıştır ve süresini seç. Metin hedef süreye sığmazsa Windows gereken en kısa altyazı süresini gösterir. Bağlantı döndüğünde senaryoyu Cloud’daki projede de okuyabilirsin.
 - **Yerel stüdyoya birden fazla dosya ekle.** Farklı klasörlerden toplam altı dosyaya kadar görsel, video ve bir anlatım kaydı seç. Dosyalar bu bilgisayarda kalır ve aynı projenin revizyonunda yeniden kullanılabilir.
 - **Çevrimdışıyken tamamladığın klipleri tekrar aç.** Yerel stüdyoda ürettiğin klipler Cloud’a eşitlendikten sonra da listede kalır. Klibi seçip **Klibi bu bilgisayarda izle** ile açabilirsin. Sıradaki işlerin ve eşitleme bekleyen kliplerin durumunu aynı ekranda görürsün.
-
-## Windows 0.2.44 · Yayın bekleyen önizleme
-
-Kurulum dosyası ve taşınabilir ZIP hazır. Windows’ta taşınabilir paketten cihaz bağlantısı, Cloud panelinde mevcut klibi oynatma, ileri sarma ve zaman damgalı yorum sınandı. İki dosyanın SHA-256 özeti doğrulandı. Kurulum dosyasının temiz kullanıcı hesabındaki sınaması ve GitHub yayını bekliyor.
 
 - **ComfyUI’nin video için hangi ekran kartını kullandığını gör.** **Üretim hazırlığı → Görsel ve hareket** bölümünde etkin ekran kartı ve varsa boş ekran kartı belleği görünür. ComfyUI işlemci modunda çalışıyorsa video işi bekler ve hazırlık ekranı düzeltme adımını gösterir. Fikir modeli hazırsa fikir işleri devam eder.
 - **Kanal tercihlerini biten videoyla karşılaştır.** İnceleme, tercih için gözlemlediği sahneyi ve farkı kaydeder. Elindeki kareler ve anlatım yeterli olmadığında sonucu **Doğrulanamadı** olarak gösterir. Kayıt, sürümün taşınabilir proje çıktısına da eklenir.
