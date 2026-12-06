@@ -19,7 +19,7 @@ CueToCut Cloud ve Windows uygulamasında nelerin değiştiğini burada takip ede
 - **Yoğun cihazda yeniden deneme.** Bir bilgisayarın eşzamanlı aktarım kapasitesi dolduğunda Cloud durumu açıklar ve tekrar deneme seçeneği sunar.
 - **Hizmet durumu.** Etkin aksamalar ve planlı bakım panelde görünür. Hizmet durumunu ve duyuru geçmişini giriş yapmadan açabilirsin.
 - **Cloud işletimi.** Yetkili operatörler iş kuyruğundaki gecikmeleri ve medya aktarım durumunu tek ekranda görebilir.
-- **Cloud sürüm doğrulaması.** Sağlık kontrolü sunucudaki sürümü bildirir. Bir güncellemenin canlıya ulaştığı doğrudan doğrulanabilir.
+- **Cloud sürüm doğrulaması.** Sağlık kontrolü sunucudaki sürümü bildirir. Dağıtım provası hesabın, yorumların ve bekleyen işlerin güncelleme ile geri dönüşte korunduğunu ve cihaz yeniden bağlandığında klibin açıldığını sınar.
 
 ## 6 Aralık 2026 · Windows 0.2.38 önizlemesi
 
