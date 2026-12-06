@@ -64,6 +64,7 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 
 ## Windows · Sonraki paket için hazırlanan yenilikler
 
+- **Hazır senaryonu çevrimdışıyken kullan.** **Yerel stüdyo → Hazır senaryom var** ile metni yapıştır ve süresini seç. Metin hedef süreye sığmazsa Windows gereken en kısa altyazı süresini gösterir. Bağlantı döndüğünde senaryoyu Cloud’daki projede de okuyabilirsin.
 - **Yerel stüdyoya birden fazla dosya ekle.** Farklı klasörlerden toplam altı dosyaya kadar görsel, video ve bir anlatım kaydı seç. Dosyalar bu bilgisayarda kalır ve aynı projenin revizyonunda yeniden kullanılabilir.
 - **Çevrimdışıyken tamamladığın klipleri tekrar aç.** Yerel stüdyoda ürettiğin klipler Cloud’a eşitlendikten sonra da listede kalır. Klibi seçip **Klibi bu bilgisayarda izle** ile açabilirsin. Sıradaki işlerin ve eşitleme bekleyen kliplerin durumunu aynı ekranda görürsün.
 

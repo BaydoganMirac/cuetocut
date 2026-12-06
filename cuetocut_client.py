@@ -13,6 +13,7 @@ import threading
 import time
 from itertools import chain
 from pathlib import Path
+from unicodedata import normalize
 from urllib.parse import urlsplit
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
@@ -478,6 +479,30 @@ def copy_input(source, project, file_id, reserve=0):
 def check_media_selection(sources):
     if len(sources) > 6 or sum(LOCAL_MEDIA.get(Path(source).suffix.lower()) == "audio" for source in sources) > 1:
         raise CloudError("En fazla altı dosya seç. Yalnızca bir anlatım kaydı eklenebilir.")
+
+
+def local_script_error(script, target):
+    script = script.strip()
+    if not script:
+        return None
+    if len(script) > 1200:
+        return "Hazır senaryo en fazla 1.200 karakter olabilir."
+    words = script.split()
+    if len(words) < 3:
+        return "Hazır senaryo için en az üç kelime yaz."
+    if any(len(word) > 270 for word in words):
+        return "Hazır senaryodaki çok uzun kelimeyi veya boşluksuz bölümü düzenle."
+    # The Cloud preflight uses the same subtitle speed and duration limits.
+    caption_rate = 20
+    duration_limits = {15: 20, 30: 36}
+    characters = sum(len(normalize("NFC", word)) for word in words)
+    minimum = (characters + caption_rate - 1) // caption_rate
+    if minimum > duration_limits[target]:
+        message = f"Altyazı için en az {minimum} saniye gerekiyor."
+        if target == 15 and minimum <= duration_limits[30]:
+            return message + " Süreyi 30 saniyeye çıkar veya metni kısalt."
+        return message + " Metni kısalt."
+    return None
 
 
 def draft_media_manifest(project, version):
@@ -1006,8 +1031,13 @@ class JobAgent:
         write_local(self.workspace / "channels.json", json.dumps(channels, ensure_ascii=False).encode())
         self.channels = channels
 
-    def create_local_job(self, channel, topic, seconds, source=None):
+    def create_local_job(self, channel, topic, seconds, source=None, *, script=""):
         topic = topic.strip()
+        script = script.strip()
+        if seconds in (15, 30) and (problem := local_script_error(script, seconds)):
+            raise CloudError(problem)
+        if script and not topic:
+            topic = " ".join(script.split())[:100].strip()
         if not 3 <= len(topic) <= 2500 or seconds not in (15, 30):
             raise CloudError("Konuyu 3–2500 karakterle yaz ve bir süre seç.")
         if self.local.online.is_set():
@@ -1025,6 +1055,8 @@ class JobAgent:
                "preferences": profile.get("preferences", []),
                "options": {"language": profile["language"], "target_seconds": seconds, "genre": "fiction",
                            "style": channel_style(profile)}}
+        if script:
+            job["options"]["script"] = script
         sources = (source,) if isinstance(source, (str, os.PathLike)) else source or ()
         project = self.workspace / "projects" / disk_key(jid)
         manifest = project / "inputs.json"
@@ -1729,6 +1761,7 @@ def run(*, sign_in=False):
     archive_entries = []
     archive_executable = None
     studio_media = ()
+    studio_script = ""
     studio_channels = []
     studio_jobs = []
     studio_refreshed = 0.0
@@ -1747,6 +1780,7 @@ def run(*, sign_in=False):
         threading.Thread(target=server.serve, args=(stop_playback,), daemon=True).start()
         agent = JobAgent(server, stop_playback)
         studio_topic.delete("1.0", "end")
+        set_studio_script("")
         clear_studio_media()
         agent_thread = threading.Thread(target=agent.serve, daemon=True)
         agent_thread.start()
@@ -2610,6 +2644,63 @@ def run(*, sign_in=False):
         studio_filename.configure(text=studio_media_hint)
         studio_clear.pack_forget()
 
+    def set_studio_script(script):
+        nonlocal studio_script
+        studio_script = script
+        studio_script_button.configure(text="Senaryoyu düzenle" if script else "Hazır senaryom var")
+
+    def edit_studio_script():
+        editor = tk.Toplevel(window, bg=surface, padx=18, pady=15)
+        editor.title("Hazır senaryo")
+        editor.transient(window)
+        label(editor, "Seslendirilecek metin", weight="bold").pack(fill="x")
+        label(editor, "Çekimler metnine göre planlanır.", color=muted).pack(fill="x", pady=(2, 7))
+        content = tk.Text(editor, height=7, width=46, wrap="word", bg=field, fg=text, padx=8, pady=6,
+                          highlightthickness=1, highlightbackground=border, highlightcolor=accent, insertbackground=text)
+        content.pack(fill="both", expand=True)
+        content.insert("1.0", studio_script)
+        duration_row = tk.Frame(editor, bg=surface)
+        duration_row.pack(fill="x", pady=(9, 4))
+        label(duration_row, "Süre").pack(side="left", padx=(0, 8))
+        duration = ttk.Combobox(duration_row, values=studio_duration["values"], state="readonly", width=10)
+        duration.set(studio_duration.get())
+        duration.pack(side="left")
+        feedback = label(editor, color=error_color, wraplength=405)
+        feedback.pack(fill="x")
+        actions = tk.Frame(editor, bg=surface)
+        actions.pack(fill="x", pady=(6, 0))
+
+        def close():
+            editor.destroy()
+            studio_script_button.focus_set()
+
+        def use_script():
+            script = content.get("1.0", "end-1c").strip()
+            if not script:
+                feedback.configure(text="Kullanmak istediğin senaryoyu yapıştır.")
+                content.focus_set()
+                return
+            seconds = int(duration.get().split()[0])
+            if problem := local_script_error(script, seconds):
+                feedback.configure(text=problem)
+                return
+            set_studio_script(script)
+            studio_duration.set(duration.get())
+            close()
+
+        def remove_script():
+            set_studio_script("")
+            close()
+
+        button(actions, "Vazgeç", close).pack(side="left")
+        if studio_script:
+            button(actions, "Senaryoyu kaldır", remove_script).pack(side="left", padx=6)
+        button(actions, "Senaryoyu kullan", use_script, primary=True).pack(side="right")
+        editor.protocol("WM_DELETE_WINDOW", close)
+        editor.bind("<Escape>", lambda _: close())
+        editor.grab_set()
+        content.focus_set()
+
     def select_studio_media():
         nonlocal studio_media
         selected = filedialog.askopenfilenames(parent=window, title="Videoda kullanılacak dosyaları seç",
@@ -2763,6 +2854,7 @@ def run(*, sign_in=False):
             studio_setup.pack_forget()
         enabled(studio_submit, bool(studio_channels) and not busy)
         enabled(studio_asset, not busy)
+        enabled(studio_script_button, not busy)
         enabled(studio_clear, not busy)
         enabled(studio_back, not busy)
 
@@ -2774,16 +2866,19 @@ def run(*, sign_in=False):
         topic = studio_topic.get("1.0", "end-1c")
         seconds = int(studio_duration.get().split()[0])
         media = studio_media
+        script = studio_script
 
         def complete(job):
             studio_topic.delete("1.0", "end")
+            set_studio_script("")
             clear_studio_media()
             render_studio()
             if studio_list.exists(job["id"]):
                 studio_list.selection_set(job["id"])
             message("İş bu bilgisayarın sırasına eklendi.", success)
 
-        start(lambda: agent.create_local_job(channel, topic, seconds, media), complete, "Yerel proje kaydediliyor…")
+        start(lambda: agent.create_local_job(channel, topic, seconds, media, script=script),
+              complete, "Yerel proje kaydediliyor…")
 
     def watch_studio_job(_=None):
         selected = studio_list.selection()
@@ -3073,6 +3168,8 @@ def run(*, sign_in=False):
     change_button.pack(side="right")
     studio_back = button(studio_actions, "Klipler", lambda: show("library"))
     studio_back.pack(side="left")
+    studio_script_button = button(studio_options, "Hazır senaryom var", edit_studio_script)
+    studio_script_button.pack(side="right")
     studio_asset = button(studio_actions, "Dosya ekle", select_studio_media)
     studio_asset.pack(side="left", padx=6)
     studio_clear = button(studio_actions, "Seçimi temizle", clear_studio_media)

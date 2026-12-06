@@ -789,6 +789,30 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertEqual([path for path in worker.workspace.rglob("*") if path.is_file()], [])
         self.assertTrue(image.is_file())
 
+    def test_offline_studio_accepts_a_script_without_a_separate_topic(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        worker = JobAgent(LocalPlayback(client, root / "library.json"), threading.Event())
+        channel = str(uuid4())
+        worker.channels = [{"id": channel, "name": "Atölye", "concept": "Mekanik", "language": "tr"}]
+        script = "Küçük vida döner.\nYivler  birbirini izler.\nUç yüzeye ulaşır."
+        long = " ".join(["go\u0308ru\u0308ntu\u0308"] * 70)
+        with patch.object(client, "request") as request:
+            with self.assertRaisesRegex(CloudError, "30 saniyeye çıkar"):
+                worker.create_local_job(channel, "", 15, script=long)
+            with self.assertRaisesRegex(CloudError, "en az üç kelime"):
+                worker.create_local_job(channel, "Vidanın hareketi", 15, script="Çok kısa")
+            with self.assertRaisesRegex(CloudError, "1.200 karakter"):
+                worker.create_local_job(channel, "Vidanın hareketi", 30, script="kelime " * 200)
+            self.assertEqual(worker.local_jobs(), [])
+            job = worker.create_local_job(channel, "", 15, script=script)
+        request.assert_not_called()
+        self.assertEqual(job["topic"], " ".join(script.split()))
+        self.assertEqual(worker.local_jobs()[0]["options"]["script"], script)
+        _, final = worker.job_paths(job)
+        plan = production_runner.LocalProduction(job, final.parent.parent, root / "status.json").inputs()[0]
+        self.assertEqual(" ".join(plan["provided_narration"]), " ".join(script.split()))
+
     def test_supplied_script_is_used_verbatim_instead_of_model_rewrites(self):
         from sahnevi.engine import editorial
 
