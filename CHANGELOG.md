@@ -2,14 +2,15 @@
 
 CueToCut Cloud ve Windows uygulamasında nelerin eklendiğini, değiştiğini ve düzeltildiğini burada takip edebilirsin. Her özellik doğrulandığında kayda girer. Tarihli sürüm notları, kullanıma açılan değişiklikleri ve indirme bağlantılarını gösterir.
 
-**Son indirilebilir Windows önizlemesi 0.2.38.** Windows 0.2.46 paketi hazır ve GitHub yayını bekliyor.
+**Son indirilebilir Windows önizlemesi 0.2.46.**
 
-[Cloud’da sıradaki yenilikler](#cloud--dağıtım-bekleyen-yenilikler) · [Windows’ta sıradaki yenilikler](#windows-0246--yayın-bekleyen-önizleme) · [Son yayımlanan Windows önizlemesi](#6-aralık-2026--windows-0238-önizlemesi)
+[Cloud’da sıradaki yenilikler](#cloud--dağıtım-bekleyen-yenilikler) · [Son yayımlanan Windows önizlemesi](#6-aralık-2026--windows-0246-önizlemesi)
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.38’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.38-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.46’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.46-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Windows 0.2.46’yı Cloud ekranlarından indir.** Giriş ve ilk kurulum ekranlarındaki bağlantılar yeni kurulum dosyasını ve taşınabilir ZIP’i açar.
 - **Klip bağlantısını açık Cloud sekmesinde aç.** Windows’tan kopyaladığın bağlantı ilgili proje ve sürüme gider. Tarayıcıda geri ve ileri giderek açtığın bağlantılara dönebilirsin. Sürüm bulunamazsa panel bunu gösterir.
 - **Paylaşılan videoya zaman damgalı yorum al.** **İncelemeye aç** ekranında bağlantıya izleme ve yorum izni ver. Misafir videonun bir anına yorum bırakabilir. Yorumu seçili sürümde **Dış inceleme** etiketiyle gör ve istersen **Revizyona ekle**. Bekleyen yorumlar Cloud güncellemesi ve yedekten geri yükleme sırasında korunur. Bağlantının yorum iznini sonradan değiştirebilir veya bağlantıyı iptal edebilirsin.
 - **Kanal tercihlerinin sürümde nasıl göründüğünü incele.** Videonun **Ayrıntılar → Kanal tercihlerinin incelemesi** bölümünde üretim sırasında geçerli olan tercihi, ilgili sahneyi ve inceleme notunu gör. Tercih sonradan değişse veya silinse de sürümün kaydı korunur. Yeni Windows paketi inceleme sonucunu Cloud’a iletir.
@@ -64,9 +65,9 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
 
-## Windows 0.2.46 · Yayın bekleyen önizleme
+## 6 Aralık 2026 · Windows 0.2.46 önizlemesi
 
-Kurulum dosyası ve taşınabilir ZIP hazır. Taşınabilir 0.2.46’da öne alınan işin önce çalışması, bekletilen işin 0.2.45’e dönüşte de beklemesi ve iptal edilen işin Cloud’a gitmemesi sınandı. 0.2.46’ya dönüldüğünde devam ettirilen iş tamamlandı ve aynı bilgisayardaki mevcut klip tarayıcıdan oynatıldı. Her iki dosyanın SHA-256 özeti doğrulandı. Kurulum dosyasının imzası, temiz Windows hesabında kurulum sınaması ve GitHub yayını bekliyor.
+Taşınabilir 0.2.46’da öne alınan işin önce çalışması, bekletilen işin 0.2.45’e dönüşte de beklemesi ve iptal edilen işin Cloud’a gitmemesi sınandı. 0.2.46’ya dönüldüğünde devam ettirilen iş tamamlandı ve aynı bilgisayardaki mevcut klip tarayıcıdan oynatıldı. GitHub’daki kurulum dosyası ve taşınabilir ZIP’in SHA-256 özeti doğrulandı. Kurulum dosyası imzasız. Temiz Windows hesabında kurulum sınaması bekliyor. [0.2.46 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.46-preview)
 
 - **Bir işi beklet, diğerleri ilerlesin.** **Yerel stüdyo** ekranında başlamamış bir işi seçip **Beklet** düğmesine bas. Windows yeniden açılsa da iş beklemede kalır. **Devam et** ile önceki sırasına döner.
 - **Bekleyen yerel işi öne al.** **Yerel stüdyo** ekranında işi seçip **Öne al** düğmesine bas. İş diğer bekleyenlerin önüne geçer. Öncelik çevrimdışıyken kaydedilir ve Windows yeniden açıldığında korunur.
