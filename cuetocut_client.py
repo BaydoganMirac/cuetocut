@@ -11,6 +11,7 @@ import subprocess
 import sys
 import threading
 import time
+from itertools import chain
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
@@ -37,6 +38,7 @@ JOB_LIMIT = 3450
 FREE_MEMORY_RESERVE = 1024**3
 WINDOWS_INSTALLATION = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\CueToCut"
 WINDOWS_STARTUP = r"Software\Microsoft\Windows\CurrentVersion\Run"
+WINDOWS_PYTHON = r"Software\Python\PythonCore"
 STARTUP_OPTION = "--sign-in"
 WINDOWS_VERSION = r"[0-9]{1,4}(?:\.[0-9]{1,4}){2}"
 RELEASES_PAGE = "https://github.com/BaydoganMirac/cuetocut/releases"
@@ -53,7 +55,7 @@ LOCAL_STYLES = {"auto": "Stüdyo seçsin", "gouache": "Guaj illüstrasyon", "cin
 SETUP_NAMES = {"engine": "Üretim bileşenleri", "ffmpeg": "Video araçları", "disk": "Depolama",
                "writer": "Konu ve senaryo", "graphics": "Görsel ve hareket", "voice": "Türkçe anlatım", "voice_en": "İngilizce anlatım"}
 PROBE_PROBLEMS = {
-    "python_missing": "Python 3.14 x64 kur. Ardından CueToCut’u kapatıp yeniden aç.",
+    "python_missing": "Python 3.14 x64 kur. Kurulum bitince Yeniden denetle’yi seç.",
     "package_incomplete": "Bu pakette üretim bileşenleri bulunamadı. Güncel CueToCut paketini indir.",
     "probe_timeout": "Hazırlık denetimi zamanında yanıt vermedi. Üretim araçlarının çalıştığını kontrol et.",
     "probe_exit": "Hazırlık denetimi tamamlanamadı. Üretim bileşenlerini yeniden kurup tekrar denetle.",
@@ -65,6 +67,59 @@ PROBE_PROBLEMS = {
 def channel_style(channel):
     value = channel.get("default_style")
     return value if isinstance(value, str) and value in LOCAL_STYLES else "auto"
+
+
+def registered_python_paths():
+    import winreg
+
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            with winreg.OpenKey(hive, WINDOWS_PYTHON, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
+                versions = []
+                for index in range(winreg.QueryInfoKey(key)[0]):
+                    tag = winreg.EnumKey(key, index)
+                    if match := re.fullmatch(r"(\d+)\.(\d+)(?:-64)?", tag):
+                        version = tuple(map(int, match.groups()))
+                        if version >= (3, 12):
+                            versions.append((version, tag))
+                for _, tag in sorted(versions, reverse=True):
+                    try:
+                        with winreg.OpenKey(key, tag + r"\InstallPath") as install:
+                            try:
+                                yield winreg.QueryValueEx(install, "ExecutablePath")[0]
+                            except FileNotFoundError:
+                                folder = winreg.QueryValueEx(install, "")[0]
+                                if isinstance(folder, str) and folder:
+                                    yield str(Path(folder) / "python.exe")
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+
+
+def find_windows_python():
+    check = ("import sys, sysconfig; "
+             "sys.exit(not (sys.version_info >= (3, 12) and sysconfig.get_platform() == 'win-amd64'))")
+    seen = set()
+    for candidate in chain((shutil.which("python"),), registered_python_paths()):
+        if not isinstance(candidate, str) or not candidate:
+            continue
+        path = Path(candidate)
+        key = os.path.normcase(candidate)
+        if key in seen or not path.is_absolute() or any(part.casefold() == "windowsapps" for part in path.parts):
+            continue
+        seen.add(key)
+        try:
+            if not path.is_file():
+                continue
+            result = subprocess.run([str(path), "-I", "-S", "-c", check], timeout=5, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    creationflags=subprocess.CREATE_NO_WINDOW)
+            if result.returncode == 0:
+                return str(path)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            continue
+    return None
 
 
 def app_version():
@@ -435,10 +490,11 @@ class JobAgent:
         self.readiness = None
         self.setup_progress = None
         self.python_env = local.path.parent / "engine-runtime"
+        self.packaged = getattr(sys, "frozen", False)
         self.bootstrap_python = os.environ.get("CUETOCUT_ENGINE_PYTHON")
-        if getattr(sys, "frozen", False):
+        self.detected_python = None
+        if self.packaged:
             default = Path(sys._MEIPASS) / "engine"
-            self.bootstrap_python = self.bootstrap_python or shutil.which("python")
         else:
             here = Path(__file__).resolve().parent
             default = here.parent if here.name == "client" and (here.parent / "sahnevi").is_dir() else here
@@ -458,14 +514,22 @@ class JobAgent:
         except (OSError, ValueError):
             self.channels = []
 
+    def base_python(self):
+        if self.bootstrap_python or not self.packaged or os.name != "nt":
+            return self.bootstrap_python
+        if not self.detected_python or not Path(self.detected_python).is_file():
+            self.detected_python = find_windows_python()
+        return self.detected_python
+
     def python(self):
         virtual = self.python_env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         finished = self.python_env / "setup.ok"
-        return str(virtual) if finished.is_file() and virtual.is_file() else self.bootstrap_python
+        return str(virtual) if finished.is_file() and virtual.is_file() else self.base_python()
 
     def prepare_dependencies(self):
-        if not self.bootstrap_python:
-            raise CloudError("Önce Windows’a Python 3.12 veya daha yeni bir sürüm kur.")
+        bootstrap = self.base_python()
+        if not bootstrap:
+            raise CloudError(PROBE_PROBLEMS["python_missing"])
         if not self.requirements.is_file():
             raise CloudError("Bu kurulum paketinde üretim bileşenleri eksik. CueToCut’u yeniden kur.")
         launch = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -474,7 +538,7 @@ class JobAgent:
         virtual = self.python_env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         try:
             with log.open("wb") as diagnostics:
-                subprocess.run([self.bootstrap_python, "-m", "venv", str(self.python_env)], check=True,
+                subprocess.run([bootstrap, "-m", "venv", str(self.python_env)], check=True,
                                stdout=diagnostics, stderr=subprocess.STDOUT, timeout=180, creationflags=launch)
                 subprocess.run([str(virtual), "-m", "pip", "install", "-r", str(self.requirements)], check=True,
                                stdout=diagnostics, stderr=subprocess.STDOUT, timeout=1800, creationflags=launch)

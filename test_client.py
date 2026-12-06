@@ -1118,6 +1118,49 @@ class LocalPlaybackTests(unittest.TestCase):
 
 
 class PreparationTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Uses Windows paths and Python discovery")
+    def test_windows_python_uses_a_registered_runtime_when_path_is_unusable(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        alias = root / "WindowsApps" / "python.exe"
+        old = root / "older" / "python.exe"
+        installed = root / "registered" / "python.exe"
+        for path in (alias, old, installed):
+            path.parent.mkdir()
+            path.touch()
+        registered = [str(alias), str(old), str(root / "missing" / "python.exe"), str(installed)]
+        with (patch.object(desktop.shutil, "which", return_value=str(old)),
+              patch.object(desktop, "registered_python_paths", return_value=iter(registered)),
+              patch.object(desktop.subprocess, "run", side_effect=[Mock(returncode=1), Mock(returncode=0)]) as probe):
+            self.assertEqual(desktop.find_windows_python(), str(installed))
+        self.assertEqual([call.args[0][0] for call in probe.call_args_list], [str(old), str(installed)])
+
+    @unittest.skipUnless(os.name == "nt", "Uses packaged Windows runtime discovery")
+    def test_packaged_python_is_detected_on_recheck_and_rediscovered_after_removal(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        first, replacement = root / "first.exe", root / "replacement.exe"
+        first.touch()
+        replacement.touch()
+        engine = root / "engine"
+        engine.mkdir()
+        (engine / "requirements-engine.txt").touch()
+        local = LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json")
+        with (patch.object(sys, "frozen", True, create=True), patch.object(sys, "_MEIPASS", str(root), create=True),
+              patch.dict(os.environ, {"CUETOCUT_ENGINE_PYTHON": "", "CUETOCUT_ENGINE_HOME": str(engine)}),
+              patch.object(desktop, "find_windows_python", side_effect=[None, str(first), str(replacement)]) as locate,
+              patch.object(desktop.subprocess, "run", return_value=Mock(returncode=0,
+                           stdout=b'{"ready":false,"message":"Not ready","checks":{}}')) as probe):
+            agent = JobAgent(local, threading.Event())
+            self.assertFalse(agent.check_runtime()[0])
+            self.assertEqual(agent.readiness["problem"], "python_missing")
+            self.assertIn("Yeniden denetle", agent.readiness["checks"]["engine"]["detail"])
+            probe.assert_not_called()
+            self.assertEqual(agent.check_runtime(), (False, "Not ready"))
+            self.assertEqual(probe.call_args.args[0][0], str(first))
+            self.assertEqual(agent.python(), str(first))
+            self.assertEqual(locate.call_count, 2)
+            first.unlink()
+            self.assertEqual(agent.python(), str(replacement))
+
     @unittest.skipUnless(os.name == "nt", "Windows startup uses the current user's registry")
     def test_startup_registration_between_installed_and_portable_copies(self):
         import winreg
