@@ -1495,6 +1495,55 @@ class LocalPlaybackTests(unittest.TestCase):
         restarted = JobAgent(LocalPlayback(client, worker.local.path), threading.Event())
         self.assertFalse(restarted.can_remove_local_job(job["id"]))
 
+    def test_local_priority_survives_restart_without_displacing_started_work(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        worker = JobAgent(LocalPlayback(client, root / "index.json"), threading.Event())
+        channel = str(uuid4())
+        worker.channels = [{"id": channel, "name": "Atölye", "concept": "Mekanik", "language": "tr"}]
+        first = worker.create_local_job(channel, "İlk bekleyen iş", 15)
+        started = worker.create_local_job(channel, "Kayıtlı aşaması olan iş", 15)
+        later = worker.create_local_job(channel, "Öne alınacak iş", 30, script="Usta cıvatayı çevirir.")
+        state, _ = worker.job_paths(started)
+        write_local(state / "status.json", b'{"state":"running","stage":"Fixture","progress":20}')
+        with patch.object(client, "request") as request:
+            worker.prioritize_local_job(later["id"])
+            with self.assertRaisesRegex(CloudError, "İşin durumu değişti"):
+                worker.prioritize_local_job(started["id"])
+        request.assert_not_called()
+        reopened = JobAgent(LocalPlayback(client, worker.local.path), threading.Event())
+        jobs = reopened.local_jobs()
+        self.assertEqual([job["id"] for job in jobs], [started["id"], later["id"], first["id"]])
+        self.assertEqual(jobs[1]["local_created"], later["local_created"])
+        self.assertEqual(jobs[1]["options"], later["options"])
+
+    def test_local_worker_respects_a_priority_change_after_reading_the_queue(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        worker = JobAgent(LocalPlayback(client, root / "index.json"), threading.Event())
+        channel = str(uuid4())
+        worker.channels = [{"id": channel, "name": "Atölye", "concept": "Mekanik", "language": "tr"}]
+        worker.create_local_job(channel, "Önce sıraya giren iş", 15)
+        next_job = worker.create_local_job(channel, "Sonradan öne alınan iş", 30)
+        launched = []
+
+        def check_runtime():
+            worker.prioritize_local_job(next_job["id"])
+            return True, "Üretime hazır"
+
+        def run(job, *, local_job=False):
+            self.assertTrue(local_job)
+            launched.append(job["id"])
+            worker.stop.set()
+
+        with (patch.object(worker, "work_hold", return_value=None),
+              patch.object(worker, "check_runtime", side_effect=check_runtime),
+              patch.object(worker, "run_ready", side_effect=run),
+              patch.object(client, "request") as request):
+            worker.serve()
+        self.assertEqual(launched, [next_job["id"]])
+        request.assert_not_called()
+
 
 class VisualSourceTests(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "Uses Windows credential protection")

@@ -547,6 +547,7 @@ class JobAgent:
         self.paused = threading.Event()
         self.preparing = threading.Event()
         self.local_queue_lock = threading.Lock()
+        self.local_order_revision = 0
         self.starting_local_job = None
         self.work_mode_file = local.path.parent / "playback-only"
         self.playback_only = self.work_mode_file.is_file()
@@ -1003,14 +1004,31 @@ class JobAgent:
                     jobs.append(job)
             except (OSError, ValueError):
                 self.local_problem = "Bir yerel işin kaydı okunamadı. Dosyalar bilgisayarda saklandı."
-        return sorted(jobs, key=lambda job: job["local_created"])
+        ranked = any("queue_rank" in job for job in jobs)
+        return sorted(jobs, key=lambda job: (ranked and not self.local_job_started(job), job.get("queue_rank", 0),
+                                             job["local_created"], job["id"]))
+
+    def local_job_started(self, job):
+        state, final = self.job_paths(job)
+        return (job["id"] == self.starting_local_job
+                or any((state / name).exists() for name in ("job.json", "status.json", "cloud-start", "cloud-hold"))
+                or any((final / name).exists() for name in ("receipt.json", "video.mp4")))
 
     def can_remove_local_job(self, identifier):
         job = {"id": identifier, "project": identifier}
-        state, final = self.job_paths(job)
-        return (identifier != self.starting_local_job and self.outbox(job).is_file()
-                and not any((state / name).exists() for name in ("job.json", "status.json", "cloud-start", "cloud-hold"))
-                and not any((final / name).exists() for name in ("receipt.json", "video.mp4")))
+        return self.outbox(job).is_file() and not self.local_job_started(job)
+
+    def prioritize_local_job(self, identifier):
+        with self.local_queue_lock:
+            if not self.can_remove_local_job(identifier):
+                raise CloudError("İşin durumu değişti. Yerel işler listesini kontrol et.")
+            jobs = self.local_jobs()
+            job = next((item for item in jobs if item["id"] == identifier), None)
+            if not job:
+                raise CloudError("Yerel iş bulunamadı.")
+            ranked = {**job, "queue_rank": min(item.get("queue_rank", 0) for item in jobs) - 1}
+            write_local(self.outbox(job), json.dumps(ranked, ensure_ascii=False).encode())
+            self.local_order_revision += 1
 
     def remove_waiting_local_job(self, identifier):
         job = {"id": identifier}
@@ -1019,8 +1037,10 @@ class JobAgent:
                 raise CloudError("İşin durumu değişti. Yerel işler listesini kontrol et.")
             self.outbox(job).rename(self.cancelled_local_job(job))
 
-    def start_local_job(self, job):
+    def start_local_job(self, job, *, order_revision=None):
         with self.local_queue_lock:
+            if order_revision is not None and order_revision != self.local_order_revision:
+                return False
             if self.starting_local_job is not None or not self.outbox(job).is_file():
                 return False
             self.starting_local_job = job["id"]
@@ -1053,8 +1073,9 @@ class JobAgent:
             elif (directory / "cloud-hold").is_file():
                 stage = "Cloud’da duraklatıldı"
             else:
-                waiting = "Başlatılıyor" if identifier == self.starting_local_job or (directory / "cloud-start").exists() else "Sırada"
-                stage = (read_json(directory / "status.json") or {}).get("stage", waiting)
+                stage = (read_json(directory / "status.json") or {}).get("stage")
+                if not stage:
+                    stage = "Başlatılıyor" if self.local_job_started(job) else "Sırada"
             rows.append((identifier, job["title"], stage))
 
         history = []
@@ -1239,6 +1260,7 @@ class JobAgent:
         language_queue = False
         while not self.stop.is_set():
             online = self.local.online.is_set()
+            order_revision = self.local_order_revision
             pending = self.local_jobs()
             if not online:
                 reported = None
@@ -1336,9 +1358,12 @@ class JobAgent:
                                 self.local_problem = str(error)
                     elif first_local is None and not self.language_wait(job):
                         first_local = job
-                if can_start and first_local and self.start_local_job(first_local):
-                    self.stop.wait(1)
-                    continue
+                if can_start and first_local:
+                    if self.start_local_job(first_local, order_revision=order_revision):
+                        self.stop.wait(1)
+                        continue
+                    if order_revision != self.local_order_revision:
+                        continue
                 if (online and (not can_claim or (languages is not None and len(languages) < 2))
                         and time.monotonic() >= next_result_check
                         and ((self.workspace / "jobs").is_dir() or any((self.workspace / "outbox").glob("*.cancelled")))):
@@ -2889,6 +2914,7 @@ def run(*, sign_in=False):
         playable = selected and any(identifier == selected[0] and state_name.startswith("Hazır")
                                     for identifier, _, state_name in rows)
         removable = selected and agent.can_remove_local_job(selected[0])
+        first_waiting = next((identifier for identifier, _, stage in rows if stage == "Sırada"), None)
         needs_setup = (any(stage == "Sırada" for _, _, stage in rows)
                        and (not agent.readiness or not agent.readiness["ready"]))
         if playable:
@@ -2899,6 +2925,10 @@ def run(*, sign_in=False):
             studio_remove.pack(side="left")
         else:
             studio_remove.pack_forget()
+        if removable and first_waiting != selected[0]:
+            studio_prioritize.pack(side="left", padx=(0, 6), before=studio_remove)
+        else:
+            studio_prioritize.pack_forget()
         if needs_setup:
             studio_setup.pack(side="right")
         else:
@@ -2908,6 +2938,7 @@ def run(*, sign_in=False):
         else:
             studio_job_actions.pack_forget()
         enabled(studio_remove, not busy)
+        enabled(studio_prioritize, not busy)
         explanation = agent.local_problem if any(stage != "Hazır" for _, _, stage in rows) else ""
         if not studio_channels:
             explanation = "Cloud’a bağlanıp bir kanal oluştur. Kanalın bu bilgisayarda saklanınca çevrimdışı kullanabilirsin."
@@ -2968,6 +2999,19 @@ def run(*, sign_in=False):
             message("İş sıradan çıkarıldı.", success)
 
         start(lambda: agent.remove_waiting_local_job(identifier), complete, "İş sıradan çıkarılıyor…")
+
+    def prioritize_studio_job():
+        selected = studio_list.selection()
+        if not selected:
+            return
+        identifier = selected[0]
+
+        def complete(_):
+            render_studio()
+            studio_list.focus_set()
+            message("İş bekleyenlerin önüne alındı.", success)
+
+        start(lambda: agent.prioritize_local_job(identifier), complete, "İş sırası güncelleniyor…")
 
     guide = "https://github.com/BaydoganMirac/cuetocut/blob/main/DEVELOPMENT.md#yerel-üretim"
     setup_links = {
@@ -3258,6 +3302,7 @@ def run(*, sign_in=False):
     studio_submit.pack(side="right")
     studio_watch = button(studio_job_actions, "Klibi bu bilgisayarda izle", watch_studio_job)
     studio_remove = button(studio_job_actions, "Sıradan çıkar", remove_studio_job)
+    studio_prioritize = button(studio_job_actions, "Öne al", prioritize_studio_job)
     studio_setup = button(studio_job_actions, "Üretim hazırlığı", prepare_work)
     studio_list.bind("<<TreeviewSelect>>", lambda _: render_studio())
     studio_channel.bind("<<ComboboxSelected>>", lambda _: render_studio_channel(True))
