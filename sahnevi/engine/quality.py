@@ -14,6 +14,22 @@ from .captions import fast_caption_starts
 from .media import FPS, digest, extract_frame, ff, probe
 
 
+class QualityFailure(ValueError):
+    def __init__(self, message, *, category=None):
+        super().__init__(message)
+        self.category = category
+
+
+class ShotRetake(QualityFailure):
+    def __init__(self, scene, findings):
+        self.scene = scene
+        super().__init__(findings)
+
+
+class MotionRetake(ShotRetake):
+    pass
+
+
 def keep_review_frame(jpeg, destination, finding):
     """Keep the picture and its own rejection together across replanning and interruptions."""
     try:
@@ -141,6 +157,45 @@ def review_sheet(out, scenes):
     return sheet
 
 
+def picture_motion(video, duration):
+    """Measure picture changes within the edited shot, before titles and transitions."""
+    try:
+        scan = subprocess.run([
+            "ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-loglevel", "info", "-xerror",
+            "-i", str(video), "-map", "0:v:0", "-an",
+            "-vf", "setpts=PTS-STARTPTS,scale=360:640:flags=area,mpdecimate=hi=512,showinfo", "-f", "null", "-",
+        ], capture_output=True, timeout=30, check=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError("Altyazı öncesi görüntü çözülemedi.") from exc
+    diagnostics = scan.stderr.decode("utf-8", "replace")
+    times = [float(stamp) for stamp in re.findall(r"Parsed_showinfo[^\r\n]*\bpts_time:\s*([\d.]+)", diagnostics)]
+    if not times:
+        raise ValueError("Altyazı öncesi görüntüde kare okunamadı.")
+    anchors = [0, *times, duration]
+    return {"changed_frames": len(times) - 1,
+            "longest_hold": round(max(end - start for start, end in zip(anchors, anchors[1:])), 2)}
+
+
+def check_edited_motion(shot, source, video, number, start, duration):
+    if not source["video"] or not shot.get("motion_value", 1) or source.get("reused_source"):
+        return None
+    try:
+        measurement = picture_motion(video, duration)
+    except ValueError as exc:
+        raise QualityFailure(f"Sahne {number} · {exc}", category="technical") from exc
+    if measurement["changed_frames"]:
+        return measurement
+    detail = (f"{start:.1f}–{start + duration:.1f} sn aralığında hareket bekleniyordu. "
+              "Altyazı ve geçiş eklenmeden önce sahnenin görüntüsü sabit kaldı.")
+    retake = source.get("can_retake_motion", False)
+    finding = {"scene": number, "category": "motion", "severity": "blocking", "detail": detail,
+               "retake_motion": retake}
+    message = json.dumps([finding], ensure_ascii=False)
+    if retake:
+        raise MotionRetake(number, message)
+    raise QualityFailure(message, category="motion")
+
+
 def technical(video, srt, scenes, expected_text=None, target_seconds=None, check_caption_speed=False):
     try:
         meta = probe(video)
@@ -209,6 +264,10 @@ def technical(video, srt, scenes, expected_text=None, target_seconds=None, check
         ),
         f"{len(scenes)} sahne",
     )
+    legacy_animated = [s for s in scenes if s.get("animated") and "picture_motion" not in s]
+    filters = "scale=180:320,blackdetect=d=1.0:pix_th=0.06"
+    if expected_text and legacy_animated:
+        filters += ",freezedetect=n=-55dB:d=1.5"
     try:
         scan = subprocess.run([
             "ffmpeg",
@@ -219,7 +278,7 @@ def technical(video, srt, scenes, expected_text=None, target_seconds=None, check
             "-i",
             str(video),
             "-vf",
-            "scale=180:320,blackdetect=d=1.0:pix_th=0.06,freezedetect=n=-55dB:d=1.5",
+            filters,
             "-map",
             "0:v:0",
             *(["-map", "0:a:0", "-af", "ebur128=peak=true:framelog=verbose"] if a else []),
@@ -248,7 +307,7 @@ def technical(video, srt, scenes, expected_text=None, target_seconds=None, check
         animated = [s for s in scenes if s.get("animated")]
         frozen = [
             s["number"]
-            for s in animated
+            for s in legacy_animated
             if any(
                 min(s["end"], b) - max(s["start"], a) > max(2.0, 0.65 * (s["end"] - s["start"]))
                 for a, b in zip(starts, ends)
@@ -257,7 +316,12 @@ def technical(video, srt, scenes, expected_text=None, target_seconds=None, check
         stills = len(scenes) - len(animated)
         sources = f"{len(animated)} video klip · {stills} sabit görsel"
         detail = "Donma görüldü (sahne " + ", ".join(map(str, frozen)) + ")" if frozen else "Uzun donma saptanmadı"
-        check("Görüntü kaynakları", not frozen, sources + (" · " + detail if animated else ""))
+        check("Görüntü kaynakları", not frozen, sources + (" · " + detail if legacy_animated else ""))
+        measured = [s for s in scenes if s.get("picture_motion") is not None]
+        if measured:
+            holds = " · ".join(f"{s['number']}. sahne {s['picture_motion']['longest_hold']:g} sn" for s in measured)
+            check("Altyazı öncesi hareket", all(s["picture_motion"]["changed_frames"] for s in measured),
+                  "En uzun sabit aralıklar · " + holds)
         if entries:
             check("Altyazı satırları", all(x["lines"] <= 2 and x["width"] <= 29 for x in entries),
                   f"En çok {max(x['lines'] for x in entries)} satır")

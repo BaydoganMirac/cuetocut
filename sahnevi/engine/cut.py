@@ -228,7 +228,8 @@ def reframe_video(source, destination, dx, dy):
     ff("-i", source, "-vf", filters, "-c:v", "libx264", "-pix_fmt", "yuv420p", destination)
 
 
-def assemble(story, media, output, cache, language, narration_audio, notify, recorded=None, *, platform_exports=False):
+def assemble(story, media, output, cache, language, narration_audio, notify, recorded=None, *,
+             platform_exports=False, inspect_motion=None):
     output.mkdir(parents=True, exist_ok=True)
     voice = Voice(language, cache, story.get("narrator"))
     subtitles = []
@@ -350,6 +351,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                 shifted = work / f"shift{i}.mp4"
                 reframe_video(vid, shifted, dx, dy)
                 vid = shifted
+            measurement = inspect_motion(shot, source, vid, i + 1, cursor / FPS, frames / FPS) if inspect_motion else None
             transition_from = None
             if videos and shot.get("transition") in ("dissolve", "fade"):
                 edited = work / f"transition{i}.mp4"
@@ -419,6 +421,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                     "tracks": tracks,
                     "image": cover.name,
                     "animated": source["video"],
+                    **({"picture_motion": measurement} if inspect_motion else {}),
                     **({"clock_onset": clock_onset} if clock_onset is not None else {}),
                     **({"flat_reframing": source["flat_reframing"]} if source.get("flat_reframing") else {}),
                     **({"source_method": source["source_method"]} if source.get("source_method") else {}),

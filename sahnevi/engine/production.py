@@ -23,6 +23,9 @@ from .framing import (
 from .media import MATERIAL_STYLES, Graphics, digest, extract_frame, probe, reference_frame
 from .providers import INT, STRING, generate, obj
 from .quality import (
+    MotionRetake,
+    QualityFailure,
+    check_edited_motion,
     keep_review_copy,
     keep_review_frame,
     package,
@@ -34,18 +37,6 @@ from .quality import (
 )
 from .sound import SHORE_CREDIT
 from .voice import TURKISH_VOICES, turkish_narrator
-
-
-class QualityFailure(ValueError):
-    def __init__(self, message, *, category=None):
-        super().__init__(message)
-        self.category = category
-
-
-class MotionRetake(QualityFailure):
-    def __init__(self, scene, findings):
-        self.scene = scene
-        super().__init__(findings)
 
 
 class RequestedFootageMissing(QualityFailure):
@@ -417,7 +408,8 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
         elif layers and not prior:
             source_method = "layers"
         source = {"path": path, "video": is_video, "documentary": s["kind"] == "documentary",
-                  "source_method": source_method}
+                  "source_method": source_method, "reused_source": bool(prior),
+                  "can_retake_motion": generated_motion and not water_take}
         if excerpt:
             source.update(excerpt=excerpt, fit_short_clip=True)
         if is_video and (
@@ -835,7 +827,8 @@ def produce(job, local=None):
             vid = jid if local else uid()
             with tempfile.TemporaryDirectory(dir=staging) as t:
                 out = Path(t) / "revision"
-                scenes = assemble(story, media, out, cache, p["language"], audio, notify, recorded, platform_exports=bool(local))
+                scenes = assemble(story, media, out, cache, p["language"], audio, notify, recorded,
+                                  platform_exports=bool(local), inspect_motion=check_edited_motion)
                 cut_key = rejected_cut_key(out / "video.mp4", story)
                 if cut_key == last_rejected_cut.get("key") and last_rejected_cut.get("issues"):
                     notify("Kurgu aynı kaldı · önceki bulgu yeniden çekime gönderiliyor", 85)
