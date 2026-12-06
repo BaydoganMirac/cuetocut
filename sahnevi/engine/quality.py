@@ -2,6 +2,7 @@ import base64
 import hashlib
 import json
 import logging
+import math
 import re
 import shutil
 import subprocess
@@ -141,11 +142,16 @@ def review_sheet(out, scenes):
 
 
 def technical(video, srt, scenes, expected_text=None, target_seconds=None, check_caption_speed=False):
-    meta = probe(video)
+    try:
+        meta = probe(video)
+        duration = float(meta["format"]["duration"])
+        if not math.isfinite(duration) or duration <= 0:
+            raise ValueError("Invalid video duration")
+    except (OSError, RuntimeError, subprocess.SubprocessError, KeyError, TypeError, ValueError):
+        return [{"name": "Medya bütünlüğü", "passed": False, "detail": "Video açılamadı veya süresi okunamadı."}], 0.0
     streams = meta["streams"]
     v = next((x for x in streams if x["codec_type"] == "video"), {})
     a = next((x for x in streams if x["codec_type"] == "audio"), {})
-    duration = float(meta["format"]["duration"])
     results = []
 
     def check(name, ok, detail):
@@ -161,13 +167,18 @@ def technical(video, srt, scenes, expected_text=None, target_seconds=None, check
         v.get("width") == 720 and v.get("height") == 1280 and v.get("codec_name") == "h264",
         f"{v.get('width')} × {v.get('height')} · {v.get('codec_name', '?')}",
     )
-    check(
-        "Ses ve görüntü süresi",
-        a.get("codec_name") == "aac"
-        and abs(float(a.get("duration", 0)) - float(v.get("duration", 0))) < 0.15,
-        f"{duration:.2f} sn · {a.get('codec_name', 'ses yok')}",
-    )
-    entries = read_srt(srt)
+    try:
+        audio_seconds, video_seconds = (float(stream["duration"]) for stream in (a, v))
+        duration_match = abs(audio_seconds - video_seconds) < 0.15
+        timing = f"Ses {audio_seconds:.2f} sn · Görüntü {video_seconds:.2f} sn"
+    except (KeyError, TypeError, ValueError):
+        duration_match = False
+        timing = "Ses kanalı bulunamadı." if not a else "Ses veya görüntü süresi okunamadı."
+    check("Ses ve görüntü süresi", a.get("codec_name") == "aac" and duration_match, timing)
+    try:
+        entries = read_srt(srt)
+    except (OSError, ValueError):
+        entries = []
     check(
         "Altyazı zamanlaması",
         bool(entries)
@@ -176,13 +187,13 @@ def technical(video, srt, scenes, expected_text=None, target_seconds=None, check
             and (i == 0 or entries[i - 1]["end"] <= x["start"] + 0.002)
             for i, x in enumerate(entries)
         ),
-        f"{len(entries)} parça",
+        f"{len(entries)} parça" if entries else "Altyazı kaydı okunamadı.",
     )
-    if check_caption_speed:
+    if check_caption_speed and entries:
         fast = fast_caption_starts(entries)
         check("Altyazı okuma hızı", not fast,
               f"İlk hızlı altyazı {fast[0]:.1f}. saniyede." if fast else "Altyazıların ekranda kalma süresi ölçüldü.")
-    if expected_text:
+    if expected_text and entries:
         check(
             "Anlatım ve altyazı",
             " ".join(x["text"] for x in entries).split() == expected_text.split(),
@@ -198,8 +209,8 @@ def technical(video, srt, scenes, expected_text=None, target_seconds=None, check
         ),
         f"{len(scenes)} sahne",
     )
-    scan = subprocess.run(
-        [
+    try:
+        scan = subprocess.run([
             "ffmpeg",
             "-nostdin",
             "-hide_banner",
@@ -209,30 +220,24 @@ def technical(video, srt, scenes, expected_text=None, target_seconds=None, check
             str(video),
             "-vf",
             "scale=180:320,blackdetect=d=1.0:pix_th=0.06,freezedetect=n=-55dB:d=1.5",
-            "-af",
-            "ebur128=peak=true:framelog=verbose",
             "-map",
             "0:v:0",
-            "-map",
-            "0:a:0",
+            *(["-map", "0:a:0", "-af", "ebur128=peak=true:framelog=verbose"] if a else []),
             "-f",
             "null",
             "-",
-        ],
-        capture_output=True,
-        timeout=180,
-        check=True,
-    )
+        ], capture_output=True, timeout=180, check=True)
+    except (OSError, subprocess.SubprocessError):
+        check("Medya bütünlüğü", False, "Video baştan sona çözülemedi.")
+        return results, duration
     diagnostics = scan.stderr.decode("utf-8", "replace")
     level = re.findall(r"I:\s+(-?[\d.]+) LUFS", diagnostics)
     peak = re.findall(r"Peak:\s+(-?[\d.]+) dBFS", diagnostics)
     loudness = float(level[-1]) if level else -100
     top = float(peak[-1]) if peak else -100
-    check(
-        "Anlatım ses düzeyi",
-        -27 <= loudness <= -12 and -40 < top <= 0,
-        f"{loudness:.1f} LUFS · {top:.1f} dBTP",
-    )
+    if a:
+        check("Anlatım ses düzeyi", -27 <= loudness <= -12 and -40 < top < 0,
+              f"{loudness:.1f} LUFS · {top:.1f} dBTP")
     black = re.findall(r"black_duration:([\d.]+)", diagnostics)
     check("Siyah kare denetimi", not black, f"Bir saniyeyi aşan kararma: {len(black)}")
     if expected_text:
@@ -253,11 +258,9 @@ def technical(video, srt, scenes, expected_text=None, target_seconds=None, check
         sources = f"{len(animated)} video klip · {stills} sabit görsel"
         detail = "Donma görüldü (sahne " + ", ".join(map(str, frozen)) + ")" if frozen else "Uzun donma saptanmadı"
         check("Görüntü kaynakları", not frozen, sources + (" · " + detail if animated else ""))
-        check(
-            "Altyazı satırları",
-            all(x["lines"] <= 2 and x["width"] <= 29 for x in entries),
-            f"En çok {max(x['lines'] for x in entries)} satır",
-        )
+        if entries:
+            check("Altyazı satırları", all(x["lines"] <= 2 and x["width"] <= 29 for x in entries),
+                  f"En çok {max(x['lines'] for x in entries)} satır")
     check("Medya bütünlüğü", True, "Baştan sona çözüldü")
     return results, duration
 

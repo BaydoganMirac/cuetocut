@@ -6,6 +6,7 @@ CueToCut Cloud ve Windows uygulamasında nelerin değiştiğini burada takip ede
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Ölçümleriyle kalite raporu.** Yeni sürümlerde **Ayrıntılar → Kalite raporu** ses düzeyi, altyazı zamanlaması ve diğer teknik kontrollerin sonuçlarını gösterir. Eksik ses veya okunamayan video, ilgili kontrolün gerekçesiyle görünür. Güncel Windows uygulaması gerekir.
 - **Bilgisayarın son bağlantısı.** Çevrimdışı bir bilgisayarın Cloud’a en son ne zaman bağlandığını **Bilgisayarlarım** bölümünde görebilirsin. Bağlantıyı kaldırmadan önce panel, izleme ve üretim işlerine etkisini gösterir.
 - **Otomatik bilgisayar seçimi.** Yeni bir videoyu **Otomatik** seçeneğiyle sıraya al. İşi ilk uygun ve hazır Windows bilgisayarı alır. Taslağa eklediğin dosyalar belirli bir bilgisayardaysa üretim o bilgisayarda yapılır.
 - **Hazırlık durumu.** Yeni video ekranı, Windows’un neden işi beklettiğini ve üretime hazır olduğunda sıranın nasıl ilerleyeceğini gösterir.

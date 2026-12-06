@@ -449,6 +449,10 @@ class LocalProduction:
                         and len(url) <= 350][:3],
             "scenes": [scene_details(scene, duration_ms) for scene in manifest["scenes"]],
         }
+        measured = [{"name": concise(check["name"], 80), "detail": concise(check["detail"], 280)}
+                    for check in checks if check.get("detail", "").strip()]
+        if measured:
+            summary["quality_checks"] = measured[:16]
         if previous is not None:
             summary["changes"] = revision_changes(manifest, previous, notes)
         if source_records := review_sources(manifest):
