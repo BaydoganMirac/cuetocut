@@ -8,6 +8,7 @@ CueToCut Cloud ve Windows uygulamasında nelerin eklendiğini, değiştiğini ve
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Klip bağlantısını açık Cloud sekmesinde aç.** Windows’tan kopyaladığın bağlantı ilgili proje ve sürüme gider. Tarayıcıda geri ve ileri giderek açtığın bağlantılara dönebilirsin. Sürüm bulunamazsa panel bunu gösterir.
 - **Paylaşılan videoya zaman damgalı yorum al.** **İncelemeye aç** ekranında bağlantıya izleme ve yorum izni ver. Misafir videonun bir anına yorum bırakabilir. Yorumu seçili sürümde **Dış inceleme** etiketiyle gör ve istersen **Revizyona ekle**. Bekleyen yorumlar Cloud güncellemesi ve yedekten geri yükleme sırasında korunur. Bağlantının yorum iznini sonradan değiştirebilir veya bağlantıyı iptal edebilirsin.
 - **Kanal tercihlerinin sürümde nasıl göründüğünü incele.** Videonun **Ayrıntılar → Kanal tercihlerinin incelemesi** bölümünde üretim sırasında geçerli olan tercihi, ilgili sahneyi ve inceleme notunu gör. Tercih sonradan değişse veya silinse de sürümün kaydı korunur. Yeni Windows paketi inceleme sonucunu Cloud’a iletir.
 - **Tahmini kalan süreyi gör.** Proje ekranı, aynı bilgisayarda tamamlanan benzer işler üzerinden yaklaşık kaç dakika kaldığını gösterir. İş beklenenden uzun sürerse panel bunu belirtir. Duraklatıldığında veya bilgisayardan güncel bilgi gelmediğinde son ölçülen süre görünür.
