@@ -736,6 +736,44 @@ class CloudCompatibilityTests(unittest.TestCase):
 
 
 class LocalPlaybackTests(unittest.TestCase):
+    def test_clip_registration_recovers_after_restart_and_checks_the_original_file(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        playback = LocalPlayback(client, root / "videos.json")
+        first, second = root / "first.mp4", root / "second.mp4"
+        for clip in (first, second):
+            clip.write_bytes(b"\x00\x00\x00\x18ftypisom" + bytes(24))
+
+        with patch.object(client, "request") as request:
+            self.assertIsNone(playback.register(first, "Taşınan klip", defer=True))
+            self.assertIsNone(playback.register(second, "Sıradaki klip", defer=True))
+        request.assert_not_called()
+        first_id, second_id = playback.pending_clips
+        first.rename(root / "moved.mp4")
+
+        restarted = LocalPlayback(client, playback.path)
+
+        def sync_one_pass():
+            stop = threading.Event()
+            restarted.online.set()
+            with patch.object(stop, "wait", side_effect=lambda _: stop.set()):
+                restarted.serve_clip_registrations(stop)
+
+        with patch.object(client, "request", return_value={"id": second_id}) as request:
+            sync_one_pass()
+        request.assert_called_once_with("PUT", "/api/v1/playback/" + second_id,
+                                        json.dumps({"title": "Sıradaki klip", "size": second.stat().st_size}).encode(),
+                                        {"Content-Type": "application/json"})
+        self.assertEqual(restarted.pending_clips, {first_id: "Taşınan klip"})
+        self.assertIn("Taşınan klip", restarted.registration_problem)
+
+        (root / "moved.mp4").rename(first)
+        with patch.object(client, "request", return_value={"id": first_id}):
+            sync_one_pass()
+        self.assertEqual(restarted.pending_clips, {})
+        self.assertEqual(restarted.registration_problem, "")
+        self.assertFalse(restarted.pending_path.exists())
+
     def test_draft_media_keeps_files_local_and_reads_the_cloud_snapshot(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         client = Client("http://127.0.0.1:8765")

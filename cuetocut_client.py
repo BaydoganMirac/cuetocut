@@ -309,14 +309,48 @@ class LocalPlayback:
         self.online = threading.Event()
         self.compatibility_problem = None
         self.library_lock = threading.Lock()
+        self.registration_lock = threading.Lock()
+        self.pending_path = self.path.with_suffix(".pending.json")
+        self.pending_clips = read_json(self.pending_path) or {}
+        self.registration_problem = ""
 
-    def register(self, file, title):
+    def register(self, file, title, *, defer=False):
         if self.compatibility_problem:
             raise CloudCompatibilityError(self.compatibility_problem)
         if not 1 <= len(title) <= 120 or not title.isprintable():
             raise CloudError("Klip adı 1–120 karakter arasında olmalı.")
-        version, size = self.index(file)
-        body = json.dumps({"title": title, "size": size}).encode()
+        with self.registration_lock:
+            version, _ = self.index(file)
+            self.save_pending_clips({**self.pending_clips, version: title})
+            if defer:
+                return None
+            try:
+                self.send_clip_registration(version)
+            except CloudError as error:
+                self.registration_problem = str(error)
+                if error.status is None or error.status in (408, 429) or error.status >= 500:
+                    return None
+                raise
+        return self.client.origin + "/#version-" + version
+
+    def save_pending_clips(self, clips):
+        if clips:
+            write_local(self.pending_path, json.dumps(clips, ensure_ascii=False).encode())
+        else:
+            self.pending_path.unlink(missing_ok=True)
+        self.pending_clips = clips
+
+    def send_clip_registration(self, version):
+        title = self.pending_clips[version]
+        try:
+            entry = self.files[version]
+            stat = Path(entry["path"]).stat()
+            unchanged = (stat.st_size, stat.st_mtime_ns) == (entry["size"], entry["modified"])
+        except (KeyError, OSError, TypeError, ValueError):
+            unchanged = False
+        if not unchanged:
+            raise CloudError(f"“{title}” klibinin dosyası taşındı veya değişti. Dosyayı önceki konumuna geri koy.", 409)
+        body = json.dumps({"title": title, "size": entry["size"]}).encode()
         try:
             saved = self.client.request("PUT", "/api/v1/playback/" + version, body,
                                         {"Content-Type": "application/json"})
@@ -326,7 +360,30 @@ class LocalPlayback:
             raise
         if saved.get("id") != version:
             raise CloudError("Cloud sürüm kaydını doğrulamadı.")
-        return self.client.origin + "/#version-" + version
+        self.save_pending_clips({key: value for key, value in self.pending_clips.items() if key != version})
+        if not self.pending_clips:
+            self.registration_problem = ""
+
+    def serve_clip_registrations(self, stop):
+        while not stop.is_set():
+            if self.online.is_set() and self.pending_clips:
+                problem = ""
+                for version in tuple(self.pending_clips):
+                    if stop.is_set() or not self.online.is_set():
+                        break
+                    try:
+                        with self.registration_lock:
+                            if version in self.pending_clips:
+                                self.send_clip_registration(version)
+                    except CloudError as error:
+                        problem = problem or str(error)
+                        if error.status != 409:
+                            break
+                    except OSError:
+                        problem = "Bekleyen kliplerin kaydı güncellenemedi. Disk durumunu kontrol et."
+                        break
+                self.registration_problem = problem
+            stop.wait(5)
 
     def index(self, file, version=None):
         file = Path(file).resolve()
@@ -1944,6 +2001,7 @@ def run(*, sign_in=False):
         server = local
         stop_playback = threading.Event()
         threading.Thread(target=server.serve, args=(stop_playback,), daemon=True).start()
+        threading.Thread(target=server.serve_clip_registrations, args=(stop_playback,), daemon=True).start()
         agent = JobAgent(server, stop_playback)
         studio_topic.delete("1.0", "end")
         set_studio_script("")
@@ -1969,6 +2027,14 @@ def run(*, sign_in=False):
             version_button.pack(in_=footer, side="right", pady=(4, 0))
         if (library.winfo_manager() or preparation.winfo_manager() or studio.winfo_manager() or storage.winfo_manager()
                 or archive_view.winfo_manager() or work_mode.winfo_manager()) and server:
+            if library.winfo_manager():
+                count = len(server.pending_clips)
+                if count:
+                    clip_sync.configure(text=server.registration_problem or f"{count} klip Cloud bağlantısını bekliyor.")
+                    if not clip_sync.winfo_manager():
+                        clip_sync.pack(fill="x", pady=(8, 0), before=library_links)
+                elif clip_sync.winfo_manager():
+                    clip_sync.configure(text="Bekleyen klipler Cloud’daki Projeler listesine eklendi.")
             if agent:
                 job_name.configure(text=f"{agent.current} · {agent.message}" if agent.current else agent.message)
                 pause_button.configure(text="Üretime devam et" if agent.paused.is_set() else "Üretimi duraklat")
@@ -2025,6 +2091,7 @@ def run(*, sign_in=False):
     title_field = entry(library, "Klip adı", title)
     clip_actions = tk.Frame(library, bg=surface)
     clip_actions.pack(fill="x", pady=(14, 0))
+    clip_sync = label(library, "", color=muted, wraplength=420)
     library_links = tk.Frame(library, bg=surface)
     library_links.pack(fill="x", pady=(10, 0))
 
@@ -2743,10 +2810,13 @@ def run(*, sign_in=False):
         def complete(url):
             nonlocal playback
             playback = url
-            send_button.configure(text="Cloud’da izle")
-            message("Klip projeye eklendi. İzlemek için CueToCut’u açık tut.", success)
+            if url:
+                send_button.configure(text="Cloud’da izle")
+                message("Klip projeye eklendi. İzlemek için CueToCut’u açık tut.", success)
+            else:
+                message("Klip bu bilgisayarda sıraya alındı. Bağlanınca Cloud’da görünür.", success)
 
-        start(lambda: server.register(path, clip_title), complete, "Klip projeye ekleniyor…")
+        start(lambda: server.register(path, clip_title, defer=not server.online.is_set()), complete, "Klip kaydediliyor…")
 
     def change():
         origin.set(connection["origin"])
