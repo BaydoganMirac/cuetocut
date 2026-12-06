@@ -1544,6 +1544,64 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertEqual(launched, [next_job["id"]])
         request.assert_not_called()
 
+    def test_holding_a_waiting_local_job_survives_restart_and_can_be_cancelled(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        worker = JobAgent(LocalPlayback(client, root / "index.json"), threading.Event())
+        channel = str(uuid4())
+        worker.channels = [{"id": channel, "name": "Atölye", "concept": "Mekanik", "language": "tr"}]
+        other = worker.create_local_job(channel, "Sırada ilerleyen iş", 15)
+        job = worker.create_local_job(channel, "Bekletilecek iş", 30, script="Usta vidayı tezgâha koyar.")
+        worker.prioritize_local_job(job["id"])
+        queued = worker.outbox(job).read_bytes()
+        worker.set_local_job_held(job["id"], held=True)
+        worker.set_local_job_held(job["id"], held=True)
+
+        reopened = JobAgent(LocalPlayback(client, worker.local.path), threading.Event())
+        self.assertEqual(reopened.local_jobs(), [other])
+        self.assertIn((job["id"], job["title"], "Beklemede"), reopened.studio_rows())
+        self.assertEqual(reopened.held_local_job(job).read_bytes(), queued)
+        with patch.object(reopened, "execute") as execute:
+            self.assertFalse(reopened.start_local_job(job))
+            reopened.run_ready(job)
+        execute.assert_not_called()
+
+        reopened.set_local_job_held(job["id"], held=False)
+        reopened.set_local_job_held(job["id"], held=False)
+        self.assertEqual([item["id"] for item in reopened.local_jobs()], [job["id"], other["id"]])
+        self.assertEqual(reopened.outbox(job).read_bytes(), queued)
+        reopened.set_local_job_held(job["id"], held=True)
+        reopened.remove_waiting_local_job(job["id"])
+        self.assertEqual(reopened.cancelled_local_job(job).read_bytes(), queued)
+        self.assertFalse(reopened.held_local_job(job).exists())
+
+    def test_holding_a_job_invalidates_a_worker_snapshot_without_blocking_the_next_job(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        worker = JobAgent(LocalPlayback(client, root / "index.json"), threading.Event())
+        channel = str(uuid4())
+        worker.channels = [{"id": channel, "name": "Atölye", "concept": "Mekanik", "language": "tr"}]
+        first = worker.create_local_job(channel, "Bekletilecek sıradaki iş", 15)
+        other = worker.create_local_job(channel, "Sırada ilerleyen iş", 15)
+        launched = []
+
+        def check_runtime():
+            worker.set_local_job_held(first["id"], held=True)
+            return True, "Üretime hazır"
+
+        def run(job, *, local_job=False):
+            self.assertTrue(local_job)
+            launched.append(job["id"])
+            worker.stop.set()
+
+        with (patch.object(worker, "work_hold", return_value=None),
+              patch.object(worker, "check_runtime", side_effect=check_runtime),
+              patch.object(worker, "run_ready", side_effect=run),
+              patch.object(client, "request") as request):
+            worker.serve()
+        self.assertEqual(launched, [other["id"]])
+        request.assert_not_called()
+
 
 class VisualSourceTests(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "Uses Windows credential protection")

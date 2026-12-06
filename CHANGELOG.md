@@ -64,6 +64,7 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 
 ## Windows · Sonraki paket için hazırlanan yenilikler
 
+- **Bir işi beklet, diğerleri ilerlesin.** **Yerel stüdyo** ekranında başlamamış bir işi seçip **Beklet** düğmesine bas. Windows yeniden açılsa da iş beklemede kalır. **Devam et** ile önceki sırasına döner.
 - **Bekleyen yerel işi öne al.** **Yerel stüdyo** ekranında işi seçip **Öne al** düğmesine bas. İş diğer bekleyenlerin önüne geçer. Öncelik çevrimdışıyken kaydedilir ve Windows yeniden açıldığında korunur.
 - **Bekleyen yerel işi sıradan çıkar.** **Yerel stüdyo** ekranında başlamamış bir işi seç ve **Sıradan çıkar** düğmesine bas. Bu seçenek çevrimdışıyken de çalışır. Eklediğin kaynak dosyalar bilgisayarında kalır.
 
