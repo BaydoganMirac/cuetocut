@@ -10,6 +10,7 @@ CueToCut Cloud ve Windows uygulamasında nelerin eklendiğini, değiştiğini ve
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Projeler ekranında TikTok taslaklarını takip et.** TikTok sütunundan aktarımın durumunu gör ve ilgili video sürümünü aç. Aktarılan, TikTok gelen kutusuna ulaşan ve kontrol gerektiren projeleri filtreleyebilirsin. Projenin daha önce yayımlanan bir sürümü varsa tabloda görünür.
 - **Hazır videoyu TikTok taslağına gönder.** **Yayın paketi → TikTok taslağı** bölümünde videoyu izle, hedef hesabı kontrol et ve gönder. Video bağlı Windows bilgisayarından aktarılır. CueToCut, TikTok gelen kutusuna ne zaman ulaştığını gösterir. Düzenlemeyi ve paylaşımı TikTok’ta tamamlarsın. Canlı TikTok taslak izni bekliyor.
 - **TikTok hesabını kanalına bağla.** **Kanallarım → TikTok** üzerinden bağlı profili ve bağlantı durumunu gör. Erişimi CueToCut’tan veya TikTok’un bağlı uygulamalar ayarından kaldırabilirsin. Bu bağlantı profil okuma izniyle çalışır. Canlı TikTok kurulumu bekliyor.
 - **Kanalında hangi sürümün inceleme beklediğini gör.** **Kanallarım → Değerlendirme** yeni revizyonları ve açık yorumları sürüm numarasıyla gösterir. Bir satırdan ilgili sürüme geçebilirsin. Karşılaştırıp eski sürümde kalmayı seçtiğinde yeni sürüm inceleme listesinden çıkar.
