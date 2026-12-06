@@ -6,6 +6,7 @@ CueToCut Cloud ve Windows uygulamasındaki yeni özellikleri ve düzeltmeleri bu
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Gerçek görüntü araması durduğunda kaynakları gör.** Başarısız işin proje ekranında **Görüntü araması** bölümünü aç. Hangi sahnede durduğunu, hangi kaynakların tarandığını ve Google Görseller gibi hangi bağlantıların eksik olduğunu incele. Revizyon durursa önceki sürüm ve yorumları projede kalır. Rapor, yeni Windows paketiyle birlikte çalışır.
 - **Otomatik üretim bilgisayarını değiştir.** Kanalın otomatik üretim ayarlarında başka bir bilgisayar seçtiğinde başlamamış işler aynı projeyle yeni bilgisayara geçer. Devam eden çalışmanın hangi bilgisayarda sürdüğünü panel gösterir.
 - **Otomatik üretimin neden beklediğini gör.** **Kanallarım → Değerlendirme → Otomatik üretim** çalışma saatini, günlük sınırı, bilgisayar bağlantısını veya eksik Windows hazırlığını gösterir. Bugün kaç otomatik çalışma başlatıldığını ve duraklatılmış işe nereden devam edeceğini aynı ekranda görebilirsin.
 - **Panodaki fikri takvime ekle.** **Fikir panosu → Takvimde planla** ile fikri kendi kanalındaki bir seriye tarihli taslak olarak kaydet. Seri yoksa aynı ekranda oluştur. Taslağı panodan veya takvimden açıp üretime hazır olduğunda sıraya alabilirsin.
@@ -56,6 +57,7 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 
 ## Windows · Sonraki paket için hazırlanan yenilikler
 
+- **Görüntü araması sonucunu Cloud’a gönder.** Gerekli gerçek görüntü doğrulanamadığında Windows, ilgili sahneyi ve kaynakların durumunu kaydeder. Sonraki Cloud güncellemesi bu raporu proje ekranında gösterir.
 - **Gerçek görüntü aramasında yeni açık arşiv bağlantısı.** İstemci doğrudan aramada uygun görüntü bulamazsa Wikidata’daki konu kaydından Wikimedia Commons dosyalarına geçer. Dosyayı kullanmadan önce lisans ve atıf bilgisini arşivden doğrular.
 
 ## Windows 0.2.42 · Yayın bekleyen önizleme

@@ -175,6 +175,35 @@ class ProductionCleanupTests(unittest.TestCase):
             production_runner.run(definition)
         self.assertEqual(sequence, [True, True, "produce", False])
 
+    def test_source_search_failure_reaches_cloud_without_changing_the_job_body(self):
+        from sahnevi import storage
+        from sahnevi.engine.research import MissingOriginal
+
+        client = Client("http://127.0.0.1:8765")
+        agent = JobAgent(LocalPlayback(client, self.root / "index.json"), threading.Event())
+        job = {"id": str(uuid4()), "project": str(uuid4()), "kind": "revise"}
+        definition = agent.job_paths(job)[0] / "job.json"
+        definition.parent.mkdir(parents=True, exist_ok=True)
+        definition.write_text(json.dumps({"job": job, "scope": agent.scope, "started": 0}), encoding="utf-8")
+        failure = MissingOriginal(2, {"commons_check": "partial", "google_images": {"state": "not_configured"}})
+        producer = Mock(produce=Mock(side_effect=failure))
+        with (patch.dict(sys.modules, {"sahnevi.engine.production": producer}),
+              patch.object(production_runner, "local_services", return_value=True),
+              patch.object(production_runner.shutil, "which", return_value="found"),
+              patch.object(storage, "require_space"), patch.object(self.comfy, "release"),
+              patch.object(self.comfy, "yield_idle_gpu"), patch.object(client, "request") as request):
+            production_runner.run(definition)
+            agent.execute(job, result_only=True)
+        method, path, payload, headers = request.call_args.args
+        self.assertEqual((method, path), ("PUT", f"/api/v1/jobs/{job['id']}"))
+        body = json.loads(payload)
+        self.assertEqual(body["state"], "failed")
+        self.assertIn("2. sahne", body["error"])
+        self.assertNotIn("source_report", body)
+        self.assertEqual(json.loads(headers["X-CueToCut-Source-Report"]), {
+            "scene": 2, "checks": {"commons": "partial", "google_images": "not_configured"},
+        })
+
 
 class WindowsReleaseTests(unittest.TestCase):
     def test_selects_the_newest_published_package_for_each_edition(self):

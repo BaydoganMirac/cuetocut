@@ -683,7 +683,7 @@ class JobAgent:
                                          json.dumps(payload, ensure_ascii=False).encode(), headers)
 
     def job_update(self, update):
-        metadata = {"quality_findings", "recent_stages", "timeout_report", "can_continue", "extension_seconds", "timing"}
+        metadata = {"quality_findings", "recent_stages", "timeout_report", "can_continue", "extension_seconds", "timing", "source_report"}
         body = {key: value for key, value in update.items() if key not in metadata}
         if video := body.get("video"):
             video = body["video"] = video.copy()
@@ -709,6 +709,8 @@ class JobAgent:
             headers["X-CueToCut-Extension-Seconds"] = str(extension)
         if timing := update.get("timing"):
             headers["X-CueToCut-Job-Timing"] = json.dumps(timing, separators=(",", ":"))
+        if update.get("state") == "failed" and (report := update.get("source_report")):
+            headers["X-CueToCut-Source-Report"] = json.dumps(report, ensure_ascii=True, separators=(",", ":"))
         return body, headers
 
     @property

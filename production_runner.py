@@ -642,6 +642,8 @@ def run(path):
                       "stage": str(error) or "Bilgisayardaki etkin üretim bekleniyor."})
         raise SystemExit(75) from None
     except Exception as error:
+        from sahnevi.engine.research import MissingOriginal
+
         write_local(path.with_name("error.log"), traceback.format_exc(limit=18).encode())
         current = read_json(status) or {}
         if isinstance(error, (ValueError, RuntimeError)):
@@ -661,11 +663,14 @@ def run(path):
         category = getattr(error, "category", None)
         if isinstance(category, str) and category in QUALITY_FINDINGS:
             findings.add(category)
-        save(status, {
+        failure = {
             "state": "failed", "stage": "Bilgisayarda işlem gerekiyor", "progress": current.get("progress", 0),
             "error": concise(" · ".join(info), 1400),
             "quality_findings": sorted(findings),
-        })
+        }
+        if isinstance(error, MissingOriginal):
+            failure["source_report"] = error.source_report
+        save(status, failure)
 
 
 def prepare_draft_audio():

@@ -29,6 +29,26 @@ class MissingOriginal(NoEvidence):
         self.video_catalogs = search.get("video_catalogs", [])
         self.photo_search = search.get("photo_search")
         self.google_images = search.get("google_images")
+        checks = {}
+        for source in ("commons", "wikidata", "openverse"):
+            if state := search.get(f"{source}_check"):
+                checks[source] = state
+            elif search.get(f"{source}_checked"):
+                checks[source] = "attempted"
+        if self.google_images:
+            checks["google_images"] = self.google_images["state"]
+        video_sources = {"Internet Archive": "internet_archive", "PeerTube": "peertube", "YouTube": "youtube"}
+        for catalog in self.video_catalogs:
+            if source := video_sources.get(catalog["name"]):
+                checks[source] = catalog["state"]
+        photos = self.photo_search or {}
+        if photos.get("unavailable"):
+            checks["photos"] = "partial" if photos.get("checked") else "unavailable"
+        elif photos.get("checked"):
+            checks["photos"] = "checked"
+        if search.get("publisher_gallery"):
+            checks["publisher"] = "access_required" if self.publisher_access else "gallery_found"
+        self.source_report = {"scene": scene, "checks": checks}
         if search.get("state") == "unavailable":
             reason = "Bazı görsel arşivlere ulaşılamadı veya dosya bilgileri doğrulanamadı."
         elif self.publisher_access:
@@ -37,7 +57,8 @@ class MissingOriginal(NoEvidence):
             reason = "Üreticinin arşivi bulundu. Kullanım izni doğrulanmış bir görüntü bulunamadı."
         else:
             reason = "Doğru konuyu gösteren ve kullanım izni doğrulanmış bir görüntü bulunamadı."
-        super().__init__(f"{scene}. sahne için gereken gerçek görüntü hazır değil. {reason}")
+        scope = f"{scene}. sahne" if scene else "Videonun tamamı"
+        super().__init__(f"{scope} için gereken gerçek görüntü hazır değil. {reason}")
 
 
 class SourceTooLarge(ValueError):
@@ -461,11 +482,14 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
         assets.extend(identify(saved_options))
         if saved_unavailable:
             coverage["state"] = "unavailable"
+        checked = unavailable = False
         if not assets:
             try:
                 assets.extend(identify(commons_candidates(aliases[0])))
+                checked = True
             except (OSError, SourceTooLarge):
                 coverage["state"] = "unavailable"
+                unavailable = True
         if required and not assets:
             coverage["query_aliases"] = aliases
             for alias in aliases[1:]:
@@ -473,10 +497,14 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
                     options = commons_candidates(alias)
                 except (OSError, SourceTooLarge):
                     coverage["state"] = "unavailable"
+                    unavailable = True
                     continue
+                checked = True
                 assets.extend(identify(options))
                 if assets:
                     break
+        if required and (checked or unavailable):
+            coverage["commons_check"] = ("partial" if checked else "unavailable") if unavailable else "checked"
         if required and not assets:
             from . import wikidata
 
@@ -487,7 +515,9 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
                 options = wikidata.discover(visual_query, project["language"])
             except (OSError, ValueError):
                 coverage["state"] = "unavailable"
+                coverage["wikidata_check"] = "unavailable"
             else:
+                coverage["wikidata_check"] = "checked"
                 assets.extend(identify(options))
         if required and not assets:
             coverage["openverse_checked"] = True
@@ -495,7 +525,9 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
                 options = openverse_candidates(visual_query)
             except (OSError, SourceTooLarge, ValueError):
                 coverage["state"] = "unavailable"
+                coverage["openverse_check"] = "unavailable"
             else:
+                coverage["openverse_check"] = "checked"
                 assets.extend(identify(options))
         if required and not assets:
             from . import google_images
