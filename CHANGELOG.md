@@ -71,6 +71,10 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
 
+## Windows · Dağıtım bekleyen yenilikler
+
+- **Arşivden geri yüklerken daha az disk alanı kullan.** **Depolama → Proje arşivi → Geri yükle**, dosyaları doğrulayarak bilgisayarına açar. Ayrı bir geçici ZIP kopyası için alan gerekmez. Eksik, değişmiş veya bozuk arşivler projeye eklenmez.
+
 ## 6 Aralık 2026 · Windows 0.2.48 önizlemesi
 
 Taşınabilir paket ile mevcut klipten kapak alma, 0.2.47’ye dönüp yeniden 0.2.48’i açma ve kayıtlı kapağı geri getirme sınandı. Canlı panelle eşleşen Cloud kaynağında klip izleme, yorum ve revizyon sırası doğrulandı. EXE ve ZIP’in SHA-256 özetleri doğrulandı. Kurulum dosyası imzasız. Kapak seçiminin panelde açılması için Cloud dağıtımı bekliyor. [0.2.48 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.48-preview)

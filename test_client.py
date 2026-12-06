@@ -1,6 +1,7 @@
 """Windows client regression tests without a Cloud service or installed AI models."""
 
 import hashlib
+import io
 import json
 import os
 import re
@@ -11,6 +12,7 @@ import unittest
 import sys
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from queue import Queue
@@ -485,9 +487,14 @@ class ArchiveTests(unittest.TestCase):
         receipt = archives.archive_project(root, workspace, snapshot, target)
         self.assertEqual(receipt["target"], address)
         base.rename(base.with_name("fixture-before-restore"))
-        self.assertEqual(archives.restore_project(root, workspace, receipt, target), snapshot)
         copy = remote / "CueToCut" / project / (receipt["sha256"] + ".zip")
         self.assertTrue(copy.is_file())
+        with zipfile.ZipFile(copy) as archive:
+            restored_bytes = sum(item.file_size for item in archive.infolist())
+        self.assertLess(restored_bytes, receipt["size"])
+        with patch.object(archives.shutil, "disk_usage", return_value=Mock(free=restored_bytes)):
+            self.assertEqual(archives.restore_project(root, workspace, receipt, target), snapshot)
+        self.assertEqual((base / "versions" / disk_key(version) / "video.mp4").read_bytes(), b"x" * 20)
         write_local(workspace / "archive-target.txt", address.encode())
         archives.disconnect_drive(root, workspace)
         self.assertFalse(archives.drive_connected(workspace))
@@ -530,10 +537,60 @@ class ArchiveTests(unittest.TestCase):
             with zipfile.ZipFile(bundle, "w") as writer:
                 writer.writestr("studio-records.json", json.dumps(records))
                 writer.writestr(unsafe, "unsafe")
-            with self.assertRaisesRegex(archives.ArchiveError, "geçersiz bir dosya yolu"):
-                archives.restore_files(bundle, destination, identifier)
+            with zipfile.ZipFile(bundle) as archive:
+                with self.assertRaisesRegex(archives.ArchiveError, "geçersiz bir dosya yolu"):
+                    archives.restore_files(archive, destination, identifier)
         self.assertEqual(list(destination.iterdir()), [])
         self.assertFalse((root / "outside.txt").exists())
+
+    def test_streamed_archive_verifies_index_and_full_hash_before_replacing_project(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        workspace = root / "workspaces" / "paired"
+        project, version = str(uuid4()), str(uuid4())
+        snapshot = {"schema_version": 1, "project": {"id": project, "title": "Atölye"},
+                    "versions": [{"id": version, "size": 5}]}
+        base = archives.project_location(root, workspace, project)
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr(f"media/versions/{disk_key(version)}/video.mp4", b"video")
+            archive.writestr("studio-records.json", json.dumps(snapshot))
+            archive.comment = b"original"
+        original = buffer.getvalue()
+        changed = original[:-8] + b"modified"
+        receipt = {"project": project, "sha256": hashlib.sha256(original).hexdigest(),
+                   "size": len(original), "target": "Drive:Atölye"}
+        target = Mock(address=receipt["target"], target=receipt["target"])
+
+        def index(*args):
+            if args[0] == "lsjson":
+                return json.dumps({"Size": len(original), "IsDir": False}).encode()
+            self.assertEqual((args[0], args[2], args[4]), ("cat", "--offset", "--count"))
+            start, length = args[3], args[5]
+            return indexed[start:start + length]
+
+        target.run.side_effect = index
+        for indexed, streamed, reason in (
+            (original, changed, "aktarım sırasında değişti"),
+            (changed, changed, "beklenen özetle eşleşmedi"),
+            (original, original[:-4], "eksik veya değişmiş"),
+        ):
+            with self.subTest(reason=reason):
+                target.download.return_value = nullcontext(io.BytesIO(streamed))
+                with self.assertRaisesRegex(archives.ArchiveError, reason) as failure:
+                    archives.restore_project(root, workspace, receipt, target)
+                self.assertEqual(failure.exception.code, "integrity")
+                self.assertEqual(list(base.parent.iterdir()), [])
+
+        indexed = original
+        target.download.reset_mock()
+        with patch.object(archives.shutil, "disk_usage", return_value=Mock(free=4)):
+            with self.assertRaises(archives.ArchiveError) as failure:
+                archives.restore_project(root, workspace, receipt, target)
+        self.assertEqual(failure.exception.code, "space")
+        target.download.assert_not_called()
+        target.download.return_value = nullcontext(io.BytesIO(original))
+        self.assertEqual(archives.restore_project(root, workspace, receipt, target), snapshot)
+        self.assertEqual((base / "versions" / disk_key(version) / "video.mp4").read_bytes(), b"video")
 
 
 class LocalStorageTests(unittest.TestCase):

@@ -1,5 +1,6 @@
 """Create independently verified backups of Windows production projects."""
 
+import errno
 import hashlib
 import json
 import os
@@ -12,7 +13,9 @@ import sys
 import tempfile
 import time
 import zipfile
+from contextlib import contextmanager
 from pathlib import Path
+from threading import Timer
 from urllib.request import Request, urlopen
 from uuid import UUID
 
@@ -64,16 +67,41 @@ class RcloneTarget:
         self.config_path = config_path
         self.env = env
 
-    def run(self, *args, output=subprocess.PIPE):
+    def command(self, *args):
         config = ["--config", str(self.config_path)] if self.config_path else []
+        return [self.executable, *map(str, args), *config, "--retries", "2", "--contimeout", "15s", "--timeout", "2m"]
+
+    def run(self, *args):
         try:
             return subprocess.run(
-                [self.executable, *map(str, args), *config, "--retries", "2", "--contimeout", "15s", "--timeout", "2m"],
-                stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.PIPE, check=True, timeout=1800, env=self.env,
+                self.command(*args),
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=1800, env=self.env,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             ).stdout
         except (OSError, subprocess.SubprocessError) as error:
             raise ArchiveError("Depolamaya erişilemedi. Bağlantıyı ve boş alanı kontrol et.") from error
+
+    @contextmanager
+    def download(self, key, size):
+        try:
+            process = subprocess.Popen(
+                self.command("cat", key, "--count", size + 1), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL, env=self.env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except OSError as error:
+            raise ArchiveError("Arşiv indirme işlemi başlatılamadı.") from error
+        with process:
+            deadline = Timer(1800, process.kill)
+            deadline.daemon = True
+            deadline.start()
+            try:
+                yield process.stdout
+                if process.wait():
+                    raise ArchiveError("Arşiv indirilemedi. Bağlantıyı kontrol edip yeniden dene.")
+            finally:
+                deadline.cancel()
+                if process.poll() is None:
+                    process.kill()
 
     def matches(self, key, digest):
         rows = self.run("hashsum", "sha256", key, "--download").splitlines()
@@ -84,6 +112,73 @@ class RcloneTarget:
             archive_stream.upload(self.executable, key, expected, base, files, records, config_path=self.config_path, env=self.env)
         except (OSError, RuntimeError, subprocess.SubprocessError) as error:
             raise ArchiveError("Arşiv aktarımı tamamlanamadı. Yerel dosyalar korundu.") from error
+
+
+class RemoteArchive:
+    """Read ZIP metadata by range, then extract in archive order from a verified stream."""
+
+    def __init__(self, target, key, size):
+        self.target = target
+        self.key = key
+        self.size = size
+        self.position = 0
+        self.stream = None
+        self.read_bytes = 0
+        self.digest = hashlib.sha256()
+        self.index_reads = []
+
+    def tell(self):
+        return self.position
+
+    def seekable(self):
+        return True
+
+    def seek(self, offset, whence=0):
+        position = offset + {0: 0, 1: self.position, 2: self.size}[whence]
+        if position < 0:
+            raise OSError("Archive position is negative")
+        self.position = position
+        return position
+
+    def read(self, length=-1):
+        remaining = max(0, self.size - self.position)
+        length = remaining if length < 0 else min(length, remaining)
+        if not length:
+            return b""
+        if self.stream is None:
+            data = self.target.run("cat", self.key, "--offset", self.position, "--count", length)
+            self.index_reads.append((self.position, data))
+            if len(data) != length:
+                raise ArchiveError("Uzak arşiv dosyası beklenen boyutla eşleşmedi.", code="integrity")
+        else:
+            self.advance(self.position)
+            data = self.consume(length)
+        self.position += length
+        return data
+
+    def advance(self, position):
+        if position < self.read_bytes:
+            raise ArchiveError("Arşiv dosya sırası doğrulanamadı.", code="integrity")
+        while self.read_bytes < position:
+            self.consume(min(1024**2, position - self.read_bytes))
+
+    def consume(self, length):
+        data = self.stream.read(length)
+        if len(data) != length:
+            raise ArchiveError("Uzak arşiv dosyası eksik veya değişmiş.", code="integrity")
+        start, end = self.read_bytes, self.read_bytes + length
+        for offset, expected in self.index_reads:
+            left, right = max(start, offset), min(end, offset + len(expected))
+            if left < right and data[left - start:right - start] != expected[left - offset:right - offset]:
+                raise ArchiveError("Arşiv aktarım sırasında değişti.", code="integrity")
+        self.digest.update(data)
+        self.read_bytes = end
+        return data
+
+    def verify(self, digest):
+        self.advance(self.size)
+        if self.stream.read(1) or self.digest.hexdigest() != digest:
+            raise ArchiveError("Uzak arşiv dosyası beklenen özetle eşleşmedi.", code="integrity")
 
 
 def drive_accounts(executable):
@@ -450,19 +545,18 @@ def finish_scheduled_cleanup(root, workspace, receipt, target, confirm):
             raise ArchiveError("Yer açma tamamlanamadı. Dosyaları korumak için projeyi geri yükle.", code="cleanup") from error
 
 
-def restore_files(bundle, directory, identifier):
-    with zipfile.ZipFile(bundle) as archive:
-        info = archive.getinfo("studio-records.json")
-        if info.file_size > RECORD_LIMIT:
-            raise ArchiveError("Arşivdeki proje kayıtları okunamadı.")
-        snapshot = json.loads(archive.read(info))
-        if snapshot.get("schema_version") != 1 or snapshot["project"]["id"] != identifier:
-            raise ArchiveError("Arşiv seçilen projeye ait değil.")
-        if shutil.disk_usage(directory).free < sum(item.file_size for item in archive.infolist()):
-            raise ArchiveError("Proje dosyalarını açmak için diskte yer aç.", code="space")
-        for item in archive.infolist():
-            if item.filename == "studio-records.json":
-                continue
+def restore_files(archive, directory, identifier):
+    info = archive.getinfo("studio-records.json")
+    if info.file_size > RECORD_LIMIT:
+        raise ArchiveError("Arşivdeki proje kayıtları okunamadı.")
+    items = sorted(archive.infolist(), key=lambda item: item.header_offset)
+    snapshot = None
+    for item in items:
+        if item is info:
+            snapshot = json.loads(archive.read(info))
+            if snapshot.get("schema_version") != 1 or snapshot["project"]["id"] != identifier:
+                raise ArchiveError("Arşiv seçilen projeye ait değil.")
+        else:
             parts = item.filename.split("/")
             if (len(parts) < 2 or parts[0] != "media" or not all(safe_component(part) for part in parts[1:])
                     or stat.S_ISLNK(item.external_attr >> 16)):
@@ -511,27 +605,31 @@ def restore_project(root, workspace, receipt, target=None):
         if target is None:
             return None
         base.parent.mkdir(parents=True, exist_ok=True)
-        if shutil.disk_usage(base.parent).free < size:
-            raise ArchiveError("Arşivi geri yüklemek için diskte yer aç.", code="space")
         with tempfile.TemporaryDirectory(dir=base.parent) as folder:
             staging = device_path(Path(folder))
-            bundle = staging / "restore.zip"
             key = remote_key(target, identifier, digest)
             remote = json.loads(target.run("lsjson", "--stat", key))
             if remote.get("IsDir") or remote.get("Size") != size:
                 raise ArchiveError("Uzak arşiv dosyası beklenen boyutla eşleşmedi.", code="integrity")
-            with bundle.open("xb") as sink:
-                target.run("cat", key, "--count", size + 1, output=sink)
-            with bundle.open("rb") as stream:
-                if os.fstat(stream.fileno()).st_size != size or hashlib.file_digest(stream, "sha256").hexdigest() != digest:
-                    raise ArchiveError("Uzak arşiv dosyası beklenen özetle eşleşmedi.", code="integrity")
             directory = staging / "project"
             directory.mkdir()
+            bundle = RemoteArchive(target, key, size)
             try:
-                snapshot = restore_files(bundle, directory, identifier)
+                with zipfile.ZipFile(bundle) as archive:
+                    if shutil.disk_usage(directory).free < sum(item.file_size for item in archive.infolist()):
+                        raise ArchiveError("Proje dosyalarını açmak için diskte yer aç.", code="space")
+                    with target.download(key, size) as stream:
+                        bundle.stream = stream
+                        snapshot = restore_files(archive, directory, identifier)
+                        bundle.verify(digest)
+                write_local(directory / ".restore-verified",
+                            json.dumps({"sha256": digest, "snapshot": snapshot}, ensure_ascii=False).encode())
             except (zipfile.BadZipFile, KeyError, ValueError, TypeError, AttributeError, NotImplementedError) as error:
                 raise ArchiveError("Arşivdeki proje dosyaları okunamadı.", code="integrity") from error
-            write_local(directory / ".restore-verified", json.dumps({"sha256": digest, "snapshot": snapshot}, ensure_ascii=False).encode())
+            except OSError as error:
+                if error.errno == errno.ENOSPC:
+                    raise ArchiveError("Proje dosyalarını açmak için diskte yer aç.", code="space") from error
+                raise
             directory.rename(base)
             if receipt.get("full_project") is True and local_copy.exists():
                 shutil.rmtree(local_copy, ignore_errors=True)
