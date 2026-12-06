@@ -1,10 +1,12 @@
 # CueToCut’ta yenilikler
 
-CueToCut Cloud ve Windows uygulamasında nelerin eklendiğini, değiştiğini ve düzeltildiğini burada takip edebilirsin. Her özellik doğrulandığında kayda girer. Tarihli sürüm notları, kullanıma açılan değişiklikleri ve indirme bağlantılarını gösterir.
+CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda girer. Her kayıtta neyin değiştiğini ve yeni özelliği nerede bulacağını görebilirsin.
 
-**Son indirilebilir Windows önizlemesi 0.2.50.**
-
-[Cloud’da sıradaki yenilikler](#cloud--dağıtım-bekleyen-yenilikler) · [Son yayımlanan Windows önizlemesi](#7-aralık-2026--windows-0250-önizlemesi)
+| Alan | Durum | Değişiklikler |
+| --- | --- | --- |
+| Windows | 0.2.50 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0250-önizlemesi) |
+| Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
+| Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.50’yi indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.50-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
