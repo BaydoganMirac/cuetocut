@@ -6,6 +6,7 @@ CueToCut Cloud ve Windows uygulamasında nelerin değiştiğini burada takip ede
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Tüm proje kütüphanesinde arama.** Eski projeleri ad, kanal, seri veya bilgisayar üzerinden bul. Listeyi arşiv ve Instagram ya da TikTok paylaşım durumuna göre süz. Bir projeden döndüğünde araman ve bulunduğun sayfa korunur.
 - **Bekleyen iş için bilgisayarı değiştir.** Üretim sırasında başka bir bağlı Windows bilgisayarı seçebilir veya uygun bilgisayar seçimini CueToCut’a bırakabilirsin. Proje, iş ve varsa bekletme durumu korunur. Yerel dosyaya bağlı işler kendi bilgisayarında kalır.
 - **Hazır metin için süre kontrolü.** Üretim özeti, senaryonun altyazı için en az kaç saniye gerektirdiğini gösterir. 15 saniye yetersizse uygun metinlerde tek adımda 30 saniyeye geçebilirsin. Metni düzenleyebilir veya taslak olarak saklayabilirsin.
 - **Yorumların revizyon sonucu.** **Sürüm farkları** hangi yorumlar için ilgili sahnelerde değişiklik bulunduğunu gösterir. Kısmi sonuçlar ve yeniden incelenecek yorumlar kaynak sürümde açık kalır. Oradan yeni bir revizyon başlatabilirsin.
