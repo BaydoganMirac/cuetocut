@@ -6,6 +6,7 @@ CueToCut Cloud ve Windows uygulamasındaki yeni özellikleri ve düzeltmeleri bu
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Kanal tercihleriyle fikir bul.** Kanalına kaydettiğin açılış, anlatım ve tempo tercihleri yeni fikir isteklerine de eklenir. Sonuçta **Fikir isteğine eklenen tercihler** bölümünden o işte hangi notların kullanıma sunulduğunu görebilirsin. Bir tercihi düzenlediğinde sonraki istekler güncel metni alır.
 - **Eski projelerde arşiv ayarları.** Arşiv ayarlarını kütüphanenin daha eski sayfalarından açtığın projelerde de kaydedebilirsin. Geri yükleme bilgisayarı çevrimdışıysa panel, bağlantı döndüğünde işlemin devam edeceğini gösterir.
 - **Üretim sırasında bilgisayar bağlantısını takip et.** Projeler ve Üretim sırası, işi alan bilgisayar çevrimdışı olduğunda bunu gösterir. Bilgisayar bağlıyken son ilerleme bildirimi gecikirse proje ekranı son aşamayı ve süre ölçümünü gösterir. Yeni bildirim geldiğinde aynı işin durumu güncellenir.
 - **Örnek klibe yorum bırak.** Windows bilgisayarını bağlamadan bir klibi oynat, istediğin saniyede yorum yaz ve yorumdan aynı ana dön. Bilgisayar hazırlanırken kanalını oluşturabilir, alıştırmayı sonradan **Projeler → Örnek klibi incele** üzerinden yeniden açabilirsin.
