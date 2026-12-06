@@ -21,6 +21,12 @@ CueToCut Cloud ve Windows uygulamasında nelerin değiştiğini burada takip ede
 - **Cloud işletimi.** Yetkili operatörler iş kuyruğundaki gecikmeleri ve medya aktarım durumunu tek ekranda görebilir.
 - **Cloud sürüm doğrulaması.** Sağlık kontrolü sunucudaki sürümü bildirir. Bir güncellemenin canlıya ulaştığı doğrudan doğrulanabilir.
 
+## 6 Aralık 2026 · Windows 0.2.38 önizlemesi
+
+- **Model indirmeden önce ComfyUI kontrolü.** Üretim hazırlığı, ComfyUI sürümünün görsel ve hareket iş akışlarını destekleyip desteklemediğini gösterir. Bir güncelleme gerekiyorsa kurulum kılavuzuna doğrudan gidebilirsin. Yazım modeli hazırsa fikir işleri devam edebilir.
+
+[Windows 0.2.38 önizlemesini indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.38-preview)
+
 ## 6 Aralık 2026 · Windows 0.2.37 önizlemesi
 
 - **Teknik kalite ölçümleri.** Windows ses düzeyini, altyazı zamanlamasını ve diğer teknik denetim sonuçlarını her sürümle kaydeder. Eksik ses veya okunamayan medya, durma gerekçesiyle görünür.
