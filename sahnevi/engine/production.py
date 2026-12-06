@@ -929,7 +929,8 @@ def produce(job, local=None):
                     credits.append({**TURKISH_VOICES[narrator], "role": "narrator"})
                 if any(shot.get("sound") == "shore" for shot in story["shots"]):
                     credits.append({**SHORE_CREDIT, "role": "sound"})
-                package(out, story, sources + credits)
+                platform_issue = package(out, story, sources + credits,
+                                         expect_platforms=bool(local and story.get("social_caption_layout")))
                 manifest = {
                     "scenes": scenes,
                     "story": story,
@@ -939,6 +940,8 @@ def produce(job, local=None):
                 }
                 if review.get("preference_checks"):
                     manifest["preference_checks"] = review["preference_checks"]
+                if platform_issue:
+                    manifest["platform_issue"] = platform_issue
                 final = base / "versions" / vid
                 if local:
                     local.publish(out, final, manifest, checks, duration, previous, notes)

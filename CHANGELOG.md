@@ -10,6 +10,7 @@ CueToCut Cloud ve Windows uygulamasında nelerin eklendiğini, değiştiğini ve
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **TikTok paketi eksikse nedenini gör.** **Yayın paketi** ve TikTok önizlemesi, videonun hazırlık, görüntü, ses veya kapak denetiminde nerede takıldığını gösterir. Onaylanan ana video ve altyazı indirilebilir. Windows 0.2.50 ve Cloud dağıtımı bekliyor.
 - **Önceki üretim denemelerini aç.** Projede **Üretim geçmişi** bölümünde son 20 denemenin durumunu, durma nedenini ve kaydedilen adımları gör. Ek süreyle devam ettiğinde ilk duruş raporu da burada kalır. Bir deneme video ürettiyse aynı yerden sürümü açabilirsin. Proje kayıtlarını indirirken geçmiş de ZIP’e eklenir.
 - **Windows’u bağladıktan sonra sıradaki adımı gör.** İlk kullanım rehberi, bilgisayar çevrimdışıysa CueToCut’u açmanı söylüyor ve kanalının anlatım dili için hazırlık gerekip gerekmediğini gösteriyor. Taslağın veya başlamış bir projen varsa onu doğrudan açabilirsin. İlk klibin geldiğinde projeler ekranında görünür.
 - **Projeler ekranında TikTok taslaklarını takip et.** TikTok sütunundan aktarımın durumunu gör ve ilgili video sürümünü aç. Aktarılan, TikTok gelen kutusuna ulaşan ve kontrol gerektiren projeleri filtreleyebilirsin. Projenin daha önce yayımlanan bir sürümü varsa tabloda görünür.
@@ -77,6 +78,10 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## Windows 0.2.50 · Yayın bekliyor
+
+- **TikTok videosu ve kapakları teslimden önce doğrulanır.** CueToCut, videoyu görüntü ve sesle baştan sona okumayı dener. Reels ve TikTok kapaklarının boyutlarını kontrol eder. Sorunlu TikTok dosyaları pakete girmez.
 
 ## 7 Aralık 2026 · Windows 0.2.49 önizlemesi
 

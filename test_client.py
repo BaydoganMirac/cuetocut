@@ -1286,6 +1286,12 @@ class LocalPlaybackTests(unittest.TestCase):
         agent.quality_checks = True
         agent.send("PUT", "job", update)
         self.assertEqual(json.loads(client.request.call_args.args[2]), update)
+        failed_platform = {key: value for key, value in video.items() if key != "platform_assets"}
+        failed_platform["platform_issue"] = "media"
+        platform_update = {**update, "video": failed_platform}
+        self.assertNotIn("platform_issue", agent.job_update(platform_update)[0]["video"])
+        agent.platform_diagnostics = True
+        self.assertEqual(agent.job_update(platform_update)[0]["video"]["platform_issue"], "media")
 
     def test_review_sources_keep_scene_links_and_exclude_local_paths_and_credentials(self):
         manifest = {"story": {"shots": [{"references": ["S1"]}, {"references": ["S1"]}]}, "credits": [

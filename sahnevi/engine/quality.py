@@ -357,7 +357,7 @@ def read_srt(path):
     return cues
 
 
-def package(folder, story, credits):
+def package(folder, story, credits, *, expect_platforms=False):
     tags = " ".join("#" + t.strip("# ").replace(" ", "") for t in story.get("tags", []) if t.strip())
     attributions = [
         " · ".join(
@@ -396,7 +396,8 @@ def package(folder, story, credits):
         ]:
             z.write(folder / name, name)
     if (folder / "platform-render").is_dir():
-        platform_exports(folder)
+        return platform_exports(folder)
+    return "preparation" if expect_platforms else None
 
 
 def platform_exports(folder):
@@ -405,23 +406,36 @@ def platform_exports(folder):
     video = work / "tiktok-video.mp4"
     cover = work / "tiktok-cover.jpg"
     profile_cover = work / "reels-cover.jpg"
+    problem = "render"
     try:
         ff("-i", "picture.mp4", "-i", source, "-map", "0:v:0", "-map", "1:a:0", "-vf", "ass=tiktok.ass",
            "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p", "-c:a", "copy",
            "-movflags", "+faststart", video, cwd=work)
+        problem = "media"
         info = probe(video)
-        picture = next(stream for stream in info["streams"] if stream["codec_type"] == "video")
+        picture = next((stream for stream in info["streams"] if stream["codec_type"] == "video"), {})
+        audio = next((stream for stream in info["streams"] if stream["codec_type"] == "audio"), {})
         elapsed = float(info["format"]["duration"])
-        if ((picture["codec_name"], picture["width"], picture["height"]) != ("h264", 720, 1280)
-                or not any(stream["codec_type"] == "audio" for stream in info["streams"])
-                or abs(elapsed - float(probe(source)["format"]["duration"])) > 2 / FPS):
+        original = float(probe(source)["format"]["duration"])
+        if ((picture.get("codec_name"), picture.get("width"), picture.get("height")) != ("h264", 720, 1280)
+                or audio.get("codec_name") != "aac"
+                or not (math.isfinite(elapsed) and math.isfinite(original) and elapsed > 0 and original > 0)
+                or abs(elapsed - original) > 2 / FPS):
             raise ValueError("TikTok çıktısının görüntü, ses veya süre denetimi başarısız.")
+        ff("-xerror", "-abort_on", "empty_output_stream", "-i", video, "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-")
+        problem = "covers"
         extract_frame(video, cover, min(1, elapsed / 2))
         ff("-i", folder / "cover.jpg", "-vf", "crop=iw:iw*4/3", "-frames:v", "1", profile_cover)
+        for asset, ratio in ((cover, (9, 16)), (profile_cover, (3, 4))):
+            picture = probe(asset)["streams"][0]
+            if (picture["codec_name"] != "mjpeg" or picture["width"] <= 0
+                    or picture["width"] * ratio[1] != picture["height"] * ratio[0]):
+                raise ValueError("Yayın kapağının ölçüleri doğrulanamadı.")
         for asset in (video, cover, profile_cover):
             asset.replace(folder / asset.name)
-    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+    except (OSError, ValueError, RuntimeError, KeyError, IndexError, TypeError, subprocess.SubprocessError) as error:
         logging.getLogger(__name__).warning("Platform dosyaları hazırlanamadı: %s", error)
+        return problem
     finally:
         for name in ("picture.mp4", "tiktok.ass", video.name, cover.name, profile_cover.name):
             (work / name).unlink(missing_ok=True)

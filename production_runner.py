@@ -383,6 +383,8 @@ def portable_production_record(job, manifest):
     record = {"schema_version": 1, "settings": {key: options[key] for key in ("language", "style", "genre", "target_seconds")
                                                if key in options}, "selected_style": story.get("style"),
             "models": {key: value for key, value in models.items() if value}, "scenes": scenes, "sources": sources}
+    if platform_issue := manifest.get("platform_issue"):
+        record["platform_issue"] = platform_issue
     if preference_checks := manifest.get("preference_checks"):
         record["preference_checks"] = preference_checks
     return record
@@ -552,7 +554,9 @@ class LocalProduction:
                 break
         if len(copy) == 2:
             summary["publication_copy"] = copy
-        if len(copy) == 2 and summary.get("captions_size"):
+        if platform_issue := manifest.get("platform_issue"):
+            summary["platform_issue"] = platform_issue
+        elif len(copy) == 2 and summary.get("captions_size"):
             platform_assets = {}
             for artifact, name in PLATFORM_FILES.items():
                 file = out / name

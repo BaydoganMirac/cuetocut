@@ -605,6 +605,7 @@ class JobAgent:
         self.project_export = False
         self.source_records = False
         self.platform_assets = False
+        self.platform_diagnostics = False
         self.quality_checks = False
         self.preference_checks = False
         self.archive_status = False
@@ -826,6 +827,8 @@ class JobAgent:
                 video.pop("source_records", None)
             if not self.platform_assets or not self.publication_assets:
                 video.pop("platform_assets", None)
+            if not self.platform_diagnostics:
+                video.pop("platform_issue", None)
             if not self.quality_checks:
                 video.pop("quality_checks", None)
             if not self.preference_checks:
@@ -1353,6 +1356,7 @@ class JobAgent:
                 self.project_export = False
                 self.source_records = False
                 self.platform_assets = False
+                self.platform_diagnostics = False
                 self.quality_checks = False
                 self.preference_checks = False
                 self.archive_status = False
@@ -1397,6 +1401,7 @@ class JobAgent:
                     self.project_export = status.get("project_export") is True
                     self.source_records = status.get("source_records") is True
                     self.platform_assets = status.get("platform_assets") is True
+                    self.platform_diagnostics = status.get("platform_diagnostics") is True
                     self.quality_checks = status.get("quality_checks") is True
                     self.preference_checks = status.get("preference_checks") is True
                     self.archive_status = status.get("archive_status") is True
