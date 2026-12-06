@@ -4,12 +4,13 @@ CueToCut Cloud ve Windows uygulamasında nelerin eklendiğini, değiştiğini ve
 
 **Son indirilebilir Windows önizlemesi 0.2.47.**
 
-[Cloud’da sıradaki yenilikler](#cloud--dağıtım-bekleyen-yenilikler) · [Son yayımlanan Windows önizlemesi](#6-aralık-2026--windows-0247-önizlemesi)
+[Cloud’da sıradaki yenilikler](#cloud--dağıtım-bekleyen-yenilikler) · [Windows’ta sıradaki yenilikler](#windows--hazırlanan-yenilikler) · [Son yayımlanan Windows önizlemesi](#6-aralık-2026--windows-0247-önizlemesi)
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.47’yi indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.47-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Videodan Reels veya TikTok kapağını seç.** **Yayın görünümü** ekranında bir kareye gidip **Bu kareyi kapak yap** düğmesine bas. Kapak o platformun önizlemesine ve ZIP dosyasına girer. İki platformun kapağı ayrı seçilir ve önerilen kapağa dönülebilir. Yeni Windows paketi gerekir.
 - **Yayın görünümünde platform çıktısını izle.** TikTok’u seçtiğinde varsa paketteki video ve kapak açılır. Reels görünümü profil kapağını gösterir. Geçiş sırasında izlediğin saniye korunur. TikTok dosyası olmayan sürümlerde panel kılavuzun ana videoda gösterildiğini belirtir.
 - **Reels ve TikTok paylaşım metnini düzenle.** **Yayın paketi** ekranında istediğin platformun metnini seçip **Düzenle**. Kaydettiğin metin o sürümün platform ZIP’ine ve proje dışa aktarımına eklenir. Kaynak atıfları korunur. **Önerilen metne dön** ile CueToCut’un hazırladığı metni geri alabilirsin.
 - **Windows 0.2.47’yi Cloud ekranlarından indir.** Giriş ve ilk kurulum ekranlarındaki bağlantılar yeni kurulum dosyasını ve taşınabilir ZIP’i açar.
@@ -66,6 +67,10 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## Windows · Hazırlanan yenilikler
+
+- **Kapak karesini bilgisayarındaki videodan al.** Windows, Cloud’da seçtiğin saniyeyi Reels için 3:4, TikTok için 9:16 kapak olarak hazırlar. Kapak seçmek için videoyu cihazdan açabilmen ve video araçlarının hazır olması gerekir.
 
 ## 6 Aralık 2026 · Windows 0.2.47 önizlemesi
 

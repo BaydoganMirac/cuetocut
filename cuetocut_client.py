@@ -355,10 +355,43 @@ class LocalPlayback:
                 self.files = files
         return version, stat.st_size
 
+    def cover_frame(self, entry, artifact, frame_ms):
+        if type(frame_ms) is not int or not 0 <= frame_ms < 3_600_000 or artifact not in ("reels_cover", "tiktok_cover"):
+            return "missing"
+        if artifact == "tiktok_cover":
+            entry = entry["tiktok_video"]
+        path = Path(entry["path"])
+        stat = path.stat()
+        if (stat.st_size, stat.st_mtime_ns) != (entry["size"], entry["modified"]):
+            return "missing"
+        directory = configured_video_tools(self.path.parent / "video-tools.json")
+        ffmpeg = str(directory / "ffmpeg.exe") if directory else shutil.which("ffmpeg")
+        if not ffmpeg:
+            return "missing"
+        height = 960 if artifact == "reels_cover" else 1280
+        filters = f"scale=720:{height}:force_original_aspect_ratio=increase,crop=720:{height},setsar=1"
+        try:
+            result = subprocess.run(
+                [ffmpeg, "-nostdin", "-v", "error", "-ss", f"{frame_ms / 1000:.3f}", "-i", str(path),
+                 "-map", "0:v:0", "-frames:v", "1", "-filter_threads", "1", "-vf", filters,
+                 "-threads", "1", "-c:v", "mjpeg", "-q:v", "5", "-f", "image2pipe", "pipe:1"],
+                capture_output=True, check=True, timeout=8, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except (OSError, subprocess.SubprocessError):
+            return "missing"
+        stat = path.stat()
+        if ((stat.st_size, stat.st_mtime_ns) != (entry["size"], entry["modified"])
+                or not 4 <= len(result.stdout) <= BLOCK
+                or not result.stdout.startswith(b"\xff\xd8") or not result.stdout.endswith(b"\xff\xd9")):
+            return "missing"
+        return result.stdout
+
     def read(self, request):
         try:
             entry = self.files[request["version"]]
             artifact = request.get("artifact", "video")
+            if "frame_ms" in request:
+                return self.cover_frame(entry, artifact, request["frame_ms"])
             if artifact != "video":
                 if artifact not in VERSION_FILES:
                     return "missing"
@@ -386,7 +419,8 @@ class LocalPlayback:
             try:
                 self.client.check_compatibility()
                 self.compatibility_problem = None
-                with connect(uri, additional_headers={"Authorization": "Bearer " + self.client.token},
+                with connect(uri, additional_headers={"Authorization": "Bearer " + self.client.token,
+                                                      "X-CueToCut-Cover-Frames": "1"},
                              open_timeout=8, close_timeout=1, max_size=4096, compression=None) as socket:
                     self.online.set()
                     while not stop.is_set():
@@ -415,6 +449,18 @@ def read_json(path):
         return json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None
+
+
+def configured_video_tools(config):
+    try:
+        value = read_json(config)
+        if isinstance(value, str) and os.pathsep not in value:
+            directory = Path(value)
+            if directory.is_absolute() and contains_video_tools(directory):
+                return directory
+    except (OSError, ValueError):
+        pass
+    return None
 
 
 def contains_video_tools(folder):
@@ -609,15 +655,7 @@ class JobAgent:
         return str(virtual) if finished.is_file() and virtual.is_file() else self.base_python()
 
     def video_tools_directory(self):
-        try:
-            value = read_json(self.video_tools_file)
-            if isinstance(value, str) and os.pathsep not in value:
-                directory = Path(value)
-                if directory.is_absolute() and contains_video_tools(directory):
-                    return directory
-        except (OSError, ValueError):
-            pass
-        return None
+        return configured_video_tools(self.video_tools_file)
 
     def set_video_tools_directory(self, folder):
         root = Path(folder).resolve()

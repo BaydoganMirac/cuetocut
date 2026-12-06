@@ -667,7 +667,8 @@ class CloudCompatibilityTests(unittest.TestCase):
                     socket.recv.side_effect = receive
                     playback.serve(stop)
                     connect.assert_called_once()
-                    self.assertEqual(connect.call_args.kwargs["additional_headers"], {"Authorization": "Bearer " + client.token})
+                    self.assertEqual(connect.call_args.kwargs["additional_headers"],
+                                     {"Authorization": "Bearer " + client.token, "X-CueToCut-Cover-Frames": "1"})
                     socket.send.assert_called_once_with(payload)
             finally:
                 server.shutdown()
