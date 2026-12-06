@@ -10,6 +10,7 @@ CueToCut Cloud ve Windows uygulamasında nelerin eklendiğini, değiştiğini ve
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **TikTok hesabını kanalına bağla.** **Kanallarım → TikTok** üzerinden bağlı profili ve bağlantı durumunu gör. Erişimi CueToCut’tan veya TikTok’un bağlı uygulamalar ayarından kaldırabilirsin. Bu bağlantı profil okuma izniyle çalışır. Canlı TikTok kurulumu bekliyor.
 - **Kanalında hangi sürümün inceleme beklediğini gör.** **Kanallarım → Değerlendirme** yeni revizyonları ve açık yorumları sürüm numarasıyla gösterir. Bir satırdan ilgili sürüme geçebilirsin. Karşılaştırıp eski sürümde kalmayı seçtiğinde yeni sürüm inceleme listesinden çıkar.
 - **İlk yanıtı bekleyen aktarımları gör.** Yetkili operatörler **Hesap → Cloud işletimi** ekranında Windows bilgisayarından yanıt bekleyen video ve dosya isteklerini etkin aktarım olarak görür. İstek tamamlandığında veya bağlantı kapandığında sayaç güncellenir.
 - **Videodan Reels veya TikTok kapağını seç.** **Yayın görünümü** ekranında bir kareye gidip **Bu kareyi kapak yap** düğmesine bas. Kapak o platformun önizlemesine ve ZIP dosyasına girer. İki platformun kapağı ayrı seçilir ve önerilen kapağa dönülebilir. Windows 0.2.48 gerekir.
