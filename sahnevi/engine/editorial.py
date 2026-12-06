@@ -1046,6 +1046,24 @@ def reviewed_result(result, scene_numbers, categories, draft_lines):
             "notes": [i for i in issues if i["severity"] == "note"]}
 
 
+def reviewed_preferences(records, rules, scene_numbers):
+    entries = [item for item in records if isinstance(item, dict)] if isinstance(records, list) else []
+    counts = Counter(item["rule"] for item in entries if type(item.get("rule")) is int)
+    by_number = {item["rule"]: item for item in entries if type(item.get("rule")) is int and counts[item["rule"]] == 1}
+    scenes = {0, *scene_numbers}
+    checks = []
+    for number, rule in enumerate(rules, 1):
+        item = by_number.get(number, {})
+        outcome, scene, evidence = (item.get(key) for key in ("outcome", "scene", "evidence"))
+        if (type(scene) is not int or scene not in scenes
+                or outcome not in ("matches", "different", "not_observed") or (not scene and outcome != "not_observed")
+                or not isinstance(evidence, str) or not evidence.strip()):
+            outcome, scene, evidence = "not_observed", 0, "Bu tercih için doğrulanabilir bir gözlem kaydedilmedi."
+        checks.append({"rule_id": rule["rule_id"], "note": rule["note"], "outcome": outcome,
+                       "scene": scene, "evidence": " ".join(evidence.split())[:240]})
+    return checks
+
+
 def critique(
     provider,
     story,
@@ -1230,6 +1248,21 @@ its restoration in the edited shot."""
     issue_fields = schema["properties"]["issues"]["items"]["properties"]
     scene_numbers = list(range(1, len(story["shots"]) + 1))
     issue_fields["scene"]["enum"] = scene_numbers
+    rules = [rule for rule in preferences if isinstance(rule.get("rule_id"), str) and rule.get("note")][:12] if preview else []
+    if rules:
+        schema["properties"]["preference_checks"] = array(obj(
+            rule={"type": "integer", "enum": list(range(1, len(rules) + 1))},
+            scene={"type": "integer", "enum": [0, *scene_numbers]},
+            outcome={"type": "string", "enum": ["matches", "different", "not_observed"]},
+            evidence=STRING,
+        ))
+        schema["required"].append("preference_checks")
+        prompt += """\nFor each numbered creator preference, record one preference check. Use matches or different
+only if you can name something concrete in a specific numbered scene from the rendered frames or spoken text.
+For an inapplicable preference, inaudible sound requirement, or any missing evidence, use not_observed, scene 0
+and briefly explain why. A planned shot direction or a creator's request is not evidence of the finished result.
+Write the observation in Turkish. Material issues still belong in the normal issues list. Numbered preferences: """
+        prompt += json.dumps({i: rule["note"] for i, rule in enumerate(rules, 1)}, ensure_ascii=False)
     pictures = preview or [frame for _, frame in originals]
     draft_lines = {}
     if not preview:
@@ -1242,9 +1275,12 @@ its restoration in the edited shot."""
 aynı sahnede nasıl düzeltileceğini kendi sözlerinle anlat. Çekim talimatını olduğu gibi aktarmak
 bir sorun açıklamaz. Anlatımda yabancı kalmış terimleri ve cevapsız kalan soruları da denetle."""
     for _ in range(2):
-        result = generate(provider, prompt, schema, pictures, max_tokens=1800)
+        result = generate(provider, prompt, schema, pictures, max_tokens=1800 + 100 * len(rules))
         review = reviewed_result(result, scene_numbers, issue_fields["category"]["enum"], draft_lines)
         if review is not None:
+            raw_checks = review.pop("preference_checks", None)
+            if rules:
+                review["preference_checks"] = reviewed_preferences(raw_checks, rules, scene_numbers)
             return review
         prompt += "\nThe review was unreadable. Inspect the same material again. Provide a brief summary " \
                   "and only concrete findings with a listed category and an existing scene number. " \
@@ -1476,6 +1512,12 @@ def verify_visual_findings(
             retakes.update(replacements)
     remaining = [{**issue, **retakes.get(i, {})} for i, issue in enumerate(review["issues"], 1) if i not in resolved]
     evidence = [f"{indexed[i]['scene']}. sahne · {observation}" for i, observation in resolved.items()]
+    cleared_scenes = {indexed[i]["scene"] for i in resolved}
+    if cleared_scenes and review.get("preference_checks"):
+        review = {**review, "preference_checks": [
+            {**check, "outcome": "not_observed", "evidence": "Sahne ayrıntılı kare incelemesinde yeniden değerlendirildi."}
+            if check["scene"] in cleared_scenes else check for check in review["preference_checks"]
+        ]}
     return {
         **review,
         "issues": remaining,

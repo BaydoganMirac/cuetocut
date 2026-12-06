@@ -1057,6 +1057,48 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertEqual(headers["X-CueToCut-Quality-Findings"], "continuity,technical")
         self.assertNotIn("private", headers["X-CueToCut-Quality-Findings"])
 
+    def test_finished_review_records_only_observations_for_saved_preferences(self):
+        from sahnevi.engine import editorial
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        root_frame = root / "contact-sheet.jpg"
+        notes = ["Ürünü ilk sahnede yakından göster.", "Müzik anlatıcının gerisinde kalsın.", "Altyazıyı okunur tut."]
+        rules = [{"rule_id": str(uuid4()), "note": note, "kind": "channel_rule"} for note in notes]
+        story = {"title": "Atölye", "shots": [{"narration": "Kumpasın çenelerine bak."}]}
+        observed = {"rule": 1, "scene": 1, "outcome": "matches", "evidence": "Kumpasın çeneleri yakın planda."}
+        fake = {
+            "passed": True, "issues": [], "summary": "Görüntü incelendi.",
+            "preference_checks": [observed, {"rule": 2, "scene": 0, "outcome": "matches", "evidence": "Ses duyuldu."},
+                                  {**observed, "rule": 3}, {**observed, "rule": 3, "outcome": "different"},
+                                  {**observed, "rule": 99}],
+        }
+        with patch.object(editorial, "generate", return_value=fake) as review_model:
+            review = editorial.critique("ollama", story, [], rules, [root_frame])
+        review_model.assert_called_once()
+        self.assertIn(notes[0], review_model.call_args.args[1])
+        self.assertIn("preference_checks", review_model.call_args.args[2]["required"])
+        checks = review["preference_checks"]
+        self.assertEqual(checks[0], {"rule_id": rules[0]["rule_id"], "note": notes[0], "scene": 1,
+                                      "outcome": "matches", "evidence": observed["evidence"]})
+        self.assertEqual([(check["scene"], check["outcome"]) for check in checks[1:]], [(0, "not_observed")] * 2)
+        self.assertEqual([check["rule_id"] for check in checks], [rule["rule_id"] for rule in rules])
+
+        stage, final = root / "stage", root / "final"
+        stage.mkdir()
+        manifest = {"story": story, "credits": [], "scenes": [{"number": 1, "start": 0, "end": 2,
+                                                               "narration": story["shots"][0]["narration"]}],
+                    "preference_checks": checks}
+        local = production_runner.LocalProduction({}, root, root / "status.json")
+        local.publish(stage, final, manifest, [{"name": "Editoryal inceleme", "passed": True}], 2)
+        video = json.loads((final / "receipt.json").read_bytes())["summary"]
+        self.assertEqual(video["preference_checks"], checks)
+        self.assertEqual(json.loads((final / "production.json").read_bytes())["preference_checks"], checks)
+        agent = JobAgent(Mock(path=root / "index.json"), threading.Event())
+        update = {"state": "done", "stage": "İncelemeye hazır", "progress": 100, "video": video}
+        self.assertNotIn("preference_checks", agent.job_update(update)[0]["video"])
+        agent.preference_checks = True
+        self.assertEqual(agent.job_update(update)[0]["video"]["preference_checks"], checks)
+
     def test_publication_assets_only_use_negotiated_metadata_fields(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         client = Mock()

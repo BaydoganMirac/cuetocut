@@ -937,6 +937,8 @@ def produce(job, local=None):
                     "provider": job["provider"],
                     "review_notes": review.get("notes", []),
                 }
+                if review.get("preference_checks"):
+                    manifest["preference_checks"] = review["preference_checks"]
                 final = base / "versions" / vid
                 if local:
                     local.publish(out, final, manifest, checks, duration, previous, notes)

@@ -371,9 +371,12 @@ def portable_production_record(job, manifest):
                 item[key] = credit[key]
         if item:
             sources.append(item)
-    return {"schema_version": 1, "settings": {key: options[key] for key in ("language", "style", "genre", "target_seconds")
+    record = {"schema_version": 1, "settings": {key: options[key] for key in ("language", "style", "genre", "target_seconds")
                                                if key in options}, "selected_style": story.get("style"),
             "models": {key: value for key, value in models.items() if value}, "scenes": scenes, "sources": sources}
+    if preference_checks := manifest.get("preference_checks"):
+        record["preference_checks"] = preference_checks
+    return record
 
 
 class LocalProduction:
@@ -510,6 +513,8 @@ class LocalProduction:
                     for check in checks if check.get("detail", "").strip()]
         if measured:
             summary["quality_checks"] = measured[:16]
+        if preference_checks := manifest.get("preference_checks"):
+            summary["preference_checks"] = preference_checks
         if previous is not None:
             summary["changes"] = revision_changes(manifest, previous, notes)
         if source_records := review_sources(manifest):

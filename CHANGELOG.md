@@ -6,6 +6,7 @@ CueToCut Cloud ve Windows uygulamasındaki yeni özellikleri ve düzeltmeleri bu
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Kanal tercihlerinin sürümde nasıl göründüğünü incele.** Videonun **Ayrıntılar → Kanal tercihlerinin incelemesi** bölümünde üretim sırasında geçerli olan tercihi, ilgili sahneyi ve inceleme notunu gör. Tercih sonradan değişse veya silinse de sürümün kaydı korunur. Yeni Windows paketi inceleme sonucunu Cloud’a iletir.
 - **Tahmini kalan süreyi gör.** Proje ekranı, aynı bilgisayarda tamamlanan benzer işler üzerinden yaklaşık kaç dakika kaldığını gösterir. İş beklenenden uzun sürerse panel bunu belirtir. Duraklatıldığında veya bilgisayardan güncel bilgi gelmediğinde son ölçülen süre görünür.
 - **Gerçek görüntü araması durduğunda kaynakları gör.** Başarısız işin proje ekranında **Görüntü araması** bölümünü aç. Hangi sahnede durduğunu, hangi kaynakların tarandığını ve hangi bağlantıların eksik olduğunu incele. Panel eksik bağlantıları Windows’ta nereden açabileceğini gösterir. Revizyon durursa önceki sürüm ve yorumları projede kalır. Rapor, yeni Windows paketiyle birlikte çalışır.
 - **Otomatik üretim bilgisayarını değiştir.** Kanalın otomatik üretim ayarlarında başka bir bilgisayar seçtiğinde başlamamış işler aynı projeyle yeni bilgisayara geçer. Devam eden çalışmanın hangi bilgisayarda sürdüğünü panel gösterir.
@@ -55,6 +56,10 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## Windows · Sonraki paket için hazırlanan yenilikler
+
+- **Kanal tercihlerini biten videoyla karşılaştır.** İnceleme, tercih için gözlemlediği sahneyi ve farkı kaydeder. Elindeki kareler ve anlatım yeterli olmadığında sonucu **Doğrulanamadı** olarak gösterir. Kayıt, sürümün taşınabilir proje çıktısına da eklenir.
 
 ## Windows 0.2.43 · Yayın bekleyen önizleme
 

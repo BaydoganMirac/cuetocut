@@ -524,6 +524,7 @@ class JobAgent:
         self.source_records = False
         self.platform_assets = False
         self.quality_checks = False
+        self.preference_checks = False
         self.archive_status = False
         self.archive_restore = False
         self.archive_drive_setup = None
@@ -739,6 +740,8 @@ class JobAgent:
                 video.pop("platform_assets", None)
             if not self.quality_checks:
                 video.pop("quality_checks", None)
+            if not self.preference_checks:
+                video.pop("preference_checks", None)
         headers = {"Content-Type": "application/json"}
         if findings := update.get("quality_findings"):
             headers["X-CueToCut-Quality-Findings"] = ",".join(findings)
@@ -1130,6 +1133,7 @@ class JobAgent:
                 self.source_records = False
                 self.platform_assets = False
                 self.quality_checks = False
+                self.preference_checks = False
                 self.archive_status = False
                 self.archive_restore = False
                 self.archive_space = False
@@ -1173,6 +1177,7 @@ class JobAgent:
                     self.source_records = status.get("source_records") is True
                     self.platform_assets = status.get("platform_assets") is True
                     self.quality_checks = status.get("quality_checks") is True
+                    self.preference_checks = status.get("preference_checks") is True
                     self.archive_status = status.get("archive_status") is True
                     self.archive_restore = status.get("archive_restore") is True
                     self.archive_space = status.get("archive_space") is True
