@@ -61,6 +61,7 @@ CueToCut Cloud ve Windows uygulamasında nelerin eklendiğini, değiştiğini ve
 
 Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm işlemleri bağlantı açıldığında kullanılabilir.
 
+- **Cloud sürümü geri alındığında Reels kapağı korunur.** Seçtiğin kapakla sıraya alınmış yayın, güncel Cloud sürümü geri gelene kadar bekler. Bekleme nedeni **Yayın ayrıntıları** ekranında görünür. Yayın süresi hâlâ geçerliyse kayıtlı kareyle devam eder. Cloud dağıtımı bekliyor.
 - **Seçtiğin kapağı Reels yayınına taşı.** **Yayın paketi → Instagram’da paylaş** ekranı kullanılacak kapak karesini gösterir. Yayın sıraya girince o kare yayın kaydına bağlanır. Başka bir sekmede kapak değişirse form güncel kareyi gösterip yeniden onay ister.
 - **Profesyonel hesabı bağla.** **Kanallarım → Instagram** üzerinden bağlı hesabı ve yayın izinlerini gör. Bağlantıyı aynı ekrandan kaldırabilirsin.
 - **Reels’i sıraya al.** **Yayın paketi → Instagram’da paylaş** bölümünde açıklamayı düzenle ve hemen veya seçtiğin saatte yayınla. Bekleyen bir yayını iptal edebilirsin. Video, bağlı Windows bilgisayarı üzerinden aktarılır.
