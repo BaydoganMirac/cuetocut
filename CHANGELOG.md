@@ -7,7 +7,7 @@ CueToCut Cloud ve Windows uygulamasında nelerin değiştiğini burada takip ede
 ## Cloud · Dağıtım bekleyen yenilikler
 
 - **Yorumların revizyon sonucu.** **Sürüm farkları** hangi yorumlar için ilgili sahnelerde değişiklik bulunduğunu gösterir. Kısmi sonuçlar ve yeniden incelenecek yorumlar kaynak sürümde açık kalır. Oradan yeni bir revizyon başlatabilirsin.
-- **Ölçümleriyle kalite raporu.** Yeni sürümlerde **Ayrıntılar → Kalite raporu** ses düzeyi, altyazı zamanlaması ve diğer teknik kontrollerin sonuçlarını gösterir. Eksik ses veya okunamayan video, ilgili kontrolün gerekçesiyle görünür. Güncel Windows uygulaması gerekir.
+- **Ölçümleriyle kalite raporu.** Yeni sürümlerde **Ayrıntılar → Kalite raporu** ses düzeyi, altyazı zamanlaması ve diğer teknik kontrollerin sonuçlarını gösterir. Eksik ses veya okunamayan video, ilgili kontrolün gerekçesiyle görünür. Ölçümler Windows 0.2.37 ve sonraki sürümlerden gelir.
 - **Bilgisayarın son bağlantısı.** Çevrimdışı bir bilgisayarın Cloud’a en son ne zaman bağlandığını **Bilgisayarlarım** bölümünde görebilirsin. Bağlantıyı kaldırmadan önce panel, izleme ve üretim işlerine etkisini gösterir.
 - **Otomatik bilgisayar seçimi.** Yeni bir videoyu **Otomatik** seçeneğiyle sıraya al. İşi ilk uygun ve hazır Windows bilgisayarı alır. Taslağa eklediğin dosyalar belirli bir bilgisayardaysa üretim o bilgisayarda yapılır.
 - **Hazırlık durumu.** Yeni video ekranı, Windows’un neden işi beklettiğini ve üretime hazır olduğunda sıranın nasıl ilerleyeceğini gösterir.
@@ -17,6 +17,13 @@ CueToCut Cloud ve Windows uygulamasında nelerin değiştiğini burada takip ede
 - **Hizmet durumu.** Etkin aksamalar ve planlı bakım panelde görünür. Hizmet durumunu ve duyuru geçmişini giriş yapmadan açabilirsin.
 - **Cloud işletimi.** Yetkili operatörler iş kuyruğundaki gecikmeleri ve medya aktarım durumunu tek ekranda görebilir.
 - **Cloud sürüm doğrulaması.** Sağlık kontrolü sunucudaki sürümü bildirir. Bir güncellemenin canlıya ulaştığı doğrudan doğrulanabilir.
+
+## 6 Aralık 2026 · Windows 0.2.37 önizlemesi
+
+- **Teknik kalite ölçümleri.** Windows ses düzeyini, altyazı zamanlamasını ve diğer teknik denetim sonuçlarını her sürümle kaydeder. Eksik ses veya okunamayan medya, durma gerekçesiyle görünür.
+- **Altyazı revizyonları.** Altyazının metni veya zamanlaması değiştiğinde Windows bunu sahne farkı olarak kaydeder.
+
+Ölçümlü rapor ve yorum bazında revizyon ekranı ilgili Cloud güncellemesi dağıtıldığında açılır. [Windows 0.2.37 önizlemesini indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.37-preview)
 
 ## 6 Aralık 2026 · Windows 0.2.36 önizlemesi
 
