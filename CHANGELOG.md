@@ -6,6 +6,7 @@ CueToCut Cloud ve Windows uygulamasındaki yeni özellikleri ve düzeltmeleri bu
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Geçmiş projelerden kaynak seç.** **Kanallarım → Kaynaklar** bölümünde önceki sürümlerde kullanılan arşiv görsellerini bul. Kaynağı, izin kaydını ve kullanıldığı sürümü aç. Seçtiğin görseller sonraki bilgilendirici videolarda aday olur. Windows, kullanmadan önce izinlerini ve konuya uygunluklarını tekrar denetler. Otomatik kullanım sonraki Windows önizlemesiyle açılacak.
 - **Üretimde geçen süreyi gör.** Proje ekranı, Windows’tan gelen son süre ölçümünü ve işin süre sınırını gösterir. İş bittiğinde toplam süre görünür. Bu bilgi sonraki Windows önizlemesiyle birlikte açılacak.
 - **Parolanı hesap ayarlarından değiştir.** **Hesap → Parolayı değiştir** bölümünde mevcut parolanla yeni bir parola kaydet. Bu tarayıcıda çalışmaya devam edebilirsin. Diğer tarayıcı oturumları kapanır ve önceki kurtarma kodu geçersiz olur. Bağlı Windows bilgisayarları iş almaya devam eder.
 - **Örnek gönderiden kanal tercihi öner.** Fikir kartında örneğe dayanan bir anlatım önerisi oluştuğunda **Tercihi incele** ile öneriyi ve kaynak metni aç. İstersen düzenleyip kanal tercihlerine kaydet. Bu özellik sonraki Windows önizlemesiyle birlikte açılacak.

@@ -585,7 +585,6 @@ def produce(job, local=None):
         p["uploaded_visuals"].append({"number": index, "name": asset["filename"], "kind": asset["kind"]})
     sources = []
     if p["genre"] == "factual":
-        p["source_links"] = []
         if not local:
             from .. import source_links
 

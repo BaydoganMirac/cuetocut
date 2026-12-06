@@ -910,6 +910,17 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertNotIn("download", media)
         self.assertNotIn("excerpt", reference)
 
+    def test_saved_channel_sources_reach_local_production_inputs(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        links = ["https://commons.wikimedia.org/wiki/File:Workshop.jpg"]
+        job = {"id": str(uuid4()), "project": str(uuid4()), "channel": str(uuid4()), "base": None, "kind": "produce",
+               "title": "Tezgâh", "topic": "Tezgâh bakımı", "channel_name": "Atölye", "concept": "Bakım",
+               "language": "tr", "options": {"genre": "factual", "language": "tr"}, "source_links": links}
+        local = production_runner.LocalProduction(job, root, root / "status.json")
+        project, *_ = local.inputs()
+        self.assertEqual(project["source_links"], links)
+        self.assertNotIn("source_links", job["options"])
+
     def test_timeout_report_preserves_the_payload_for_older_cloud(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         client = Mock()
