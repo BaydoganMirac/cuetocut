@@ -2,18 +2,18 @@
 
 CueToCut Cloud ve Windows uygulamasında nelerin eklendiğini, değiştiğini ve düzeltildiğini burada takip edebilirsin. Her özellik doğrulandığında kayda girer. Tarihli sürüm notları, kullanıma açılan değişiklikleri ve indirme bağlantılarını gösterir.
 
-**Son indirilebilir Windows önizlemesi 0.2.47.**
+**Son indirilebilir Windows önizlemesi 0.2.48.**
 
-[Cloud’da sıradaki yenilikler](#cloud--dağıtım-bekleyen-yenilikler) · [Windows’ta sıradaki yenilikler](#windows--hazırlanan-yenilikler) · [Son yayımlanan Windows önizlemesi](#6-aralık-2026--windows-0247-önizlemesi)
+[Cloud’da sıradaki yenilikler](#cloud--dağıtım-bekleyen-yenilikler) · [Son yayımlanan Windows önizlemesi](#6-aralık-2026--windows-0248-önizlemesi)
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.47’yi indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.47-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.48’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.48-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
-- **Videodan Reels veya TikTok kapağını seç.** **Yayın görünümü** ekranında bir kareye gidip **Bu kareyi kapak yap** düğmesine bas. Kapak o platformun önizlemesine ve ZIP dosyasına girer. İki platformun kapağı ayrı seçilir ve önerilen kapağa dönülebilir. Yeni Windows paketi gerekir.
+- **Videodan Reels veya TikTok kapağını seç.** **Yayın görünümü** ekranında bir kareye gidip **Bu kareyi kapak yap** düğmesine bas. Kapak o platformun önizlemesine ve ZIP dosyasına girer. İki platformun kapağı ayrı seçilir ve önerilen kapağa dönülebilir. Windows 0.2.48 gerekir.
 - **Yayın görünümünde platform çıktısını izle.** TikTok’u seçtiğinde varsa paketteki video ve kapak açılır. Reels görünümü profil kapağını gösterir. Geçiş sırasında izlediğin saniye korunur. TikTok dosyası olmayan sürümlerde panel kılavuzun ana videoda gösterildiğini belirtir.
 - **Reels ve TikTok paylaşım metnini düzenle.** **Yayın paketi** ekranında istediğin platformun metnini seçip **Düzenle**. Kaydettiğin metin o sürümün platform ZIP’ine ve proje dışa aktarımına eklenir. Kaynak atıfları korunur. **Önerilen metne dön** ile CueToCut’un hazırladığı metni geri alabilirsin.
-- **Windows 0.2.47’yi Cloud ekranlarından indir.** Giriş ve ilk kurulum ekranlarındaki bağlantılar yeni kurulum dosyasını ve taşınabilir ZIP’i açar.
+- **Windows 0.2.48’i Cloud ekranlarından indir.** Giriş ve ilk kurulum ekranlarındaki bağlantılar yeni kurulum dosyasını ve taşınabilir ZIP’i açar.
 - **Klip bağlantısını açık Cloud sekmesinde aç.** Windows’tan kopyaladığın bağlantı ilgili proje ve sürüme gider. Tarayıcıda geri ve ileri giderek açtığın bağlantılara dönebilirsin. Sürüm bulunamazsa panel bunu gösterir.
 - **Paylaşılan videoya zaman damgalı yorum al.** **İncelemeye aç** ekranında bağlantıya izleme ve yorum izni ver. Misafir videonun bir anına yorum bırakabilir. Yorumu seçili sürümde **Dış inceleme** etiketiyle gör ve istersen **Revizyona ekle**. Bekleyen yorumlar Cloud güncellemesi ve yedekten geri yükleme sırasında korunur. Bağlantının yorum iznini sonradan değiştirebilir veya bağlantıyı iptal edebilirsin.
 - **Kanal tercihlerinin sürümde nasıl göründüğünü incele.** Videonun **Ayrıntılar → Kanal tercihlerinin incelemesi** bölümünde üretim sırasında geçerli olan tercihi, ilgili sahneyi ve inceleme notunu gör. Tercih sonradan değişse veya silinse de sürümün kaydı korunur. Yeni Windows paketi inceleme sonucunu Cloud’a iletir.
@@ -59,10 +59,9 @@ CueToCut Cloud ve Windows uygulamasında nelerin eklendiğini, değiştiğini ve
 
 ## Cloud · Instagram bağlantısı gereken özellikler
 
-- **Seçtiğin kapağı Reels yayınına taşı.** **Yayın paketi → Instagram’da paylaş** ekranı kullanılacak kapak karesini gösterir. Yayın sıraya girince o kare yayın kaydına bağlanır. Başka bir sekmede kapak değişirse form güncel kareyi gösterip yeniden onay ister.
-
 Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm işlemleri bağlantı açıldığında kullanılabilir.
 
+- **Seçtiğin kapağı Reels yayınına taşı.** **Yayın paketi → Instagram’da paylaş** ekranı kullanılacak kapak karesini gösterir. Yayın sıraya girince o kare yayın kaydına bağlanır. Başka bir sekmede kapak değişirse form güncel kareyi gösterip yeniden onay ister.
 - **Profesyonel hesabı bağla.** **Kanallarım → Instagram** üzerinden bağlı hesabı ve yayın izinlerini gör. Bağlantıyı aynı ekrandan kaldırabilirsin.
 - **Reels’i sıraya al.** **Yayın paketi → Instagram’da paylaş** bölümünde açıklamayı düzenle ve hemen veya seçtiğin saatte yayınla. Bekleyen bir yayını iptal edebilirsin. Video, bağlı Windows bilgisayarı üzerinden aktarılır.
 - **Kanal için otomatik paylaşım.** Kanalda ayrıca izin verdiğinde, bu ayardan sonra başlatılan ve kalite kontrolünden geçen otomatik üretimler yayın sırasına alınır. Ayarı kapatmak, henüz gönderilmemiş otomatik yayınları durdurur.
@@ -70,7 +69,9 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
 
-## Windows · Hazırlanan yenilikler
+## 6 Aralık 2026 · Windows 0.2.48 önizlemesi
+
+Taşınabilir paket ile mevcut klipten kapak alma, 0.2.47’ye dönüp yeniden 0.2.48’i açma ve kayıtlı kapağı geri getirme sınandı. Canlı panelle eşleşen Cloud kaynağında klip izleme, yorum ve revizyon sırası doğrulandı. EXE ve ZIP’in SHA-256 özetleri doğrulandı. Kurulum dosyası imzasız. Kapak seçiminin panelde açılması için Cloud dağıtımı bekliyor. [0.2.48 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.48-preview)
 
 - **Kapak karesini bilgisayarındaki videodan al.** Windows, Cloud’da seçtiğin saniyeyi Reels için 3:4, TikTok için 9:16 kapak olarak hazırlar. Kapak seçmek için videoyu cihazdan açabilmen ve video araçlarının hazır olması gerekir.
 
