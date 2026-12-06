@@ -31,6 +31,21 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "CueToCut"
 
 LangString NeedsX64 ${LANG_ENGLISH} "CueToCut needs 64-bit Windows."
 LangString NeedsX64 ${LANG_TURKISH} "CueToCut için 64 bit Windows gerekir."
+LangString AppInUse ${LANG_ENGLISH} "CueToCut is in use. Let any work finish, close CueToCut, then try again."
+LangString AppInUse ${LANG_TURKISH} "CueToCut kullanımda. Çalışan işin bitmesini bekle, CueToCut'u kapat ve tekrar dene."
+
+!macro RequireApplicationClosed
+    ${If} ${FileExists} "$INSTDIR\CueToCut.exe"
+        ClearErrors
+        FileOpen $0 "$INSTDIR\CueToCut.exe" a
+        ${If} ${Errors}
+            MessageBox MB_OK|MB_ICONSTOP "$(AppInUse)" /SD IDOK
+            SetErrorLevel 32
+            Abort
+        ${EndIf}
+        FileClose $0
+    ${EndIf}
+!macroend
 
 Function .onInit
     ${IfNot} ${RunningX64}
@@ -41,6 +56,7 @@ Function .onInit
 FunctionEnd
 
 Section "Install"
+    !insertmacro RequireApplicationClosed
     SetShellVarContext current
     SetOutPath "$INSTDIR"
     File /r "${APP_BUNDLE}\*"
@@ -57,6 +73,7 @@ Section "Install"
 SectionEnd
 
 Section "Uninstall"
+    !insertmacro RequireApplicationClosed
     SetShellVarContext current
     ReadRegStr $0 HKCU "${STARTUP_KEY}" "CueToCut"
     ${If} $0 == '"$INSTDIR\CueToCut.exe" --sign-in'

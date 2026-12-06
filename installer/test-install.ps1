@@ -54,8 +54,28 @@ try {
     if ($PreviousInstaller) {
         Run-Checked $PreviousInstaller @('/S', "/D=$scratch")
         Set-Content -LiteralPath $keep -Value $sentinel
+    } else {
+        Run-Checked $Installer @('/S', "/D=$scratch")
     }
-    Run-Checked $Installer @('/S', "/D=$scratch")
+    $priorHash = (Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash
+    $priorVersion = (Get-ItemProperty -LiteralPath $registryKey).DisplayVersion
+    $locked = [IO.File]::Open($app, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+    try {
+        $blocked = Start-Process -FilePath $Installer -ArgumentList @('/S', "/D=$scratch") -WindowStyle Hidden -PassThru
+        if (-not $blocked.WaitForExit(45000)) {
+            Stop-Process -Id $blocked.Id
+            throw 'The installer did not stop when CueToCut was in use.'
+        }
+        if ($blocked.ExitCode -ne 32) { throw "The installer used exit code $($blocked.ExitCode) for a locked application." }
+    }
+    finally {
+        $locked.Dispose()
+    }
+    if ((Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash -ne $priorHash -or
+        (Get-ItemProperty -LiteralPath $registryKey).DisplayVersion -ne $priorVersion) {
+        throw 'The installer changed the application or registry while CueToCut was in use.'
+    }
+    if ($PreviousInstaller) { Run-Checked $Installer @('/S', "/D=$scratch") }
     if ($PreviousInstaller -and (!(Test-Path -LiteralPath $keep) -or (Get-Content -LiteralPath $keep) -ne $sentinel)) {
         throw 'The upgrade changed a file outside the installer manifest.'
     }
@@ -96,6 +116,15 @@ try {
         $env:Path = $savedPath
         $env:PYTHONPATH = $savedPythonPath
     }
+    if ($PreviousInstaller) {
+        Run-Checked $PreviousInstaller @('/S', "/D=$scratch")
+        if ((Get-ItemProperty -LiteralPath $registryKey).DisplayVersion -ne $priorVersion -or
+            (Get-Content -LiteralPath $keep) -ne $sentinel) {
+            throw 'Rolling back did not restore the previous version and preserve the user file.'
+        }
+        Run-Checked $app @('--self-test')
+        Run-Checked $Installer @('/S', "/D=$scratch")
+    }
     Set-Content -LiteralPath $keep -Value $sentinel
     if ($VerifyStartup) {
         if (!(Test-Path -LiteralPath $startupKey)) { New-Item -Path $startupKey | Out-Null }
@@ -130,4 +159,5 @@ if (!(Test-Path -LiteralPath $keep) -or (Get-Content -LiteralPath $keep) -ne $se
 Remove-Item -LiteralPath $keep
 if (!(Get-ChildItem -LiteralPath $scratch -Force | Select-Object -First 1)) { Remove-Item -LiteralPath $scratch }
 Write-Output 'Installation, standalone startup, DPAPI and uninstallation passed.'
+if ($PreviousInstaller) { Write-Output 'Upgrade, in-use protection and rollback passed.' }
 if ($VerifyStartup) { Write-Output 'Windows startup opt-in removal passed.' }

@@ -38,6 +38,8 @@ FREE_MEMORY_RESERVE = 1024**3
 WINDOWS_INSTALLATION = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\CueToCut"
 WINDOWS_STARTUP = r"Software\Microsoft\Windows\CurrentVersion\Run"
 STARTUP_OPTION = "--sign-in"
+WINDOWS_VERSION = r"[0-9]{1,4}(?:\.[0-9]{1,4}){2}"
+RELEASES_PAGE = "https://github.com/BaydoganMirac/cuetocut/releases"
 JOB_HEADERS = {"X-CueToCut-Related-Ideas": "1", "X-CueToCut-Script-Input": "1", "X-CueToCut-Draft-Media": "1",
                "X-CueToCut-Continue-Job": "1", "X-CueToCut-Idea-Performance": "1", "Content-Type": "application/json"}
 LOCAL_MEDIA = {".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "image", ".mp4": "video",
@@ -69,7 +71,7 @@ def app_version():
             value = (Path(sys._MEIPASS) / "CueToCut.version").read_text(encoding="ascii").strip()
         except (OSError, UnicodeError):
             return "unknown"
-        if re.fullmatch(r"[0-9]{1,4}(?:\.[0-9]{1,4}){2}", value):
+        if re.fullmatch(WINDOWS_VERSION, value):
             return value
         return "unknown"
     return "development"
@@ -104,6 +106,44 @@ class CloudError(Exception):
     def __init__(self, message, status=None):
         super().__init__(message)
         self.status = status
+
+
+def latest_windows_release(*, portable):
+    connection = http.client.HTTPSConnection("api.github.com", timeout=6)
+    try:
+        connection.request("GET", "/repos/BaydoganMirac/cuetocut/releases?per_page=20",
+                           headers={"Accept": "application/vnd.github+json", "User-Agent": "CueToCut-Windows"})
+        response = connection.getresponse()
+        if response.status != 200:
+            raise CloudError("Güncelleme denetlenemedi. Biraz sonra tekrar dene.")
+        raw = response.read(600_001)
+        releases = json.loads(raw) if len(raw) <= 600_000 else None
+        if not isinstance(releases, list):
+            raise ValueError("Invalid release list")
+    except (OSError, ValueError, http.client.HTTPException):
+        raise CloudError("Güncelleme denetlenemedi. İnternet bağlantını kontrol edip tekrar dene.") from None
+    finally:
+        connection.close()
+
+    candidates = []
+    for release in releases:
+        if not isinstance(release, dict) or release.get("draft") is not False or release.get("prerelease") is not True:
+            continue
+        tag = release.get("tag_name")
+        match = re.fullmatch(rf"v({WINDOWS_VERSION})-preview", tag) if isinstance(tag, str) else None
+        assets = release.get("assets")
+        if not match or not isinstance(assets, list):
+            continue
+        version = match[1]
+        package = f"CueToCut-Portable-{version}-x64.zip" if portable else f"CueToCut-Setup-{version}-x64.exe"
+        names = {asset["name"] for asset in assets if isinstance(asset, dict) and asset.get("state") == "uploaded"
+                 and isinstance(asset.get("name"), str)}
+        if package in names and package + ".sha256" in names:
+            candidates.append((tuple(map(int, version.split("."))), version, tag))
+    if not candidates:
+        raise CloudError("Şu anda uygun bir Windows önizlemesi bulunamadı.")
+    _, version, tag = max(candidates)
+    return version, f"{RELEASES_PAGE}/tag/{tag}"
 
 
 def cloud_origin(value):
@@ -1203,7 +1243,7 @@ def load_connection():
         return None
 
 
-def installed_startup_command():
+def installed_executable():
     if os.name != "nt" or not getattr(sys, "frozen", False):
         return None
     import winreg
@@ -1215,6 +1255,13 @@ def installed_startup_command():
         if executable.resolve(strict=True) != Path(sys.executable).resolve(strict=True):
             return None
     except (OSError, ValueError, TypeError):
+        return None
+    return executable
+
+
+def installed_startup_command():
+    executable = installed_executable()
+    if executable is None:
         return None
     command = f'"{executable}" {STARTUP_OPTION}'
     return command if len(command.encode("utf-16-le")) <= 520 else None
@@ -1597,6 +1644,17 @@ def run(*, sign_in=False):
     archive_controls = tk.Frame(archive_view, bg=surface)
     archive_controls.pack(fill="x", pady=(7, 0))
 
+    updates = tk.Frame(card, bg=surface)
+    current_version = app_version()
+    version_label = {"development": "Geliştirme sürümü", "unknown": "Sürüm bilgisi okunamadı"}.get(
+        current_version, f"Bu bilgisayardaki sürüm · {current_version}")
+    label(updates, version_label, weight="bold").pack(fill="x")
+    update_summary = label(updates, "Yeni bir Windows önizlemesi olup olmadığını kontrol et.", color=muted, wraplength=450)
+    update_summary.pack(fill="x", pady=(6, 12))
+    update_actions = tk.Frame(updates, bg=surface)
+    update_actions.pack(fill="x")
+    release_page = RELEASES_PAGE
+
     def update_controls(*_):
         ready = bool(origin.get().strip()) and not busy
         enabled(pair_button, ready and bool(code.get().strip()))
@@ -1613,6 +1671,9 @@ def run(*, sign_in=False):
         enabled(studio_button, not busy)
         enabled(draft_media_button, not busy)
         enabled(storage_button, not busy)
+        enabled(version_button, not busy)
+        enabled(update_check, not busy)
+        enabled(update_back, not busy)
         if storage.winfo_manager():
             enabled(storage_refresh, not busy)
             enabled(storage_back, not busy)
@@ -1636,6 +1697,7 @@ def run(*, sign_in=False):
         storage.pack_forget()
         archive_view.pack_forget()
         work_mode.pack_forget()
+        updates.pack_forget()
         if target == "setup":
             heading.configure(text="Bilgisayarını bağla")
             hint.configure(text="Projelerini tarayıcıda görmek için bu bilgisayarı CueToCut hesabına bağla.")
@@ -1676,6 +1738,11 @@ def run(*, sign_in=False):
             show_startup_setting()
             work_mode.pack(fill="x")
             first_mode.focus_set()
+        elif target == "updates":
+            heading.configure(text="Sürüm ve güncelleme")
+            hint.configure(text="CueToCut’un sürümünü gör ve Windows paketlerine ulaş.")
+            updates.pack(fill="x")
+            update_check.focus_set()
         else:
             heading.configure(text="Bu bilgisayar")
             hint.configure(text="Hazır bir klip ekle veya üretim sırasını tarayıcıdan aç.")
@@ -1718,6 +1785,36 @@ def run(*, sign_in=False):
 
         threading.Thread(target=task, daemon=True).start()
         window.after(80, check)
+
+    def check_for_update():
+        nonlocal release_page
+        release_page = RELEASES_PAGE
+        update_summary.configure(text="GitHub’daki Windows önizlemeleri denetleniyor…")
+
+        def lookup():
+            try:
+                return latest_windows_release(portable=installed_executable() is None), None
+            except CloudError as error:
+                return None, str(error)
+
+        def display(result):
+            nonlocal release_page
+            release, problem = result
+            if problem:
+                update_summary.configure(text=problem)
+                return message()
+            version, release_page = release
+            if re.fullmatch(WINDOWS_VERSION, current_version):
+                if tuple(map(int, current_version.split("."))) >= tuple(map(int, version.split("."))):
+                    update_summary.configure(text="Bu bilgisayar için daha yeni bir önizleme bulunamadı.")
+                else:
+                    update_summary.configure(text=f"{version} önizlemesi hazır. Sürüm sayfasından paketini seç. "
+                                                  "Kurulumdan önce çalışan işin tamamlanmasını bekle ve CueToCut’u kapat.")
+            else:
+                update_summary.configure(text=f"GitHub’daki güncel Windows önizlemesi {version}.")
+            message()
+
+        start(lookup, display, "")
 
     def panel(value):
         try:
@@ -2480,6 +2577,13 @@ def run(*, sign_in=False):
     address_button = button(setup_tools, "Bağlantı ayarları", toggle_address)
     address_button.pack(side="left")
     button(setup_tools, "Destek raporu", save_diagnostics).pack(side="right")
+    version_button = button(footer, "Sürüm ve güncelleme", lambda: show("updates"))
+    version_button.pack(side="right", pady=(4, 0))
+    update_back = button(update_actions, "Geri dön", lambda: show("library" if connection else "setup"))
+    update_back.pack(side="left")
+    button(update_actions, "Sürüm sayfasını aç", lambda: webbrowser.open(release_page)).pack(side="left", padx=6)
+    update_check = button(update_actions, "Güncellemeyi denetle", check_for_update, primary=True)
+    update_check.pack(side="right")
     pair_button = button(setup_actions, "Cihazı bağla", pair, primary=True)
     pair_button.pack(side="right")
     back_button = button(setup_actions, "Vazgeç", lambda: show("library"))

@@ -33,6 +33,49 @@ else:
     import production_runner
 
 
+class WindowsReleaseTests(unittest.TestCase):
+    def test_selects_the_newest_published_package_for_each_edition(self):
+        def release(version, editions, **fields):
+            assets = []
+            for edition in editions:
+                filename = (f"CueToCut-Setup-{version}-x64.exe" if edition == "setup"
+                            else f"CueToCut-Portable-{version}-x64.zip")
+                assets.extend({"name": name, "state": "uploaded"} for name in (filename, filename + ".sha256"))
+            return {"tag_name": f"v{version}-preview", "draft": False, "prerelease": True,
+                    "html_url": "https://example.org/untrusted", "assets": assets, **fields}
+
+        incomplete = release("0.3.0", ["setup"])
+        incomplete["assets"][1]["state"] = "starter"
+        fixtures = [release("0.2.9", ["setup", "portable"]), incomplete, release("0.2.39", ["setup"]),
+                    release("1.0.0", ["setup", "portable"], draft=True), release("0.2.38", ["setup", "portable"])]
+        with patch.object(desktop.http.client, "HTTPSConnection") as connect:
+            connection = connect.return_value
+            response = connection.getresponse.return_value
+            response.status = 200
+            response.read.return_value = json.dumps(fixtures).encode()
+            self.assertEqual(desktop.latest_windows_release(portable=False),
+                             ("0.2.39", desktop.RELEASES_PAGE + "/tag/v0.2.39-preview"))
+            self.assertEqual(desktop.latest_windows_release(portable=True),
+                             ("0.2.38", desktop.RELEASES_PAGE + "/tag/v0.2.38-preview"))
+            request = connection.request.call_args
+            self.assertTrue(request.args[1].startswith("/repos/BaydoganMirac/cuetocut/releases?"))
+            self.assertNotIn("Authorization", request.kwargs["headers"])
+            self.assertEqual(connection.close.call_count, 2)
+
+    def test_release_lookup_reports_network_and_incomplete_response(self):
+        with patch.object(desktop.http.client, "HTTPSConnection") as connect:
+            connection = connect.return_value
+            response = connection.getresponse.return_value
+            response.status = 200
+            response.read.return_value = b'["invalid"]'
+            with self.assertRaisesRegex(CloudError, "uygun bir Windows"):
+                desktop.latest_windows_release(portable=False)
+            response.read.side_effect = OSError("fixture network error")
+            with self.assertRaisesRegex(CloudError, "bağlantını kontrol"):
+                desktop.latest_windows_release(portable=True)
+            self.assertEqual(connection.close.call_count, 2)
+
+
 class ArchiveTests(unittest.TestCase):
     def test_restore_uses_the_receipt_for_the_requested_digest(self):
         workspace = device_path(self.enterContext(tempfile.TemporaryDirectory()))

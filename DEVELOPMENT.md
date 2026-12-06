@@ -64,6 +64,8 @@ Geliştirme sürümünde Cloud’daki **Otomatik arşiv** ayarı proje bazında 
 
 ## Windows kurulum paketi
 
+**Sürüm ve güncelleme** ekranı, kullandığın sürümü ve GitHub’da yayımlanan uygun Windows önizlemesini gösterir. Kurulum sihirbazı CueToCut kullanımdayken işlemi durdurur. Çalışan iş bitince uygulamayı kapat ve kurulum paketini başlat. Taşınabilir sürüm kullanıyorsan yeni ZIP’i ayrı bir klasöre çıkar. [Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+
 64 bit Windows ve 64 bit Python 3.14 ile PowerShell'de çalıştır. NSIS 3.13 derleyicisinin `makensis.exe` yolunu ver.
 
 ```powershell
