@@ -201,8 +201,9 @@ def check_setup():
     check("engine", core_ready, "Üretim bileşenleri kurulu." if core_ready else
           "Video ve ses için gereken üretim bileşenlerini kur.", "engine")
     video_tools = [name for name in ("ffmpeg", "ffprobe") if not shutil.which(name)]
-    check("ffmpeg", not video_tools, "Video araçları bulundu." if not video_tools else
-          "FFmpeg ve FFprobe’u kur, PATH’e ekle ve CueToCut’u yeniden aç.", "ffmpeg")
+    install_tools = ("FFmpeg’i indir ve arşivi aç. Ardından video araçlarının klasörünü seç." if os.name == "nt" else
+                     "FFmpeg ve FFprobe’u kurup yeniden denetle.")
+    check("ffmpeg", not video_tools, install_tools if video_tools else "Video araçları bulundu.", "ffmpeg")
     config.DATA.mkdir(parents=True, exist_ok=True)
     free = storage.free_bytes()
     disk_ready = free >= config.DISK_RESERVE

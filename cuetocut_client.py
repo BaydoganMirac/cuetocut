@@ -49,6 +49,7 @@ PRODUCTION_LANGUAGE_HEADER = "X-CueToCut-Production-Languages"
 LOCAL_MEDIA = {".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "image", ".mp4": "video",
                ".wav": "audio", ".mp3": "audio", ".m4a": "audio"}
 MEDIA_FILE_TYPES = [("Görsel, ses veya video", " ".join("*" + suffix for suffix in LOCAL_MEDIA))]
+WINDOWS_VIDEO_TOOLS = ("ffmpeg.exe", "ffprobe.exe")
 LOCAL_STYLES = {"auto": "Stüdyo seçsin", "gouache": "Guaj illüstrasyon", "cinema": "Sinematik gerçekçilik",
                 "documentary": "Belgesel", "ink": "Mürekkep çizim", "clay": "Kil animasyonu", "technical": "Teknik şema",
                 "collage": "Editoryal kolaj", "pastel": "Yumuşak pastel", "retro": "Retro baskı", "noir": "Siyah beyaz"}
@@ -378,6 +379,10 @@ def read_json(path):
         return None
 
 
+def contains_video_tools(folder):
+    return all((folder / name).is_file() for name in WINDOWS_VIDEO_TOOLS)
+
+
 def explorer_path(path):
     value = str(path)
     if value.startswith("\\\\?\\UNC\\"):
@@ -490,6 +495,7 @@ class JobAgent:
         self.readiness = None
         self.setup_progress = None
         self.python_env = local.path.parent / "engine-runtime"
+        self.video_tools_file = local.path.parent / "video-tools.json"
         self.packaged = getattr(sys, "frozen", False)
         self.bootstrap_python = os.environ.get("CUETOCUT_ENGINE_PYTHON")
         self.detected_python = None
@@ -526,6 +532,42 @@ class JobAgent:
         finished = self.python_env / "setup.ok"
         return str(virtual) if finished.is_file() and virtual.is_file() else self.base_python()
 
+    def video_tools_directory(self):
+        try:
+            value = read_json(self.video_tools_file)
+            if isinstance(value, str) and os.pathsep not in value:
+                directory = Path(value)
+                if directory.is_absolute() and contains_video_tools(directory):
+                    return directory
+        except (OSError, ValueError):
+            pass
+        return None
+
+    def set_video_tools_directory(self, folder):
+        root = Path(folder).resolve()
+        directory = next((candidate for candidate in (root, root / "bin") if contains_video_tools(candidate)), None)
+        if directory is None:
+            raise CloudError("FFmpeg ve FFprobe’un birlikte bulunduğu klasörü seç.")
+        if os.pathsep in str(directory):
+            raise CloudError("Video araçlarını adında noktalı virgül bulunmayan bir klasöre taşı ve tekrar seç.")
+        for name in WINDOWS_VIDEO_TOOLS:
+            try:
+                result = subprocess.run([str(directory / name), "-version"], capture_output=True, check=True, timeout=8,
+                                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            except (OSError, subprocess.SubprocessError) as error:
+                raise CloudError("Video araçları çalışmadı. Windows için indirdiğin paketi açıp tekrar seç.") from error
+            if not result.stdout.startswith(name.removesuffix(".exe").encode() + b" version "):
+                raise CloudError("Video araçları doğrulanamadı. Açtığın FFmpeg paketinin klasörünü seç.")
+        write_local(self.video_tools_file, json.dumps(str(directory), ensure_ascii=False).encode())
+        self.recheck.set()
+
+    def engine_environment(self, **options):
+        environment = {**os.environ, "SAHNEVI_DATA": str(self.data), **options}
+        if directory := self.video_tools_directory():
+            existing = environment.get("PATH")
+            environment["PATH"] = str(directory) + (os.pathsep + existing if existing else "")
+        return environment
+
     def prepare_dependencies(self):
         bootstrap = self.base_python()
         if not bootstrap:
@@ -550,7 +592,7 @@ class JobAgent:
     def download_voice(self):
         try:
             subprocess.run([self.python(), "-m", self.runner, "--download-voice"], cwd=self.root,
-                           env={**os.environ, "HF_HUB_DISABLE_PROGRESS_BARS": "1"}, timeout=1200, check=True,
+                           env=self.engine_environment(HF_HUB_DISABLE_PROGRESS_BARS="1"), timeout=1200, check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except (OSError, subprocess.SubprocessError) as error:
@@ -561,7 +603,7 @@ class JobAgent:
             raise CloudError("Önce CueToCut’ta Üretim hazırlığı bölümünü tamamla.")
         try:
             result = subprocess.run([self.python(), "-m", self.runner, "--prepare-draft-audio"], cwd=self.root,
-                                    env={**os.environ, "SAHNEVI_DATA": str(self.data)}, capture_output=True,
+                                    env=self.engine_environment(), capture_output=True,
                                     check=True, timeout=600, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             response = json.loads(result.stdout)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
@@ -1177,7 +1219,7 @@ class JobAgent:
             return self.setup_problem("package_incomplete", "guide")
         try:
             result = subprocess.run([python, "-m", self.runner, "--check"], cwd=self.root,
-                                    capture_output=True, timeout=18, env={**os.environ, "SAHNEVI_DATA": str(self.data)},
+                                    capture_output=True, timeout=18, env=self.engine_environment(),
                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except subprocess.TimeoutExpired:
             return self.setup_problem("probe_timeout")
@@ -1286,7 +1328,7 @@ class JobAgent:
                 failed["timing"] = inputs["finished_timing"]
             report(failed)
             return
-        environment = {**os.environ, "SAHNEVI_DATA": str(self.data), "STUDIO_JOB_SECONDS": str(budget)}
+        environment = self.engine_environment(STUDIO_JOB_SECONDS=str(budget))
         if performance := job.get("idea_performance"):
             environment["CUETOCUT_IDEA_PERFORMANCE"] = json.dumps(performance, ensure_ascii=False)
         try:
@@ -2602,6 +2644,12 @@ def run(*, sign_in=False):
             setup_action.pack_forget()
         can_start = bool(action) and not busy and (action in setup_links or agent.current is None)
         enabled(setup_action, not stop_models.is_set() if installing_models else can_start)
+        if os.name == "nt" and readiness_list.selection() == ("ffmpeg",):
+            if not video_tools_button.winfo_manager():
+                video_tools_button.pack(anchor="w", before=resources, pady=(1, 7))
+            enabled(video_tools_button, not busy and agent.current is None)
+        else:
+            video_tools_button.pack_forget()
         enabled(recheck_button, not busy)
         enabled(prep_back, not busy)
 
@@ -2634,6 +2682,14 @@ def run(*, sign_in=False):
                     current.recheck.set()
 
         start(work_and_check, lambda _: message("Görsel ve hareket modelleri hazır." if graphics else ""), pending)
+
+    def choose_video_tools():
+        current = agent
+        directory = current.video_tools_directory()
+        folder = filedialog.askdirectory(parent=window, title="FFmpeg ve FFprobe klasörünü seç",
+                                         initialdir=str(directory) if directory else None, mustexist=True)
+        if folder:
+            run_setup(lambda: current.set_video_tools_directory(folder), "Video araçları denetleniyor…")
 
     def prepare_models(item):
         nonlocal model_folder
@@ -2812,6 +2868,7 @@ def run(*, sign_in=False):
     recheck_button.pack(side="left", padx=(7, 0))
     button(setup_actions_row, "Destek raporu", save_diagnostics).pack(side="left", padx=(7, 0))
     setup_action = button(setup_actions_row, "Hazırlık adımı", choose_setup_action, primary=True)
+    video_tools_button = button(preparation, "Video araçlarının klasörünü seç", choose_video_tools)
     readiness_list.bind("<<TreeviewSelect>>", lambda _: render_preparation())
     for value in (origin, code, title):
         value.trace_add("write", update_controls)

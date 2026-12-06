@@ -1118,6 +1118,56 @@ class LocalPlaybackTests(unittest.TestCase):
 
 
 class PreparationTests(unittest.TestCase):
+    def test_video_tools_selection_saves_a_verified_bin_and_keeps_it_after_a_failed_change(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        extracted = root / "Video araçları"
+        tools = extracted / "bin"
+        tools.mkdir(parents=True)
+        for name in desktop.WINDOWS_VIDEO_TOOLS:
+            (tools / name).touch()
+        wrong = root / "incomplete"
+        wrong.mkdir()
+        (wrong / "ffmpeg.exe").touch()
+        local = LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json")
+        agent = JobAgent(local, threading.Event())
+        with patch.object(desktop.subprocess, "run", side_effect=[Mock(stdout=b"ffmpeg version 8"),
+                                                                   Mock(stdout=b"ffprobe version 8")]) as run:
+            agent.set_video_tools_directory(extracted)
+        self.assertEqual([Path(call.args[0][0]) for call in run.call_args_list],
+                         [tools / "ffmpeg.exe", tools / "ffprobe.exe"])
+        self.assertTrue(agent.recheck.is_set())
+        restarted = JobAgent(local, threading.Event())
+        self.assertEqual(restarted.video_tools_directory(), tools)
+        with self.assertRaisesRegex(CloudError, "birlikte bulunduğu"):
+            restarted.set_video_tools_directory(wrong)
+        (wrong / "ffprobe.exe").touch()
+        with (patch.object(desktop.subprocess, "run", return_value=Mock(stdout=b"unexpected")),
+              self.assertRaisesRegex(CloudError, "doğrulanamadı")):
+            restarted.set_video_tools_directory(wrong)
+        self.assertEqual(restarted.video_tools_directory(), tools)
+
+    def test_saved_video_tools_apply_to_readiness_and_recording_without_changing_system_path(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        tools = root / "bin"
+        tools.mkdir()
+        for name in desktop.WINDOWS_VIDEO_TOOLS:
+            (tools / name).touch()
+        agent = JobAgent(LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json"), threading.Event())
+        write_local(agent.video_tools_file, json.dumps(str(tools)).encode())
+        original = str(root / "usual")
+        report = b'{"ready":false,"message":"Not ready","checks":{}}'
+        with (patch.dict(os.environ, {"PATH": original}),
+              patch.object(desktop.subprocess, "run", side_effect=[Mock(stdout=report, returncode=0),
+                                                                   Mock(stdout=b'{"ok":true}')]) as run):
+            agent.check_runtime()
+            agent.prepare_draft_audio()
+            self.assertEqual(os.environ["PATH"], original)
+            for invocation, mode in zip(run.call_args_list, ("--check", "--prepare-draft-audio"), strict=True):
+                self.assertEqual(invocation.args[0][-1], mode)
+                self.assertEqual(invocation.kwargs["env"]["PATH"], str(tools) + os.pathsep + original)
+            (tools / "ffprobe.exe").unlink()
+            self.assertEqual(agent.engine_environment()["PATH"], original)
+
     @unittest.skipUnless(os.name == "nt", "Uses Windows paths and Python discovery")
     def test_windows_python_uses_a_registered_runtime_when_path_is_unusable(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

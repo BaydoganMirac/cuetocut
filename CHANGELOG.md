@@ -48,19 +48,16 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
 
-## Windows · Sonraki paket için hazırlanan yenilikler
-
-- **Kurulu Python’u bul.** **Üretim hazırlığı → Yeniden denetle** Windows’a kayıtlı uygun Python’u bulur. Python’u kurduktan sonra CueToCut’u açık tutup üretim bileşenleri adımına geçebilirsin.
-
-## Windows 0.2.40 · Yayın bekleyen önizleme
+## Windows 0.2.41 · Yayın bekleyen önizleme
 
 Kurulum paketi ve taşınabilir ZIP doğrulandı. GitHub indirmeleri yayın bekliyor.
 
+- **Video araçlarının klasörünü seç.** **Üretim hazırlığı → Video araçları** bölümünde açtığın FFmpeg paketinin klasörünü seç. CueToCut FFmpeg ve FFprobe’u denetler ve seçimini sonraki açılışlar için saklar.
+- **Kurulu Python’u bul.** **Üretim hazırlığı → Yeniden denetle** Windows’a kayıtlı uygun Python’u bulur. Python’u kurduktan sonra CueToCut’u açık tutup üretim bileşenleri adımına geçebilirsin.
 - **Türkçe ve İngilizce anlatımı ayrı hazırla.** **Üretim hazırlığı** iki dilin durumunu ayrı gösterir. Türkçe için EMA Lightning, İngilizce için Windows’ta kurulu İngilizce ses kullanılır. İngilizce ses eksikse ilgili ayarı bu ekrandan açabilirsin.
 - **Duraklatınca kalan süre korunur.** Windows’ta duraklattığın iş, devam ettiğinde kalan süresini korur. Bağlantı geri geldiğinde tamamlanan işin süre ölçümü projeye aktarılır.
 - **Duraklatılan işi daha güvenli sürdür.** CueToCut, önceki görsel işlem durana kadar yeni bir deneme başlatmaz. Bekleme nedenini üretim durumunda gösterir ve geçici dosyaları işi durduktan sonra temizler. ComfyUI boşsa model belleğini serbest bırakmasını ister.
 - **Altyazı öncesi hareket denetimi.** Hareket beklenen çekimler altyazı ve geçiş eklenmeden incelenir. Yeni üretilen bir çekim sabit kaldığında CueToCut önce o sahnenin hareketini yeniden dener. En uzun sabit aralıkları **Kalite raporu** bölümünde görebilirsin.
-
 - **Uygulama içinden sürüm denetimi.** **Sürüm ve güncelleme** ekranında kullandığın sürümü gör. Yeni önizleme bulunduğunda GitHub’daki sürüm sayfasını açıp kurulum paketini veya taşınabilir ZIP’i seç.
 - **Açık uygulamada kurulum koruması.** CueToCut kullanımdayken kurulum sihirbazı mevcut uygulama dosyalarına dokunmadan durur. Çalışan iş bittiğinde uygulamayı kapatıp kurulumu yeniden başlatabilirsin.
 
