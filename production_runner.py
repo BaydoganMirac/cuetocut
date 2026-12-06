@@ -87,6 +87,9 @@ def revision_changes(manifest, previous, notes):
             before, after = original[number], current[number]
             if fields.get("different_footage") and "visual" not in aspects:
                 aspects.insert(0, "visual")
+            old_captions, new_captions = before.get("caption_sha256"), after.get("caption_sha256")
+            if old_captions and new_captions and old_captions != new_captions and "captions" not in aspects:
+                aspects.append("captions")
             old_length_ms = round((before["end"] - before["start"]) * 1000)
             new_length_ms = round((after["end"] - after["start"]) * 1000)
             if old_length_ms != new_length_ms:

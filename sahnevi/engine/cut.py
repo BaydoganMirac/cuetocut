@@ -411,6 +411,8 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                 {
                     "number": i + 1,
                     "review_sha256": hashlib.sha256(json.dumps(visual_edit).encode()).hexdigest(),
+                    "caption_sha256": hashlib.sha256(json.dumps([cues, shot.get("caption_size", 37), caption_position,
+                                                                 story.get("social_caption_layout", False)]).encode()).hexdigest(),
                     "start": cursor / FPS,
                     "end": (cursor + frames) / FPS,
                     "narration": shot["narration"],
