@@ -10,6 +10,7 @@ CueToCut Cloud ve Windows uygulamasında nelerin eklendiğini, değiştiğini ve
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Önceki üretim denemelerini aç.** Projede **Üretim geçmişi** bölümünde son 20 denemenin durumunu, durma nedenini ve kaydedilen adımları gör. Ek süreyle devam ettiğinde ilk duruş raporu da burada kalır. Bir deneme video ürettiyse aynı yerden sürümü açabilirsin. Proje kayıtlarını indirirken geçmiş de ZIP’e eklenir.
 - **Windows’u bağladıktan sonra sıradaki adımı gör.** İlk kullanım rehberi, bilgisayar çevrimdışıysa CueToCut’u açmanı söylüyor ve kanalının anlatım dili için hazırlık gerekip gerekmediğini gösteriyor. Taslağın veya başlamış bir projen varsa onu doğrudan açabilirsin. İlk klibin geldiğinde projeler ekranında görünür.
 - **Projeler ekranında TikTok taslaklarını takip et.** TikTok sütunundan aktarımın durumunu gör ve ilgili video sürümünü aç. Aktarılan, TikTok gelen kutusuna ulaşan ve kontrol gerektiren projeleri filtreleyebilirsin. Projenin daha önce yayımlanan bir sürümü varsa tabloda görünür.
 - **Hazır videoyu TikTok taslağına gönder.** **Yayın paketi → TikTok taslağı** bölümünde videoyu izle, hedef hesabı kontrol et ve gönder. Video bağlı Windows bilgisayarından aktarılır. CueToCut, TikTok gelen kutusuna ne zaman ulaştığını gösterir. Düzenlemeyi ve paylaşımı TikTok’ta tamamlarsın. Canlı TikTok taslak izni bekliyor.
