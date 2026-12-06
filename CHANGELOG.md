@@ -6,6 +6,7 @@ CueToCut Cloud ve Windows uygulamasındaki yeni özellikleri ve düzeltmeleri bu
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Kanalını örnek gönderilerle tanıt.** Kanal ayarlarına beğendiğin anlatım metinlerinden veya gönderi açıklamalarından en fazla üç örnek ekle. CueToCut bunları yeni fikirlerin ve videoların üslubu için kullanır. Bir iş başladıktan sonra kullanılan örnekleri projeden okuyabilirsin.
 - **Instagram yayın bildirimleri.** Yeni Reels yayımlandığında, yayın durduğunda veya sonucu kontrol etmek gerektiğinde **Bildirimler** bölümünde görünür. Bildirim ilgili sürümün yayın ayrıntısını açar. Kanal ve günlük özet tercihlerin yayın bildirimleri için de geçerli.
 - **Instagram yayın durumunu projelerden takip et.** Planlanan saati, onay bekleyen ve duran yayınları proje listesinde gör. Bekleyen veya işlem gerektiren yayınları süz. Duruma tıkladığında ilgili sürümün yayın ayrıntıları açılır.
 - **Planlı Reels için son yayın saati.** Planladığın yayının gecikmesine 15 dakika, 1 saat veya 4 saat izin ver. Süre dolarsa henüz gönderilmemiş yayın durur. Açıklaman saklanır ve yeni bir saat seçebilirsin. Instagram hesabının bağlı olması gerekir.
