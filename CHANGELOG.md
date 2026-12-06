@@ -6,6 +6,7 @@ CueToCut Cloud ve Windows uygulamasındaki yeni özellikleri ve düzeltmeleri bu
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Otomatik üretimin neden beklediğini gör.** **Kanallarım → Değerlendirme → Otomatik üretim** çalışma saatini, günlük sınırı, bilgisayar bağlantısını veya eksik Windows hazırlığını gösterir. Bugün kaç otomatik çalışma başlatıldığını ve duraklatılmış işe nereden devam edeceğini aynı ekranda görebilirsin.
 - **Panodaki fikri takvime ekle.** **Fikir panosu → Takvimde planla** ile fikri kendi kanalındaki bir seriye tarihli taslak olarak kaydet. Seri yoksa aynı ekranda oluştur. Taslağı panodan veya takvimden açıp üretime hazır olduğunda sıraya alabilirsin.
 - **Yayın gerekçesini kanal tercihi olarak kaydet.** Projede **Yayın seçiminin gerekçesi** bölümünü aç. Sonraki fikir ve videolarda kullanmak istediğin notu düzenleyip kanala ekle. Kayıtlı tercihten kaynak video sürümüne dönebilirsin.
 - **Kanal tercihleriyle fikir bul.** Kanalına kaydettiğin açılış, anlatım ve tempo tercihleri yeni fikir isteklerine de eklenir. Sonuçta **Fikir isteğine eklenen tercihler** bölümünden o işte hangi notların kullanıma sunulduğunu görebilirsin. Bir tercihi düzenlediğinde sonraki istekler güncel metni alır.
