@@ -6,11 +6,11 @@ CueToCut Cloud ve Windows uygulamasındaki yeni özellikleri ve düzeltmeleri bu
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
-- **Üretim sırası seçilen dili dikkate alır.** CueToCut, Türkçe ve İngilizce işleri o dil için hazır bilgisayara verir. Bekleyen projede hangi dilin hazırlanması gerektiğini görebilirsin. Otomatik bilgisayar seçimi sonraki Windows önizlemesiyle dil hazırlığını kullanır.
-- **Geçmiş projelerden kaynak seç.** **Kanallarım → Kaynaklar** bölümünde önceki sürümlerde kullanılan arşiv görsellerini bul. Kaynağı, izin kaydını ve kullanıldığı sürümü aç. Seçtiğin görseller sonraki bilgilendirici videolarda aday olur. Windows, kullanmadan önce izinlerini ve konuya uygunluklarını tekrar denetler. Otomatik kullanım sonraki Windows önizlemesiyle açılacak.
-- **Üretimde geçen süreyi gör.** Proje ekranı, Windows’tan gelen son süre ölçümünü ve işin süre sınırını gösterir. İş bittiğinde toplam süre görünür. Bu bilgi sonraki Windows önizlemesiyle birlikte açılacak.
+- **Üretim sırası seçilen dili dikkate alır.** CueToCut, Türkçe ve İngilizce işleri o dil için hazır bilgisayara verir. Bekleyen projede hangi dilin hazırlanması gerektiğini görebilirsin. Otomatik bilgisayar seçimi Windows 0.2.40 ile dil hazırlığını kullanır.
+- **Geçmiş projelerden kaynak seç.** **Kanallarım → Kaynaklar** bölümünde önceki sürümlerde kullanılan arşiv görsellerini bul. Kaynağı, izin kaydını ve kullanıldığı sürümü aç. Seçtiğin görseller sonraki bilgilendirici videolarda aday olur. Windows 0.2.40, kullanmadan önce izinlerini ve konuya uygunluklarını tekrar denetler.
+- **Üretimde geçen süreyi gör.** Proje ekranı, Windows 0.2.40’tan gelen son süre ölçümünü ve işin süre sınırını gösterir. İş bittiğinde toplam süre görünür.
 - **Parolanı hesap ayarlarından değiştir.** **Hesap → Parolayı değiştir** bölümünde mevcut parolanla yeni bir parola kaydet. Bu tarayıcıda çalışmaya devam edebilirsin. Diğer tarayıcı oturumları kapanır ve önceki kurtarma kodu geçersiz olur. Bağlı Windows bilgisayarları iş almaya devam eder.
-- **Örnek gönderiden kanal tercihi öner.** Fikir kartında örneğe dayanan bir anlatım önerisi oluştuğunda **Tercihi incele** ile öneriyi ve kaynak metni aç. İstersen düzenleyip kanal tercihlerine kaydet. Bu özellik sonraki Windows önizlemesiyle birlikte açılacak.
+- **Örnek gönderiden kanal tercihi öner.** Windows 0.2.40 fikir kartında örneğe dayanan bir anlatım önerisi oluşturduğunda **Tercihi incele** ile öneriyi ve kaynak metni aç. İstersen düzenleyip kanal tercihlerine kaydet.
 - **Kanalını örnek gönderilerle tanıt.** Kanal ayarlarına beğendiğin anlatım metinlerinden veya gönderi açıklamalarından en fazla üç örnek ekle. CueToCut bunları yeni fikirlerin ve videoların üslubu için kullanır. Bir iş başladıktan sonra kullanılan örnekleri projeden okuyabilirsin.
 - **Instagram yayın bildirimleri.** Yeni Reels yayımlandığında, yayın durduğunda veya sonucu kontrol etmek gerektiğinde **Bildirimler** bölümünde görünür. Bildirim ilgili sürümün yayın ayrıntısını açar. Kanal ve günlük özet tercihlerin yayın bildirimleri için de geçerli.
 - **Instagram yayın durumunu projelerden takip et.** Planlanan saati, onay bekleyen ve duran yayınları proje listesinde gör. Bekleyen veya işlem gerektiren yayınları süz. Duruma tıkladığında ilgili sürümün yayın ayrıntıları açılır.
@@ -46,14 +46,14 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
 
-## Windows · Sonraki önizleme
+## Windows 0.2.40 · Yayın bekleyen önizleme
+
+Kurulum paketi ve taşınabilir ZIP doğrulandı. GitHub indirmeleri yayın bekliyor.
 
 - **Türkçe ve İngilizce anlatımı ayrı hazırla.** **Üretim hazırlığı** iki dilin durumunu ayrı gösterir. Türkçe için EMA Lightning, İngilizce için Windows’ta kurulu İngilizce ses kullanılır. İngilizce ses eksikse ilgili ayarı bu ekrandan açabilirsin.
 - **Duraklatınca kalan süre korunur.** Windows’ta duraklattığın iş, devam ettiğinde kalan süresini korur. Bağlantı geri geldiğinde tamamlanan işin süre ölçümü projeye aktarılır.
 - **Duraklatılan işi daha güvenli sürdür.** CueToCut, önceki görsel işlem durana kadar yeni bir deneme başlatmaz. Bekleme nedenini üretim durumunda gösterir ve geçici dosyaları işi durduktan sonra temizler. ComfyUI boşsa model belleğini serbest bırakmasını ister.
 - **Altyazı öncesi hareket denetimi.** Hareket beklenen çekimler altyazı ve geçiş eklenmeden incelenir. Yeni üretilen bir çekim sabit kaldığında CueToCut önce o sahnenin hareketini yeniden dener. En uzun sabit aralıkları **Kalite raporu** bölümünde görebilirsin.
-
-## Windows 0.2.39 · Yayın bekleyen önizleme
 
 - **Uygulama içinden sürüm denetimi.** **Sürüm ve güncelleme** ekranında kullandığın sürümü gör. Yeni önizleme bulunduğunda GitHub’daki sürüm sayfasını açıp kurulum paketini veya taşınabilir ZIP’i seç.
 - **Açık uygulamada kurulum koruması.** CueToCut kullanımdayken kurulum sihirbazı mevcut uygulama dosyalarına dokunmadan durur. Çalışan iş bittiğinde uygulamayı kapatıp kurulumu yeniden başlatabilirsin.
