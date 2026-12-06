@@ -12,6 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Son fikir isteğine başka bir tarayıcıdan dön.** Aynı hesapla **Yeni video** ekranını açıp kanalı seç. **Fikir bul**, kanalın son isteğindeki konuları, varsa ortak fikri ve tamamlanamayan önerilerin nedenini gösterir. Buradan önerileri panoya kaydedip üretim sırasına alabilirsin. Yeni istekler Cloud güncellemesiyle hatırlanır.
 - **İndirmeden önce bilgisayarını kontrol et.** Kayıt ekranında **Bilgisayarım hazır mı?** bölümünü aç. Windows paketi, ekran kartı ve model indirmeleri için gerekenleri gör. Aynı ekrandan hesap açmadan **Yenilikler** sayfasına gidebilirsin.
 - **TikTok paketi eksikse nedenini gör.** **Yayın paketi** ve TikTok önizlemesi, videonun hazırlık, görüntü, ses veya kapak denetiminde nerede takıldığını gösterir. Onaylanan ana video ve altyazı indirilebilir. Windows 0.2.50 yayımlandı. Panel güncellemesi Cloud dağıtımını bekliyor.
 - **Önceki üretim denemelerini aç.** Projede **Üretim geçmişi** bölümünde son 20 denemenin durumunu, durma nedenini ve kaydedilen adımları gör. Ek süreyle devam ettiğinde ilk duruş raporu da burada kalır. Bir deneme video ürettiyse aynı yerden sürümü açabilirsin. Proje kayıtlarını indirirken geçmiş de ZIP’e eklenir.
