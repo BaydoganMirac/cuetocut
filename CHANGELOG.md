@@ -6,6 +6,7 @@ CueToCut Cloud ve Windows uygulamasındaki yeni özellikleri ve düzeltmeleri bu
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Örnek klibe yorum bırak.** Windows bilgisayarını bağlamadan bir klibi oynat, istediğin saniyede yorum yaz ve yorumdan aynı ana dön. Bilgisayar hazırlanırken kanalını oluşturabilir, alıştırmayı sonradan **Projeler → Örnek klibi incele** üzerinden yeniden açabilirsin.
 - **Üretim sırası seçilen dili dikkate alır.** CueToCut, Türkçe ve İngilizce işleri o dil için hazır bilgisayara verir. Bekleyen projede hangi dilin hazırlanması gerektiğini görebilirsin. Otomatik bilgisayar seçimi Windows 0.2.40 ile dil hazırlığını kullanır.
 - **Geçmiş projelerden kaynak seç.** **Kanallarım → Kaynaklar** bölümünde önceki sürümlerde kullanılan arşiv görsellerini bul. Kaynağı, izin kaydını ve kullanıldığı sürümü aç. Seçtiğin görseller sonraki bilgilendirici videolarda aday olur. Windows 0.2.40, kullanmadan önce izinlerini ve konuya uygunluklarını tekrar denetler.
 - **Üretimde geçen süreyi gör.** Proje ekranı, Windows 0.2.40’tan gelen son süre ölçümünü ve işin süre sınırını gösterir. İş bittiğinde toplam süre görünür.
