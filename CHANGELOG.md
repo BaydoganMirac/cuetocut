@@ -1,8 +1,10 @@
 # CueToCut’ta yenilikler
 
-CueToCut Cloud ve Windows uygulamasındaki yeni özellikleri ve düzeltmeleri burada bulabilirsin. Dağıtım bekleyen başlıklar tamamlanmış ve sıradaki yayına alınacak değişiklikleri gösterir. Tarihli başlıklarda yayımlanan yenilikler ve varsa Windows indirme bağlantıları yer alır.
+CueToCut Cloud ve Windows uygulamasında nelerin eklendiğini, değiştiğini ve düzeltildiğini burada takip edebilirsin. Her özellik doğrulandığında kayda girer. Tarihli sürüm notları, kullanıma açılan değişiklikleri ve indirme bağlantılarını gösterir.
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows sürümlerini indir](https://github.com/BaydoganMirac/cuetocut/releases)
+**Son indirilebilir Windows önizlemesi 0.2.38.** Hazırlanan 0.2.43 paketi GitHub yayını bekliyor. Cloud yeniliklerinin dağıtım durumunu aşağıdaki başlıklarda görebilirsin.
+
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.38’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.38-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
@@ -24,6 +26,7 @@ CueToCut Cloud ve Windows uygulamasındaki yeni özellikleri ve düzeltmeleri bu
 - **Parolanı hesap ayarlarından değiştir.** **Hesap → Parolayı değiştir** bölümünde mevcut parolanla yeni bir parola kaydet. Bu tarayıcıda çalışmaya devam edebilirsin. Diğer tarayıcı oturumları kapanır ve önceki kurtarma kodu geçersiz olur. Bağlı Windows bilgisayarları iş almaya devam eder.
 - **Örnek gönderiden kanal tercihi öner.** Windows 0.2.40 fikir kartında örneğe dayanan bir anlatım önerisi oluşturduğunda **Tercihi incele** ile öneriyi ve kaynak metni aç. İstersen düzenleyip kanal tercihlerine kaydet.
 - **Kanalını örnek gönderilerle tanıt.** Kanal ayarlarına beğendiğin anlatım metinlerinden veya gönderi açıklamalarından en fazla üç örnek ekle. CueToCut bunları yeni fikirlerin ve videoların üslubu için kullanır. Bir iş başladıktan sonra kullanılan örnekleri projeden okuyabilirsin.
+- **Proje bildirimlerini tek yerde gör.** Bir video hazır olduğunda veya üretim durduğunda **Bildirimler** üzerinden ilgili projeye git. Bildirimleri kanal bazında filtrele, günlük özete geçir veya kapat.
 - **Instagram yayın bildirimleri.** Yeni Reels yayımlandığında, yayın durduğunda veya sonucu kontrol etmek gerektiğinde **Bildirimler** bölümünde görünür. Bildirim ilgili sürümün yayın ayrıntısını açar. Kanal ve günlük özet tercihlerin yayın bildirimleri için de geçerli.
 - **Instagram yayın durumunu projelerden takip et.** Planlanan saati, onay bekleyen ve duran yayınları proje listesinde gör. Bekleyen veya işlem gerektiren yayınları süz. Duruma tıkladığında ilgili sürümün yayın ayrıntıları açılır.
 - **Planlı Reels için son yayın saati.** Planladığın yayının gecikmesine 15 dakika, 1 saat veya 4 saat izin ver. Süre dolarsa henüz gönderilmemiş yayın durur. Açıklaman saklanır ve yeni bir saat seçebilirsin. Instagram hesabının bağlı olması gerekir.
