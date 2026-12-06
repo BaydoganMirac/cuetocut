@@ -71,7 +71,7 @@ class ComfyModelTests(unittest.TestCase):
         with self.serve(self.content, range_start=125):
             self.install()
         self.assertEqual(self.ranges, [None, "bytes=125-"])
-        self.assertEqual(self.progress[-1], (len(self.content), len(self.content)))
+        self.assertEqual(self.progress[-1], (len(self.content), len(self.content), True))
         self.assertEqual(self.target.read_bytes(), self.content)
         self.assertFalse(self.part.exists())
 
@@ -95,6 +95,42 @@ class ComfyModelTests(unittest.TestCase):
                 self.install()
         self.assertFalse(self.target.exists())
         self.assertFalse(self.part.exists())
+
+    def test_resuming_a_batch_reuses_verified_files_and_requests_only_missing_bytes(self):
+        other = setup.Model("vae/other.safetensors", "other", self.model.size, self.model.sha256)
+        other_target, other_part, _ = setup.model_files(self.models, other)
+        self.target.write_bytes(self.content)
+        other_part.write_bytes(self.content[:125])
+        models = [self.model, other]
+        needed = len(self.content) - 125
+        with patch.object(setup.shutil, "disk_usage", return_value=SimpleNamespace(free=needed)):
+            self.assertEqual(setup.download_size(self.models, models), needed)
+            with self.serve(self.content, range_start=125):
+                setup.install_models(self.models, models, lambda *values: self.progress.append(values), self.stopped.is_set)
+        self.assertEqual(self.ranges, ["bytes=125-"])
+        self.assertEqual(self.progress[0], (len(self.content), len(self.content) * 2, True))
+        self.assertEqual(self.target.read_bytes(), self.content)
+        self.assertEqual(other_target.read_bytes(), self.content)
+        self.assertFalse(other_part.exists())
+
+    def test_existing_file_with_right_size_but_wrong_hash_is_preserved(self):
+        self.target.write_bytes(self.content[::-1])
+        with patch.object(setup, "urlopen") as network:
+            with self.assertRaisesRegex(setup.ModelSetupError, "Mevcut dosyayı kontrol et"):
+                self.install()
+            network.assert_not_called()
+        self.assertEqual(self.target.read_bytes(), self.content[::-1])
+
+    def test_stop_during_verification_keeps_the_completed_partial(self):
+        self.part.write_bytes(self.content)
+        checks = iter([False, False, True])
+        with self.assertRaisesRegex(setup.ModelSetupError, "İndirme durduruldu"):
+            setup.install_models(self.models, [self.model], lambda *values: self.progress.append(values), lambda: next(checks))
+        self.assertEqual(self.progress, [(len(self.content), len(self.content), True)])
+        self.assertEqual(self.part.read_bytes(), self.content)
+        self.assertFalse(self.target.exists())
+        self.install()
+        self.assertEqual(self.target.read_bytes(), self.content)
 
     def test_low_disk_and_existing_model_never_request_network(self):
         with patch.object(setup, "urlopen") as network:

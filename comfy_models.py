@@ -67,6 +67,9 @@ def model_files(root, model):
     if target.parent.resolve() != target.parent:
         raise ModelSetupError("Model klasörü başka bir konuma yönlendiriliyor. ComfyUI’nin asıl model klasörünü seç.")
     if os.path.lexists(target):
+        existing = target.lstat()
+        if stat.S_ISREG(existing.st_mode) and existing.st_size == model.size:
+            return target, None, model.size
         raise ModelSetupError(f"{target.name} seçilen klasörde zaten var. ComfyUI’nin bu klasörü kullandığını kontrol et.")
     try:
         current = part.lstat()
@@ -139,19 +142,28 @@ def install_models(root, models, progress, stopped):
                 target, part, offset = model_files(root, model)
                 target.parent.mkdir(exist_ok=True)
                 if offset < model.size:
-                    transfer(model, part, offset, lambda done: progress(completed + done, total), stopped)
-                progress(completed + model.size, total)
-                with part.open("rb") as source:
-                    checksum = hashlib.file_digest(source, "sha256").hexdigest()
-                if checksum != model.sha256:
+                    transfer(model, part, offset, lambda done: progress(completed + done, total, False), stopped)
+                progress(completed + model.size, total, True)
+                checksum = hashlib.sha256()
+                with (part or target).open("rb") as source:
+                    while True:
+                        check_stopped(stopped)
+                        block = source.read(4 * 1024**2)
+                        if not block:
+                            break
+                        checksum.update(block)
+                if checksum.hexdigest() != model.sha256:
+                    if part is None:
+                        raise ModelSetupError(f"{target.name} doğrulanamadı. Mevcut dosyayı kontrol et veya başka bir model klasörü seç.")
                     part.unlink()
                     raise ModelSetupError(f"{target.name} doğrulanamadı. Bu dosyayı yeniden indir.")
                 check_stopped(stopped)
-                if os.name == "nt":
-                    part.rename(target)
-                else:
-                    os.link(part, target)
-                    part.unlink()
+                if part is not None:
+                    if os.name == "nt":
+                        part.rename(target)
+                    else:
+                        os.link(part, target)
+                        part.unlink()
                 completed += model.size
     except (OSError, HTTPException) as error:
         raise ModelSetupError("İndirme tamamlanamadı. İnterneti ve disk alanını kontrol et, aynı klasörü seçerek yeniden dene.") from error

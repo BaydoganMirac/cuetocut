@@ -4,7 +4,7 @@ CueToCut Cloud ve Windows uygulamasında nelerin eklendiğini, değiştiğini ve
 
 **Son indirilebilir Windows önizlemesi 0.2.46.**
 
-[Cloud’da sıradaki yenilikler](#cloud--dağıtım-bekleyen-yenilikler) · [Son yayımlanan Windows önizlemesi](#6-aralık-2026--windows-0246-önizlemesi)
+[Cloud’da sıradaki yenilikler](#cloud--dağıtım-bekleyen-yenilikler) · [Windows’ta sıradaki yenilikler](#windows--hazırlanan-yenilikler) · [Son yayımlanan Windows önizlemesi](#6-aralık-2026--windows-0246-önizlemesi)
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.46’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.46-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
@@ -66,6 +66,10 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## Windows · Hazırlanan yenilikler
+
+- **Model indirmesine aynı klasörden devam et.** **Üretim hazırlığı → Görsel ve hareket** bölümünde yeniden denediğinde CueToCut tamamlanmış dosyaları doğrulayıp kullanır. İndirme sunucusu desteklediğinde yarım dosya kaydedilen yerden devam eder. Doğrulama sırasında da **İndirmeyi durdur** çalışır.
 
 ## 6 Aralık 2026 · Windows 0.2.46 önizlemesi
 

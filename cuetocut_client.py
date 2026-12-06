@@ -3121,11 +3121,10 @@ def run(*, sign_in=False):
         elif checks:
             summary = "Önce bu adımı tamamla"
         if progress:
-            done, size = progress
+            done, size, *checking = progress
             if installing_models:
-                summary = f"İndiriliyor · {done / 10**9:.2f} / {size / 10**9:.2f} GB"
-                if done == size:
-                    summary = "Model dosyaları doğrulanıyor…"
+                summary = "Model dosyası doğrulanıyor…" if checking and checking[0] else (
+                    f"İndiriliyor · {done / 10**9:.2f} / {size / 10**9:.2f} GB")
             else:
                 summary = f"Model parçası indiriliyor · {done / 10**6:.0f} / {size / 10**6:.0f} MB"
         if installing_models and stop_models.is_set():
@@ -3216,14 +3215,14 @@ def run(*, sign_in=False):
         model_folder = str(root)
         if not messagebox.askokcancel("Görsel ve hareket modelleri", parent=window, message=(
                 f"{len(models)} model dosyası hazırlanacak.\nKalan indirme {remaining / 10**9:.2f} GB. "
-                f"Bu diskte {free / 10**9:.1f} GB boş.\n\n{root}")):
+                f"Bu diskte {free / 10**9:.1f} GB boş. Mevcut dosyalar da doğrulanır.\n\n{root}")):
             return
         current = agent
         if busy or current.current is not None:
             message("Bu cihazda üretim sürüyor. İş bittiğinde modelleri indirebilirsin.", error_color)
             return
-        def report(done, total):
-            current.setup_progress = (done, total)
+        def report(done, total, checking):
+            current.setup_progress = (done, total, checking)
 
         def download():
             try:
