@@ -59,6 +59,8 @@ CueToCut Cloud ve Windows uygulamasında nelerin eklendiğini, değiştiğini ve
 
 ## Cloud · Instagram bağlantısı gereken özellikler
 
+- **Seçtiğin kapağı Reels yayınına taşı.** **Yayın paketi → Instagram’da paylaş** ekranı kullanılacak kapak karesini gösterir. Yayın sıraya girince o kare yayın kaydına bağlanır. Başka bir sekmede kapak değişirse form güncel kareyi gösterip yeniden onay ister.
+
 Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm işlemleri bağlantı açıldığında kullanılabilir.
 
 - **Profesyonel hesabı bağla.** **Kanallarım → Instagram** üzerinden bağlı hesabı ve yayın izinlerini gör. Bağlantıyı aynı ekrandan kaldırabilirsin.
