@@ -1,14 +1,16 @@
 # CueToCut’ta yenilikler
 
-CueToCut Cloud ve Windows uygulamasında nelerin değiştiğini burada takip edebilirsin. Cloud değişiklikleri panel güncellendiğinde, Windows özellikleri ilgili sürümü kurduğunda açılır.
+CueToCut Cloud ve Windows uygulamasındaki yeni özellikleri ve düzeltmeleri burada bulabilirsin. Dağıtım bekleyen Cloud değişiklikleri panel güncellendiğinde, yayımlanan Windows özellikleri ilgili sürümü kurduğunda açılır.
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows sürümlerini indir](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Planlı Reels için son yayın saati.** Planladığın yayının gecikmesine 15 dakika, 1 saat veya 4 saat izin ver. Süre dolarsa henüz gönderilmemiş yayın durur. Açıklaman saklanır ve yeni bir saat seçebilirsin. Instagram hesabının bağlı olması gerekir.
 - **Yorumu geri çek.** Vazgeçtiğin bir yorum sonraki revizyonlara ve baştan denemelere girmez. Yorum geçmişte okunabilir ve geri çekme işlemini geri alabilirsin.
 - **Revizyondan önce yorum düzenleme.** Yorumun metnini, türünü, sahnesini veya zaman aralığını düzeltebilirsin. Revizyona alınan yorumlar iş ve sürüm geçmişinde kendi metniyle saklanır.
 - **Sürüm karşılaştırmasında ses seçimi.** İki sürüm aynı saniyede ilerlerken dinleyeceğin sürümü seç. Kaynak sürüm listede görünmeyecek kadar eski olsa da açılabilir. Cihaz çevrimdışıysa karşılaştırmayı aynı ekrandan yeniden deneyebilirsin.
+- **Bildirim merkezi.** Hazır videoları, yeni revizyonları ve bekleyen işleri tek yerden takip et. Bildirimden ilgili sürümü aç. Bildirimler için tüm kanalları veya tek kanalı seçebilir, günlük özeti açabilirsin.
 - **Tüm proje kütüphanesinde arama.** Eski projeleri ad, kanal, seri veya bilgisayar üzerinden bul. Listeyi arşiv ve Instagram ya da TikTok paylaşım durumuna göre süz. Bir projeden döndüğünde araman ve bulunduğun sayfa korunur.
 - **Bekleyen iş için bilgisayarı değiştir.** Üretim sırasında başka bir bağlı Windows bilgisayarı seçebilir veya uygun bilgisayar seçimini CueToCut’a bırakabilirsin. Proje, iş ve varsa bekletme durumu korunur. Yerel dosyaya bağlı işler kendi bilgisayarında kalır.
 - **Hazır metin için süre kontrolü.** Üretim özeti, senaryonun altyazı için en az kaç saniye gerektirdiğini gösterir. 15 saniye yetersizse uygun metinlerde tek adımda 30 saniyeye geçebilirsin. Metni düzenleyebilir veya taslak olarak saklayabilirsin.
@@ -23,6 +25,18 @@ CueToCut Cloud ve Windows uygulamasında nelerin değiştiğini burada takip ede
 - **Hizmet durumu.** Etkin aksamalar ve planlı bakım panelde görünür. Hizmet durumunu ve duyuru geçmişini giriş yapmadan açabilirsin.
 - **Cloud işletimi.** Yetkili operatörler iş kuyruğundaki gecikmeleri ve medya aktarım durumunu tek ekranda görebilir.
 - **Cloud sürüm doğrulaması.** Sağlık kontrolü sunucudaki sürümü bildirir. Dağıtım provası hesabın, yorumların ve bekleyen işlerin güncelleme ile geri dönüşte korunduğunu ve cihaz yeniden bağlandığında klibin açıldığını sınar.
+- **Meta üzerinden hesap seçimi.** Meta’nın hesap seçim ekranında seçtiğin profesyonel Instagram hesabı ilgili CueToCut kanalına bağlanır. Canlı bağlantı için Meta kurulumu da gerekiyor.
+
+## Cloud · Instagram bağlantısı gereken özellikler
+
+Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm işlemleri bağlantı açıldığında kullanılabilir.
+
+- **Profesyonel hesabı bağla.** **Kanallarım → Instagram** üzerinden bağlı hesabı ve yayın izinlerini gör. Bağlantıyı aynı ekrandan kaldırabilirsin.
+- **Reels’i sıraya al.** **Yayın paketi → Instagram’da paylaş** bölümünde açıklamayı düzenle ve hemen veya seçtiğin saatte yayınla. Bekleyen bir yayını iptal edebilirsin. Video, bağlı Windows bilgisayarı üzerinden aktarılır.
+- **Kanal için otomatik paylaşım.** Kanalda ayrıca izin verdiğinde, bu ayardan sonra başlatılan ve kalite kontrolünden geçen otomatik üretimler yayın sırasına alınır. Ayarı kapatmak, henüz gönderilmemiş otomatik yayınları durdurur.
+- **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
+- **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
+- **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
 
 ## 6 Aralık 2026 · Windows 0.2.38 önizlemesi
 
@@ -54,10 +68,11 @@ CueToCut Cloud ve Windows uygulamasında nelerin değiştiğini burada takip ede
 
 ## 5 Aralık 2026 · Cloud ve Windows 0.2.34 önizlemesi
 
-- **Fikir bul ve fikir panosu.** Yakın tarihli projeler ve kaydedilmiş konular fikir ararken kullanılabilir. Beğendiğin fikirleri panoya alıp daha sonra projeye dönüştürebilirsin.
+- **Fikir bul ve fikir panosu.** Yakın tarihli projeler ve kaydedilmiş konular fikir ararken kullanılabilir. Mevcut bir projeye benzeyen fikirde ilgili projeyi görebilirsin. Beğendiğin fikirleri panoya alıp daha sonra projeye dönüştürebilirsin.
 - **Kaynaklar.** İnceleme ekranı sahneye ait kayıtlı kaynak, lisans ve atıfları gösterir.
 - **Kanal bazında üretim.** Uygun bilgisayarı, çalışma saatlerini ve günlük üretim sınırını seçebilirsin.
 - **Reels ve TikTok paketleri.** Video, kapak, altyazı ve gönderi metnini seçtiğin platform için alabilirsin.
+- **Yayın görünümü.** Reels ve TikTok’ta altyazının hangi alanda görüneceğini ve kapağın nasıl kırpılacağını önizle. Hızlı akan altyazıdan ilgili saniyeye git.
 
 [Windows 0.2.34 sürüm notları](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.34-preview)
 
