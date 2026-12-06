@@ -6,6 +6,7 @@ CueToCut Cloud ve Windows uygulamasında nelerin değiştiğini burada takip ede
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Yorumu geri çek.** Vazgeçtiğin bir yorum sonraki revizyonlara ve baştan denemelere girmez. Yorum geçmişte okunabilir ve geri çekme işlemini geri alabilirsin.
 - **Revizyondan önce yorum düzenleme.** Yorumun metnini, türünü, sahnesini veya zaman aralığını düzeltebilirsin. Revizyona alınan yorumlar iş ve sürüm geçmişinde kendi metniyle saklanır.
 - **Sürüm karşılaştırmasında ses seçimi.** İki sürüm aynı saniyede ilerlerken dinleyeceğin sürümü seç. Kaynak sürüm listede görünmeyecek kadar eski olsa da açılabilir. Cihaz çevrimdışıysa karşılaştırmayı aynı ekrandan yeniden deneyebilirsin.
 - **Tüm proje kütüphanesinde arama.** Eski projeleri ad, kanal, seri veya bilgisayar üzerinden bul. Listeyi arşiv ve Instagram ya da TikTok paylaşım durumuna göre süz. Bir projeden döndüğünde araman ve bulunduğun sayfa korunur.
