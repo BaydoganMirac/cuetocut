@@ -19,6 +19,11 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 from websockets.exceptions import ConnectionClosed, InvalidStatus, WebSocketException
 from websockets.sync.client import connect
 
+# The development launcher can run this script directly from the client directory.
+if not __package__ and not getattr(sys, "frozen", False) and Path(__file__).resolve().parent.name == "client":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from sahnevi.engine import source_api
+
 if __package__:
     from . import archives
     from .comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
@@ -52,6 +57,11 @@ LOCAL_MEDIA = {".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "ima
                ".wav": "audio", ".mp3": "audio", ".m4a": "audio"}
 MEDIA_FILE_TYPES = [("Görsel, ses veya video", " ".join("*" + suffix for suffix in LOCAL_MEDIA))]
 WINDOWS_VIDEO_TOOLS = ("ffmpeg.exe", "ffprobe.exe")
+VISUAL_SOURCES = {
+    "google_images": ("Google Görseller", "Serper hesabındaki anahtarla fotoğraf adaylarını ara.", "https://serper.dev/"),
+    "youtube": ("YouTube", "YouTube Data API anahtarıyla video adaylarını ve lisans bilgilerini ara.",
+                "https://developers.google.com/youtube/data/getting-started"),
+}
 LOCAL_STYLES = {"auto": "Stüdyo seçsin", "gouache": "Guaj illüstrasyon", "cinema": "Sinematik gerçekçilik",
                 "documentary": "Belgesel", "ink": "Mürekkep çizim", "clay": "Kil animasyonu", "technical": "Teknik şema",
                 "collage": "Editoryal kolaj", "pastel": "Yumuşak pastel", "retro": "Retro baskı", "noir": "Siyah beyaz"}
@@ -523,6 +533,7 @@ class JobAgent:
         self.setup_progress = None
         self.python_env = local.path.parent / "engine-runtime"
         self.video_tools_file = local.path.parent / "video-tools.json"
+        self.visual_sources = local.path.parent / "visual-sources"
         self.packaged = getattr(sys, "frozen", False)
         self.bootstrap_python = os.environ.get("CUETOCUT_ENGINE_PYTHON")
         self.detected_python = None
@@ -593,6 +604,36 @@ class JobAgent:
         if directory := self.video_tools_directory():
             existing = environment.get("PATH")
             environment["PATH"] = str(directory) + (os.pathsep + existing if existing else "")
+        return environment
+
+    def source_path(self, provider):
+        if provider not in source_api.KEY_ENV:
+            raise ValueError("Unknown source provider")
+        return self.visual_sources / f"{provider}.dpapi"
+
+    def source_key(self, provider):
+        return protect(self.source_path(provider).read_bytes(), False).decode("ascii")
+
+    def connect_source(self, provider, key):
+        path = self.source_path(provider)
+        key = key.strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{8,200}", key):
+            raise CloudError("Sağlayıcıdan aldığın bağlantı anahtarını gir.")
+        try:
+            source_api.verify_key(provider, key)
+        except source_api.SourceAccessError as error:
+            raise CloudError(str(error)) from None
+        except (OSError, http.client.HTTPException):
+            raise CloudError("Kaynağa ulaşılamadı. İnternet bağlantını kontrol edip tekrar dene.") from None
+        write_local(path, protect(key.encode("ascii"), True))
+
+    def production_environment(self, **options):
+        environment = self.engine_environment(**options)
+        for provider, variable in source_api.KEY_ENV.items():
+            try:
+                environment[variable] = self.source_key(provider)
+            except (OSError, UnicodeError):
+                pass
         return environment
 
     def prepare_dependencies(self):
@@ -1361,7 +1402,8 @@ class JobAgent:
                 failed["timing"] = inputs["finished_timing"]
             report(failed)
             return
-        environment = self.engine_environment(STUDIO_JOB_SECONDS=str(budget))
+        runtime_environment = self.engine_environment if job["kind"] == "ideas" else self.production_environment
+        environment = runtime_environment(STUDIO_JOB_SECONDS=str(budget))
         if performance := job.get("idea_performance"):
             environment["CUETOCUT_IDEA_PERFORMANCE"] = json.dumps(performance, ensure_ascii=False)
         try:
@@ -1812,8 +1854,10 @@ def run(*, sign_in=False):
     preparation = tk.Frame(card, bg=surface)
     setup_actions_row = tk.Frame(preparation, bg=surface)
     setup_actions_row.pack(side="bottom", fill="x", pady=(8, 0))
-    readiness_summary = label(preparation, "Hazırlık denetleniyor…", weight="bold")
-    readiness_summary.pack(fill="x", pady=(0, 8))
+    preparation_top = tk.Frame(preparation, bg=surface)
+    preparation_top.pack(fill="x", pady=(0, 8))
+    readiness_summary = label(preparation_top, "Hazırlık denetleniyor…", weight="bold", wraplength=235)
+    readiness_summary.pack(side="left", fill="x", expand=True, padx=(0, 8))
     readiness_list = ttk.Treeview(preparation, columns=("status",), height=len(SETUP_NAMES),
                                   selectmode="browse", style="Setup.Treeview")
     readiness_list.heading("#0", text="Gerekenler", anchor="w")
@@ -1832,6 +1876,32 @@ def run(*, sign_in=False):
     resources = label(preparation, color=muted, size=9, wraplength=465)
     resources.pack(fill="x")
     rendered_setup = None
+
+    sources_view = tk.Frame(card, bg=surface)
+    source_choice = tk.StringVar(value="google_images")
+    source_secret = tk.StringVar()
+    source_status = {}
+    source_radios = []
+    for provider, (caption, _, _) in VISUAL_SOURCES.items():
+        row = tk.Frame(sources_view, bg=surface)
+        row.pack(fill="x", pady=(0, 4))
+        radio = tk.Radiobutton(row, text=caption, value=provider, variable=source_choice, anchor="w",
+                               bg=surface, fg=text, activebackground=surface, activeforeground=text,
+                               selectcolor=field, highlightbackground=surface, highlightcolor=accent,
+                               font=("Segoe UI", 10, "bold"), command=lambda: select_source())
+        radio.pack(side="left", fill="x", expand=True)
+        source_radios.append(radio)
+        source_status[provider] = label(row, color=muted, wraplength=185)
+        source_status[provider].pack(side="right")
+    ttk.Separator(sources_view).pack(fill="x", pady=(7, 11))
+    source_help = label(sources_view, color=muted, wraplength=416)
+    source_help.pack(fill="x")
+    source_entry = entry(sources_view, "Bağlantı anahtarı", source_secret)
+    source_entry.configure(show="●")
+    source_actions = tk.Frame(sources_view, bg=surface)
+    source_actions.pack(fill="x", pady=(10, 0))
+    source_back = button(sources_view, "Üretim hazırlığına dön", lambda: show("preparation"))
+    source_back.pack(anchor="w", pady=(12, 0))
 
     storage = tk.Frame(card, bg=surface)
     storage_free = label(storage, "Boş alan hesaplanıyor…", size=20, weight="bold")
@@ -1908,6 +1978,9 @@ def run(*, sign_in=False):
         enabled(version_button, not busy)
         enabled(update_check, not busy)
         enabled(update_back, not busy)
+        enabled(source_button, not busy)
+        if sources_view.winfo_manager():
+            refresh_source_controls()
         if storage.winfo_manager():
             enabled(storage_refresh, not busy)
             enabled(storage_back, not busy)
@@ -1932,6 +2005,7 @@ def run(*, sign_in=False):
         archive_view.pack_forget()
         work_mode.pack_forget()
         updates.pack_forget()
+        sources_view.pack_forget()
         if target == "setup":
             heading.configure(text="Bilgisayarını bağla")
             hint.configure(text="Projelerini tarayıcıda görmek için bu bilgisayarı CueToCut hesabına bağla.")
@@ -1945,6 +2019,12 @@ def run(*, sign_in=False):
             hint.configure(text="Eksik bir adım varsa seçip nasıl tamamlayacağını gör.")
             preparation.pack(fill="x")
             readiness_list.focus_set()
+        elif target == "sources":
+            heading.configure(text="Görsel kaynakları")
+            hint.configure(text="Açık arşivler otomatik taranır. Ek kaynakları istersen bu bilgisayara bağla.")
+            sources_view.pack(fill="x")
+            select_source()
+            source_radios[0].focus_set()
         elif target == "studio":
             heading.configure(text="Yerel stüdyo")
             hint.configure(text="Hikâyeyi bilgisayarında hazırla. Cloud bağlantısı dönünce projeni oradan da açabilirsin.")
@@ -2019,6 +2099,52 @@ def run(*, sign_in=False):
 
         threading.Thread(target=task, daemon=True).start()
         window.after(80, check)
+
+    def refresh_source_controls():
+        provider = source_choice.get()
+        for radio in source_radios:
+            radio.configure(state="disabled" if busy else "normal")
+        enabled(source_entry, not busy)
+        enabled(source_connect, not busy and bool(source_secret.get().strip()))
+        enabled(source_remove, not busy and agent.source_path(provider).is_file())
+        enabled(source_back, not busy)
+
+    def select_source():
+        source_secret.set("")
+        message()
+        source_help.configure(text=VISUAL_SOURCES[source_choice.get()][1])
+        for provider, variable in source_api.KEY_ENV.items():
+            status_text = "Bağlantı yok"
+            try:
+                agent.source_key(provider)
+                status_text = "Anahtar kayıtlı"
+            except FileNotFoundError:
+                if os.environ.get(variable, "").strip():
+                    status_text = "Windows ortam ayarı etkin"
+            except (OSError, UnicodeError):
+                status_text = "Anahtarı yeniden ekle"
+            source_status[provider].configure(text=status_text)
+        refresh_source_controls()
+
+    def connect_source():
+        provider, key = source_choice.get(), source_secret.get()
+        current = agent
+
+        def connected(_):
+            select_source()
+            message(f"{VISUAL_SOURCES[provider][0]} bağlantısı doğrulandı. Anahtar bu bilgisayarda saklandı.", success)
+
+        start(lambda: current.connect_source(provider, key), connected, "Kaynak bağlantısı doğrulanıyor…")
+
+    def remove_source():
+        provider = source_choice.get()
+        try:
+            agent.source_path(provider).unlink(missing_ok=True)
+        except OSError:
+            message("Kayıtlı anahtar kaldırılamadı. Tekrar dene.", error_color)
+            return
+        select_source()
+        message(f"{VISUAL_SOURCES[provider][0]} için kayıtlı anahtar kaldırıldı.", success)
 
     def check_for_update():
         nonlocal release_page
@@ -2916,6 +3042,15 @@ def run(*, sign_in=False):
     recheck_button.pack(side="left", padx=(7, 0))
     button(setup_actions_row, "Destek raporu", save_diagnostics).pack(side="left", padx=(7, 0))
     setup_action = button(setup_actions_row, "Hazırlık adımı", choose_setup_action, primary=True)
+    source_button = button(preparation_top, "Görsel kaynakları", lambda: show("sources"))
+    source_button.pack(side="right")
+    button(source_actions, "Kurulum yardımı", lambda: webbrowser.open(VISUAL_SOURCES[source_choice.get()][2])).pack(side="left")
+    source_remove = button(source_actions, "Anahtarı kaldır", remove_source)
+    source_remove.pack(side="left", padx=6)
+    source_connect = button(source_actions, "Doğrula ve bağla", connect_source, primary=True)
+    source_connect.pack(side="right")
+    source_secret.trace_add("write", update_controls)
+    source_entry.bind("<Return>", lambda _: source_connect.invoke())
     video_tools_button = button(preparation, "Video araçlarının klasörünü seç", choose_video_tools)
     readiness_list.bind("<<TreeviewSelect>>", lambda _: render_preparation())
     for value in (origin, code, title):
@@ -2981,7 +3116,7 @@ if __name__ == "__main__":
                 "client/production_runner.py", "client/comfy_models.py", "client/local_storage.py", "client/archives.py",
                 "client/requirements-engine.txt", "sahnevi/archive_stream.py", "sahnevi/readiness.py",
                 "sahnevi/engine/production.py", "sahnevi/engine/voice.ps1", "yerel-masal-pilot/wan.py",
-                "sahnevi/engine/assets/shore.ogg",
+                "sahnevi/engine/assets/shore.ogg", "sahnevi/engine/source_api.py",
             )):
                 raise SystemExit(2)
     else:

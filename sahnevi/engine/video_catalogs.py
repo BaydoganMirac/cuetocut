@@ -3,10 +3,10 @@
 import json
 import os
 import re
-from http.client import HTTPSConnection, HTTPException
+from http.client import HTTPException
 from urllib.parse import quote, urlencode, urlsplit
 
-from . import primary_sources, research
+from . import primary_sources, research, source_api
 
 
 ARCHIVE_ITEM = re.compile(r"https://archive\.org/details/([A-Za-z0-9_][A-Za-z0-9_.-]{0,99})")
@@ -144,38 +144,60 @@ def peertube_candidates(term):
 
 
 def youtube_licenses(ids):
-    key = os.environ.get("STUDIO_YOUTUBE_API_KEY", "").strip()
+    key = os.environ.get(source_api.KEY_ENV["youtube"], "").strip()
     if not key or not ids:
         return {}
-    params = urlencode({"part": "status", "id": ",".join(ids), "fields": "items(id,status(license))"})
-    client = HTTPSConnection("www.googleapis.com", timeout=8)
     try:
-        client.request("GET", "/youtube/v3/videos?" + params, headers={"X-Goog-Api-Key": key})
-        response = client.getresponse()
-        if response.status != 200:
-            return {}
-        return {item["id"]: item["status"]["license"] for item in json.loads(response.read(100_000)).get("items", [])}
-    except (*NETWORK_ERRORS, KeyError):
+        items = source_api.youtube_items("videos", key, part="status", id=",".join(ids), fields="items(id,status(license))")
+        return {item["id"]: item["status"]["license"] for item in items}
+    except (*NETWORK_ERRORS, KeyError, TypeError):
         return {}
-    finally:
-        client.close()
 
 
-def youtube_leads(links):
-    videos = {url: m[1] for url in links if (m := YOUTUBE_VIDEO.fullmatch(url))}
+def youtube_leads(links, matches):
+    videos = {f"https://www.youtube.com/watch?v={identifier}": identifier for identifier in matches}
+    videos.update({url: m[1] for url in links if (m := YOUTUBE_VIDEO.fullmatch(url))})
     licenses = youtube_licenses(videos.values())
     results = []
     for url, identifier in videos.items():
-        params = urlencode({"format": "json", "url": url})
-        try:
-            item = json.loads(research.fetch("https://www.youtube.com/oembed?" + params))
-        except NETWORK_ERRORS:
-            continue
-        if item.get("type") != "video" or not item.get("title"):
-            continue
-        results.append({"url": url, "title": research.plain(item["title"])[:200],
+        title = matches.get(identifier)
+        if not title:
+            params = urlencode({"format": "json", "url": url})
+            try:
+                item = json.loads(research.fetch("https://www.youtube.com/oembed?" + params))
+            except NETWORK_ERRORS:
+                continue
+            if not isinstance(item, dict) or item.get("type") != "video" or not isinstance(item.get("title"), str):
+                continue
+            title = item["title"]
+        results.append({"url": url, "title": research.plain(title)[:200],
                         "license": licenses.get(identifier, "unverified")})
     return results
+
+
+def youtube_discovery(query, links, web_search):
+    key = os.environ.get(source_api.KEY_ENV["youtube"], "").strip()
+    matches = {}
+    state = "not_configured"
+    if key:
+        try:
+            items = source_api.youtube_items(
+                "search", key, part="snippet", q=query[:140], type="video", videoLicense="creativeCommon",
+                maxResults=5, fields="items(id/videoId,snippet/title)",
+            )
+            for item in items[:5]:
+                identifier, title = item["id"]["videoId"], item["snippet"]["title"]
+                if isinstance(identifier, str) and re.fullmatch(r"[A-Za-z0-9_-]{11}", identifier) and isinstance(title, str) and title:
+                    matches[identifier] = title
+            state = "discovery"
+        except (*NETWORK_ERRORS, KeyError, TypeError):
+            state = "unavailable"
+    videos = youtube_leads(links, matches)
+    if state == "unavailable" and videos:
+        state = "partial"
+    elif state == "not_configured" and (web_search or videos):
+        state = "discovery"
+    return {"name": "YouTube", "state": state, "videos": videos}
 
 
 def discover(aliases, links, *, web_search):
@@ -187,7 +209,7 @@ def discover(aliases, links, *, web_search):
     with ThreadPoolExecutor(max_workers=3) as pool:
         catalogs = [("Internet Archive", pool.submit(archive_candidates, aliases, links)),
                     ("PeerTube", pool.submit(peertube_candidates, aliases[0]))]
-        youtube = pool.submit(youtube_leads, links)
+        youtube = pool.submit(youtube_discovery, aliases[0], links, web_search)
         for name, task in catalogs:
             try:
                 found, failed = task.result()
@@ -195,7 +217,5 @@ def discover(aliases, links, *, web_search):
                 found, failed = [], True
             status.append({"name": name, "state": "partial" if failed else "checked", "eligible": len(found)})
             assets.extend(found)
-        leads = youtube.result()
-    if web_search or leads:
-        status.append({"name": "YouTube", "state": "discovery", "videos": leads})
+        status.append(youtube.result())
     return assets, status

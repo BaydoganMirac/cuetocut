@@ -71,7 +71,7 @@ class WikidataSourceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             receipt = Path(folder) / "sources.json"
             previous = {"topic": [project["title"], project["brief"], project["language"]], "sources": [source], "assets": [],
-                        "visual_search_version": 7, "footage_search": {"state": "no_match", "requested_scenes": [0]}}
+                        "visual_search_version": 8, "footage_search": {"state": "no_match", "requested_scenes": [0]}}
             receipt.write_text(json.dumps(previous), encoding="utf-8")
             with (patch.object(research, "evidence", return_value=[source]), patch.object(research, "commons_candidates", return_value=[]),
                   patch.object(wikidata, "discover", return_value=[original]) as linked, patch.object(research, "openverse_candidates") as indexed,
@@ -82,8 +82,8 @@ class WikidataSourceTests(unittest.TestCase):
             self.assertEqual(assets[0]["source"], original["source"])
             self.assertTrue(assets[0]["license_checked_on"])
             saved = json.loads(receipt.read_text(encoding="utf-8"))
-            self.assertEqual((saved["visual_search_version"], saved["footage_search"]["state"]), (8, "matched"))
-            receipt.write_text(json.dumps({**saved, "visual_search_version": 7}), encoding="utf-8")
+            self.assertEqual((saved["visual_search_version"], saved["footage_search"]["state"]), (9, "matched"))
+            receipt.write_text(json.dumps({**saved, "visual_search_version": 8}), encoding="utf-8")
             with patch("sahnevi.engine.providers.generate") as generate:
                 self.assertEqual(research.project_evidence(project.copy(), "ollama", receipt)[1], assets)
             generate.assert_not_called()

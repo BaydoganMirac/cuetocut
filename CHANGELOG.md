@@ -6,7 +6,7 @@ CueToCut Cloud ve Windows uygulamasındaki yeni özellikleri ve düzeltmeleri bu
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
-- **Gerçek görüntü araması durduğunda kaynakları gör.** Başarısız işin proje ekranında **Görüntü araması** bölümünü aç. Hangi sahnede durduğunu, hangi kaynakların tarandığını ve Google Görseller gibi hangi bağlantıların eksik olduğunu incele. Revizyon durursa önceki sürüm ve yorumları projede kalır. Rapor, yeni Windows paketiyle birlikte çalışır.
+- **Gerçek görüntü araması durduğunda kaynakları gör.** Başarısız işin proje ekranında **Görüntü araması** bölümünü aç. Hangi sahnede durduğunu, hangi kaynakların tarandığını ve hangi bağlantıların eksik olduğunu incele. Panel eksik bağlantıları Windows’ta nereden açabileceğini gösterir. Revizyon durursa önceki sürüm ve yorumları projede kalır. Rapor, yeni Windows paketiyle birlikte çalışır.
 - **Otomatik üretim bilgisayarını değiştir.** Kanalın otomatik üretim ayarlarında başka bir bilgisayar seçtiğinde başlamamış işler aynı projeyle yeni bilgisayara geçer. Devam eden çalışmanın hangi bilgisayarda sürdüğünü panel gösterir.
 - **Otomatik üretimin neden beklediğini gör.** **Kanallarım → Değerlendirme → Otomatik üretim** çalışma saatini, günlük sınırı, bilgisayar bağlantısını veya eksik Windows hazırlığını gösterir. Bugün kaç otomatik çalışma başlatıldığını ve duraklatılmış işe nereden devam edeceğini aynı ekranda görebilirsin.
 - **Panodaki fikri takvime ekle.** **Fikir panosu → Takvimde planla** ile fikri kendi kanalındaki bir seriye tarihli taslak olarak kaydet. Seri yoksa aynı ekranda oluştur. Taslağı panodan veya takvimden açıp üretime hazır olduğunda sıraya alabilirsin.
@@ -55,14 +55,14 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
 
-## Windows · Sonraki paket için hazırlanan yenilikler
+## Windows 0.2.43 · Yayın bekleyen önizleme
 
+Kurulum paketi ve taşınabilir ZIP hazır. Taşınabilir paketin açılışı ve iki dosyanın SHA-256 özeti doğrulandı. Temiz Windows hesabında kurulum sınaması ve GitHub yayını bekliyor.
+
+- **Görsel kaynaklarını Windows’tan bağla.** **Üretim hazırlığı → Görsel kaynakları** bölümünde Google Görseller veya YouTube erişimini doğrula ve yönet. Anahtarlar şifreli olarak bu bilgisayarda saklanır. Açık arşivler bağlantı kurmadan da çalışır.
+- **YouTube’da otomatik aday araması.** YouTube bağlantısı açıksa CueToCut aranan konu için Creative Commons olarak işaretlenmiş video adaylarını ve güncel lisans etiketlerini sorgular. Projede kullanılacak görüntünün izinli dosya kaynağı ayrıca doğrulanır.
 - **Görüntü araması sonucunu Cloud’a gönder.** Gerekli gerçek görüntü doğrulanamadığında Windows, ilgili sahneyi ve kaynakların durumunu kaydeder. Sonraki Cloud güncellemesi bu raporu proje ekranında gösterir.
 - **Gerçek görüntü aramasında yeni açık arşiv bağlantısı.** İstemci doğrudan aramada uygun görüntü bulamazsa Wikidata’daki konu kaydından Wikimedia Commons dosyalarına geçer. Dosyayı kullanmadan önce lisans ve atıf bilgisini arşivden doğrular.
-
-## Windows 0.2.42 · Yayın bekleyen önizleme
-
-Kurulum paketi ve taşınabilir ZIP hazır. Taşınabilir paket açılış, Cloud’a yeniden bağlanma ve klip izleme sınamalarını geçti. Temiz Windows hesabında kurulum sınaması ve GitHub indirmeleri bekliyor.
 
 - **Cloud sürüm uyumunu gör.** Windows uygulaması bağlanacağı Cloud sürümünü denetler. Güncelleme gerektiğinde hangi tarafı güncelleyeceğini gösterir. Uyumlu Cloud geri geldiğinde kayıtlı cihaz bağlantısıyla devam eder ve yerel klipleri tekrar izleyebilirsin.
 - **Geri yükleme sonucunu bağlantı döndüğünde eşitle.** Dosyalar doğrulanıp bilgisayara geri geldiğinde CueToCut yerel kaydı kullanarak Cloud’a sonucu bildirir. Yedeği yeniden indirmesi gerekmez. Yedek doğrulanamadığında veya yerel dosyalar eksik olduğunda Cloud ilgili nedeni gösterir.

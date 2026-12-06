@@ -1,34 +1,10 @@
 """Google Images discovery via the configured Serper API. The publisher still supplies rights."""
 
-import json
 import os
-from http.client import HTTPSConnection, HTTPException
+from http.client import HTTPException
 from urllib.parse import urldefrag, urlsplit
 
-from . import image_sources, research
-
-
-def fetch_results(term, key):
-    connection = HTTPSConnection("google.serper.dev", timeout=12)
-    try:
-        connection.request(
-            "POST", "/images",
-            body=json.dumps({"q": term[:140], "num": 10, "tbs": "il:cl"}).encode(),
-            headers={"X-API-KEY": key, "Content-Type": "application/json", "Accept": "application/json"},
-        )
-        response = connection.getresponse()
-        if response.status != 200:
-            raise OSError("Google Görseller arama sağlayıcısı yanıt vermedi.")
-        raw = response.read(1_000_001)
-        if len(raw) > 1_000_000:
-            raise ValueError("Google Görseller yanıtı okuma sınırını aştı.")
-        data = json.loads(raw)
-        records = data.get("images") if isinstance(data, dict) else None
-        if not isinstance(records, list):
-            raise ValueError("Google Görseller geçerli bir sonuç listesi döndürmedi.")
-        return records[:10]
-    finally:
-        connection.close()
+from . import image_sources, research, source_api
 
 
 def source_url(value):
@@ -48,11 +24,11 @@ def source_url(value):
 
 
 def discover(term):
-    key = os.environ.get("STUDIO_GOOGLE_IMAGES_SERPER_KEY", "").strip()
+    key = os.environ.get(source_api.KEY_ENV["google_images"], "").strip()
     if not key:
         return [], {"state": "not_configured"}
     try:
-        records = fetch_results(term, key)
+        records = source_api.search_images(term, key)
     except (OSError, ValueError, HTTPException):
         return [], {"state": "unavailable"}
     catalogs = []

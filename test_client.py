@@ -1259,6 +1259,71 @@ class LocalPlaybackTests(unittest.TestCase):
         agent.send.assert_called_once_with("PUT", job["id"], failure)
 
 
+class VisualSourceTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Uses Windows credential protection")
+    def test_verified_source_key_is_local_to_production_and_survives_restart(self):
+        from sahnevi.engine import source_api
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        local = LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json")
+        agent = JobAgent(local, threading.Event())
+        variable = source_api.KEY_ENV["google_images"]
+        key = "fixture-only-serper-key"
+        web = Mock()
+        web.getresponse.return_value.status = 200
+        web.getresponse.return_value.read.return_value = b'{"images": []}'
+        with (patch.dict(os.environ, {variable: ""}),
+              patch.object(source_api, "HTTPSConnection", return_value=web) as connect):
+            with self.assertRaisesRegex(CloudError, "bağlantı anahtarını"):
+                agent.connect_source("google_images", "invalid\nkey")
+            connect.assert_not_called()
+            agent.connect_source("google_images", key)
+            connect.assert_called_once_with("google.serper.dev", timeout=12)
+            self.assertEqual(web.request.call_args.args, ("POST", "/images"))
+            self.assertEqual(json.loads(web.request.call_args.kwargs["body"])["q"], "lighthouse")
+            path = agent.source_path("google_images")
+            self.assertNotIn(key.encode(), path.read_bytes())
+            restarted = JobAgent(local, threading.Event())
+            self.assertEqual(restarted.production_environment()[variable], key)
+            self.assertEqual(restarted.engine_environment()[variable], "")
+            self.assertEqual(os.environ[variable], "")
+
+            web.getresponse.return_value.status = 403
+            web.getresponse.return_value.read.return_value = b'{"error":{"errors":[{"reason":"quotaExceeded"}]}}'
+            with self.assertRaisesRegex(CloudError, "kotanı kontrol"):
+                restarted.connect_source("google_images", "fixture-other-key")
+            self.assertEqual(restarted.source_key("google_images"), key)
+            path.unlink()
+            self.assertEqual(restarted.production_environment()[variable], "")
+
+    def test_youtube_search_discovers_and_checks_licenses_without_producing_downloads(self):
+        from sahnevi.engine import source_api, video_catalogs
+
+        key = "fixture-youtube-key"
+        identifier = "D52Bh3Hh8xI"
+        item = {"id": {"videoId": identifier}, "snippet": {"title": "Model M"}}
+        license_record = {"id": identifier, "status": {"license": "creativeCommon"}}
+        web = Mock()
+        web.getresponse.return_value.status = 200
+        web.getresponse.return_value.read.side_effect = [json.dumps({"items": [item]}).encode(),
+                                                        json.dumps({"items": [license_record]}).encode()]
+        with (patch.dict(os.environ, {source_api.KEY_ENV["youtube"]: key}),
+              patch.object(source_api, "HTTPSConnection", return_value=web) as connect,
+              patch.object(video_catalogs, "archive_candidates", return_value=([], False)),
+              patch.object(video_catalogs, "peertube_candidates", return_value=([], False))):
+            assets, report = video_catalogs.discover(["Model M"], [], web_search=False)
+        self.assertEqual(assets, [])
+        self.assertEqual(report[-1], {"name": "YouTube", "state": "discovery", "videos": [{
+            "url": f"https://www.youtube.com/watch?v={identifier}", "title": "Model M", "license": "creativeCommon",
+        }]})
+        self.assertEqual(connect.call_args_list, [call("youtube.googleapis.com", timeout=8)] * 2)
+        search, verify = web.request.call_args_list
+        self.assertIn("videoLicense=creativeCommon", search.args[1])
+        self.assertIn("q=Model+M", search.args[1])
+        self.assertIn(f"id={identifier}", verify.args[1])
+        self.assertEqual(verify.kwargs["headers"]["X-Goog-Api-Key"], key)
+
+
 class PreparationTests(unittest.TestCase):
     def test_video_tools_selection_saves_a_verified_bin_and_keeps_it_after_a_failed_change(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()

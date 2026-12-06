@@ -348,9 +348,9 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
     if receipt.is_file():
         saved = json.loads(receipt.read_text(encoding="utf-8"))
         search = saved.get("footage_search") or {}
-        current_search = (not search or saved.get("visual_search_version") == 8
-                          or (saved.get("visual_search_version") in {2, 3, 4, 5, 6, 7} and not search.get("requested_scenes"))
-                          or (saved.get("visual_search_version") in {4, 5, 6, 7} and search.get("state") in {"matched", "supplied"}))
+        current_search = (not search or saved.get("visual_search_version") == 9
+                          or (saved.get("visual_search_version") in {2, 3, 4, 5, 6, 7, 8} and not search.get("requested_scenes"))
+                          or (saved.get("visual_search_version") in {4, 5, 6, 7, 8} and search.get("state") in {"matched", "supplied"}))
         old_negative = (search.get("requested_scenes") and search.get("state") in {"no_match", "unavailable"}
                         and not project.get("uploaded_visuals") and receipt.stat().st_mtime < search_since)
         if (saved["topic"] == topic and saved["sources"] and current_search and not old_negative
@@ -562,7 +562,7 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
     sources = catalog_rights(sources, assets)
     temp = receipt.with_suffix(".tmp")
     temp.write_text(
-        json.dumps({"topic": topic, "sources": sources, "assets": assets, "visual_search_version": 8,
+        json.dumps({"topic": topic, "sources": sources, "assets": assets, "visual_search_version": 9,
                     "footage_search": project.get("footage_search")}, ensure_ascii=False),
         encoding="utf-8",
     )
