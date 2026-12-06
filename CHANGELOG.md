@@ -2,7 +2,9 @@
 
 CueToCut Cloud ve Windows uygulamasında nelerin eklendiğini, değiştiğini ve düzeltildiğini burada takip edebilirsin. Her özellik doğrulandığında kayda girer. Tarihli sürüm notları, kullanıma açılan değişiklikleri ve indirme bağlantılarını gösterir.
 
-**Son indirilebilir Windows önizlemesi 0.2.38.** Hazırlanan 0.2.45 paketi GitHub yayını bekliyor. Cloud yeniliklerinin dağıtım durumunu aşağıdaki başlıklarda görebilirsin.
+**Son indirilebilir Windows önizlemesi 0.2.38.** Windows 0.2.46 paketi hazır ve GitHub yayını bekliyor.
+
+[Cloud’da sıradaki yenilikler](#cloud--dağıtım-bekleyen-yenilikler) · [Windows’ta sıradaki yenilikler](#windows-0246--yayın-bekleyen-önizleme) · [Son yayımlanan Windows önizlemesi](#6-aralık-2026--windows-0238-önizlemesi)
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.38’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.38-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
@@ -62,15 +64,13 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
 
-## Windows · Sonraki paket için hazırlanan yenilikler
+## Windows 0.2.46 · Yayın bekleyen önizleme
+
+Kurulum dosyası ve taşınabilir ZIP hazır. Taşınabilir 0.2.46’da öne alınan işin önce çalışması, bekletilen işin 0.2.45’e dönüşte de beklemesi ve iptal edilen işin Cloud’a gitmemesi sınandı. 0.2.46’ya dönüldüğünde devam ettirilen iş tamamlandı ve aynı bilgisayardaki mevcut klip tarayıcıdan oynatıldı. Her iki dosyanın SHA-256 özeti doğrulandı. Kurulum dosyasının imzası, temiz Windows hesabında kurulum sınaması ve GitHub yayını bekliyor.
 
 - **Bir işi beklet, diğerleri ilerlesin.** **Yerel stüdyo** ekranında başlamamış bir işi seçip **Beklet** düğmesine bas. Windows yeniden açılsa da iş beklemede kalır. **Devam et** ile önceki sırasına döner.
 - **Bekleyen yerel işi öne al.** **Yerel stüdyo** ekranında işi seçip **Öne al** düğmesine bas. İş diğer bekleyenlerin önüne geçer. Öncelik çevrimdışıyken kaydedilir ve Windows yeniden açıldığında korunur.
 - **Bekleyen yerel işi sıradan çıkar.** **Yerel stüdyo** ekranında başlamamış bir işi seç ve **Sıradan çıkar** düğmesine bas. Bu seçenek çevrimdışıyken de çalışır. Eklediğin kaynak dosyalar bilgisayarında kalır.
-
-## Windows 0.2.45 · Yayın bekleyen önizleme
-
-Kurulum dosyası ve taşınabilir ZIP hazır. Taşınabilir uygulamada, hazır senaryolu yerel işin Cloud’a eşitlenmesi ve mevcut klibin tarayıcıdan izlenmesi sınandı. Aynı bağlantıyla 0.2.44’e dönüldüğünde ve 0.2.45 tekrar açıldığında proje ve klip erişilebilir kaldı. Kurulum dosyasının ve ZIP’in SHA-256 özeti doğrulandı. Temiz Windows hesabında kurulum sınaması ve GitHub yayını bekliyor.
 
 - **Hazır senaryonu çevrimdışıyken kullan.** **Yerel stüdyo → Hazır senaryom var** ile metni yapıştır ve süresini seç. Metin hedef süreye sığmazsa Windows gereken en kısa altyazı süresini gösterir. Bağlantı döndüğünde senaryoyu Cloud’daki projede de okuyabilirsin.
 - **Yerel stüdyoya birden fazla dosya ekle.** Farklı klasörlerden toplam altı dosyaya kadar görsel, video ve bir anlatım kaydı seç. Dosyalar bu bilgisayarda kalır ve aynı projenin revizyonunda yeniden kullanılabilir.
