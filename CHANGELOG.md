@@ -2,15 +2,15 @@
 
 CueToCut Cloud ve Windows uygulamasında nelerin eklendiğini, değiştiğini ve düzeltildiğini burada takip edebilirsin. Her özellik doğrulandığında kayda girer. Tarihli sürüm notları, kullanıma açılan değişiklikleri ve indirme bağlantılarını gösterir.
 
-**Son indirilebilir Windows önizlemesi 0.2.49.**
+**Son indirilebilir Windows önizlemesi 0.2.50.**
 
-[Cloud’da sıradaki yenilikler](#cloud--dağıtım-bekleyen-yenilikler) · [Son yayımlanan Windows önizlemesi](#7-aralık-2026--windows-0249-önizlemesi)
+[Cloud’da sıradaki yenilikler](#cloud--dağıtım-bekleyen-yenilikler) · [Son yayımlanan Windows önizlemesi](#7-aralık-2026--windows-0250-önizlemesi)
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.49’u indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.49-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.50’yi indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.50-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
-- **TikTok paketi eksikse nedenini gör.** **Yayın paketi** ve TikTok önizlemesi, videonun hazırlık, görüntü, ses veya kapak denetiminde nerede takıldığını gösterir. Onaylanan ana video ve altyazı indirilebilir. Windows 0.2.50 ve Cloud dağıtımı bekliyor.
+- **TikTok paketi eksikse nedenini gör.** **Yayın paketi** ve TikTok önizlemesi, videonun hazırlık, görüntü, ses veya kapak denetiminde nerede takıldığını gösterir. Onaylanan ana video ve altyazı indirilebilir. Windows 0.2.50 yayımlandı. Panel güncellemesi Cloud dağıtımını bekliyor.
 - **Önceki üretim denemelerini aç.** Projede **Üretim geçmişi** bölümünde son 20 denemenin durumunu, durma nedenini ve kaydedilen adımları gör. Ek süreyle devam ettiğinde ilk duruş raporu da burada kalır. Bir deneme video ürettiyse aynı yerden sürümü açabilirsin. Proje kayıtlarını indirirken geçmiş de ZIP’e eklenir.
 - **Windows’u bağladıktan sonra sıradaki adımı gör.** İlk kullanım rehberi, bilgisayar çevrimdışıysa CueToCut’u açmanı söylüyor ve kanalının anlatım dili için hazırlık gerekip gerekmediğini gösteriyor. Taslağın veya başlamış bir projen varsa onu doğrudan açabilirsin. İlk klibin geldiğinde projeler ekranında görünür.
 - **Projeler ekranında TikTok taslaklarını takip et.** TikTok sütunundan aktarımın durumunu gör ve ilgili video sürümünü aç. Aktarılan, TikTok gelen kutusuna ulaşan ve kontrol gerektiren projeleri filtreleyebilirsin. Projenin daha önce yayımlanan bir sürümü varsa tabloda görünür.
@@ -21,7 +21,7 @@ CueToCut Cloud ve Windows uygulamasında nelerin eklendiğini, değiştiğini ve
 - **Videodan Reels veya TikTok kapağını seç.** **Yayın görünümü** ekranında bir kareye gidip **Bu kareyi kapak yap** düğmesine bas. Kapak o platformun önizlemesine ve ZIP dosyasına girer. İki platformun kapağı ayrı seçilir ve önerilen kapağa dönülebilir. Windows 0.2.48 gerekir.
 - **Yayın görünümünde platform çıktısını izle.** TikTok’u seçtiğinde varsa paketteki video ve kapak açılır. Reels görünümü profil kapağını gösterir. Geçiş sırasında izlediğin saniye korunur. TikTok dosyası olmayan sürümlerde panel kılavuzun ana videoda gösterildiğini belirtir.
 - **Reels ve TikTok paylaşım metnini düzenle.** **Yayın paketi** ekranında istediğin platformun metnini seçip **Düzenle**. Kaydettiğin metin o sürümün platform ZIP’ine ve proje dışa aktarımına eklenir. Kaynak atıfları korunur. **Önerilen metne dön** ile CueToCut’un hazırladığı metni geri alabilirsin.
-- **Windows 0.2.49’u Cloud ekranlarından indir.** Giriş ve ilk kurulum ekranlarındaki bağlantılar yeni kurulum dosyasını ve taşınabilir ZIP’i açar.
+- **Windows 0.2.50’yi Cloud ekranlarından indir.** Giriş ve ilk kurulum ekranlarındaki bağlantılar güncel kurulum dosyasını ve taşınabilir ZIP’i açar.
 - **Klip bağlantısını açık Cloud sekmesinde aç.** Windows’tan kopyaladığın bağlantı ilgili proje ve sürüme gider. Tarayıcıda geri ve ileri giderek açtığın bağlantılara dönebilirsin. Sürüm bulunamazsa panel bunu gösterir.
 - **Paylaşılan videoya zaman damgalı yorum al.** **İncelemeye aç** ekranında bağlantıya izleme ve yorum izni ver. Misafir videonun bir anına yorum bırakabilir. Yorumu seçili sürümde **Dış inceleme** etiketiyle gör ve istersen **Revizyona ekle**. Bekleyen yorumlar Cloud güncellemesi ve yedekten geri yükleme sırasında korunur. Bağlantının yorum iznini sonradan değiştirebilir veya bağlantıyı iptal edebilirsin.
 - **Kanal tercihlerinin sürümde nasıl göründüğünü incele.** Videonun **Ayrıntılar → Kanal tercihlerinin incelemesi** bölümünde üretim sırasında geçerli olan tercihi, ilgili sahneyi ve inceleme notunu gör. Tercih sonradan değişse veya silinse de sürümün kaydı korunur. Yeni Windows paketi inceleme sonucunu Cloud’a iletir.
@@ -79,7 +79,9 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
 
-## Windows 0.2.50 · Yayın bekliyor
+## 7 Aralık 2026 · Windows 0.2.50 önizlemesi
+
+Kurulum dosyası, taşınabilir ZIP ve sağlama dosyaları GitHub’dan oturumsuz indirilip doğrulandı. Taşınabilir paket geçici PostgreSQL Cloud’a bağlandı ve mevcut bir klibi aktardı. Kurulum dosyası imzasız. Temiz Windows hesabında kurulum sınaması ve canlı Cloud dağıtımı bekliyor. [0.2.50 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.50-preview)
 
 - **TikTok videosu ve kapakları teslimden önce doğrulanır.** CueToCut, videoyu görüntü ve sesle baştan sona okumayı dener. Reels ve TikTok kapaklarının boyutlarını kontrol eder. Sorunlu TikTok dosyaları pakete girmez.
 
