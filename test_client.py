@@ -916,12 +916,14 @@ class LocalPlaybackTests(unittest.TestCase):
         agent = JobAgent(Mock(client=client, path=root / "videos.json"), threading.Event())
         body = {"state": "failed", "stage": "Süre doldu", "progress": 56}
         summary = {"limit_seconds": 3450, "recent_stages": ["Sahne 2 · Görüntü"]}
-        agent.send("PUT", "job", {**body, "timeout_report": summary})
+        timing = {"elapsed_seconds": 3450, "limit_seconds": 3450}
+        agent.send("PUT", "job", {**body, "timeout_report": summary, "timing": timing})
         _, _, payload, headers = client.request.call_args.args
         self.assertEqual(json.loads(payload), body)
         report = headers["X-CueToCut-Timeout-Report"]
         self.assertTrue(report.isascii())
         self.assertEqual(json.loads(report), summary)
+        self.assertEqual(json.loads(headers["X-CueToCut-Job-Timing"]), timing)
         agent.send("PUT", "job", {**body, "timeout_report": summary, "can_continue": True})
         _, _, payload, headers = client.request.call_args.args
         self.assertEqual(json.loads(payload), body)
@@ -930,6 +932,59 @@ class LocalPlaybackTests(unittest.TestCase):
         _, _, payload, headers = client.request.call_args.args
         self.assertEqual(json.loads(payload), body)
         self.assertEqual(headers["X-CueToCut-Extension-Seconds"], "900")
+
+    def test_windows_pause_excludes_overlap_and_replay_preserves_the_final_time(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=device_path(Path(tempfile.gettempdir())))))
+        stop = threading.Event()
+        stop.wait = Mock(return_value=False)
+        agent = JobAgent(LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json"), stop)
+        agent.send = Mock()
+        agent.local.index = Mock(return_value=(root / "clip.mp4", 42))
+        agent.python = Mock(return_value=sys.executable)
+        job = {"id": str(uuid4()), "project": str(uuid4()), "kind": "produce"}
+        state, final = agent.job_paths(job)
+        clock = Mock(return_value=1000.)
+
+        first = Mock()
+
+        def first_poll():
+            if first.poll.call_count == 2:
+                clock.return_value = 1030.
+                agent.paused.set()
+            return None
+
+        first.poll.side_effect = first_poll
+        with (patch.object(desktop.time, "time", clock), patch.object(subprocess, "Popen", return_value=first),
+              patch.object(subprocess, "run")):
+            agent.execute(job)
+        definition = state / "job.json"
+        self.assertEqual(production_runner.read_json(definition)["local_pause"], {"at": 1030., "cloud_seconds": 0.})
+        paused = agent.send.call_args.args[2]
+        self.assertEqual(paused["stage"], "Windows’ta duraklatıldı")
+        self.assertEqual(paused["timing"], {"elapsed_seconds": 30, "limit_seconds": desktop.JOB_LIMIT})
+
+        agent.paused.clear()
+        clock.return_value = 1150.
+        second = Mock(returncode=0, poll=Mock(side_effect=[None, 0, 0]))
+
+        def report_then_finish(*args):
+            update = args[2]
+            if update["state"] == "running":
+                self.assertEqual(update["timing"]["elapsed_seconds"], 30)
+                clock.return_value = 1168.
+                final.mkdir(parents=True)
+                production_runner.save(final / "receipt.json", {"summary": {"quality_passed": True}})
+
+        agent.send.side_effect = report_then_finish
+        job["paused_seconds"] = 40.
+        with patch.object(desktop.time, "time", clock), patch.object(subprocess, "Popen", return_value=second):
+            agent.execute(job)
+            clock.return_value = 9000.
+            agent.execute(job, result_only=True)
+        completed = agent.send.call_args.args[2]
+        self.assertEqual(completed["state"], "done")
+        self.assertEqual(completed["timing"], {"elapsed_seconds": 48, "limit_seconds": desktop.JOB_LIMIT})
+        self.assertNotIn("local_pause", production_runner.read_json(definition))
 
     def test_scene_example_uses_only_available_local_source_and_midpoint(self):
         from sahnevi.engine import media

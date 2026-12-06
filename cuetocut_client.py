@@ -541,13 +541,13 @@ class JobAgent:
         headers = JOB_HEADERS if endpoint == "claim" else {"Content-Type": "application/json"}
         if ideas_only:
             headers = {**headers, "X-CueToCut-Ideas-Only": "1"}
-        if any(key in payload for key in ("quality_findings", "video", "recent_stages", "timeout_report", "can_continue", "extension_seconds")):
+        if method == "PUT":
             payload, headers = self.job_update(payload)
         return self.local.client.request(method, "/api/v1/jobs/" + endpoint,
                                          json.dumps(payload, ensure_ascii=False).encode(), headers)
 
     def job_update(self, update):
-        metadata = {"quality_findings", "recent_stages", "timeout_report", "can_continue", "extension_seconds"}
+        metadata = {"quality_findings", "recent_stages", "timeout_report", "can_continue", "extension_seconds", "timing"}
         body = {key: value for key, value in update.items() if key not in metadata}
         if video := body.get("video"):
             video = body["video"] = video.copy()
@@ -571,6 +571,8 @@ class JobAgent:
             headers["X-CueToCut-Continue-Job"] = "1"
         if extension := update.get("extension_seconds"):
             headers["X-CueToCut-Extension-Seconds"] = str(extension)
+        if timing := update.get("timing"):
+            headers["X-CueToCut-Job-Timing"] = json.dumps(timing, separators=(",", ":"))
         return body, headers
 
     @property
@@ -855,10 +857,15 @@ class JobAgent:
         state, final = self.job_paths(job)
         if final and (saved := read_json(final / "receipt.json")):
             _, size = self.local.index(final / "video.mp4", job["id"])
-            return {"state": "done", "stage": "İncelemeye hazır", "progress": 100, "video": {**saved["summary"], "size": size},
-                    "quality_findings": saved.get("quality_findings", [])}
-        update = read_json(state / "status.json")
-        return update if update and update["state"] in ("done", "failed") else None
+            update = {"state": "done", "stage": "İncelemeye hazır", "progress": 100, "video": {**saved["summary"], "size": size},
+                      "quality_findings": saved.get("quality_findings", [])}
+        else:
+            update = read_json(state / "status.json")
+        if not update or update["state"] not in ("done", "failed"):
+            return None
+        if final and (timing := (read_json(state / "job.json") or {}).get("finished_timing")):
+            update["timing"] = timing
+        return update
 
     def sync_local(self, job, update, *, starting=False):
         state, _ = self.job_paths(job)
@@ -1101,6 +1108,16 @@ class JobAgent:
         extension = job.get("extension_seconds", 0)
         paused_total = float(job.get("paused_seconds", 0))
         checkpoint = final.parent.parent / "work" / f"{disk_key(job['id'])}-plan.json" if final else None
+        budget = JOB_LIMIT + extension
+
+        def timing(now):
+            elapsed = max(0, min(budget, int(budget + now - deadline)))
+            return {"elapsed_seconds": elapsed, "limit_seconds": budget}
+
+        def finish_timing(now):
+            if final:
+                inputs["finished_timing"] = timing(now)
+                write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
 
         def report(update):
             if extension:
@@ -1139,10 +1156,14 @@ class JobAgent:
             inputs = {"job": saved_job, "scope": self.scope, "started": time.time(), "pause_baseline": paused_total}
             write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
         paused = max(float(inputs.get("paused_seconds", 0)), paused_total - float(inputs.get("pause_baseline", 0)))
-        if paused != inputs.get("paused_seconds", 0):
+        local_pause = inputs.pop("local_pause", None)
+        if local_pause:
+            # Cloud may already have counted part of the time Windows was stopped.
+            overlap = max(0., paused_total - local_pause["cloud_seconds"])
+            inputs["started"] = float(inputs["started"]) + max(0., time.time() - local_pause["at"] - overlap)
+        if local_pause or paused != inputs.get("paused_seconds", 0):
             inputs["paused_seconds"] = paused
             write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
-        budget = JOB_LIMIT + extension
         deadline = float(inputs["started"]) + budget + paused
         if time.time() >= deadline:
             current = read_json(status) or {}
@@ -1157,6 +1178,9 @@ class JobAgent:
                 if not extension and checkpoint.is_file():
                     failed["can_continue"] = True
             write_local(status, json.dumps(failed).encode())
+            if final:
+                finish_timing(deadline)
+                failed["timing"] = inputs["finished_timing"]
             report(failed)
             return
         environment = {**os.environ, "SAHNEVI_DATA": str(self.data), "STUDIO_JOB_SECONDS": str(budget)}
@@ -1170,6 +1194,9 @@ class JobAgent:
             failed = {"state": "failed", "stage": "Üretim başlatılamadı", "progress": 0,
                       "error": "Yerel üretim için seçilen Python çalıştırılamadı."}
             write_local(status, json.dumps(failed).encode())
+            if final:
+                finish_timing(time.time())
+                failed["timing"] = inputs["finished_timing"]
             report(failed)
             return
         last = None
@@ -1177,10 +1204,17 @@ class JobAgent:
         try:
             while process.poll() is None and time.time() < deadline:
                 if self.stop.is_set() or self.paused.is_set():
+                    stopped_at = time.time()
+                    if final:
+                        inputs["local_pause"] = {"at": stopped_at, "cloud_seconds": float(job.get("paused_seconds", 0))}
+                        write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
                     if self.paused.is_set() and not self.stop.is_set():
                         try:
-                            report({"state": "running", "stage": "Windows’ta duraklatıldı",
-                                    "progress": (last or {}).get("progress", 0)})
+                            update = {"state": "running", "stage": "Windows’ta duraklatıldı",
+                                      "progress": (last or {}).get("progress", 0)}
+                            if final:
+                                update["timing"] = timing(stopped_at)
+                            report(update)
                         except CloudError:
                             pass
                     return
@@ -1188,7 +1222,7 @@ class JobAgent:
                 if current["state"] == "running" and (current != last or time.monotonic() - last_update >= 8):
                     self.message = current["stage"]
                     try:
-                        report(current)
+                        report({**current, "timing": timing(time.time())} if final else current)
                         last = current
                         last_update = time.monotonic()
                     except CloudError as error:
@@ -1216,16 +1250,18 @@ class JobAgent:
                                            "stage": "Bilgisayardaki etkin üretim bekleniyor."}
             self.message = waiting["stage"]
             if waiting != last:
-                report(waiting)
+                report({**waiting, "timing": timing(time.time())} if final else waiting)
             return
         published = final and (final / "receipt.json").exists()
         current = read_json(status) or {}
         if not published and current.get("state") not in ("done", "failed"):
             if time.time() < deadline:
-                failed = {"state": "failed", "stage": "Üretim başlatılamadı", "progress": 0,
-                          "error": "Yerel Python, üretim araçları ve model kurulumunu kontrol et.",
-                          "quality_findings": current.get("quality_findings", [])}
-                write_local(status, json.dumps(failed).encode())
+                current = {"state": "failed", "stage": "Üretim başlatılamadı", "progress": 0,
+                           "error": "Yerel Python, üretim araçları ve model kurulumunu kontrol et.",
+                           "quality_findings": current.get("quality_findings", [])}
+                write_local(status, json.dumps(current).encode())
+        if published or current.get("state") == "failed":
+            finish_timing(time.time())
         self.execute(job, local_job=local_job)
 
 

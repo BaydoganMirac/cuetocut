@@ -6,6 +6,7 @@ CueToCut Cloud ve Windows uygulamasındaki yeni özellikleri ve düzeltmeleri bu
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Üretimde geçen süreyi gör.** Proje ekranı, Windows’tan gelen son süre ölçümünü ve işin süre sınırını gösterir. İş bittiğinde toplam süre görünür. Bu bilgi sonraki Windows önizlemesiyle birlikte açılacak.
 - **Parolanı hesap ayarlarından değiştir.** **Hesap → Parolayı değiştir** bölümünde mevcut parolanla yeni bir parola kaydet. Bu tarayıcıda çalışmaya devam edebilirsin. Diğer tarayıcı oturumları kapanır ve önceki kurtarma kodu geçersiz olur. Bağlı Windows bilgisayarları iş almaya devam eder.
 - **Örnek gönderiden kanal tercihi öner.** Fikir kartında örneğe dayanan bir anlatım önerisi oluştuğunda **Tercihi incele** ile öneriyi ve kaynak metni aç. İstersen düzenleyip kanal tercihlerine kaydet. Bu özellik sonraki Windows önizlemesiyle birlikte açılacak.
 - **Kanalını örnek gönderilerle tanıt.** Kanal ayarlarına beğendiğin anlatım metinlerinden veya gönderi açıklamalarından en fazla üç örnek ekle. CueToCut bunları yeni fikirlerin ve videoların üslubu için kullanır. Bir iş başladıktan sonra kullanılan örnekleri projeden okuyabilirsin.
@@ -45,6 +46,7 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 
 ## Windows · Sonraki önizleme
 
+- **Duraklatınca kalan süre korunur.** Windows’ta duraklattığın iş, devam ettiğinde kalan süresini korur. Bağlantı geri geldiğinde tamamlanan işin süre ölçümü projeye aktarılır.
 - **Duraklatılan işi daha güvenli sürdür.** CueToCut, önceki görsel işlem durana kadar yeni bir deneme başlatmaz. Bekleme nedenini üretim durumunda gösterir ve geçici dosyaları işi durduktan sonra temizler. ComfyUI boşsa model belleğini serbest bırakmasını ister.
 - **Altyazı öncesi hareket denetimi.** Hareket beklenen çekimler altyazı ve geçiş eklenmeden incelenir. Yeni üretilen bir çekim sabit kaldığında CueToCut önce o sahnenin hareketini yeniden dener. En uzun sabit aralıkları **Kalite raporu** bölümünde görebilirsin.
 
