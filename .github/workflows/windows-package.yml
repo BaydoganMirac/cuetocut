@@ -2,6 +2,7 @@ name: Windows package
 on:
   push:
     branches: [main]
+    tags: [v*-preview]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -20,35 +21,24 @@ jobs:
           architecture: 'x64'
       - run: python -m pip install -r requirements-build.txt
       - name: Test the client
-        run: python -X utf8 -B -m unittest -v test_client test_comfy_models test_caption_layout
-      - name: Build and verify the portable package
+        run: python -X utf8 -B -m unittest discover -s . -v
+      - name: Choose the version and workspace
         shell: pwsh
         run: |
-          ./build-windows.ps1 -Version 0.0.0 -Portable
-          $zip = Get-Item -LiteralPath 'dist/CueToCut-Portable-0.0.0-x64.zip'
-          $declared = (Get-Content -LiteralPath ($zip.FullName + '.sha256')) -split '\s+' | Select-Object -First 1
-          if ((Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash -ne $declared) {
-            throw 'The portable package does not match its checksum.'
+          $version = '0.0.0'
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if ($env:GITHUB_REF_NAME -notmatch '^v(\d{1,4}\.\d{1,4}\.\d{1,4})-preview$') { throw 'Invalid Windows preview tag.' }
+            $version = $env:GITHUB_REF_NAME.Substring(1).Replace('-preview', '')
           }
-          $sandbox = Join-Path $env:RUNNER_TEMP 'CueToCut-Portable'
-          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $sandbox
-          $env:Path = Join-Path $env:SystemRoot 'System32'
-          $env:PYTHONPATH = $null
-          $app = Join-Path $sandbox 'CueToCut/CueToCut.exe'
-          $process = Start-Process -FilePath $app -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru
-          if ($process.ExitCode -ne 0) { throw "Standalone startup failed with code $($process.ExitCode)." }
-      - uses: actions/upload-artifact@v7
-        with:
-          name: CueToCut-Portable-x64
-          path: dist/CueToCut-Portable-*
-          if-no-files-found: error
-          compression-level: 0
+          "CUETOCUT_PACKAGE_VERSION=$version" >> $env:GITHUB_ENV
+          "CUETOCUT_BUILD_DIRECTORY=$(Join-Path $env:RUNNER_TEMP 'CueToCutBuild/windows-x64')" >> $env:GITHUB_ENV
       - name: Prepare the verified NSIS compiler
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         run: |
-          $package = Join-Path $env:RUNNER_TEMP 'nsis-portable.zip'
-          $target = Join-Path $env:RUNNER_TEMP 'nsis-portable'
+          $package = Join-Path $env:CUETOCUT_BUILD_DIRECTORY 'nsis-portable.zip'
+          $target = Join-Path $env:CUETOCUT_BUILD_DIRECTORY 'nsis-portable'
+          New-Item -ItemType Directory -Path $env:CUETOCUT_BUILD_DIRECTORY -Force | Out-Null
           Invoke-WebRequest -Uri 'https://community.chocolatey.org/api/v2/package/nsis.portable/3.13.0' -OutFile $package
           Expand-Archive -LiteralPath $package -DestinationPath $target
           $archive = Join-Path $target 'tools/nsis-3.13.zip'
@@ -56,18 +46,84 @@ jobs:
             throw 'The NSIS archive did not match the publisher checksum.'
           }
           Expand-Archive -LiteralPath $archive -DestinationPath $target
+          Remove-Item -LiteralPath $package, $archive
           "CUETOCUT_MAKENSIS=$(Join-Path $target 'nsis-3.13/makensis.exe')" >> $env:GITHUB_ENV
-      - name: Build Windows installer
-        if: github.event_name == 'workflow_dispatch'
+      - name: Build Windows packages from one bundle
         shell: pwsh
-        run: ./build-windows.ps1 -MakeNsis $env:CUETOCUT_MAKENSIS
+        run: |
+          $package = @{Version=$env:CUETOCUT_PACKAGE_VERSION; OutputDirectory='dist'}
+          if ($env:CUETOCUT_MAKENSIS) {
+            ./build-windows.ps1 @package -Both -MakeNsis $env:CUETOCUT_MAKENSIS
+          } else {
+            ./build-windows.ps1 @package -Portable
+          }
+      - name: Verify the portable package
+        shell: pwsh
+        run: |
+          $zip = Get-Item -LiteralPath "dist/CueToCut-Portable-$env:CUETOCUT_PACKAGE_VERSION-x64.zip"
+          $declared = (Get-Content -LiteralPath ($zip.FullName + '.sha256')) -split '\s+' | Select-Object -First 1
+          if ((Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash -ne $declared) {
+            throw 'The portable package does not match its checksum.'
+          }
+          $workspace = (Resolve-Path -LiteralPath $env:CUETOCUT_BUILD_DIRECTORY).Path
+          $sandbox = Join-Path $workspace 'portable-test'
+          try {
+            Expand-Archive -LiteralPath $zip.FullName -DestinationPath $sandbox
+            $env:Path = Join-Path $env:SystemRoot 'System32'
+            $env:PYTHONPATH = $null
+            $app = Join-Path $sandbox 'CueToCut/CueToCut.exe'
+            $process = Start-Process -FilePath $app -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru
+            if ($process.ExitCode -ne 0) { throw "Standalone startup failed with code $($process.ExitCode)." }
+          } finally {
+            if (Test-Path -LiteralPath $sandbox) {
+              $scratch = (Resolve-Path -LiteralPath $sandbox).Path
+              if (!$scratch.StartsWith($workspace + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid test directory.' }
+              Remove-Item -LiteralPath $scratch -Recurse
+            }
+          }
       - name: Install, start and uninstall
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
         shell: pwsh
-        run: ./installer/test-install.ps1 -Installer (Get-ChildItem dist -Filter '*.exe' | Select-Object -First 1).FullName
+        run: |
+          $setup = "dist/CueToCut-Setup-$env:CUETOCUT_PACKAGE_VERSION-x64.exe"
+          ./installer/test-install.ps1 -Installer $setup -ExpectedBundle (Join-Path $env:CUETOCUT_BUILD_DIRECTORY 'dist/CueToCut')
       - uses: actions/upload-artifact@v7
-        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: CueToCut-Portable-x64
+          path: dist/CueToCut-Portable-*
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
         with:
           name: CueToCut-Windows-x64
           path: dist/CueToCut-Setup-*
           if-no-files-found: error
+          compression-level: 0
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: CueToCut-*-x64
+          path: packages
+          merge-multiple: true
+      - name: Publish the verified preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          version="${version%-preview}"
+          cd packages
+          setup="CueToCut-Setup-$version-x64.exe"
+          portable="CueToCut-Portable-$version-x64.zip"
+          sha256sum --check -- "$setup.sha256" "$portable.sha256"
+          gh release create "$GITHUB_REF_NAME" "$setup" "$setup.sha256" "$portable" "$portable.sha256" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --notes-from-tag \
+            --title "CueToCut for Windows $version Preview"

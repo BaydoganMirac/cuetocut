@@ -1,22 +1,31 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Installer,
-    [string]$ExpectedBundle
+    [string]$ExpectedBundle,
+    [string]$PreviousInstaller,
+    [string]$WorkDirectory = $env:CUETOCUT_BUILD_DIRECTORY
 )
 
 $ErrorActionPreference = 'Stop'
 $Installer = (Resolve-Path -LiteralPath $Installer).Path
 if ($ExpectedBundle) { $ExpectedBundle = (Resolve-Path -LiteralPath $ExpectedBundle).Path }
+if ($PreviousInstaller) { $PreviousInstaller = (Resolve-Path -LiteralPath $PreviousInstaller).Path }
 $registryKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CueToCut'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'CueToCut.lnk'
 if ((Test-Path -LiteralPath $registryKey) -or (Test-Path -LiteralPath $shortcut)) {
     throw 'Use a Windows account without an existing CueToCut installation for this test.'
 }
 
-$scratch = (New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot ('../build/install-test-' + [guid]::NewGuid().ToString('N'))) -Force).FullName
+if (!$WorkDirectory) { $WorkDirectory = Join-Path $env:LOCALAPPDATA 'CueToCutBuild/windows-x64' }
+$scratch = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath((Join-Path $WorkDirectory 'install-test'))
+if ((Test-Path -LiteralPath $scratch) -and (Get-ChildItem -LiteralPath $scratch -Force | Select-Object -First 1)) {
+    throw 'The CueToCut installation test directory must be empty.'
+}
+New-Item -ItemType Directory -Path $scratch -Force | Out-Null
 $app = Join-Path $scratch 'CueToCut.exe'
 $uninstaller = Join-Path $scratch 'Uninstall.exe'
 $keep = Join-Path $scratch 'keep.txt'
+$sentinel = 'Test file outside the installer manifest.'
 
 function Run-Checked([string]$Executable, [string[]]$Options) {
     $process = Start-Process -FilePath $Executable -ArgumentList $Options -WindowStyle Hidden -PassThru
@@ -28,7 +37,14 @@ function Run-Checked([string]$Executable, [string[]]$Options) {
 }
 
 try {
+    if ($PreviousInstaller) {
+        Run-Checked $PreviousInstaller @('/S', "/D=$scratch")
+        Set-Content -LiteralPath $keep -Value $sentinel
+    }
     Run-Checked $Installer @('/S', "/D=$scratch")
+    if ($PreviousInstaller -and (!(Test-Path -LiteralPath $keep) -or (Get-Content -LiteralPath $keep) -ne $sentinel)) {
+        throw 'The upgrade changed a file outside the installer manifest.'
+    }
     if (-not (Test-Path -LiteralPath $app) -or -not (Test-Path -LiteralPath $shortcut)) {
         throw 'The application or Start Menu shortcut was not installed.'
     }
@@ -63,7 +79,7 @@ try {
         $env:Path = $savedPath
         $env:PYTHONPATH = $savedPythonPath
     }
-    Set-Content -LiteralPath $keep -Value 'Test file outside the installer manifest.'
+    Set-Content -LiteralPath $keep -Value $sentinel
 }
 finally {
     if (Test-Path -LiteralPath $uninstaller) {
@@ -79,6 +95,9 @@ if ((Test-Path -LiteralPath $registryKey) -or (Test-Path -LiteralPath $shortcut)
     (Test-Path -LiteralPath $app) -or (Test-Path -LiteralPath $uninstaller)) {
     throw 'The uninstaller left an application file, registry entry, or shortcut.'
 }
-if (-not (Test-Path -LiteralPath $keep)) { throw 'The uninstaller removed a file it did not install.' }
+if (!(Test-Path -LiteralPath $keep) -or (Get-Content -LiteralPath $keep) -ne $sentinel) {
+    throw 'The uninstaller changed a file it did not install.'
+}
 Remove-Item -LiteralPath $keep
+if (!(Get-ChildItem -LiteralPath $scratch -Force | Select-Object -First 1)) { Remove-Item -LiteralPath $scratch }
 Write-Output 'Installation, standalone startup, DPAPI and uninstallation passed.'

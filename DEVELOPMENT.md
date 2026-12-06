@@ -62,17 +62,19 @@ Geliştirme sürümünde Cloud’daki **Otomatik arşiv** ayarı proje bazında 
 
 ```powershell
 python -m pip install -r requirements-build.txt
-./build-windows.ps1 -Version 0.2.0 -MakeNsis 'C:\Tools\NSIS\makensis.exe'
+./build-windows.ps1 -Version 0.2.0 -Both -MakeNsis 'C:\Tools\NSIS\makensis.exe'
 ./installer/test-install.ps1 -Installer ./dist/CueToCut-Setup-0.2.0-x64.exe
 ```
 
-Kurulum paketi ve SHA-256 doğrulama dosyası `dist/` altında oluşur. Paket Python ve Tcl/Tk çalışma zamanını içerir. Kurulum kullanıcı hesabına yapılır ve Başlat menüsüne CueToCut kısayolu eklenir. Sınama için mevcut CueToCut kurulumu bulunmayan bir Windows hesabı kullanılır.
+Kurulum paketi, taşınabilir ZIP ve SHA-256 doğrulama dosyaları `dist/` altında oluşur. İki paket aynı Windows uygulama derlemesinden üretilir. Varsayılan derleme çalışma dizini `%LOCALAPPDATA%\CueToCutBuild\windows-x64` yoludur. Başka bir disk kullanmak için `CUETOCUT_BUILD_DIRECTORY` veya `-WorkDirectory` ile tek bir dizin seç. Özel çalışma dizini seçildiğinde paketler varsayılan olarak onun `artifacts` klasörüne gider. Betik derleme, paket ve sistem geçici dosyaları için kullanılabilir alanı başlamadan kontrol eder.
+
+Kurulum kullanıcı hesabına yapılır ve Başlat menüsüne CueToCut kısayolu ekler. Sınama için mevcut CueToCut kurulumu bulunmayan bir Windows hesabı kullan. Eski bir kurulumdan geçişi sınamak için test betiğine `-PreviousInstaller` ile önceki EXE’yi ver. `-ExpectedBundle`, yeni kurulumdaki dosyaları derleme çıktısıyla karşılaştırır.
 
 Yayımlanmış bir ZIP’e kurulum paketi eklerken ZIP’in SHA-256 özetini doğrula ve arşivi çıkar. `installer/build-setup.ps1` içindeki `-Bundle` seçeneğine çıkarılan `CueToCut` klasörünü, `-Icon` seçeneğine `installer/create-icon.py` ile oluşturulan simgeyi ver. Özel kurulum sınamasında aynı klasörü `installer/test-install.ps1 -ExpectedBundle` ile vererek kurulan dosyaları ZIP içeriğiyle karşılaştır.
 
 İstemci reposunda `python -m unittest test_client -v` yerel dosya okuma, değişen dosyalar ve HTTPS adres kontrolü sınamalarını çalıştırır.
 
-Taşınabilir önizleme için `./build-windows.ps1 -Version 0.2.0 -Portable` çalıştır. ZIP dosyasını aç ve `CueToCut.exe` dosyasını klasörün içinden başlat. Genel dağıtım için Windows imzası ve kurulum sınaması ayrı yayın koşullarıdır.
+Yalnızca taşınabilir ZIP için `-Portable` kullan. GitHub’da `v<version>-preview` biçimindeki açıklamalı etiket, iki paket de derlenip sınandıktan sonra önizlemeyi yayımlar. Etiket açıklaması sürüm notu olarak kullanılır. Genel dağıtım için Windows imzası ayrıca gerekir.
 
 ## Bakım yayını
 

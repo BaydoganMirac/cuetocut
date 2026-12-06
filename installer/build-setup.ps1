@@ -20,7 +20,7 @@ if (!(Test-Path -LiteralPath (Join-Path $Bundle 'CueToCut.exe') -PathType Leaf) 
 
 $output = (New-Item -ItemType Directory -Path $OutputDirectory -Force).FullName
 $artifact = Join-Path $output "CueToCut-Setup-$Version-x64.exe"
-$manifest = [IO.Path]::GetTempFileName()
+$manifest = Join-Path $output ('.' + [IO.Path]::GetRandomFileName() + '.nsh')
 
 function Get-InstallRelativePath([string]$FilePath) {
     return $FilePath.Substring($Bundle.Length + 1).Replace('$', '$$')
@@ -41,7 +41,7 @@ try {
         throw 'The Windows installer could not be built.'
     }
 } finally {
-    Remove-Item -LiteralPath $manifest
+    if (Test-Path -LiteralPath $manifest -PathType Leaf) { Remove-Item -LiteralPath $manifest }
 }
 
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $artifact).Hash.ToLowerInvariant()
