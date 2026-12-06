@@ -64,6 +64,7 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 
 ## Windows · Sonraki paket için hazırlanan yenilikler
 
+- **Yerel stüdyoya birden fazla dosya ekle.** Farklı klasörlerden toplam altı dosyaya kadar görsel, video ve bir anlatım kaydı seç. Dosyalar bu bilgisayarda kalır ve aynı projenin revizyonunda yeniden kullanılabilir.
 - **Çevrimdışıyken tamamladığın klipleri tekrar aç.** Yerel stüdyoda ürettiğin klipler Cloud’a eşitlendikten sonra da listede kalır. Klibi seçip **Klibi bu bilgisayarda izle** ile açabilirsin. Sıradaki işlerin ve eşitleme bekleyen kliplerin durumunu aynı ekranda görürsün.
 
 ## Windows 0.2.44 · Yayın bekleyen önizleme

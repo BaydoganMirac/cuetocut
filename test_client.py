@@ -730,6 +730,65 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertTrue(image.is_file())
         self.assertTrue(audio.is_file())
 
+    def test_offline_studio_stages_multiple_inputs_for_the_original_and_revision(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        worker = JobAgent(LocalPlayback(client, root / "library.json"), threading.Event())
+        channel = str(uuid4())
+        worker.channels = [{"id": channel, "name": "Atölye", "concept": "Mekanik", "language": "en"}]
+        worker.readiness = {"production_languages": ["tr"]}
+        files = [root / "wheel.png", root / "voice.wav", root / "workshop.mp4"]
+        contents = [b"\x89PNG\r\n\x1a\n" + bytes(24), b"RIFF" + bytes(4) + b"WAVE" + bytes(24),
+                    b"\x00\x00\x00\x18ftypisom" + bytes(24)]
+        for path, content in zip(files, contents):
+            path.write_bytes(content)
+        with patch.object(client, "request") as request:
+            job = worker.create_local_job(channel, "A workshop clip", 15, files)
+        request.assert_not_called()
+        _, final = worker.job_paths(job)
+        project = final.parent.parent
+        for path in files:
+            path.unlink()
+        local = production_runner.LocalProduction(job, project, root / "status.json")
+        data, _, _, assets, _, _ = local.inputs()
+        self.assertTrue(data["use_local_media"])
+        self.assertEqual([asset["kind"] for asset in assets], ["image", "audio", "video"])
+        self.assertEqual([(project / asset["relpath"]).read_bytes() for asset in assets], contents)
+        self.assertIsNone(worker.language_wait(job))
+
+        write_local(final / "receipt.json", b'{"manifest":{"story":{"shots":[]}}}')
+        revision = {**job, "kind": "revise", "base": job["id"], "id": str(uuid4())}
+        with patch.dict(sys.modules, {"sahnevi.engine.production": Mock(note_scenes=lambda notes, _previous: notes)}):
+            self.assertEqual(production_runner.LocalProduction(revision, project, root / "status.json").inputs()[3], assets)
+        self.assertIsNone(worker.language_wait(revision))
+
+    def test_failed_offline_media_selection_leaves_no_partial_project_files(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        worker = JobAgent(LocalPlayback(Client("http://127.0.0.1:8765"), root / "library.json"), threading.Event())
+        channel = str(uuid4())
+        worker.channels = [{"id": channel, "name": "Atölye", "concept": "Mekanik", "language": "tr"}]
+        image, invalid = root / "wheel.png", root / "invalid.wav"
+        image.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(24))
+        invalid.write_bytes(b"invalid" * 4)
+        with self.assertRaisesRegex(CloudError, "En fazla altı"):
+            worker.create_local_job(channel, "Bir atölye klibi", 15, [image] * 7)
+        with self.assertRaisesRegex(CloudError, "Yalnızca bir anlatım"):
+            worker.create_local_job(channel, "Bir atölye klibi", 15, [invalid, invalid])
+        with self.assertRaisesRegex(CloudError, "Dosya açılamadı"):
+            worker.create_local_job(channel, "Bir atölye klibi", 15, [image, invalid])
+
+        def fail_outbox(path, data):
+            if path.parent.name == "outbox":
+                raise OSError("Fixture: failed to save the queue")
+            write_local(path, data)
+
+        with patch.object(desktop, "write_local", side_effect=fail_outbox):
+            with self.assertRaisesRegex(CloudError, "Yerel proje kaydedilemedi"):
+                worker.create_local_job(channel, "Bir atölye klibi", 15, [image])
+        self.assertEqual(worker.local_jobs(), [])
+        self.assertEqual([path for path in worker.workspace.rglob("*") if path.is_file()], [])
+        self.assertTrue(image.is_file())
+
     def test_supplied_script_is_used_verbatim_instead_of_model_rewrites(self):
         from sahnevi.engine import editorial
 

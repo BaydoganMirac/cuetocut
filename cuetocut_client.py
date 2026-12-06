@@ -475,15 +475,9 @@ def copy_input(source, project, file_id, reserve=0):
             "filename": source.name, "size": size, "fingerprint": checksum.hexdigest()}
 
 
-def stage_input(source, project):
-    asset = copy_input(source, project, "source")
-    path = project / asset["relpath"]
-    try:
-        write_local(project / "inputs.json", json.dumps([asset], ensure_ascii=False).encode())
-    except OSError:
-        path.unlink(missing_ok=True)
-        raise
-    return path
+def check_media_selection(sources):
+    if len(sources) > 6 or sum(LOCAL_MEDIA.get(Path(source).suffix.lower()) == "audio" for source in sources) > 1:
+        raise CloudError("En fazla altı dosya seç. Yalnızca bir anlatım kaydı eklenebilir.")
 
 
 def draft_media_manifest(project, version):
@@ -494,11 +488,9 @@ def draft_media_metadata(assets):
     return [{"kind": asset["kind"], "name": asset["filename"], "size": asset["size"]} for asset in assets]
 
 
-def discard_draft_media(project, version, assets=None):
-    manifest = draft_media_manifest(project, version)
+def discard_project_media(project, manifest, prefix, assets=None):
     try:
         entries = assets if assets is not None else (read_json(manifest) or [])
-        prefix = disk_key(version) + "-"
         for asset in entries:
             path = (project / asset["relpath"]).resolve()
             if path.parent == (project / "inputs").resolve() and path.name.startswith(prefix):
@@ -506,6 +498,22 @@ def discard_draft_media(project, version, assets=None):
         manifest.unlink(missing_ok=True)
     except (OSError, ValueError, KeyError, TypeError):
         pass
+
+
+def stage_project_media(project, manifest, prefix, sources):
+    check_media_selection(sources)
+    project.parent.mkdir(parents=True, exist_ok=True)
+    reserve = max(0, int(os.environ.get("STUDIO_DISK_RESERVE_MIB", "1024"))) * 1024**2
+    assets = []
+    try:
+        for index, source in enumerate(sources, 1):
+            assets.append(copy_input(source, project, f"{prefix}{index}", reserve))
+        if assets:
+            write_local(manifest, json.dumps(assets, ensure_ascii=False).encode())
+    except (OSError, CloudError):
+        discard_project_media(project, manifest, prefix, assets)
+        raise
+    return assets
 
 
 class JobAgent:
@@ -1017,17 +1025,17 @@ class JobAgent:
                "preferences": profile.get("preferences", []),
                "options": {"language": profile["language"], "target_seconds": seconds, "genre": "fiction",
                            "style": channel_style(profile)}}
-        asset = None
+        sources = (source,) if isinstance(source, (str, os.PathLike)) else source or ()
+        project = self.workspace / "projects" / disk_key(jid)
+        manifest = project / "inputs.json"
+        assets = []
         try:
-            if source:
-                projects = self.workspace / "projects"
-                projects.mkdir(parents=True, exist_ok=True)
-                asset = stage_input(source, projects / disk_key(jid))
+            if sources:
+                assets = stage_project_media(project, manifest, "source-", sources)
             write_local(self.outbox(job), json.dumps(job, ensure_ascii=False).encode())
         except OSError as error:
-            if asset:
-                asset.unlink(missing_ok=True)
-                (asset.parent.parent / "inputs.json").unlink(missing_ok=True)
+            if assets:
+                discard_project_media(project, manifest, "source-", assets)
             raise CloudError("Yerel proje kaydedilemedi. Disk alanını ve seçilen dosyayı kontrol et.") from error
         self.recheck.set()
         return job
@@ -1036,23 +1044,12 @@ class JobAgent:
         return self.local.client.request("GET", "/api/v1/drafts")["drafts"]
 
     def set_draft_media(self, draft, sources):
-        if len(sources) > 6 or sum(LOCAL_MEDIA.get(Path(source).suffix.lower()) == "audio" for source in sources) > 1:
-            raise CloudError("En fazla altı dosya seç. Yalnızca bir anlatım kaydı eklenebilir.")
         version = str(uuid4())
-        prefix = disk_key(version)
+        prefix = disk_key(version) + "-"
         previous = draft.get("media_version")
         project = self.workspace / "projects" / disk_key(draft["id"])
-        project.parent.mkdir(parents=True, exist_ok=True)
-        reserve = max(0, int(os.environ.get("STUDIO_DISK_RESERVE_MIB", "1024"))) * 1024**2
-        assets = []
-        try:
-            for index, source in enumerate(sources, 1):
-                assets.append(copy_input(source, project, f"{prefix}-{index}", reserve))
-            if assets:
-                write_local(draft_media_manifest(project, version), json.dumps(assets, ensure_ascii=False).encode())
-        except (OSError, CloudError):
-            discard_draft_media(project, version, assets)
-            raise
+        manifest = draft_media_manifest(project, version)
+        assets = stage_project_media(project, manifest, prefix, sources)
         items = draft_media_metadata(assets)
         body = json.dumps({"previous": previous, "version": version, "items": items}, ensure_ascii=False).encode()
         path = f"/api/v1/drafts/{draft['id']}/media"
@@ -1065,12 +1062,12 @@ class JobAgent:
                 saved = self.local.client.request("PUT", path, body, {"Content-Type": "application/json"})
         except CloudError as error:
             if error.status is not None and 400 <= error.status < 500:
-                discard_draft_media(project, version, assets)
+                discard_project_media(project, manifest, prefix, assets)
             raise
         if saved != {"version": version, "items": items}:
             raise CloudError("Cloud dosya kaydını doğrulamadı. Taslak listesini yenile.")
         if previous:
-            discard_draft_media(project, previous)
+            discard_project_media(project, draft_media_manifest(project, previous), disk_key(previous) + "-")
         return {**draft, "media_version": version, "media_items": items}
 
     def saved_update(self, job):
@@ -1317,12 +1314,19 @@ class JobAgent:
         languages = self.production_languages
         if languages is None or job.get("kind") == "ideas":
             return None
-        if any(item.get("kind") == "audio" for item in (job.get("media") or {}).get("items", [])):
-            return None
         language = job.get("options", {}).get("language", job.get("language", "tr"))
-        if language not in languages:
-            return "İngilizce anlatım hazırlığı bekleniyor." if language == "en" else "Türkçe anlatım hazırlığı bekleniyor."
-        return None
+        if language in languages:
+            return None
+        items = (job.get("media") or {}).get("items", [])
+        if not items and job.get("project"):
+            project = self.workspace / "projects" / disk_key(job["project"])
+            try:
+                items = read_json(project / "inputs.json") or []
+            except (OSError, ValueError):
+                items = []
+        if any(isinstance(item, dict) and item.get("kind") == "audio" for item in items):
+            return None
+        return "İngilizce anlatım hazırlığı bekleniyor." if language == "en" else "Türkçe anlatım hazırlığı bekleniyor."
 
     def check_runtime(self):
         python = self.python()
@@ -1724,7 +1728,7 @@ def run(*, sign_in=False):
     storage_temporary = 0
     archive_entries = []
     archive_executable = None
-    studio_media = None
+    studio_media = ()
     studio_channels = []
     studio_jobs = []
     studio_refreshed = 0.0
@@ -1743,8 +1747,7 @@ def run(*, sign_in=False):
         threading.Thread(target=server.serve, args=(stop_playback,), daemon=True).start()
         agent = JobAgent(server, stop_playback)
         studio_topic.delete("1.0", "end")
-        if studio_media:
-            select_studio_media()
+        clear_studio_media()
         agent_thread = threading.Thread(target=agent.serve, daemon=True)
         agent_thread.start()
 
@@ -1879,7 +1882,8 @@ def run(*, sign_in=False):
     studio_duration.pack(side="left")
     studio_style = label(studio_options, color=muted, size=9)
     studio_style.pack(side="left", padx=(12, 0))
-    studio_filename = label(studio, "Görsel, ses veya video ekleyebilirsin. Dosya bu bilgisayarda kalır.", color=muted,
+    studio_media_hint = "En fazla altı görsel, ses veya video dosyası ekleyebilirsin."
+    studio_filename = label(studio, studio_media_hint, color=muted,
                             wraplength=457, size=9)
     studio_filename.pack(fill="x")
     studio_actions = tk.Frame(studio, bg=surface)
@@ -2023,6 +2027,8 @@ def run(*, sign_in=False):
         enabled(update_check, not busy)
         enabled(update_back, not busy)
         enabled(source_button, not busy)
+        if studio.winfo_manager():
+            render_studio()
         if sources_view.winfo_manager():
             refresh_source_controls()
         if storage.winfo_manager():
@@ -2598,19 +2604,31 @@ def run(*, sign_in=False):
             folder.mkdir(parents=True, exist_ok=True)
             os.startfile(explorer_path(folder))
 
+    def clear_studio_media():
+        nonlocal studio_media
+        studio_media = ()
+        studio_filename.configure(text=studio_media_hint)
+        studio_clear.pack_forget()
+
     def select_studio_media():
         nonlocal studio_media
-        if studio_media:
-            studio_media = None
-            studio_filename.configure(text="Görsel, ses veya video ekleyebilirsin. Dosya bu bilgisayarda kalır.")
-            studio_asset.configure(text="Dosya ekle")
+        selected = filedialog.askopenfilenames(parent=window, title="Videoda kullanılacak dosyaları seç",
+                                               filetypes=MEDIA_FILE_TYPES)
+        if not selected:
             return
-        folder = filedialog.askopenfilename(parent=window, title="Videoda kullanılacak dosyayı seç",
-                                            filetypes=MEDIA_FILE_TYPES)
-        if folder:
-            studio_media = Path(folder)
-            studio_filename.configure(text=studio_media.name[:120])
-            studio_asset.configure(text="Dosyayı kaldır")
+        combined = tuple(dict.fromkeys((*studio_media, *(Path(path) for path in selected))))
+        try:
+            check_media_selection(combined)
+        except CloudError as error:
+            message(str(error), error_color)
+            return
+        studio_media = combined
+        if len(studio_media) == 1:
+            studio_filename.configure(text=studio_media[0].name[:100])
+        else:
+            studio_filename.configure(text=f"{len(studio_media)} dosya seçildi")
+        studio_clear.pack(side="left")
+        message()
 
     def selected_draft():
         index = draft_picker.current()
@@ -2745,10 +2763,10 @@ def run(*, sign_in=False):
             studio_setup.pack_forget()
         enabled(studio_submit, bool(studio_channels) and not busy)
         enabled(studio_asset, not busy)
+        enabled(studio_clear, not busy)
         enabled(studio_back, not busy)
 
     def queue_studio_job():
-        nonlocal studio_media
         channel_index = studio_channel.current()
         if channel_index < 0:
             return
@@ -2758,10 +2776,8 @@ def run(*, sign_in=False):
         media = studio_media
 
         def complete(job):
-            nonlocal studio_media
             studio_topic.delete("1.0", "end")
-            if studio_media:
-                select_studio_media()
+            clear_studio_media()
             render_studio()
             if studio_list.exists(job["id"]):
                 studio_list.selection_set(job["id"])
@@ -3059,6 +3075,7 @@ def run(*, sign_in=False):
     studio_back.pack(side="left")
     studio_asset = button(studio_actions, "Dosya ekle", select_studio_media)
     studio_asset.pack(side="left", padx=6)
+    studio_clear = button(studio_actions, "Seçimi temizle", clear_studio_media)
     studio_submit = button(studio_actions, "Yerelde üret", queue_studio_job, primary=True)
     studio_submit.pack(side="right")
     studio_watch = button(studio, "Klibi bu bilgisayarda izle", watch_studio_job)
