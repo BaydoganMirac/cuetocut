@@ -6,6 +6,7 @@ CueToCut Cloud ve Windows uygulamasında nelerin değiştiğini burada takip ede
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Hazır metin için süre kontrolü.** Üretim özeti, senaryonun altyazı için en az kaç saniye gerektirdiğini gösterir. 15 saniye yetersizse uygun metinlerde tek adımda 30 saniyeye geçebilirsin. Metni düzenleyebilir veya taslak olarak saklayabilirsin.
 - **Yorumların revizyon sonucu.** **Sürüm farkları** hangi yorumlar için ilgili sahnelerde değişiklik bulunduğunu gösterir. Kısmi sonuçlar ve yeniden incelenecek yorumlar kaynak sürümde açık kalır. Oradan yeni bir revizyon başlatabilirsin.
 - **Ölçümleriyle kalite raporu.** Yeni sürümlerde **Ayrıntılar → Kalite raporu** ses düzeyi, altyazı zamanlaması ve diğer teknik kontrollerin sonuçlarını gösterir. Eksik ses veya okunamayan video, ilgili kontrolün gerekçesiyle görünür. Ölçümler Windows 0.2.37 ve sonraki sürümlerden gelir.
 - **Bilgisayarın son bağlantısı.** Çevrimdışı bir bilgisayarın Cloud’a en son ne zaman bağlandığını **Bilgisayarlarım** bölümünde görebilirsin. Bağlantıyı kaldırmadan önce panel, izleme ve üretim işlerine etkisini gösterir.
