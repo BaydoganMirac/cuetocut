@@ -32,6 +32,8 @@ else:
 
 
 BLOCK = 512 * 1024
+DEVICE_API = 1
+PLAYBACK_API = 1
 VERSION_FILES = {"cover": "cover.jpg", "package": "publish.zip", "captions": "captions.srt", "production": "production.json",
                  **archives.PLATFORM_FILES}
 JOB_LIMIT = 3450
@@ -166,6 +168,10 @@ class CloudError(Exception):
         self.status = status
 
 
+class CloudCompatibilityError(CloudError):
+    pass
+
+
 def latest_windows_release(*, portable):
     connection = http.client.HTTPSConnection("api.github.com", timeout=6)
     try:
@@ -231,7 +237,7 @@ class Client:
         timeout = 8 if path.startswith(("/api/v1/jobs/", "/api/v1/local-jobs/")) else 15
         connection = connector(parsed.hostname, parsed.port, timeout=timeout)
         request_headers = dict(headers or {})
-        if self.token:
+        if self.token and path != "/healthz":
             request_headers["Authorization"] = "Bearer " + self.token
         try:
             connection.request(method, path, body=body, headers=request_headers)
@@ -253,13 +259,27 @@ class Client:
         finally:
             connection.close()
 
+    def check_compatibility(self):
+        try:
+            health = self.request("GET", "/healthz")
+        except CloudError as error:
+            if error.status not in (404, 405):
+                raise
+            raise CloudCompatibilityError("Bağlantı ayarlarında CueToCut Cloud panelinin adresini kontrol et.") from error
+        api = health.get("device_api")
+        if type(api) is not int or api < DEVICE_API:
+            raise CloudCompatibilityError("CueToCut Cloud adresini kontrol et. Kendi sunucunu kullanıyorsan Cloud’u güncelle.")
+        playback = health.get("device_playback")
+        if api > DEVICE_API or (type(playback) is int and playback > PLAYBACK_API):
+            raise CloudCompatibilityError("Bu Cloud daha yeni bir CueToCut gerektiriyor. Sürüm ve güncelleme bölümünü aç.")
+        if type(playback) is not int or playback < PLAYBACK_API:
+            raise CloudCompatibilityError("Bu Cloud sürümü bilgisayardan video izlemeyi henüz desteklemiyor. Güncel Cloud panelini kullan.")
+
     def pair(self, code, name):
         code = re.sub(r"[\s-]", "", code).upper()
         if not re.fullmatch(r"[A-HJ-NP-Z2-9]{12}", code):
             raise CloudError("Cloud panelindeki 12 karakterlik eşleme kodunu gir.")
-        health = self.request("GET", "/healthz")
-        if health.get("device_playback") != 1:
-            raise CloudError("Bu Cloud sürümü bilgisayardan video izlemeyi henüz desteklemiyor. Önizleme panelinin adresini gir.")
+        self.check_compatibility()
         body = json.dumps({"code": code, "name": name}).encode()
         return self.request("POST", "/api/v1/pair", body, {"Content-Type": "application/json"})
 
@@ -276,9 +296,12 @@ class LocalPlayback:
         if not isinstance(self.files, dict):
             raise CloudError("Klip listesi okunamadı.")
         self.online = threading.Event()
+        self.compatibility_problem = None
         self.library_lock = threading.Lock()
 
     def register(self, file, title):
+        if self.compatibility_problem:
+            raise CloudCompatibilityError(self.compatibility_problem)
         if not 1 <= len(title) <= 120 or not title.isprintable():
             raise CloudError("Klip adı 1–120 karakter arasında olmalı.")
         version, size = self.index(file)
@@ -350,6 +373,8 @@ class LocalPlayback:
         uri = self.client.origin.replace("http", "ws", 1) + "/api/v1/playback"
         while not stop.is_set():
             try:
+                self.client.check_compatibility()
+                self.compatibility_problem = None
                 with connect(uri, additional_headers={"Authorization": "Bearer " + self.client.token},
                              open_timeout=8, close_timeout=1, max_size=4096, compression=None) as socket:
                     self.online.set()
@@ -359,17 +384,19 @@ class LocalPlayback:
                         except TimeoutError:
                             continue
                         socket.send(self.read(json.loads(message)))
+            except CloudCompatibilityError as error:
+                self.compatibility_problem = str(error)
             except InvalidStatus as error:
                 if error.response.status_code in (401, 403, 404):
                     return
             except ConnectionClosed as error:
                 if error.rcvd and error.rcvd.code in (1008, 4001):
                     return
-            except (WebSocketException, OSError, ValueError):
+            except (CloudError, WebSocketException, OSError, ValueError):
                 pass
             finally:
                 self.online.clear()
-            stop.wait(2)
+            stop.wait(10 if self.compatibility_problem else 2)
 
 
 def read_json(path):
@@ -1587,6 +1614,9 @@ def run(*, sign_in=False):
     heading.pack(fill="x")
     hint = label(main, bg=background, color=muted, size=11, wraplength=495)
     hint.pack(fill="x", pady=(1, 16))
+    compatibility_banner = tk.Frame(main, bg=background)
+    compatibility_notice = label(compatibility_banner, bg=background, color=error_color, wraplength=325)
+    compatibility_notice.pack(side="left", fill="x", expand=True)
     card = tk.Frame(main, bg=surface, highlightthickness=1, highlightbackground=border, padx=19, pady=16)
     card.pack(fill="x")
     footer = tk.Frame(main, bg=background)
@@ -1635,11 +1665,23 @@ def run(*, sign_in=False):
         agent_thread.start()
 
     def update_connection():
+        problem = server.compatibility_problem if server else None
+        if server:
+            is_online = server.online.is_set()
+            connection_status = "Sürüm uyumu gerekiyor" if problem else "Cloud’a bağlı" if is_online else "Bağlantı bekleniyor"
+            badge.configure(text=connection_status, fg="#9ee0bd" if is_online else masthead_text)
+        if problem:
+            compatibility_notice.configure(text=problem)
+            if not compatibility_banner.winfo_manager():
+                compatibility_banner.pack(fill="x", pady=(0, 12), before=card)
+                version_button.pack_forget()
+                version_button.pack(in_=compatibility_banner, side="right", padx=(8, 0))
+        elif compatibility_banner.winfo_manager():
+            compatibility_banner.pack_forget()
+            version_button.pack_forget()
+            version_button.pack(in_=footer, side="right", pady=(4, 0))
         if (library.winfo_manager() or preparation.winfo_manager() or studio.winfo_manager() or storage.winfo_manager()
                 or archive_view.winfo_manager() or work_mode.winfo_manager()) and server:
-            is_online = server.online.is_set()
-            badge.configure(text="Cloud’a bağlı" if is_online else "Bağlantı bekleniyor",
-                            fg="#9ee0bd" if is_online else masthead_text)
             if agent:
                 job_name.configure(text=f"{agent.current} · {agent.message}" if agent.current else agent.message)
                 pause_button.configure(text="Üretime devam et" if agent.paused.is_set() else "Üretimi duraklat")
@@ -2784,8 +2826,8 @@ def run(*, sign_in=False):
     address_button = button(setup_tools, "Bağlantı ayarları", toggle_address)
     address_button.pack(side="left")
     button(setup_tools, "Destek raporu", save_diagnostics).pack(side="right")
-    version_button = button(footer, "Sürüm ve güncelleme", lambda: show("updates"))
-    version_button.pack(side="right", pady=(4, 0))
+    version_button = button(main, "Sürüm ve güncelleme", lambda: show("updates"))
+    version_button.pack(in_=footer, side="right", pady=(4, 0))
     update_back = button(update_actions, "Geri dön", lambda: show("library" if connection else "setup"))
     update_back.pack(side="left")
     button(update_actions, "Sürüm sayfasını aç", lambda: webbrowser.open(release_page)).pack(side="left", padx=6)

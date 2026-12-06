@@ -546,6 +546,88 @@ class LocalStorageTests(unittest.TestCase):
         self.assertTrue(abandoned.exists())
 
 
+class CloudCompatibilityTests(unittest.TestCase):
+    def test_pairing_stops_before_using_a_code_on_incompatible_cloud(self):
+        client = Client("http://127.0.0.1:8765")
+        for health, guidance in (
+            ({"device_api": 2, "device_playback": 1}, "Sürüm ve güncelleme"),
+            ({"device_api": 1, "device_playback": 2}, "Sürüm ve güncelleme"),
+            ({"device_api": 0, "device_playback": 1}, "Cloud’u güncelle"),
+            ({"device_api": True, "device_playback": 1}, "Cloud adresini kontrol et"),
+            ({"device_api": 1}, "video izlemeyi henüz desteklemiyor"),
+        ):
+            with self.subTest(health=health), patch.object(client, "request", return_value=health) as request:
+                with self.assertRaisesRegex(desktop.CloudCompatibilityError, guidance):
+                    client.pair("ABCD-EFGH-JKMN", "Windows laptop")
+                request.assert_called_once_with("GET", "/healthz")
+
+    def test_saved_pairing_and_local_files_survive_incompatible_cloud_and_reconnect(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765", "existing-device-token")
+        playback = LocalPlayback(client, root / "library.json")
+        clip = root / "clip.mp4"
+        payload = b"\x00\x00\x00\x10ftypmp42\x00\x00\x00\x00"
+        clip.write_bytes(payload)
+        version, size = playback.index(clip)
+        original_library = playback.path.read_bytes()
+        stop = threading.Event()
+        worker = JobAgent(playback, stop)
+        job = {"id": str(uuid4()), "project": str(uuid4())}
+        requests = Queue()
+        responses = Queue()
+        for status, health in ((200, {"device_api": 2, "device_playback": 1}),
+                               (503, {"detail": "Unavailable"}),
+                               (200, {"device_api": 1, "device_playback": 1})):
+            responses.put((status, health))
+
+        class Health(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.put((self.path, self.headers.get("Authorization")))
+                code, body = responses.get_nowait()
+                self.send_response(code)
+                self.end_headers()
+                self.wfile.write(json.dumps(body).encode())
+
+            def log_message(self, *_args):
+                pass
+
+        def retry(seconds):
+            if stop.is_set():
+                return True
+            self.assertEqual(seconds, 10)
+            self.assertIn("Sürüm ve güncelleme", playback.compatibility_problem)
+            self.assertFalse(playback.online.is_set())
+            self.assertTrue(worker.sync_local(job, {"state": "running"}, starting=True))
+            with self.assertRaises(desktop.CloudCompatibilityError):
+                playback.register(clip, "Hazır klip")
+            return False
+
+        def receive(*, timeout):
+            self.assertTrue(playback.online.is_set())
+            self.assertIsNone(playback.compatibility_problem)
+            stop.set()
+            return json.dumps({"version": version, "offset": 0, "length": size})
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Health) as server:
+            client.origin = f"http://127.0.0.1:{server.server_port}"
+            serving = threading.Thread(target=server.serve_forever, daemon=True)
+            serving.start()
+            try:
+                with patch.object(stop, "wait", side_effect=retry), patch.object(desktop, "connect") as connect:
+                    socket = connect.return_value.__enter__.return_value
+                    socket.recv.side_effect = receive
+                    playback.serve(stop)
+                    connect.assert_called_once()
+                    self.assertEqual(connect.call_args.kwargs["additional_headers"], {"Authorization": "Bearer " + client.token})
+                    socket.send.assert_called_once_with(payload)
+            finally:
+                server.shutdown()
+                serving.join(2)
+        self.assertEqual([requests.get_nowait() for _ in range(3)], [("/healthz", None)] * 3)
+        self.assertTrue(requests.empty())
+        self.assertEqual(playback.path.read_bytes(), original_library)
+
+
 class LocalPlaybackTests(unittest.TestCase):
     def test_draft_media_keeps_files_local_and_reads_the_cloud_snapshot(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

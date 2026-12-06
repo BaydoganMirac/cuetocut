@@ -53,6 +53,7 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 
 ## Windows · Sonraki paket için hazırlanan yenilikler
 
+- **Cloud sürüm uyumunu gör.** Windows uygulaması bağlanacağı Cloud sürümünü denetler. Güncelleme gerektiğinde hangi tarafı güncelleyeceğini gösterir. Uyumlu Cloud geri geldiğinde kayıtlı cihaz bağlantısıyla devam eder ve yerel klipleri tekrar izleyebilirsin.
 - **Geri yükleme sonucunu bağlantı döndüğünde eşitle.** Dosyalar doğrulanıp bilgisayara geri geldiğinde CueToCut yerel kaydı kullanarak Cloud’a sonucu bildirir. Yedeği yeniden indirmesi gerekmez. Yedek doğrulanamadığında veya yerel dosyalar eksik olduğunda Cloud ilgili nedeni gösterir.
 
 ## Windows 0.2.41 · Yayın bekleyen önizleme
