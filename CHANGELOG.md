@@ -51,14 +51,12 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
 
-## Windows · Sonraki paket için hazırlanan yenilikler
+## Windows 0.2.42 · Yayın bekleyen önizleme
+
+Kurulum paketi ve taşınabilir ZIP hazır. Taşınabilir paket açılış, Cloud’a yeniden bağlanma ve klip izleme sınamalarını geçti. Temiz Windows hesabında kurulum sınaması ve GitHub indirmeleri bekliyor.
 
 - **Cloud sürüm uyumunu gör.** Windows uygulaması bağlanacağı Cloud sürümünü denetler. Güncelleme gerektiğinde hangi tarafı güncelleyeceğini gösterir. Uyumlu Cloud geri geldiğinde kayıtlı cihaz bağlantısıyla devam eder ve yerel klipleri tekrar izleyebilirsin.
 - **Geri yükleme sonucunu bağlantı döndüğünde eşitle.** Dosyalar doğrulanıp bilgisayara geri geldiğinde CueToCut yerel kaydı kullanarak Cloud’a sonucu bildirir. Yedeği yeniden indirmesi gerekmez. Yedek doğrulanamadığında veya yerel dosyalar eksik olduğunda Cloud ilgili nedeni gösterir.
-
-## Windows 0.2.41 · Yayın bekleyen önizleme
-
-Kurulum paketi ve taşınabilir ZIP doğrulandı. GitHub indirmeleri yayın bekliyor.
 
 - **Video araçlarının klasörünü seç.** **Üretim hazırlığı → Video araçları** bölümünde açtığın FFmpeg paketinin klasörünü seç. CueToCut FFmpeg ve FFprobe’u denetler ve seçimini sonraki açılışlar için saklar.
 - **Kurulu Python’u bul.** **Üretim hazırlığı → Yeniden denetle** Windows’a kayıtlı uygun Python’u bulur. Python’u kurduktan sonra CueToCut’u açık tutup üretim bileşenleri adımına geçebilirsin.
