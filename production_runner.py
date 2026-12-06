@@ -527,6 +527,9 @@ def run(path):
             stage = "Konular arasındaki bağlantı aranıyor" if related else "Fikirler hazırlanıyor"
             save(status, {"state": "running", "stage": stage, "progress": 25})
             profile = {**{key: job[key] for key in ("concept", "language")}, "name": job["channel_name"]}
+            excerpts = job.get("post_examples", [])
+            if excerpts and not related:
+                profile["post_examples"] = excerpts
             history = job.get("history", [])
             performance = json.loads(os.environ.pop("CUETOCUT_IDEA_PERFORMANCE", "null"))
             with device_slot(config.DATA):
@@ -542,6 +545,12 @@ def run(path):
                     connection = item["connection"]
                     result["connection"] = {"topics": connection["topics"],
                                             "explanation": concise(connection["explanation"], 220)}
+                elif excerpts and isinstance(guidance := item.get("example_guidance"), dict):
+                    example, preference = guidance.get("example"), guidance.get("preference")
+                    if type(example) is int and 1 <= example <= len(excerpts) and isinstance(preference, str):
+                        preference = concise(preference, 300)
+                        if len(preference) >= 3:
+                            result["example_guidance"] = {"example": example, "preference": preference}
                 ideas.append(result)
             stage = "Ortak fikir bulunamadı" if related and not ideas else "Fikirler hazır"
             save(status, {"state": "done", "stage": stage, "progress": 100, "ideas": ideas})

@@ -6,6 +6,7 @@ CueToCut Cloud ve Windows uygulamasındaki yeni özellikleri ve düzeltmeleri bu
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Örnek gönderiden kanal tercihi öner.** Fikir kartında örneğe dayanan bir anlatım önerisi oluştuğunda **Tercihi incele** ile öneriyi ve kaynak metni aç. İstersen düzenleyip kanal tercihlerine kaydet. Bu özellik sonraki Windows önizlemesiyle birlikte açılacak.
 - **Kanalını örnek gönderilerle tanıt.** Kanal ayarlarına beğendiğin anlatım metinlerinden veya gönderi açıklamalarından en fazla üç örnek ekle. CueToCut bunları yeni fikirlerin ve videoların üslubu için kullanır. Bir iş başladıktan sonra kullanılan örnekleri projeden okuyabilirsin.
 - **Instagram yayın bildirimleri.** Yeni Reels yayımlandığında, yayın durduğunda veya sonucu kontrol etmek gerektiğinde **Bildirimler** bölümünde görünür. Bildirim ilgili sürümün yayın ayrıntısını açar. Kanal ve günlük özet tercihlerin yayın bildirimleri için de geçerli.
 - **Instagram yayın durumunu projelerden takip et.** Planlanan saati, onay bekleyen ve duran yayınları proje listesinde gör. Bekleyen veya işlem gerektiren yayınları süz. Duruma tıkladığında ilgili sürümün yayın ayrıntıları açılır.

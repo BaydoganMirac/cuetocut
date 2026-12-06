@@ -41,7 +41,8 @@ STARTUP_OPTION = "--sign-in"
 WINDOWS_VERSION = r"[0-9]{1,4}(?:\.[0-9]{1,4}){2}"
 RELEASES_PAGE = "https://github.com/BaydoganMirac/cuetocut/releases"
 JOB_HEADERS = {"X-CueToCut-Related-Ideas": "1", "X-CueToCut-Script-Input": "1", "X-CueToCut-Draft-Media": "1",
-               "X-CueToCut-Continue-Job": "1", "X-CueToCut-Idea-Performance": "1", "Content-Type": "application/json"}
+               "X-CueToCut-Continue-Job": "1", "X-CueToCut-Idea-Performance": "1",
+               "X-CueToCut-Post-Example-Guidance": "1", "Content-Type": "application/json"}
 LOCAL_MEDIA = {".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "image", ".mp4": "video",
                ".wav": "audio", ".mp3": "audio", ".m4a": "audio"}
 MEDIA_FILE_TYPES = [("Görsel, ses veya video", " ".join("*" + suffix for suffix in LOCAL_MEDIA))]
