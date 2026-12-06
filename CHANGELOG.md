@@ -1,11 +1,12 @@
 # CueToCut’ta yenilikler
 
-CueToCut Cloud ve Windows uygulamasındaki yeni özellikleri ve düzeltmeleri burada bulabilirsin. Dağıtım bekleyen Cloud değişiklikleri panel güncellendiğinde, yayımlanan Windows özellikleri ilgili sürümü kurduğunda açılır.
+CueToCut Cloud ve Windows uygulamasındaki yeni özellikleri ve düzeltmeleri burada bulabilirsin. Dağıtım bekleyen başlıklar tamamlanmış ve sıradaki yayına alınacak değişiklikleri gösterir. Tarihli başlıklarda yayımlanan yenilikler ve varsa Windows indirme bağlantıları yer alır.
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows sürümlerini indir](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Yayın gerekçesini kanal tercihi olarak kaydet.** Projede **Yayın seçiminin gerekçesi** bölümünü aç. Sonraki fikir ve videolarda kullanmak istediğin notu düzenleyip kanala ekle. Kayıtlı tercihten kaynak video sürümüne dönebilirsin.
 - **Kanal tercihleriyle fikir bul.** Kanalına kaydettiğin açılış, anlatım ve tempo tercihleri yeni fikir isteklerine de eklenir. Sonuçta **Fikir isteğine eklenen tercihler** bölümünden o işte hangi notların kullanıma sunulduğunu görebilirsin. Bir tercihi düzenlediğinde sonraki istekler güncel metni alır.
 - **Eski projelerde arşiv ayarları.** Arşiv ayarlarını kütüphanenin daha eski sayfalarından açtığın projelerde de kaydedebilirsin. Geri yükleme bilgisayarı çevrimdışıysa panel, bağlantı döndüğünde işlemin devam edeceğini gösterir.
 - **Üretim sırasında bilgisayar bağlantısını takip et.** Projeler ve Üretim sırası, işi alan bilgisayar çevrimdışı olduğunda bunu gösterir. Bilgisayar bağlıyken son ilerleme bildirimi gecikirse proje ekranı son aşamayı ve süre ölçümünü gösterir. Yeni bildirim geldiğinde aynı işin durumu güncellenir.
