@@ -12,6 +12,7 @@ SetCompressor /SOLID lzma
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\CueToCut.exe"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\CueToCut"
+!define STARTUP_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
@@ -57,6 +58,10 @@ SectionEnd
 
 Section "Uninstall"
     SetShellVarContext current
+    ReadRegStr $0 HKCU "${STARTUP_KEY}" "CueToCut"
+    ${If} $0 == '"$INSTDIR\CueToCut.exe" --sign-in'
+        DeleteRegValue HKCU "${STARTUP_KEY}" "CueToCut"
+    ${EndIf}
     !include "${UNINSTALL_FILES}"
     Delete "$INSTDIR\Uninstall.exe"
     Delete "$SMPROGRAMS\CueToCut.lnk"

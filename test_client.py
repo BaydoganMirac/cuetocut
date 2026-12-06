@@ -21,11 +21,13 @@ from uuid import UUID, uuid4
 
 if __package__:
     from . import archives
+    from . import cuetocut_client as desktop
     from .cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, device_path, disk_key, explorer_path, support_report, write_local
     from .local_storage import DeviceBusy, clean_staging, device_slot, storage_report
     from . import production_runner
 else:
     import archives
+    import cuetocut_client as desktop
     from cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, device_path, disk_key, explorer_path, support_report, write_local
     from local_storage import DeviceBusy, clean_staging, device_slot, storage_report
     import production_runner
@@ -787,6 +789,61 @@ class LocalPlaybackTests(unittest.TestCase):
 
 
 class PreparationTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows startup uses the current user's registry")
+    def test_startup_registration_between_installed_and_portable_copies(self):
+        import winreg
+
+        prefix = fr"Software\CueToCutTest-{uuid4().hex}"
+        self.addCleanup(winreg.DeleteKey, winreg.HKEY_CURRENT_USER, prefix)
+        installation = prefix + r"\Uninstall"
+        startup = prefix + r"\Run"
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="cue startup ")))
+        executable = directory / "CueToCut.exe"
+        executable.touch()
+        other = directory / "Portable.exe"
+        other.touch()
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, installation) as key:
+            winreg.SetValueEx(key, "InstallLocation", 0, winreg.REG_SZ, str(directory))
+        self.addCleanup(winreg.DeleteKey, winreg.HKEY_CURRENT_USER, installation)
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, startup) as key:
+            winreg.SetValueEx(key, "OtherApp", 0, winreg.REG_SZ, "keep")
+        self.addCleanup(winreg.DeleteKey, winreg.HKEY_CURRENT_USER, startup)
+        with (patch.object(desktop, "WINDOWS_INSTALLATION", installation),
+              patch.object(desktop, "WINDOWS_STARTUP", startup),
+              patch.object(sys, "frozen", True, create=True),
+              patch.object(sys, "executable", str(executable))):
+            self.assertIsNone(desktop.startup_entry())
+            desktop.set_startup(True)
+            self.assertEqual(desktop.startup_entry(), f'"{executable}" --sign-in')
+            with patch.object(sys, "executable", str(other)):
+                self.assertIsNone(desktop.installed_startup_command())
+                with self.assertRaises(OSError):
+                    desktop.set_startup(False)
+            desktop.set_startup(False)
+            self.assertIsNone(desktop.startup_entry())
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, startup, 0, winreg.KEY_SET_VALUE | winreg.KEY_QUERY_VALUE) as key:
+                self.assertEqual(winreg.QueryValueEx(key, "OtherApp")[0], "keep")
+                winreg.SetValueEx(key, "CueToCut", 0, winreg.REG_SZ, "different installation")
+            with self.assertRaises(OSError):
+                desktop.set_startup(True)
+            self.assertEqual(desktop.startup_entry(), "different installation")
+
+    @unittest.skipUnless(os.name == "nt", "Desktop instance lock applies on Windows")
+    def test_sign_in_and_manual_launch_share_the_desktop_lock(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with (patch.object(desktop, "connection_path", return_value=root / "connection.dpapi"),
+              patch.object(desktop, "run") as start,
+              patch.object(desktop, "restore_open_window") as restore):
+            with device_slot(root):
+                desktop.launch(sign_in=True)
+                start.assert_not_called()
+                restore.assert_not_called()
+                desktop.launch()
+                start.assert_not_called()
+                restore.assert_called_once_with()
+            desktop.launch(sign_in=True)
+            start.assert_called_once_with(sign_in=True)
+
     def test_working_mode_survives_restart_and_can_be_changed_back(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         local = LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json")

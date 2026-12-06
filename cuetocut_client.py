@@ -35,6 +35,9 @@ VERSION_FILES = {"cover": "cover.jpg", "package": "publish.zip", "captions": "ca
                  **archives.PLATFORM_FILES}
 JOB_LIMIT = 3450
 FREE_MEMORY_RESERVE = 1024**3
+WINDOWS_INSTALLATION = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\CueToCut"
+WINDOWS_STARTUP = r"Software\Microsoft\Windows\CurrentVersion\Run"
+STARTUP_OPTION = "--sign-in"
 JOB_HEADERS = {"X-CueToCut-Related-Ideas": "1", "X-CueToCut-Script-Input": "1", "X-CueToCut-Draft-Media": "1",
                "X-CueToCut-Continue-Job": "1", "X-CueToCut-Idea-Performance": "1", "Content-Type": "application/json"}
 LOCAL_MEDIA = {".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "image", ".mp4": "video",
@@ -1190,6 +1193,66 @@ def load_connection():
         return None
 
 
+def installed_startup_command():
+    if os.name != "nt" or not getattr(sys, "frozen", False):
+        return None
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WINDOWS_INSTALLATION) as key:
+            installation, _ = winreg.QueryValueEx(key, "InstallLocation")
+        executable = Path(installation) / "CueToCut.exe"
+        if executable.resolve(strict=True) != Path(sys.executable).resolve(strict=True):
+            return None
+    except (OSError, ValueError, TypeError):
+        return None
+    command = f'"{executable}" {STARTUP_OPTION}'
+    return command if len(command.encode("utf-16-le")) <= 520 else None
+
+
+def startup_entry():
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WINDOWS_STARTUP) as key:
+            return winreg.QueryValueEx(key, "CueToCut")[0]
+    except FileNotFoundError:
+        return None
+
+
+def set_startup(enabled):
+    import winreg
+
+    command = installed_startup_command()
+    if command is None:
+        raise OSError("CueToCut installation was not found.")
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, WINDOWS_STARTUP, 0,
+                            winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE) as key:
+        try:
+            current, _ = winreg.QueryValueEx(key, "CueToCut")
+        except FileNotFoundError:
+            current = None
+        if current not in (None, command):
+            raise OSError("CueToCut startup entry points to another installation.")
+        if enabled:
+            winreg.SetValueEx(key, "CueToCut", 0, winreg.REG_SZ, command)
+        elif current is not None:
+            winreg.DeleteValue(key, "CueToCut")
+
+
+def restore_open_window():
+    from ctypes import windll, wintypes
+
+    user = windll.user32
+    user.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+    user.FindWindowW.restype = wintypes.HWND
+    user.ShowWindowAsync.argtypes = [wintypes.HWND, wintypes.INT]
+    user.SetForegroundWindow.argtypes = [wintypes.HWND]
+    if window := user.FindWindowW(None, "CueToCut"):
+        user.ShowWindowAsync(window, 9)
+        user.SetForegroundWindow(window)
+
+
 def windows_light_theme():
     if os.name != "nt":
         return False
@@ -1203,13 +1266,15 @@ def windows_light_theme():
         return False
 
 
-def run():
+def run(*, sign_in=False):
     import tkinter as tk
     import webbrowser
     from queue import Empty, Queue
     from tkinter import filedialog, messagebox, ttk
 
     window = tk.Tk()
+    if sign_in:
+        window.withdraw()
     window.title("CueToCut")
     window.geometry("660x610")
     window.minsize(560, 570)
@@ -1404,6 +1469,15 @@ def run():
             first_mode = control
     mode_actions = tk.Frame(work_mode, bg=surface)
     mode_actions.pack(fill="x")
+    ttk.Separator(work_mode).pack(fill="x", pady=(18, 11))
+    startup_choice = tk.BooleanVar()
+    startup_check = tk.Checkbutton(work_mode, text="Windows’ta oturum açınca başlat", variable=startup_choice,
+                                   bg=surface, fg=text, activebackground=surface, activeforeground=text,
+                                   selectcolor=field, highlightbackground=surface, highlightcolor=accent,
+                                   font=("Segoe UI", 10, "bold"), padx=2, pady=3)
+    startup_check.pack(anchor="w")
+    startup_hint = label(work_mode, color=muted, wraplength=420)
+    startup_hint.pack(anchor="w", padx=(25, 0))
 
     draft_files = tk.Frame(card, bg=surface)
     label(draft_files, "Cloud taslağı", weight="bold").pack(fill="x")
@@ -1589,6 +1663,7 @@ def run():
             heading.configure(text="Çalışma ayarları")
             hint.configure(text="Bu bilgisayarın sıradaki işleri ne zaman alacağını seç.")
             mode_choice.set("playback" if agent.playback_only else "automatic")
+            show_startup_setting()
             work_mode.pack(fill="x")
             first_mode.focus_set()
         else:
@@ -1976,6 +2051,35 @@ def run():
             return
         show("library")
         message("Çalışma ayarı kaydedildi.", success)
+
+    def show_startup_setting():
+        command = installed_startup_command()
+        note = "CueToCut oturum açıldığında görev çubuğunda simge durumunda başlar."
+        if command is None:
+            startup_choice.set(False)
+            startup_check.configure(state="disabled")
+            startup_hint.configure(text="Bu seçenek Windows kurulum paketiyle kullanılabilir.")
+            return
+        try:
+            saved = startup_entry()
+        except OSError:
+            startup_choice.set(False)
+            startup_check.configure(state="disabled")
+            startup_hint.configure(text="Windows başlangıç ayarı okunamadı.")
+            return
+        startup_choice.set(saved == command)
+        startup_check.configure(state="normal" if saved in (None, command) else "disabled")
+        startup_hint.configure(text=note if saved in (None, command) else
+                               "Windows başlangıç ayarında başka bir CueToCut kurulumu kayıtlı.")
+
+    def save_startup_setting():
+        try:
+            set_startup(startup_choice.get())
+        except OSError:
+            message("Windows başlangıç ayarı kaydedilemedi. Ayarı tekrar dene.", error_color)
+        else:
+            message("Windows başlangıç ayarı kaydedildi.", success)
+        show_startup_setting()
 
     def open_outputs():
         if agent:
@@ -2408,6 +2512,7 @@ def run():
     mode_button.pack(side="right")
     button(mode_actions, "Geri dön", lambda: show("library")).pack(side="left")
     button(mode_actions, "Çalışma ayarını kaydet", save_work_mode, primary=True).pack(side="right")
+    startup_check.configure(command=save_startup_setting)
     button(worker_actions, "Çıktıları aç", open_outputs).pack(side="right")
     button(library_links, "Cloud panelini aç", lambda: panel(connection["origin"])).pack(side="left")
     studio_button = button(library_links, "Yerel stüdyo", lambda: show("studio"))
@@ -2463,12 +2568,33 @@ def run():
         message("Önceki bağlantı okunamadı. Cloud panelinden yeni eşleme kodu al.", error_color)
     show("library" if connection else "setup")
     update_connection()
+    if sign_in:
+        window.iconify()
     try:
         window.mainloop()
     finally:
         stop_playback.set()
         if agent_thread:
             agent_thread.join(15)
+
+
+def launch(*, sign_in=False):
+    if os.name != "nt":
+        run(sign_in=sign_in)
+        return
+    profile = connection_path().parent
+    try:
+        profile.mkdir(parents=True, exist_ok=True)
+        with device_slot(profile):
+            run(sign_in=sign_in)
+    except DeviceBusy:
+        if not sign_in:
+            restore_open_window()
+    except OSError:
+        if not sign_in:
+            from tkinter import messagebox
+
+            messagebox.showerror("CueToCut açılamadı", "CueToCut çalışma klasörüne erişemedi. Depolama erişimini kontrol et.")
 
 
 if __name__ == "__main__":
@@ -2492,4 +2618,4 @@ if __name__ == "__main__":
             )):
                 raise SystemExit(2)
     else:
-        run()
+        launch(sign_in=sys.argv[1:] == [STARTUP_OPTION])

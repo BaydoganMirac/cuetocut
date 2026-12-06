@@ -32,6 +32,8 @@ Bağlantı kesildiğinde çalışan işin sonucu cihazda kalır. Bağlantı dön
 
 **Bu bilgisayar → Çalışma ayarları** üzerinden otomatik üretim ile yalnızca izleme arasında geçiş yapabilirsin. İzleme seçimi yeniden açılışta korunur. Çalışan iş tamamlanırken yeni fikir ve video işleri sırada bekler. Otomatik üretimde yeni işe başlamadan önce boş disk alanı ve Windows’un bildirdiği kullanılabilir bellek denetlenir. Her iki denetimin varsayılan boş alan eşiği 1 GiB. Disk eşiğini `STUDIO_DISK_RESERVE_MIB` ayarlar. Kaynak açılınca sıra tekrar kendiliğinden ilerler. [Windows bellek ölçümü](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/ns-sysinfoapi-memorystatusex)
 
+Windows kurulum paketinde **Windows’ta oturum açınca başlat** seçeneği ilk kurulumda kapalıdır. Açtığında CueToCut Windows oturumunda simge durumunda başlar ve kaydedilen çalışma biçimini kullanır. Başlat menüsünden tekrar açtığında mevcut pencere geri gelir. Programı kaldırdığında kurulu kopyanın başlangıç kaydı da kaldırılır. [Windows başlangıç kaydı](https://learn.microsoft.com/en-us/windows/win32/setupapi/run-and-runonce-registry-keys)
+
 Cloud’daki **Üretim sırası** ekranından çalışan işi duraklatabilirsin. İstemci isteği Cloud’a sonraki güncellemesinde alır, tamamlanmış aşamaları saklar ve **Devam et** komutunda aynı işi açar. Windows 0.2.4, Cloud’da duraklatılan süreyi üretim süresine saymaz.
 
 ## Yerel stüdyo

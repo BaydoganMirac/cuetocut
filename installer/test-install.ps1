@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][string]$Installer,
     [string]$ExpectedBundle,
     [string]$PreviousInstaller,
-    [string]$WorkDirectory = $env:CUETOCUT_BUILD_DIRECTORY
+    [string]$WorkDirectory = $env:CUETOCUT_BUILD_DIRECTORY,
+    [switch]$VerifyStartup
 )
 
 $ErrorActionPreference = 'Stop'
@@ -11,8 +12,18 @@ $Installer = (Resolve-Path -LiteralPath $Installer).Path
 if ($ExpectedBundle) { $ExpectedBundle = (Resolve-Path -LiteralPath $ExpectedBundle).Path }
 if ($PreviousInstaller) { $PreviousInstaller = (Resolve-Path -LiteralPath $PreviousInstaller).Path }
 $registryKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CueToCut'
+$startupSubkey = 'Software\Microsoft\Windows\CurrentVersion\Run'
+$startupKey = "HKCU:\$startupSubkey"
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'CueToCut.lnk'
-if ((Test-Path -LiteralPath $registryKey) -or (Test-Path -LiteralPath $shortcut)) {
+function Get-CueToCutStartup {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($startupSubkey)
+    if ($key) {
+        try { $key.GetValue('CueToCut') }
+        finally { $key.Dispose() }
+    }
+}
+if ((Test-Path -LiteralPath $registryKey) -or (Test-Path -LiteralPath $shortcut) -or
+    ($null -ne (Get-CueToCutStartup))) {
     throw 'Use a Windows account without an existing CueToCut installation for this test.'
 }
 
@@ -23,9 +34,12 @@ if ((Test-Path -LiteralPath $scratch) -and (Get-ChildItem -LiteralPath $scratch 
 }
 New-Item -ItemType Directory -Path $scratch -Force | Out-Null
 $app = Join-Path $scratch 'CueToCut.exe'
+$testStartup = '"{0}" --sign-in' -f $app
 $uninstaller = Join-Path $scratch 'Uninstall.exe'
 $keep = Join-Path $scratch 'keep.txt'
 $sentinel = 'Test file outside the installer manifest.'
+$startupLeft = $false
+$startupAdded = $false
 
 function Run-Checked([string]$Executable, [string[]]$Options) {
     $process = Start-Process -FilePath $Executable -ArgumentList $Options -WindowStyle Hidden -PassThru
@@ -47,6 +61,9 @@ try {
     }
     if (-not (Test-Path -LiteralPath $app) -or -not (Test-Path -LiteralPath $shortcut)) {
         throw 'The application or Start Menu shortcut was not installed.'
+    }
+    if ($null -ne (Get-CueToCutStartup)) {
+        throw 'Installation must leave Windows startup off until the user enables it.'
     }
     $installation = Get-ItemProperty -LiteralPath $registryKey
     if ($installation.InstallLocation -ne $scratch -or $installation.UninstallString -ne ('"{0}"' -f $uninstaller)) {
@@ -80,17 +97,29 @@ try {
         $env:PYTHONPATH = $savedPythonPath
     }
     Set-Content -LiteralPath $keep -Value $sentinel
+    if ($VerifyStartup) {
+        if (!(Test-Path -LiteralPath $startupKey)) { New-Item -Path $startupKey | Out-Null }
+        New-ItemProperty -LiteralPath $startupKey -Name CueToCut -Value $testStartup -PropertyType String | Out-Null
+        $startupAdded = $true
+    }
 }
 finally {
-    if (Test-Path -LiteralPath $uninstaller) {
-        Run-Checked $uninstaller @('/S')
-        for ($attempt = 0; $attempt -lt 100 -and ((Test-Path -LiteralPath $registryKey) -or
-                (Test-Path -LiteralPath $uninstaller)); $attempt++) {
-            Start-Sleep -Milliseconds 100
+    try {
+        if (Test-Path -LiteralPath $uninstaller) {
+            Run-Checked $uninstaller @('/S')
+            for ($attempt = 0; $attempt -lt 100 -and ((Test-Path -LiteralPath $registryKey) -or
+                    (Test-Path -LiteralPath $uninstaller)); $attempt++) {
+                Start-Sleep -Milliseconds 100
+            }
         }
+    }
+    finally {
+        $startupLeft = $startupAdded -and (Get-CueToCutStartup) -eq $testStartup
+        if ($startupLeft) { Remove-ItemProperty -LiteralPath $startupKey -Name CueToCut }
     }
 }
 
+if ($startupLeft) { throw 'The uninstaller left the startup entry for this test installation.' }
 if ((Test-Path -LiteralPath $registryKey) -or (Test-Path -LiteralPath $shortcut) -or
     (Test-Path -LiteralPath $app) -or (Test-Path -LiteralPath $uninstaller)) {
     throw 'The uninstaller left an application file, registry entry, or shortcut.'
@@ -101,3 +130,4 @@ if (!(Test-Path -LiteralPath $keep) -or (Get-Content -LiteralPath $keep) -ne $se
 Remove-Item -LiteralPath $keep
 if (!(Get-ChildItem -LiteralPath $scratch -Force | Select-Object -First 1)) { Remove-Item -LiteralPath $scratch }
 Write-Output 'Installation, standalone startup, DPAPI and uninstallation passed.'
+if ($VerifyStartup) { Write-Output 'Windows startup opt-in removal passed.' }
