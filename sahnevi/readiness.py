@@ -9,6 +9,8 @@ from urllib.request import ProxyHandler, build_opener
 
 from . import config
 
+COMFY_CPU_DETAIL = "ComfyUI işlemci modunda. Video üretimi için ComfyUI’ı ekran kartıyla yeniden aç."
+
 
 def read_json(url, *, limit=2_000_000):
     try:
@@ -27,7 +29,31 @@ def check_ollama():
             "detail": model if ready else model + " yüklenmeli"}
 
 
-def check_comfy():
+def comfy_device():
+    try:
+        primary = read_json(config.COMFY_URL + "/system_stats", limit=200_000)["devices"][0]
+        kind = primary["type"]
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return None
+    if kind == "cpu":
+        return {"type": kind}
+    if kind not in ("cuda", "hip", "xpu", "mps", "privateuseone", "dml"):
+        return None
+    device = {"type": kind}
+    if isinstance(name := primary.get("name"), str) and name.strip():
+        device["name"] = " ".join(name.split())[:140]
+    total, free = primary.get("vram_total"), primary.get("vram_free")
+    if type(total) is int and type(free) is int and total > 0 and 0 <= free <= total:
+        device.update(vram_total=total, vram_free=free)
+    return device
+
+
+def check_comfy(*, check_device=False):
+    status = {"name": "ComfyUI", "reachable": True}
+    if check_device and (device := comfy_device()):
+        status["device"] = device
+        if device["type"] == "cpu":
+            return {**status, "ready": False, "problem": "cpu_mode", "detail": COMFY_CPU_DETAIL}
     from .engine.media import REQUIRED_MODELS, image_graph, wan_workflow
 
     # Check the graphs we ship before asking a user to download their weights.
@@ -36,7 +62,7 @@ def check_comfy():
         if not isinstance(nodes, dict):
             raise ValueError("Invalid ComfyUI node catalogue")
     except (HTTPError, ValueError):
-        return {"name": "ComfyUI", "reachable": True, "ready": False, "problem": "workflow_check",
+        return {**status, "ready": False, "problem": "workflow_check",
                 "detail": "ComfyUI iş akışı bilgisi alınamadı. ComfyUI’ı güncelle, aç ve tekrar denetle."}
 
     image = image_graph("", 0, (480, 832), "reference.png")
@@ -53,7 +79,7 @@ def check_comfy():
         if not isinstance(types, list) or any(model not in types for model in needed):
             unsupported.append("CLIPLoader")
     if unsupported:
-        return {"name": "ComfyUI", "reachable": True, "ready": False, "problem": "workflow_incompatible",
+        return {**status, "ready": False, "problem": "workflow_incompatible",
                 "detail": "ComfyUI sürümü bu görsel ve hareket akışını desteklemiyor. Güncelle, aç ve tekrar denetle.\n" +
                           "Eksik destek: " + ", ".join(unsupported)}
 
@@ -62,8 +88,7 @@ def check_comfy():
         available = read_json(config.COMFY_URL + "/models/" + folder)
         missing.extend(f"models/{folder}/{name}" for name in names if name not in available)
     return {
-        "name": "ComfyUI",
-        "reachable": True,
+        **status,
         "ready": not missing,
         "missing": missing,
         "detail": ", ".join(missing) if missing else "FLUX ve Wan modelleri ve iş akışları hazır",
@@ -89,4 +114,4 @@ def services(*, local_only=False):
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         return list(pool.map(probe, [("Ollama", config.OLLAMA_URL, check_ollama),
-                                     ("ComfyUI", config.COMFY_URL, check_comfy)]))
+                                     ("ComfyUI", config.COMFY_URL, lambda: check_comfy(check_device=local_only and os.name == "nt"))]))

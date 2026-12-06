@@ -23,6 +23,8 @@ Kurulum dosyası masaüstü istemcisini ve üretim motoru kaynaklarını taşır
 
 CueToCut, model indirmesini önermeden önce ComfyUI sürümünün görsel ve hareket iş akışlarını desteklediğini kontrol eder. **ComfyUI güncelleme kılavuzu** görünüyorsa ComfyUI’ı güncelle, yeniden aç ve **Yeniden denetle**. Fikir modeli hazırsa fikir işleri bu sırada devam edebilir. [ComfyUI güncelleme kılavuzu](https://docs.comfy.org/installation/update_comfyui)
 
+**Görsel ve hareket** ayrıntısında ComfyUI’nin seçtiği ekran kartını ve bildirilen boş belleği görebilirsin. ComfyUI işlemci modunda çalışıyorsa Windows video işlerini bekletir. ComfyUI’ı ekran kartıyla yeniden açıp **Yeniden denetle** seçeneğini kullan. [ComfyUI Windows kurulumu](https://docs.comfy.org/installation/desktop/overview)
+
 | ComfyUI klasörü | Dosyalar |
 | --- | --- |
 | `models/diffusion_models` | `flux-2-klein-4b-fp8.safetensors`, `wan2.2_ti2v_5B_fp16.safetensors` |

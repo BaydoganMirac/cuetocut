@@ -60,6 +60,7 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 
 ## Windows · Sonraki paket için hazırlanan yenilikler
 
+- **ComfyUI’nin video için hangi ekran kartını kullandığını gör.** **Üretim hazırlığı → Görsel ve hareket** bölümünde etkin ekran kartı ve varsa boş ekran kartı belleği görünür. ComfyUI işlemci modunda çalışıyorsa video işi bekler ve hazırlık ekranı düzeltme adımını gösterir. Fikir modeli hazırsa fikir işleri devam eder.
 - **Kanal tercihlerini biten videoyla karşılaştır.** İnceleme, tercih için gözlemlediği sahneyi ve farkı kaydeder. Elindeki kareler ve anlatım yeterli olmadığında sonucu **Doğrulanamadı** olarak gösterir. Kayıt, sürümün taşınabilir proje çıktısına da eklenir.
 
 ## Windows 0.2.43 · Yayın bekleyen önizleme

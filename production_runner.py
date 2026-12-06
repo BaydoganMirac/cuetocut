@@ -224,6 +224,8 @@ def check_setup():
         check("graphics", True, "Görsel ve hareket modelleri ile iş akışları hazır.")
     elif graphics.get("local") is False:
         check("graphics", False, "Görsel üretim aracı bu bilgisayarda çalışmalı. Yerel adresi kontrol et.", "guide")
+    elif graphics.get("problem") == "cpu_mode":
+        check("graphics", False, graphics["detail"], "comfy-gpu", problem="cpu_mode")
     elif graphics.get("problem") in ("workflow_incompatible", "workflow_check"):
         check("graphics", False, graphics["detail"], "comfy-update", problem=graphics["problem"])
     elif graphics.get("reachable"):
@@ -231,6 +233,11 @@ def check_setup():
               "\n".join(graphics["missing"]), "comfy-models", missing=graphics["missing"])
     else:
         check("graphics", False, f"Yerel ComfyUI’ı aç. Beklenen adres {config.COMFY_URL}.", "comfy")
+    if (device := graphics.get("device")) and device["type"] != "cpu":
+        selected = "ComfyUI ekran kartı · " + device.get("name", device["type"])
+        if "vram_total" in device:
+            selected += f" · Boş {device['vram_free'] / 1024**3:.1f} / {device['vram_total'] / 1024**3:.1f} GiB"
+        checks["graphics"]["detail"] += "\n" + selected
     common_ready = all(item["ready"] for item in checks.values())
     if {"ema_lightning", "huggingface_hub", "pocket_tts_turkish"}.intersection(missing):
         check("voice", False, "Önce üretim bileşenlerini kur.", "engine")
@@ -253,7 +260,9 @@ def check_setup():
     ready = bool(languages)
     message = ({"tr": "Türkçe üretime hazır", "en": "İngilizce üretime hazır", "tr,en": "Türkçe ve İngilizce üretime hazır"}
                .get(",".join(languages), "Video için hazırlık gerekiyor. CueToCut’ta Üretim hazırlığına bak."))
-    if checks["graphics"].get("problem"):
+    if checks["graphics"].get("problem") == "cpu_mode":
+        message = "Video için ComfyUI’ı ekran kartıyla aç."
+    elif checks["graphics"].get("problem"):
         message = "ComfyUI görsel ve hareket iş akışı hazır değil. Windows’ta Üretim hazırlığına bak."
     if not ready and writer["ready"]:
         message = "Fikirler için hazır. " + message
@@ -564,7 +573,7 @@ def run(path):
     status = path.with_name("status.json")
     try:
         from sahnevi import config
-        from sahnevi.readiness import local_endpoint
+        from sahnevi.readiness import COMFY_CPU_DETAIL, comfy_device, local_endpoint
 
         details = json.loads(path.read_text(encoding="utf-8"))
         job = details["job"]
@@ -621,6 +630,8 @@ def run(path):
         final = project_dir / "versions" / job_id
         if (final / "receipt.json").is_file() and (final / "video.mp4").is_file():
             return
+        if os.name == "nt" and (device := comfy_device()) and device["type"] == "cpu":
+            raise ValueError(COMFY_CPU_DETAIL)
         if any(shutil.which(bin_name) is None for bin_name in ("ffmpeg", "ffprobe")):
             raise ValueError("Bu bilgisayarda FFmpeg ve FFprobe kurulmalı.")
         started = float(details["started"])

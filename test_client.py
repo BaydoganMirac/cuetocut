@@ -44,6 +44,7 @@ class ProductionCleanupTests(unittest.TestCase):
         self.config = config
         self.enterContext(patch.object(config, "DATA", self.root))
         self.enterContext(patch.object(config, "COMFY_URL", "http://127.0.0.1:8188"))
+        self.runtime_device = self.enterContext(patch("sahnevi.readiness.comfy_device", return_value=None))
         self.enterContext(patch.dict(os.environ))
         self.job = {"workspace": "workspace", "project_id": "project", "id": "job"}
         self.work = config.project_dir("workspace", "project") / "work"
@@ -203,6 +204,25 @@ class ProductionCleanupTests(unittest.TestCase):
         self.assertEqual(json.loads(headers["X-CueToCut-Source-Report"]), {
             "scene": 2, "checks": {"commons": "partial", "google_images": "not_configured"},
         })
+
+    @unittest.skipUnless(os.name == "nt", "Windows production profile")
+    def test_worker_rechecks_comfy_device_before_starting_a_video(self):
+        from sahnevi import storage
+
+        definition = self.root / "job.json"
+        job = {"id": str(uuid4()), "project": str(uuid4()), "kind": "produce"}
+        definition.write_text(json.dumps({"job": job, "scope": str(uuid4()), "started": 0}), encoding="utf-8")
+        self.runtime_device.return_value = {"type": "cpu"}
+        producer = Mock()
+        with (patch.dict(sys.modules, {"sahnevi.engine.production": Mock(produce=producer)}),
+              patch.object(production_runner, "local_services", return_value=True), patch.object(storage, "require_space"),
+              patch.object(self.comfy, "release") as release):
+            production_runner.run(definition)
+        stopped = json.loads((self.root / "status.json").read_bytes())
+        self.assertEqual(stopped["state"], "failed")
+        self.assertIn("işlemci modunda", stopped["error"])
+        release.assert_not_called()
+        producer.assert_not_called()
 
 
 class WindowsReleaseTests(unittest.TestCase):
@@ -1651,6 +1671,22 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(diagnostics["graphics_problem"], "workflow_incompatible")
         self.assertNotIn("Güncel ComfyUI gerekli.", json.dumps(diagnostics, ensure_ascii=False))
 
+        probes.return_value = [{"ready": True}, {"ready": False, "problem": "cpu_mode", "device": {"type": "cpu"},
+                                                 "detail": "ComfyUI işlemci modunda."}]
+        report = production_runner.check_setup()
+        self.assertFalse(report["ready"])
+        self.assertTrue(report["checks"]["writer"]["ready"])
+        self.assertEqual(report["production_languages"], [])
+        self.assertEqual(report["checks"]["graphics"]["action"], "comfy-gpu")
+        self.assertIn("ekran kartıyla", report["message"])
+        self.assertEqual(support_report(report, paired=True, connected=True, producing=False)["graphics_problem"], "cpu_mode")
+
+        probes.return_value = [{"ready": True}, {"ready": True, "device": {"type": "cuda", "name": "Accelerator",
+                                                                          "vram_total": 16 * 1024**3, "vram_free": 10 * 1024**3}}]
+        report = production_runner.check_setup()
+        self.assertTrue(report["ready"])
+        self.assertIn("ComfyUI ekran kartı · Accelerator · Boş 10.0 / 16.0 GiB", report["checks"]["graphics"]["detail"])
+
     def test_comfy_probes_workflow_compatibility_before_requesting_model_lists(self):
         from sahnevi import readiness
         from sahnevi.engine.media import REQUIRED_MODELS, image_graph, wan_workflow
@@ -1659,6 +1695,7 @@ class PreparationTests(unittest.TestCase):
         nodes = {node["class_type"]: {} for graph in graphs for node in graph.values()}
         nodes["CLIPLoader"] = {"input": {"required": {"type": [["flux2", "wan"]]}}}
         models = {"/models/" + folder: list(names) for folder, names in REQUIRED_MODELS.items()}
+        stats = {"system": {"argv": ["private-user-path"]}, "devices": []}
         calls = []
 
         class Catalog(BaseHTTPRequestHandler):
@@ -1667,7 +1704,7 @@ class PreparationTests(unittest.TestCase):
 
             def do_GET(self):
                 calls.append(self.path)
-                payload = nodes if self.path == "/object_info" else models.get(self.path)
+                payload = stats if self.path == "/system_stats" else nodes if self.path == "/object_info" else models.get(self.path)
                 if payload is None:
                     self.send_error(404)
                     return
@@ -1696,6 +1733,20 @@ class PreparationTests(unittest.TestCase):
                     calls.clear()
                     self.assertTrue(readiness.check_comfy()["ready"])
                     self.assertEqual(calls, ["/object_info", *models])
+                    calls.clear()
+                    stats["devices"] = [{"type": "cpu", "name": "CPU"}, {"type": "cuda", "name": "NVIDIA"}]
+                    result = readiness.check_comfy(check_device=True)
+                    self.assertEqual((result["ready"], result["problem"], result["device"]), (False, "cpu_mode", {"type": "cpu"}))
+                    self.assertEqual(calls, ["/system_stats"])
+                    calls.clear()
+                    stats["devices"].reverse()
+                    result = readiness.check_comfy(check_device=True)
+                    self.assertTrue(result["ready"])
+                    self.assertEqual(result["device"], {"type": "cuda", "name": "NVIDIA"})
+                    self.assertEqual(calls, ["/system_stats", "/object_info", *models])
+                    self.assertNotIn("private-user-path", json.dumps(result))
+                    stats["devices"] = []
+                    self.assertTrue(readiness.check_comfy(check_device=True)["ready"])
                     models["/models/vae"].clear()
                     result = readiness.check_comfy()
                     self.assertFalse(result["ready"])
