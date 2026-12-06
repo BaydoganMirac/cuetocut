@@ -69,6 +69,7 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 
 ## Windows · Hazırlanan yenilikler
 
+- **Model klasörün sonraki açılışta hatırlanır.** **Üretim hazırlığı → Görsel ve hareket** bölümünde indirmeyi yeniden açtığında klasör seçici son onayladığın konumdan başlar. İstersen başka klasör seçebilirsin.
 - **Model indirmesine aynı klasörden devam et.** **Üretim hazırlığı → Görsel ve hareket** bölümünde yeniden denediğinde CueToCut tamamlanmış dosyaları doğrulayıp kullanır. İndirme sunucusu desteklediğinde yarım dosya kaydedilen yerden devam eder. Doğrulama sırasında da **İndirmeyi durdur** çalışır.
 
 ## 6 Aralık 2026 · Windows 0.2.46 önizlemesi

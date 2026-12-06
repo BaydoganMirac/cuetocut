@@ -570,6 +570,7 @@ class JobAgent:
         self.setup_progress = None
         self.python_env = local.path.parent / "engine-runtime"
         self.video_tools_file = local.path.parent / "video-tools.json"
+        self.model_directory_file = local.path.parent / "model-directory.json"
         self.visual_sources = local.path.parent / "visual-sources"
         self.packaged = getattr(sys, "frozen", False)
         self.bootstrap_python = os.environ.get("CUETOCUT_ENGINE_PYTHON")
@@ -635,6 +636,19 @@ class JobAgent:
                 raise CloudError("Video araçları doğrulanamadı. Açtığın FFmpeg paketinin klasörünü seç.")
         write_local(self.video_tools_file, json.dumps(str(directory), ensure_ascii=False).encode())
         self.recheck.set()
+
+    def model_download_directory(self):
+        try:
+            folder = read_json(self.model_directory_file)
+            if isinstance(folder, str) and Path(folder).is_absolute():
+                return models_directory(folder)
+        except (OSError, ValueError):
+            pass
+        return None
+
+    def save_model_download_directory(self, folder):
+        directory = models_directory(folder)
+        write_local(self.model_directory_file, json.dumps(str(directory), ensure_ascii=False).encode())
 
     def engine_environment(self, **options):
         environment = {**os.environ, "SAHNEVI_DATA": str(self.data), **options}
@@ -1865,7 +1879,6 @@ def run(*, sign_in=False):
     agent_thread = None
     stop_playback = threading.Event()
     stop_models = threading.Event()
-    model_folder = ""
     installing_models = False
     storage_temporary = 0
     archive_entries = []
@@ -3196,9 +3209,10 @@ def run(*, sign_in=False):
             run_setup(lambda: current.set_video_tools_directory(folder), "Video araçları denetleniyor…")
 
     def prepare_models(item):
-        nonlocal model_folder
+        current = agent
+        directory = current.model_download_directory()
         folder = filedialog.askdirectory(parent=window, title="ComfyUI’nin model klasörünü seç",
-                                         initialdir=model_folder, mustexist=True)
+                                         initialdir=str(directory) if directory else None, mustexist=True)
         if not folder:
             return
         try:
@@ -3212,12 +3226,10 @@ def run(*, sign_in=False):
         except OSError:
             message("Model klasörü açılamadı. Erişim izinlerini kontrol et.", error_color)
             return
-        model_folder = str(root)
         if not messagebox.askokcancel("Görsel ve hareket modelleri", parent=window, message=(
                 f"{len(models)} model dosyası hazırlanacak.\nKalan indirme {remaining / 10**9:.2f} GB. "
                 f"Bu diskte {free / 10**9:.1f} GB boş. Mevcut dosyalar da doğrulanır.\n\n{root}")):
             return
-        current = agent
         if busy or current.current is not None:
             message("Bu cihazda üretim sürüyor. İş bittiğinde modelleri indirebilirsin.", error_color)
             return
@@ -3226,6 +3238,7 @@ def run(*, sign_in=False):
 
         def download():
             try:
+                current.save_model_download_directory(root)
                 install_models(root, models, report, lambda: stop_models.is_set() or current.stop.is_set())
             except ModelSetupError as error:
                 raise CloudError(str(error)) from error

@@ -1669,6 +1669,31 @@ class VisualSourceTests(unittest.TestCase):
 
 
 class PreparationTests(unittest.TestCase):
+    def test_model_download_folder_is_local_and_reused_after_restart(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        first = root / "Görsel modelleri" / "models"
+        first.mkdir(parents=True)
+        local = LocalPlayback(Client("http://127.0.0.1:8765"), root / "profile" / "index.json")
+        agent = JobAgent(local, threading.Event())
+        self.assertIsNone(agent.model_download_directory())
+        agent.save_model_download_directory(first.parent)
+        restarted = JobAgent(local, threading.Event())
+        self.assertEqual(restarted.model_download_directory(), first)
+        other = JobAgent(LocalPlayback(local.client, root / "other-profile" / "index.json"), threading.Event())
+        self.assertIsNone(other.model_download_directory())
+
+        rejected = root / "not-a-model-directory"
+        rejected.mkdir()
+        with self.assertRaisesRegex(ValueError, "models klasörünü seç"):
+            restarted.save_model_download_directory(rejected)
+        self.assertEqual(restarted.model_download_directory(), first)
+        first.rmdir()
+        self.assertIsNone(restarted.model_download_directory())
+        restarted.model_directory_file.write_text('"relative/models"', encoding="utf-8")
+        self.assertIsNone(restarted.model_download_directory())
+        restarted.model_directory_file.write_text("invalid json", encoding="utf-8")
+        self.assertIsNone(restarted.model_download_directory())
+
     def test_video_tools_selection_saves_a_verified_bin_and_keeps_it_after_a_failed_change(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         extracted = root / "Video araçları"
