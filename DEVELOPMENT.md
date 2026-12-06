@@ -20,6 +20,8 @@ Kurulum dosyası masaüstü istemcisini ve üretim motoru kaynaklarını taşır
 3. ComfyUI’ı bu bilgisayarda aç. **Görsel ve hareket → Görsel modellerini indir** seçeneğiyle ComfyUI’nin `models` klasörünü seç. CueToCut başlamadan önce indirme miktarını ve diskteki boş alanı gösterir. Altı dosyanın tamamı yaklaşık 30,6 GB. İndirme kesildiyse aynı klasörü seçerek devam edebilirsin. İstemci dosyaları SHA-256 ile doğrular ve ComfyUI’nin onları gördüğünü kontrol eder. [ComfyUI kurulumu](https://docs.comfy.org/installation/desktop/overview) · [FLUX.2 Klein 4B](https://docs.comfy.org/tutorials/flux/flux-2-klein#flux2-klein-4b-model-downloads) · [Wan 2.2 TI2V 5B](https://docs.comfy.org/tutorials/video/wan/wan2_2#2-manually-download-models)
 4. **Türkçe anlatım → Türkçe ses modelini indir** EMA Lightning’in dosyalarını yerel önbelleğe hazırlar. [EMA Lightning](https://huggingface.co/canberkkkkkk/ema-lightning)
 
+CueToCut, model indirmesini önermeden önce ComfyUI sürümünün görsel ve hareket iş akışlarını desteklediğini kontrol eder. **ComfyUI güncelleme kılavuzu** görünüyorsa ComfyUI’ı güncelle, yeniden aç ve **Yeniden denetle**. Fikir modeli hazırsa fikir işleri bu sırada devam edebilir. [ComfyUI güncelleme kılavuzu](https://docs.comfy.org/installation/update_comfyui)
+
 | ComfyUI klasörü | Dosyalar |
 | --- | --- |
 | `models/diffusion_models` | `flux-2-klein-4b-fp8.safetensors`, `wan2.2_ti2v_5B_fp16.safetensors` |

@@ -186,9 +186,11 @@ def check_setup():
     else:
         check("writer", False, "Ollama’yı bu bilgisayarda kurup aç.", "ollama")
     if graphics["ready"]:
-        check("graphics", True, "Görsel ve hareket modelleri hazır.")
+        check("graphics", True, "Görsel ve hareket modelleri ile iş akışları hazır.")
     elif graphics.get("local") is False:
         check("graphics", False, "Görsel üretim aracı bu bilgisayarda çalışmalı. Yerel adresi kontrol et.", "guide")
+    elif graphics.get("problem") in ("workflow_incompatible", "workflow_check"):
+        check("graphics", False, graphics["detail"], "comfy-update", problem=graphics["problem"])
     elif graphics.get("reachable"):
         check("graphics", False, "ComfyUI açık. İndirmeyi başlatıp ComfyUI’nin model klasörünü seç.\n" +
               "\n".join(graphics["missing"]), "comfy-models", missing=graphics["missing"])
@@ -203,6 +205,8 @@ def check_setup():
 
     ready = all(item["ready"] for item in checks.values())
     message = "Üretime hazır" if ready else "Video için hazırlık gerekiyor. CueToCut’ta Üretim hazırlığına bak."
+    if checks["graphics"].get("problem"):
+        message = "ComfyUI görsel ve hareket iş akışı hazır değil. Windows’ta Üretim hazırlığına bak."
     if not ready and writer["ready"]:
         message = "Fikirler için hazır. " + message
     return {"ready": ready, "message": message,

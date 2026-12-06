@@ -10,7 +10,7 @@ from pathlib import Path
 from .. import config, storage
 
 sys.path.insert(0, str(config.PILOT))
-from flux import SceneImages
+from flux import SceneImages, image_graph as image_graph
 from render import FPS as FPS
 from render import action_timing as action_timing
 from render import render_video as render_video

@@ -81,7 +81,7 @@ def support_report(readiness, *, paired, connected, producing):
     readiness = readiness or {}
     checks = readiness.get("checks", {})
     windows = sys.getwindowsversion() if os.name == "nt" else None
-    return {
+    report = {
         "report_version": 1,
         "cuetocut_version": app_version(),
         "windows_build": windows.build if windows else None,
@@ -94,6 +94,10 @@ def support_report(readiness, *, paired, connected, producing):
         },
         "probe_problem": next((name for name in PROBE_PROBLEMS if readiness.get("problem") == name), None),
     }
+    graphics_problem = checks.get("graphics", {}).get("problem")
+    if graphics_problem in ("workflow_check", "workflow_incompatible"):
+        report["graphics_problem"] = graphics_problem
+    return report
 
 
 class CloudError(Exception):
@@ -2281,6 +2285,7 @@ def run(*, sign_in=False):
         "ffmpeg": ("FFmpeg’i indir", "https://ffmpeg.org/download.html"),
         "ollama": ("Ollama’yı indir", "https://ollama.com/download/windows"),
         "comfy": ("ComfyUI kurulumunu aç", "https://docs.comfy.org/installation/desktop/overview"),
+        "comfy-update": ("ComfyUI güncelleme kılavuzu", "https://docs.comfy.org/installation/update_comfyui"),
         "guide": ("Kurulum kılavuzunu aç", guide),
         "disk": ("Depolamayı aç", None),
     }

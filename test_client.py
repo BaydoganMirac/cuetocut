@@ -963,6 +963,71 @@ class PreparationTests(unittest.TestCase):
         self.assertTrue(report["ready"])
         self.assertTrue(all(item["ready"] and item["action"] is None for item in report["checks"].values()))
 
+        probes.return_value = [{"ready": True}, {"ready": False, "problem": "workflow_incompatible",
+                                                 "detail": "Güncel ComfyUI gerekli."}]
+        report = production_runner.check_setup()
+        self.assertFalse(report["ready"])
+        self.assertIn("Fikirler için hazır", report["message"])
+        self.assertEqual(report["checks"]["graphics"]["action"], "comfy-update")
+        diagnostics = support_report(report, paired=True, connected=True, producing=False)
+        self.assertEqual(diagnostics["graphics_problem"], "workflow_incompatible")
+        self.assertNotIn("Güncel ComfyUI gerekli.", json.dumps(diagnostics, ensure_ascii=False))
+
+    def test_comfy_probes_workflow_compatibility_before_requesting_model_lists(self):
+        from sahnevi import readiness
+        from sahnevi.engine.media import REQUIRED_MODELS, image_graph, wan_workflow
+
+        graphs = (image_graph("", 0, (480, 832), "reference.png"), wan_workflow("reference.png", "", 0, "test"))
+        nodes = {node["class_type"]: {} for graph in graphs for node in graph.values()}
+        nodes["CLIPLoader"] = {"input": {"required": {"type": [["flux2", "wan"]]}}}
+        models = {"/models/" + folder: list(names) for folder, names in REQUIRED_MODELS.items()}
+        calls = []
+
+        class Catalog(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_GET(self):
+                calls.append(self.path)
+                payload = nodes if self.path == "/object_info" else models.get(self.path)
+                if payload is None:
+                    self.send_error(404)
+                    return
+                body = json.dumps(payload).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Catalog) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                with patch.object(readiness.config, "COMFY_URL", f"http://127.0.0.1:{server.server_port}"):
+                    node = nodes.pop("Wan22ImageToVideoLatent")
+                    result = readiness.check_comfy()
+                    self.assertEqual((result["ready"], result["problem"], calls), (False, "workflow_incompatible", ["/object_info"]))
+                    self.assertIn("Wan22ImageToVideoLatent", result["detail"])
+                    nodes["Wan22ImageToVideoLatent"] = node
+                    clip_types = nodes["CLIPLoader"]["input"]["required"]["type"][0]
+                    clip_types.remove("flux2")
+                    self.assertIn("CLIPLoader", readiness.check_comfy()["detail"])
+                    self.assertEqual(calls, ["/object_info", "/object_info"])
+                    clip_types.append("flux2")
+                    calls.clear()
+                    self.assertTrue(readiness.check_comfy()["ready"])
+                    self.assertEqual(calls, ["/object_info", *models])
+                    models["/models/vae"].clear()
+                    result = readiness.check_comfy()
+                    self.assertFalse(result["ready"])
+                    self.assertIn("models/vae/wan2.2_vae.safetensors", result["missing"])
+                    nodes = None
+                    self.assertEqual(readiness.check_comfy()["problem"], "workflow_check")
+            finally:
+                server.shutdown()
+                thread.join(3)
+
     def test_writer_download_reports_progress_and_requires_a_success_event(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         agent = JobAgent(LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json"), threading.Event())
