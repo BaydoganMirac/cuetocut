@@ -1,0 +1,49 @@
+# CueToCut’ta yenilikler
+
+CueToCut Cloud ve Windows uygulamasında nelerin değiştiğini burada takip edebilirsin. Cloud değişiklikleri panel güncellendiğinde, Windows özellikleri ilgili sürümü kurduğunda açılır.
+
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows sürümlerini indir](https://github.com/BaydoganMirac/cuetocut/releases)
+
+## Cloud · Dağıtım bekleyen yenilikler
+
+- **Bilgisayarın son bağlantısı.** Çevrimdışı bir bilgisayarın Cloud’a en son ne zaman bağlandığını **Bilgisayarlarım** bölümünde görebilirsin. Bağlantıyı kaldırmadan önce panel, izleme ve üretim işlerine etkisini gösterir.
+- **Otomatik bilgisayar seçimi.** Yeni bir videoyu **Otomatik** seçeneğiyle sıraya al. İşi ilk uygun ve hazır Windows bilgisayarı alır. Taslağa eklediğin dosyalar belirli bir bilgisayardaysa üretim o bilgisayarda yapılır.
+- **Hazırlık durumu.** Yeni video ekranı, Windows’un neden işi beklettiğini ve üretime hazır olduğunda sıranın nasıl ilerleyeceğini gösterir.
+- **Yayın denemeleri.** Aynı projeden iki sürümün girişini, kapağını veya anlatımını karşılaştır. Instagram ölçümleri bağlandıysa iki sürümün sonuçlarını aynı ekranda incele.
+- **Fikirlerde Instagram sonuçları.** Bağlı kanalda yeterli yayın verisi olduğunda fikir önerileri, kanalın izlenme, izleme süresi veya etkileşim hedefini kullanabilir. Instagram hesabı bağlantısı kurulum gerektirir.
+- **Yoğun cihazda yeniden deneme.** Bir bilgisayarın eşzamanlı aktarım kapasitesi dolduğunda Cloud durumu açıklar ve tekrar deneme seçeneği sunar.
+- **Hizmet durumu.** Etkin aksamalar ve planlı bakım panelde görünür. Hizmet durumunu ve duyuru geçmişini giriş yapmadan açabilirsin.
+- **Cloud işletimi.** Yetkili operatörler iş kuyruğundaki gecikmeleri ve medya aktarım durumunu tek ekranda görebilir.
+
+## 6 Aralık 2026 · Windows 0.2.36 önizlemesi
+
+- **Oturum açınca başlat.** Kurulu uygulama, bu seçeneği açtığında Windows oturumu ile simge durumunda başlar.
+- **Yalnızca izleme.** Hazır kliplere tarayıcıdan erişirken yeni fikir ve video işlerini sırada beklet.
+- **Üretim için kaynak kontrolü.** CueToCut yeni işi başlatmadan önce kullanılabilir bellek ve boş disk alanını denetler. Bilgisayar hazır olduğunda sıra devam eder.
+
+[Windows 0.2.36 önizlemesini indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.36-preview)
+
+## 6 Aralık 2026 · Windows 0.2.35 önizlemesi
+
+- Reels videoları Instagram’a uygun video ayarlarıyla kodlanıyor.
+- Uyumlu Cloud güncellemesiyle kanalın Instagram sonuçları yeni video fikirlerine yön verebilir.
+
+[Windows 0.2.35 önizlemesini indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.35-preview)
+
+## 5 Aralık 2026 · Cloud ve Windows 0.2.34 önizlemesi
+
+- **Fikir bul ve fikir panosu.** Yakın tarihli projeler ve kaydedilmiş konular fikir ararken kullanılabilir. Beğendiğin fikirleri panoya alıp daha sonra projeye dönüştürebilirsin.
+- **Kaynaklar.** İnceleme ekranı sahneye ait kayıtlı kaynak, lisans ve atıfları gösterir.
+- **Kanal bazında üretim.** Uygun bilgisayarı, çalışma saatlerini ve günlük üretim sınırını seçebilirsin.
+- **Reels ve TikTok paketleri.** Video, kapak, altyazı ve gönderi metnini seçtiğin platform için alabilirsin.
+
+[Windows 0.2.34 sürüm notları](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.34-preview)
+
+## Önceki önizlemeler
+
+- **0.2.33.** Yeni videolarda altyazı okunabilirlik kontrolü, daha güvenli metin yerleşimi ve hazır senaryoyu düzenleyerek yeniden deneme. [Sürüm notları](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.33-preview)
+- **0.2.32.** Arşiv ayarları açılmış çalışma alanlarında Windows üzerinden Google Drive’a bağlanma. [Sürüm notları](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.32-preview)
+- **0.2.31.** Doğrulanmış proje arşivini hesabına bağlı başka bir Windows bilgisayarında açma. [Sürüm notları](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.31-preview)
+- **0.2.30.** Proje dosyalarını doğrulanmış arşive alarak bilgisayarda yer açma. [Sürüm notları](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.30-preview)
+
+[Tüm Windows önizlemeleri ve sürüm notları](https://github.com/BaydoganMirac/cuetocut/releases)

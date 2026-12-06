@@ -1,6 +1,6 @@
 # CueToCut
 
-[Türkçe](#türkçe)
+[Türkçe](#türkçe) · [What’s new / Yenilikler](CHANGELOG.md)
 
 **A short-form video studio that runs on your Windows PC.**
 
