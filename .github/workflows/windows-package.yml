@@ -124,6 +124,17 @@ jobs:
           setup="CueToCut-Setup-$version-x64.exe"
           portable="CueToCut-Portable-$version-x64.zip"
           sha256sum --check -- "$setup.sha256" "$portable.sha256"
+          if draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft); then
+            if [[ "$draft" == false ]]; then
+              echo "Preview $GITHUB_REF_NAME is already published."
+              exit 0
+            fi
+            echo "::error::A draft already exists for $GITHUB_REF_NAME."
+            exit 1
+          fi
+          tag_object=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq '.object | select(.type == "tag") | .sha')
+          test -n "$tag_object"
+          gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object" --jq .message > preview-notes.md
           gh release create "$GITHUB_REF_NAME" "$setup" "$setup.sha256" "$portable" "$portable.sha256" \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --notes-from-tag \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --notes-file preview-notes.md \
             --title "CueToCut for Windows $version Preview"
