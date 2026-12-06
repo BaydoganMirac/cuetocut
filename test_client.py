@@ -787,6 +787,41 @@ class LocalPlaybackTests(unittest.TestCase):
 
 
 class PreparationTests(unittest.TestCase):
+    def test_working_mode_survives_restart_and_can_be_changed_back(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        local = LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json")
+        worker = JobAgent(local, threading.Event())
+        self.assertFalse(worker.playback_only)
+        worker.set_playback_only(True)
+        restarted = JobAgent(local, threading.Event())
+        self.assertTrue(restarted.playback_only)
+        self.assertIn("izleme modunda", restarted.work_hold())
+        with patch.object(restarted, "execute") as execute:
+            restarted.run_ready({"kind": "ideas"})
+        execute.assert_not_called()
+        restarted.set_playback_only(False)
+        self.assertFalse(JobAgent(local, threading.Event()).playback_only)
+
+    def test_production_conditions_are_checked_again_before_launch(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        local = LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json")
+        worker = JobAgent(local, threading.Event())
+        job = {"kind": "ideas"}
+        reserve = 1024**3
+        self.enterContext(patch.dict(os.environ, {"STUDIO_DISK_RESERVE_MIB": "1024"}))
+        with (patch("shutil.disk_usage", return_value=Mock(free=reserve - 1)) as disk,
+              patch(f"{JobAgent.__module__}.physical_memory", return_value=(8 * reserve, reserve - 1)) as memory,
+              patch.object(worker, "execute") as execute):
+            worker.run_ready(job, local_job=True)
+            self.assertIn("boş disk alanı", worker.message)
+            disk.return_value.free = reserve
+            worker.run_ready(job, local_job=True)
+            self.assertIn("boş bellek", worker.message)
+            execute.assert_not_called()
+            memory.return_value = (8 * reserve, reserve)
+            worker.run_ready(job, local_job=True)
+            execute.assert_called_once_with(job, local_job=True)
+
     def test_support_report_contains_only_shareable_fields(self):
         secret = r"C:\Users\Test User\private.mp4?token=private-credential"
         readiness = {

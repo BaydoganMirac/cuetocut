@@ -31,6 +31,21 @@ def device_path(path):
     return Path("\\\\?\\" + absolute)
 
 
+class MemoryStatus(ctypes.Structure):
+    _fields_ = [("length", wintypes.DWORD), ("load", wintypes.DWORD),
+                ("total", ctypes.c_uint64), ("available", ctypes.c_uint64),
+                ("other", ctypes.c_uint64 * 5)]
+
+
+def physical_memory():
+    if os.name != "nt":
+        return None
+    memory = MemoryStatus(length=ctypes.sizeof(MemoryStatus))
+    if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(memory)):
+        return memory.total, memory.available
+    return None
+
+
 class Blob(ctypes.Structure):
     _fields_ = [("size", wintypes.DWORD), ("data", ctypes.POINTER(ctypes.c_ubyte))]
 

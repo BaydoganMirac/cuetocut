@@ -1,7 +1,6 @@
 """Run the studio engine in a local subprocess with files for job recovery."""
 
 import csv
-import ctypes
 import hashlib
 import json
 import importlib.util
@@ -19,11 +18,11 @@ from urllib.parse import urlsplit
 if __package__:
     from .archives import PLATFORM_FILES
     from .cuetocut_client import disk_key, draft_media_manifest, draft_media_metadata, read_json, write_local
-    from .local_storage import DeviceBusy, device_slot
+    from .local_storage import DeviceBusy, device_slot, physical_memory
 else:
     from archives import PLATFORM_FILES
     from cuetocut_client import disk_key, draft_media_manifest, draft_media_metadata, read_json, write_local
-    from local_storage import DeviceBusy, device_slot
+    from local_storage import DeviceBusy, device_slot, physical_memory
 
 
 EMA_REPO = "canberkkkkkk/ema-lightning"
@@ -137,15 +136,9 @@ def download_voice_files():
 
 def computer_resources():
     details = []
-    if os.name == "nt":
-        class Memory(ctypes.Structure):
-            _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32),
-                        ("ram", ctypes.c_uint64), ("available", ctypes.c_uint64),
-                        ("other", ctypes.c_uint64 * 5)]
-
-        memory = Memory(length=ctypes.sizeof(Memory))
-        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(memory)):
-            details.append(f"RAM {memory.ram / 1024**3:.1f} GiB")
+    if memory := physical_memory():
+        total, available = memory
+        details.append(f"RAM {total / 1024**3:.1f} GiB · Boş {available / 1024**3:.1f} GiB")
     try:
         result = subprocess.run(["nvidia-smi", "--query-gpu=name,driver_version,memory.total",
                                  "--format=csv,noheader,nounits"], capture_output=True, timeout=3, check=True,

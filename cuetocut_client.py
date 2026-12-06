@@ -21,17 +21,20 @@ from websockets.sync.client import connect
 if __package__:
     from . import archives
     from .comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
-    from .local_storage import DeviceBusy, clean_staging, device_path, device_slot, disk_key, job_titles, protect, storage_report, write_local
+    from .local_storage import (DeviceBusy, clean_staging, device_path, device_slot, disk_key, job_titles,
+                                physical_memory, protect, storage_report, write_local)
 else:
     import archives
     from comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
-    from local_storage import DeviceBusy, clean_staging, device_path, device_slot, disk_key, job_titles, protect, storage_report, write_local
+    from local_storage import (DeviceBusy, clean_staging, device_path, device_slot, disk_key, job_titles,
+                               physical_memory, protect, storage_report, write_local)
 
 
 BLOCK = 512 * 1024
 VERSION_FILES = {"cover": "cover.jpg", "package": "publish.zip", "captions": "captions.srt", "production": "production.json",
                  **archives.PLATFORM_FILES}
 JOB_LIMIT = 3450
+FREE_MEMORY_RESERVE = 1024**3
 JOB_HEADERS = {"X-CueToCut-Related-Ideas": "1", "X-CueToCut-Script-Input": "1", "X-CueToCut-Draft-Media": "1",
                "X-CueToCut-Continue-Job": "1", "X-CueToCut-Idea-Performance": "1", "Content-Type": "application/json"}
 LOCAL_MEDIA = {".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "image", ".mp4": "video",
@@ -364,6 +367,8 @@ class JobAgent:
         self.local, self.stop = local, stop
         self.paused = threading.Event()
         self.preparing = threading.Event()
+        self.work_mode_file = local.path.parent / "playback-only"
+        self.playback_only = self.work_mode_file.is_file()
         self.scope = str(uuid5(NAMESPACE_URL, local.path.stem))
         self.data = device_path(local.path.parent / "production")
         self.message = "Üretim bileşenleri kurulmalı."
@@ -836,18 +841,46 @@ class JobAgent:
             self.outbox(job).unlink(missing_ok=True)
         return True
 
+    def set_playback_only(self, enabled):
+        if enabled:
+            write_local(self.work_mode_file, b"playback-only\n")
+        else:
+            self.work_mode_file.unlink(missing_ok=True)
+        self.playback_only = enabled
+
+    def work_hold(self):
+        if self.playback_only:
+            return "Bu bilgisayar izleme modunda. İşleri başlatmak için Windows’ta Çalışma ayarlarını aç."
+        if self.paused.is_set():
+            return "Üretim bu bilgisayarda duraklatıldı. Windows’ta Üretime devam et’i seç."
+        if self.preparing.is_set():
+            return "Bilgisayar hazırlanıyor. İşler hazırlık tamamlandığında başlayabilir."
+        try:
+            volume = self.data if self.data.is_dir() else self.local.path.parent
+            reserve = max(0, int(os.environ.get("STUDIO_DISK_RESERVE_MIB", "1024"))) * 1024**2
+            if shutil.disk_usage(volume).free < reserve:
+                return "Bu bilgisayarda boş disk alanı bekleniyor. Windows’ta Depolama bölümünden yer aç."
+        except (OSError, ValueError):
+            return "Depolama denetlenemedi. Windows’ta çalışma diskinin erişilebilir olduğunu kontrol et."
+        memory = physical_memory()
+        if memory is not None and memory[1] < FREE_MEMORY_RESERVE:
+            return "Bu bilgisayarda boş bellek bekleniyor. Kullanmadığın uygulamaları kapatınca sıra devam eder."
+        return None
+
     def serve(self):
         last_check = 0.0
         next_result_check = 0.0
         next_local_sync = 0.0
         ready = False
-        reported = False
+        reported = None
+        last_report = 0.0
+        runtime_message = self.message
         idea_queue = False
         while not self.stop.is_set():
             online = self.local.online.is_set()
             pending = self.local_jobs()
             if not online:
-                reported = False
+                reported = None
                 idea_queue = False
                 self.publication_assets = False
                 self.project_export = False
@@ -859,41 +892,49 @@ class JobAgent:
                 self.archive_schedule = False
                 next_result_check = 0.0
                 next_local_sync = 0.0
-            if ((online or pending) and not self.preparing.is_set() and
-                    (self.recheck.is_set() or (online and not reported) or time.monotonic() - last_check >= 45)):
+            hold = self.work_hold() if online or pending or self.playback_only or self.paused.is_set() else None
+            if hold:
+                last_check = 0.0
+            elif (online or pending) and (self.recheck.is_set() or not last_check
+                                          or (online and reported is None) or time.monotonic() - last_check >= 45):
                 self.recheck.clear()
-                ready, self.message = self.check_runtime()
+                ready, runtime_message = self.check_runtime()
                 last_check = time.monotonic()
-                if online:
-                    body = json.dumps({"ready": ready, "message": self.message}, ensure_ascii=False).encode()
-                    try:
-                        headers = {**JOB_HEADERS, "X-CueToCut-Ideas-Ready": "1" if self.ideas_ready else "0",
-                                   "X-CueToCut-Publication-Assets": "1", "X-CueToCut-Project-Export": "1",
-                                   "X-CueToCut-Source-Records": "1", "X-CueToCut-Platform-Assets": "1",
-                                   "X-CueToCut-Archive-Status": "1", "X-CueToCut-Archive-Restore": "1",
-                                   "X-CueToCut-Archive-Space": "1", "X-CueToCut-Archive-Transfer": "1", "X-CueToCut-Archive-Schedule": "1",
-                                   "X-CueToCut-Archive-Drive": "1" if archives.drive_connected(self.workspace) else "0"}
-                        status = self.local.client.request("PUT", "/api/v1/device/status", body, headers)
-                        idea_queue = status.get("idea_queue") is True
-                        self.publication_assets = status.get("publication_assets") is True
-                        self.project_export = status.get("project_export") is True
-                        self.source_records = status.get("source_records") is True
-                        self.platform_assets = status.get("platform_assets") is True
-                        self.archive_status = status.get("archive_status") is True
-                        self.archive_restore = status.get("archive_restore") is True
-                        self.archive_space = status.get("archive_space") is True
-                        self.archive_schedule = status.get("archive_schedule") is True
-                        self.archive_drive_setup = status.get("archive_drive_setup") is True
-                        reported = True
-                    except CloudError as error:
-                        self.local_problem = str(error)
-                    try:
-                        self.refresh_channels()
-                    except (CloudError, OSError, KeyError, ValueError):
-                        pass
-            available = not self.paused.is_set() and not self.preparing.is_set()
-            can_start = available and ready
-            ideas_only = available and not ready and idea_queue and self.ideas_ready
+                hold = self.work_hold()
+            can_start = not hold and ready
+            can_write = not hold and self.ideas_ready
+            self.message = hold or runtime_message
+            device_status = can_start, self.message, can_write
+            if online and (device_status != reported or time.monotonic() - last_report >= 45):
+                body = json.dumps({"ready": can_start, "message": self.message}, ensure_ascii=False).encode()
+                try:
+                    headers = {**JOB_HEADERS, "X-CueToCut-Ideas-Ready": "1" if can_write else "0",
+                               "X-CueToCut-Publication-Assets": "1", "X-CueToCut-Project-Export": "1",
+                               "X-CueToCut-Source-Records": "1", "X-CueToCut-Platform-Assets": "1",
+                               "X-CueToCut-Archive-Status": "1", "X-CueToCut-Archive-Restore": "1",
+                               "X-CueToCut-Archive-Space": "1", "X-CueToCut-Archive-Transfer": "1",
+                               "X-CueToCut-Archive-Schedule": "1",
+                               "X-CueToCut-Archive-Drive": "1" if archives.drive_connected(self.workspace) else "0"}
+                    status = self.local.client.request("PUT", "/api/v1/device/status", body, headers)
+                    idea_queue = status.get("idea_queue") is True
+                    self.publication_assets = status.get("publication_assets") is True
+                    self.project_export = status.get("project_export") is True
+                    self.source_records = status.get("source_records") is True
+                    self.platform_assets = status.get("platform_assets") is True
+                    self.archive_status = status.get("archive_status") is True
+                    self.archive_restore = status.get("archive_restore") is True
+                    self.archive_space = status.get("archive_space") is True
+                    self.archive_schedule = status.get("archive_schedule") is True
+                    self.archive_drive_setup = status.get("archive_drive_setup") is True
+                    reported = device_status
+                    last_report = time.monotonic()
+                except CloudError as error:
+                    self.local_problem = str(error)
+                try:
+                    self.refresh_channels()
+                except (CloudError, OSError, KeyError, ValueError):
+                    pass
+            ideas_only = not can_start and can_write and idea_queue
             try:
                 first_local = None
                 sync_due = online and time.monotonic() >= next_local_sync
@@ -905,7 +946,7 @@ class JobAgent:
                         self.sync_archive_local_copies()
                     if self.archive_restore and not self.preparing.is_set():
                         self.sync_archive_restore()
-                    if self.archive_schedule and available:
+                    if self.archive_schedule and not self.paused.is_set() and not self.preparing.is_set():
                         self.sync_archive_schedule()
                 for job in pending:
                     try:
@@ -937,12 +978,12 @@ class JobAgent:
                         if not self.outbox(job).is_file():
                             self.execute(job, result_only=True)
                 if online and (can_start or ideas_only):
+                    self.message = "Fikir isteği bekleniyor." if ideas_only else "Üretim işi bekleniyor."
                     if job := self.send("POST", "claim", {}, ideas_only=ideas_only)["job"]:
                         if ideas_only and job["kind"] != "ideas":
                             raise CloudError("Cloud bu bilgisayara video üretimi gönderdi. Üretim hazırlığını tamamla.")
                         self.current = job["title"]
                         self.run_ready(job)
-                    self.message = "Fikir isteği bekleniyor." if ideas_only else "Üretim işi bekleniyor."
             except CloudError as error:
                 if can_start or error.status not in (404, 405, 409):
                     self.message = str(error)
@@ -956,7 +997,10 @@ class JobAgent:
         while self.preparing.is_set() and not self.stop.wait(.5):
             pass
         if not self.stop.is_set():
-            self.execute(job, local_job=local_job)
+            if hold := self.work_hold():
+                self.message = hold
+            else:
+                self.execute(job, local_job=local_job)
 
     @property
     def ideas_ready(self):
@@ -1280,7 +1324,7 @@ def run():
 
     def update_connection():
         if (library.winfo_manager() or preparation.winfo_manager() or studio.winfo_manager() or storage.winfo_manager()
-                or archive_view.winfo_manager()) and server:
+                or archive_view.winfo_manager() or work_mode.winfo_manager()) and server:
             is_online = server.online.is_set()
             badge.configure(text="Cloud’a bağlı" if is_online else "Bağlantı bekleniyor",
                             fg="#9ee0bd" if is_online else masthead_text)
@@ -1324,8 +1368,10 @@ def run():
             origin_entry.focus_set()
 
     library = tk.Frame(card, bg=surface)
-    job_name = label(library, "Üretim durumu yükleniyor", color=muted, wraplength=465)
-    job_name.pack(fill="x", pady=(0, 8))
+    work_summary = tk.Frame(library, bg=surface)
+    work_summary.pack(fill="x", pady=(0, 8))
+    job_name = label(work_summary, "Üretim durumu yükleniyor", color=muted, wraplength=315)
+    job_name.pack(side="left", fill="x", expand=True, padx=(0, 12))
     worker_actions = tk.Frame(library, bg=surface)
     worker_actions.pack(fill="x", pady=(0, 12))
     file_row = tk.Frame(library, bg=field, padx=13, pady=11, highlightthickness=1, highlightbackground=border)
@@ -1340,6 +1386,24 @@ def run():
     clip_actions.pack(fill="x", pady=(14, 0))
     library_links = tk.Frame(library, bg=surface)
     library_links.pack(fill="x", pady=(10, 0))
+
+    work_mode = tk.Frame(card, bg=surface)
+    mode_choice = tk.StringVar()
+    mode_options = (
+        ("automatic", "Otomatik üretim", "Bilgisayar hazır olduğunda sıradaki fikir ve video işlerini alır."),
+        ("playback", "Yalnızca izleme", "Önceki klipleri izleyebilirsin. Çalışan iş tamamlanır, yeni işler sırada bekler."),
+    )
+    for key, caption, explanation in mode_options:
+        control = tk.Radiobutton(work_mode, text=caption, value=key, variable=mode_choice, anchor="w",
+                                 bg=surface, fg=text, activebackground=surface, activeforeground=text,
+                                 selectcolor=field, highlightbackground=surface, highlightcolor=accent,
+                                 font=("Segoe UI", 10, "bold"), padx=2, pady=3)
+        control.pack(fill="x", pady=(0, 2))
+        label(work_mode, explanation, color=muted, wraplength=420).pack(anchor="w", padx=(25, 0), pady=(0, 14))
+        if key == "automatic":
+            first_mode = control
+    mode_actions = tk.Frame(work_mode, bg=surface)
+    mode_actions.pack(fill="x")
 
     draft_files = tk.Frame(card, bg=surface)
     label(draft_files, "Cloud taslağı", weight="bold").pack(fill="x")
@@ -1461,6 +1525,7 @@ def run():
         enabled(change_button, not busy)
         enabled(back_button, not busy)
         enabled(prepare_button, not busy)
+        enabled(mode_button, not busy)
         enabled(studio_button, not busy)
         enabled(draft_media_button, not busy)
         enabled(storage_button, not busy)
@@ -1486,6 +1551,7 @@ def run():
         draft_files.pack_forget()
         storage.pack_forget()
         archive_view.pack_forget()
+        work_mode.pack_forget()
         if target == "setup":
             heading.configure(text="Bilgisayarını bağla")
             hint.configure(text="Projelerini tarayıcıda görmek için bu bilgisayarı CueToCut hesabına bağla.")
@@ -1519,6 +1585,12 @@ def run():
             hint.configure(text="Projenin sürümlerini ve yorumlarını Google Drive’a sakla veya geri yükle.")
             archive_view.pack(fill="x")
             archive_project_picker.focus_set()
+        elif target == "work-mode":
+            heading.configure(text="Çalışma ayarları")
+            hint.configure(text="Bu bilgisayarın sıradaki işleri ne zaman alacağını seç.")
+            mode_choice.set("playback" if agent.playback_only else "automatic")
+            work_mode.pack(fill="x")
+            first_mode.focus_set()
         else:
             heading.configure(text="Bu bilgisayar")
             hint.configure(text="Hazır bir klip ekle veya üretim sırasını tarayıcıdan aç.")
@@ -1895,6 +1967,15 @@ def run():
             agent.paused.clear()
         else:
             agent.paused.set()
+
+    def save_work_mode():
+        try:
+            agent.set_playback_only(mode_choice.get() == "playback")
+        except OSError:
+            message("Çalışma ayarı kaydedilemedi. Depolama erişimini kontrol edip tekrar dene.", error_color)
+            return
+        show("library")
+        message("Çalışma ayarı kaydedildi.", success)
 
     def open_outputs():
         if agent:
@@ -2323,6 +2404,10 @@ def run():
     pause_button.pack(side="left")
     prepare_button = button(worker_actions, "Üretim hazırlığı", prepare_work)
     prepare_button.pack(side="left", padx=6)
+    mode_button = button(work_summary, "Çalışma ayarları", lambda: show("work-mode"))
+    mode_button.pack(side="right")
+    button(mode_actions, "Geri dön", lambda: show("library")).pack(side="left")
+    button(mode_actions, "Çalışma ayarını kaydet", save_work_mode, primary=True).pack(side="right")
     button(worker_actions, "Çıktıları aç", open_outputs).pack(side="right")
     button(library_links, "Cloud panelini aç", lambda: panel(connection["origin"])).pack(side="left")
     studio_button = button(library_links, "Yerel stüdyo", lambda: show("studio"))
