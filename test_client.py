@@ -1437,6 +1437,64 @@ class LocalPlaybackTests(unittest.TestCase):
         clip.unlink()
         self.assertEqual(restarted.studio_rows(), [])
 
+    def test_removing_a_waiting_job_preserves_its_files_and_invalidates_the_queue_snapshot(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        worker = JobAgent(LocalPlayback(client, root / "index.json"), threading.Event())
+        channel = str(uuid4())
+        worker.channels = [{"id": channel, "name": "Atölye", "concept": "Mekanik", "language": "tr"}]
+        image = root / "wheel.png"
+        image.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(24))
+        job = worker.create_local_job(channel, "Sıradan çıkarılacak iş", 15, image)
+        remaining = worker.create_local_job(channel, "Sırada kalacak iş", 15)
+        snapshot = worker.local_jobs()
+        _, final = worker.job_paths(job)
+        self.assertTrue(worker.can_remove_local_job(job["id"]))
+        worker.remove_waiting_local_job(job["id"])
+        restarted = JobAgent(LocalPlayback(client, worker.local.path), threading.Event())
+        self.assertEqual(restarted.local_jobs(), [remaining])
+        self.assertEqual(json.loads(restarted.cancelled_local_job(job).read_text(encoding="utf-8")), job)
+        self.assertEqual((final.parent.parent / "inputs/source-1.png").read_bytes(), image.read_bytes())
+        with (patch.object(restarted, "run_ready") as run, patch.object(client, "request") as request):
+            self.assertFalse(restarted.start_local_job(snapshot[0]))
+        run.assert_not_called()
+        request.assert_not_called()
+
+    def test_removing_a_job_cannot_interrupt_a_start_request(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        worker = JobAgent(LocalPlayback(client, root / "index.json"), threading.Event())
+        channel = str(uuid4())
+        worker.channels = [{"id": channel, "name": "Atölye", "concept": "Mekanik", "language": "tr"}]
+        job = worker.create_local_job(channel, "Başlangıcı bekleyen iş", 15)
+        worker.local.online.set()
+        entered, release = threading.Event(), threading.Event()
+
+        def request(*_):
+            entered.set()
+            self.assertTrue(release.wait(4))
+            raise CloudError("Başka iş çalışıyor", 423)
+
+        with (patch.object(client, "request", side_effect=request),
+              patch.object(worker, "run_ready") as run, ThreadPoolExecutor(max_workers=1) as pool):
+            future = pool.submit(worker.start_local_job, job)
+            try:
+                self.assertTrue(entered.wait(4))
+                self.assertFalse(worker.start_local_job(job))
+                self.assertFalse(worker.can_remove_local_job(job["id"]))
+                with self.assertRaisesRegex(CloudError, "İşin durumu değişti"):
+                    worker.remove_waiting_local_job(job["id"])
+            finally:
+                release.set()
+            self.assertFalse(future.result(timeout=5))
+        run.assert_not_called()
+        self.assertTrue(worker.can_remove_local_job(job["id"]))
+
+        with patch.object(client, "request", side_effect=CloudError("Yanıt kayboldu")):
+            self.assertTrue(worker.sync_local(job, {"state": "running"}, starting=True))
+        restarted = JobAgent(LocalPlayback(client, worker.local.path), threading.Event())
+        self.assertFalse(restarted.can_remove_local_job(job["id"]))
+
 
 class VisualSourceTests(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "Uses Windows credential protection")

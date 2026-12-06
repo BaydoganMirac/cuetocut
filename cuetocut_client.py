@@ -546,6 +546,8 @@ class JobAgent:
         self.local, self.stop = local, stop
         self.paused = threading.Event()
         self.preparing = threading.Event()
+        self.local_queue_lock = threading.Lock()
+        self.starting_local_job = None
         self.work_mode_file = local.path.parent / "playback-only"
         self.playback_only = self.work_mode_file.is_file()
         self.scope = str(uuid5(NAMESPACE_URL, local.path.stem))
@@ -797,6 +799,17 @@ class JobAgent:
     def outbox(self, job):
         return self.workspace / "outbox" / (disk_key(job["id"]) + ".json")
 
+    def cancelled_local_job(self, job):
+        return self.outbox(job).with_suffix(".cancelled")
+
+    def sync_cancelled_local_job(self, job):
+        identifier = job.get("id")
+        if identifier is None or identifier != job.get("project") or not self.cancelled_local_job(job).is_file():
+            return False
+        # Older clients could stop after sending a start before saving a local checkpoint.
+        self.send("PUT", identifier, {"state": "failed", "stage": "İptal edildi", "progress": 0})
+        return True
+
     def job_paths(self, job):
         key = disk_key(job["id"])
         state = self.workspace / "jobs" / key
@@ -992,6 +1005,39 @@ class JobAgent:
                 self.local_problem = "Bir yerel işin kaydı okunamadı. Dosyalar bilgisayarda saklandı."
         return sorted(jobs, key=lambda job: job["local_created"])
 
+    def can_remove_local_job(self, identifier):
+        job = {"id": identifier, "project": identifier}
+        state, final = self.job_paths(job)
+        return (identifier != self.starting_local_job and self.outbox(job).is_file()
+                and not any((state / name).exists() for name in ("job.json", "status.json", "cloud-start", "cloud-hold"))
+                and not any((final / name).exists() for name in ("receipt.json", "video.mp4")))
+
+    def remove_waiting_local_job(self, identifier):
+        job = {"id": identifier}
+        with self.local_queue_lock:
+            if not self.can_remove_local_job(identifier):
+                raise CloudError("İşin durumu değişti. Yerel işler listesini kontrol et.")
+            self.outbox(job).rename(self.cancelled_local_job(job))
+
+    def start_local_job(self, job):
+        with self.local_queue_lock:
+            if self.starting_local_job is not None or not self.outbox(job).is_file():
+                return False
+            self.starting_local_job = job["id"]
+        try:
+            directory, _ = self.job_paths(job)
+            update = read_json(directory / "status.json") or {
+                "state": "running", "stage": "Yerel üretim başlatılıyor", "progress": 0,
+            }
+            if not self.sync_local(job, update, starting=True):
+                return False
+            self.current = job["title"]
+            self.run_ready(job, local_job=True)
+            return True
+        finally:
+            with self.local_queue_lock:
+                self.starting_local_job = None
+
     def studio_clip(self, identifier):
         _, final = self.job_paths({"id": identifier, "project": identifier})
         clip = final / "video.mp4"
@@ -1007,7 +1053,8 @@ class JobAgent:
             elif (directory / "cloud-hold").is_file():
                 stage = "Cloud’da duraklatıldı"
             else:
-                stage = (read_json(directory / "status.json") or {}).get("stage", "Sırada")
+                waiting = "Başlatılıyor" if identifier == self.starting_local_job or (directory / "cloud-start").exists() else "Sırada"
+                stage = (read_json(directory / "status.json") or {}).get("stage", waiting)
             rows.append((identifier, job["title"], stage))
 
         history = []
@@ -1121,6 +1168,10 @@ class JobAgent:
         hold = state / "cloud-hold"
         if not self.local.online.is_set():
             return not hold.exists()
+        cloud_start = state / "cloud-start"
+        if starting and not cloud_start.exists():
+            # A restarted client must account for a start whose Cloud response was lost.
+            write_local(cloud_start, b"pending\n")
         update, headers = self.job_update(update)
         body = json.dumps({"channel": job["channel"], "topic": job["topic"], **job["options"],
                            "update": update}, ensure_ascii=False).encode()
@@ -1131,6 +1182,8 @@ class JobAgent:
                 raise CloudError("Cloud yerel iş kaydını doğrulamadı.")
         except CloudError as error:
             self.local_problem = str(error)
+            if starting and error.status == 423:
+                cloud_start.unlink(missing_ok=True)
             return not hold.exists() and not (starting and error.status == 423)
         if result.get("control") == "pause":
             write_local(hold, b"paused")
@@ -1283,18 +1336,12 @@ class JobAgent:
                                 self.local_problem = str(error)
                     elif first_local is None and not self.language_wait(job):
                         first_local = job
-                if can_start and first_local:
-                    job_state, _ = self.job_paths(first_local)
-                    update = read_json(job_state / "status.json") or {
-                        "state": "running", "stage": "Yerel üretim başlatılıyor", "progress": 0,
-                    }
-                    if self.sync_local(first_local, update, starting=True):
-                        self.current = first_local["title"]
-                        self.run_ready(first_local, local_job=True)
-                        self.stop.wait(1)
-                        continue
+                if can_start and first_local and self.start_local_job(first_local):
+                    self.stop.wait(1)
+                    continue
                 if (online and (not can_claim or (languages is not None and len(languages) < 2))
-                        and time.monotonic() >= next_result_check and (self.workspace / "jobs").is_dir()):
+                        and time.monotonic() >= next_result_check
+                        and ((self.workspace / "jobs").is_dir() or any((self.workspace / "outbox").glob("*.cancelled")))):
                     next_result_check = time.monotonic() + 15
                     if job := self.local.client.request("GET", "/api/v1/jobs/active", headers=JOB_HEADERS)["job"]:
                         if not self.outbox(job).is_file():
@@ -1316,6 +1363,8 @@ class JobAgent:
             self.stop.wait(3)
 
     def run_ready(self, job, *, local_job=False):
+        if not local_job and self.sync_cancelled_local_job(job):
+            return
         while self.preparing.is_set() and not self.stop.wait(.5):
             pass
         if not self.stop.is_set():
@@ -1397,6 +1446,8 @@ class JobAgent:
         return False, message
 
     def execute(self, job, *, result_only=False, local_job=False):
+        if not local_job and self.sync_cancelled_local_job(job):
+            return
         state, final = self.job_paths(job)
         definition, status = state / "job.json", state / "status.json"
         extension = job.get("extension_seconds", 0)
@@ -1905,11 +1956,11 @@ def run(*, sign_in=False):
     studio_channel = ttk.Combobox(studio, state="readonly", height=8)
     studio_channel.pack(fill="x", pady=(3, 6))
     label(studio, "Hikâyenin konusu", weight="bold").pack(fill="x")
-    studio_topic = tk.Text(studio, height=3, wrap="word", bg=field, fg=text, padx=7, pady=4,
+    studio_topic = tk.Text(studio, height=2, wrap="word", bg=field, fg=text, padx=7, pady=4,
                            highlightthickness=1, highlightbackground=border, highlightcolor=accent, insertbackground=text)
     studio_topic.pack(fill="x", pady=(3, 5))
     studio_options = tk.Frame(studio, bg=surface)
-    studio_options.pack(fill="x", pady=(3, 6))
+    studio_options.pack(fill="x", pady=(2, 4))
     label(studio_options, "Süre").pack(side="left", padx=(0, 8))
     studio_duration = ttk.Combobox(studio_options, values=("30 saniye", "15 saniye"), state="readonly", width=10)
     studio_duration.current(0)
@@ -1921,7 +1972,7 @@ def run(*, sign_in=False):
                             wraplength=457, size=9)
     studio_filename.pack(fill="x")
     studio_actions = tk.Frame(studio, bg=surface)
-    studio_actions.pack(fill="x", pady=(5, 5))
+    studio_actions.pack(fill="x", pady=(3, 3))
     studio_list_panel = tk.Frame(studio, bg=surface)
     studio_list = ttk.Treeview(studio_list_panel, height=2, columns=("state",), selectmode="browse", style="Setup.Treeview")
     studio_scroll = ttk.Scrollbar(studio_list_panel, orient="vertical", command=studio_list.yview)
@@ -1931,6 +1982,7 @@ def run(*, sign_in=False):
     studio_list.heading("state", text="Durum", anchor="w")
     studio_list.column("#0", width=202, stretch=True)
     studio_list.column("state", width=185, stretch=True)
+    studio_job_actions = tk.Frame(studio, bg=surface)
     studio_feedback = label(studio, color=muted, size=9, wraplength=457)
 
     preparation = tk.Frame(card, bg=surface)
@@ -2111,7 +2163,7 @@ def run(*, sign_in=False):
             source_radios[0].focus_set()
         elif target == "studio":
             heading.configure(text="Yerel stüdyo")
-            hint.configure(text="Hikâyeyi bilgisayarında hazırla. Cloud bağlantısı dönünce projeni oradan da açabilirsin.")
+            hint.configure(text="Videonu burada hazırla. Bağlantı dönünce Cloud’da izle.")
             studio.pack(fill="x")
             studio_topic.focus_set()
         elif target == "draft-files":
@@ -2836,10 +2888,26 @@ def run(*, sign_in=False):
         selected = studio_list.selection()
         playable = selected and any(identifier == selected[0] and state_name.startswith("Hazır")
                                     for identifier, _, state_name in rows)
+        removable = selected and agent.can_remove_local_job(selected[0])
+        needs_setup = (any(stage == "Sırada" for _, _, stage in rows)
+                       and (not agent.readiness or not agent.readiness["ready"]))
         if playable:
-            studio_watch.pack(anchor="w", pady=(4, 0))
+            studio_watch.pack(side="left")
         else:
             studio_watch.pack_forget()
+        if removable:
+            studio_remove.pack(side="left")
+        else:
+            studio_remove.pack_forget()
+        if needs_setup:
+            studio_setup.pack(side="right")
+        else:
+            studio_setup.pack_forget()
+        if playable or removable or needs_setup:
+            studio_job_actions.pack(fill="x", pady=(4, 0), after=studio_list_panel)
+        else:
+            studio_job_actions.pack_forget()
+        enabled(studio_remove, not busy)
         explanation = agent.local_problem if any(stage != "Hazır" for _, _, stage in rows) else ""
         if not studio_channels:
             explanation = "Cloud’a bağlanıp bir kanal oluştur. Kanalın bu bilgisayarda saklanınca çevrimdışı kullanabilirsin."
@@ -2848,10 +2916,6 @@ def run(*, sign_in=False):
             studio_feedback.pack(fill="x")
         else:
             studio_feedback.pack_forget()
-        if any(state_name == "Sırada" for _, _, state_name in rows) and (not agent.readiness or not agent.readiness["ready"]):
-            studio_setup.pack(anchor="w", pady=(4, 0))
-        else:
-            studio_setup.pack_forget()
         enabled(studio_submit, bool(studio_channels) and not busy)
         enabled(studio_asset, not busy)
         enabled(studio_script_button, not busy)
@@ -2887,6 +2951,23 @@ def run(*, sign_in=False):
                 os.startfile(explorer_path(clip))
             except OSError:
                 message("Klip açılamadı. Bu bilgisayarda bir video oynatıcı seçip yeniden dene.", error_color)
+
+    def remove_studio_job():
+        selected = studio_list.selection()
+        if not selected:
+            return
+        identifier = selected[0]
+        title = studio_list.item(identifier, "text")
+        if not messagebox.askyesno("Sıradan çıkar", f"“{title}” işini sıradan çıkarmak istiyor musun? "
+                                   "Eklediğin dosyalar bu bilgisayarda kalır.", parent=window):
+            return
+
+        def complete(_):
+            render_studio()
+            studio_topic.focus_set()
+            message("İş sıradan çıkarıldı.", success)
+
+        start(lambda: agent.remove_waiting_local_job(identifier), complete, "İş sıradan çıkarılıyor…")
 
     guide = "https://github.com/BaydoganMirac/cuetocut/blob/main/DEVELOPMENT.md#yerel-üretim"
     setup_links = {
@@ -3175,8 +3256,9 @@ def run(*, sign_in=False):
     studio_clear = button(studio_actions, "Seçimi temizle", clear_studio_media)
     studio_submit = button(studio_actions, "Yerelde üret", queue_studio_job, primary=True)
     studio_submit.pack(side="right")
-    studio_watch = button(studio, "Klibi bu bilgisayarda izle", watch_studio_job)
-    studio_setup = button(studio, "Üretim hazırlığı", prepare_work)
+    studio_watch = button(studio_job_actions, "Klibi bu bilgisayarda izle", watch_studio_job)
+    studio_remove = button(studio_job_actions, "Sıradan çıkar", remove_studio_job)
+    studio_setup = button(studio_job_actions, "Üretim hazırlığı", prepare_work)
     studio_list.bind("<<TreeviewSelect>>", lambda _: render_studio())
     studio_channel.bind("<<ComboboxSelected>>", lambda _: render_studio_channel(True))
     studio_list.bind("<Double-1>", watch_studio_job)
