@@ -641,6 +641,52 @@ class LocalPlaybackTests(unittest.TestCase):
                 else:
                     run.assert_not_called()
 
+    def test_english_only_windows_uses_language_aware_queue_when_cloud_supports_it(self):
+        for supported in (True, False):
+            with self.subTest(supported=supported), tempfile.TemporaryDirectory() as folder:
+                client = Client("http://127.0.0.1:8765")
+                playback = LocalPlayback(client, Path(folder) / "index.json")
+                playback.online.set()
+                stop = threading.Event()
+                worker = JobAgent(playback, stop)
+                worker.readiness = {"ready": True, "message": "İngilizce üretime hazır", "production_languages": ["en"]}
+                english = {"id": str(uuid4()), "kind": "produce", "title": "A workshop", "options": {"language": "en"}}
+
+                def request(_method, path, payload=None, headers=None):
+                    if path == "/api/v1/device/status":
+                        self.assertFalse(json.loads(payload)["ready"])
+                        self.assertEqual(headers[desktop.PRODUCTION_LANGUAGE_HEADER], "en")
+                        return {"ok": True, "production_language_queue": supported}
+                    if path == "/api/v1/channels":
+                        return {"channels": []}
+                    self.assertTrue(supported)
+                    self.assertEqual(path, "/api/v1/jobs/claim")
+                    self.assertEqual(headers[desktop.PRODUCTION_LANGUAGE_HEADER], "en")
+                    return {"job": english}
+
+                with (patch.object(client, "request", side_effect=request),
+                      patch.object(worker, "check_runtime", return_value=(True, "İngilizce üretime hazır")),
+                      patch.object(worker, "run_ready") as run, patch.object(stop, "wait", side_effect=lambda _: stop.set())):
+                    worker.serve()
+                if supported:
+                    run.assert_called_once_with(english)
+                else:
+                    run.assert_not_called()
+
+    def test_missing_voice_stops_claimed_video_but_preserves_recorded_narration(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        worker = JobAgent(LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json"), threading.Event())
+        worker.readiness = {"production_languages": ["tr"]}
+        job = {"id": str(uuid4()), "project": str(uuid4()), "kind": "produce", "options": {"language": "en"}}
+        with (patch.object(worker, "work_hold", return_value=None), patch.object(worker, "execute") as execute,
+              patch.object(worker, "send") as send):
+            worker.run_ready(job)
+            execute.assert_not_called()
+            self.assertEqual(send.call_args.args[2]["stage"], "İngilizce anlatım hazırlığı bekleniyor.")
+            recorded = {**job, "media": {"items": [{"kind": "audio"}]}}
+            worker.run_ready(recorded)
+            execute.assert_called_once_with(recorded, local_job=False)
+
     def test_local_writer_probe_works_when_graphics_has_a_nonlocal_address(self):
         from sahnevi import readiness
 
@@ -1171,6 +1217,7 @@ class PreparationTests(unittest.TestCase):
             "checks": {
                 "engine": {"ready": True, "detail": secret},
                 "writer": {"ready": False, "detail": secret, "endpoint": secret},
+                "voice_en": {"ready": True, "detail": secret},
                 secret: {"ready": False, "detail": secret},
             },
         }
@@ -1181,7 +1228,7 @@ class PreparationTests(unittest.TestCase):
         self.assertFalse(report["production_active"])
         self.assertEqual(report["readiness"], {
             "engine": "ready", "ffmpeg": "unchecked", "disk": "unchecked",
-            "writer": "needs_attention", "graphics": "unchecked", "voice": "unchecked",
+            "writer": "needs_attention", "graphics": "unchecked", "voice": "unchecked", "voice_en": "ready",
         })
         self.assertIsNone(report["probe_problem"])
         self.assertNotIn("private", json.dumps(report))
@@ -1219,6 +1266,7 @@ class PreparationTests(unittest.TestCase):
         video = self.enterContext(patch.object(production_runner.shutil, "which", return_value=None))
         disk = self.enterContext(patch("sahnevi.storage.free_bytes", return_value=0))
         voice = self.enterContext(patch.object(production_runner, "voice_cached", return_value=False))
+        english = self.enterContext(patch("sahnevi.engine.voice.windows_english_voice", side_effect=RuntimeError("No voice")))
         self.enterContext(patch.object(production_runner, "computer_resources", return_value=["RAM 32 GiB"]))
         probes = self.enterContext(patch("sahnevi.readiness.services", return_value=[
             {"ready": False, "reachable": True, "model": "qwen3.5:4b"},
@@ -1229,7 +1277,8 @@ class PreparationTests(unittest.TestCase):
         self.assertFalse(missing["ready"])
         actions = {key: item["action"] for key, item in missing["checks"].items()}
         self.assertEqual(actions, {"engine": None, "ffmpeg": "ffmpeg", "disk": "disk", "writer": "pull-writer",
-                                   "graphics": "comfy-models", "voice": "pull-voice"})
+                                   "graphics": "comfy-models", "voice": "pull-voice",
+                                   "voice_en": "windows-speech" if os.name == "nt" else "guide"})
         self.assertEqual(missing["checks"]["writer"]["endpoint"], "http://127.0.0.1:11434")
         self.assertIn("models/vae/wan2.2_vae.safetensors", missing["checks"]["graphics"]["detail"])
         self.assertEqual(missing["checks"]["graphics"]["missing"], ["models/vae/wan2.2_vae.safetensors"])
@@ -1237,10 +1286,17 @@ class PreparationTests(unittest.TestCase):
 
         video.return_value = "installed"
         disk.return_value = 6 * 1024**3
-        voice.return_value = True
+        english.side_effect = None
+        english.return_value = "Installed English voice"
         probes.return_value = [{"ready": True}, {"ready": True}]
         report = production_runner.check_setup()
         self.assertTrue(report["ready"])
+        self.assertEqual(report["production_languages"], ["en"])
+        self.assertEqual(report["checks"]["voice"]["action"], "pull-voice")
+        voice.return_value = True
+        report = production_runner.check_setup()
+        self.assertTrue(report["ready"])
+        self.assertEqual(report["production_languages"], ["tr", "en"])
         self.assertTrue(all(item["ready"] and item["action"] is None for item in report["checks"].values()))
 
         probes.return_value = [{"ready": True}, {"ready": False, "problem": "workflow_incompatible",

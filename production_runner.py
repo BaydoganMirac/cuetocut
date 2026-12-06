@@ -187,6 +187,7 @@ def computer_resources():
 
 def check_setup():
     from sahnevi import config, storage
+    from sahnevi.engine.voice import ENGLISH_VOICE_NEEDED, windows_english_voice
     from sahnevi.readiness import services
 
     checks = {}
@@ -195,8 +196,9 @@ def check_setup():
         checks[key] = {"ready": ready, "detail": detail, "action": action if not ready else None, **fields}
 
     modules = ("psycopg", "websockets", "ema_lightning", "huggingface_hub", "pocket_tts_turkish", "cv2")
-    missing = [module for module in modules if importlib.util.find_spec(module) is None]
-    check("engine", not missing, "Üretim bileşenleri kurulu." if not missing else
+    missing = {module for module in modules if importlib.util.find_spec(module) is None}
+    core_ready = not missing.difference({"ema_lightning", "pocket_tts_turkish"})
+    check("engine", core_ready, "Üretim bileşenleri kurulu." if core_ready else
           "Video ve ses için gereken üretim bileşenlerini kur.", "engine")
     video_tools = [name for name in ("ffmpeg", "ffprobe") if not shutil.which(name)]
     check("ffmpeg", not video_tools, "Video araçları bulundu." if not video_tools else
@@ -228,21 +230,34 @@ def check_setup():
               "\n".join(graphics["missing"]), "comfy-models", missing=graphics["missing"])
     else:
         check("graphics", False, f"Yerel ComfyUI’ı aç. Beklenen adres {config.COMFY_URL}.", "comfy")
-    if {"ema_lightning", "huggingface_hub"}.intersection(missing):
+    common_ready = all(item["ready"] for item in checks.values())
+    if {"ema_lightning", "huggingface_hub", "pocket_tts_turkish"}.intersection(missing):
         check("voice", False, "Önce üretim bileşenlerini kur.", "engine")
     elif voice_cached():
         check("voice", True, "Türkçe anlatım modeli diskte hazır.")
     else:
         check("voice", False, "Türkçe anlatım için EMA Lightning dosyalarını indir. İndirme yaklaşık 35 MB.", "pull-voice")
 
-    ready = all(item["ready"] for item in checks.values())
-    message = "Üretime hazır" if ready else "Video için hazırlık gerekiyor. CueToCut’ta Üretim hazırlığına bak."
+    if os.name == "nt":
+        try:
+            windows_english_voice()
+            check("voice_en", True, "Windows İngilizce anlatım sesi hazır.")
+        except (OSError, RuntimeError, UnicodeError):
+            check("voice_en", False, ENGLISH_VOICE_NEEDED, "windows-speech")
+    else:
+        english = bool(shutil.which("espeak-ng") or shutil.which("espeak"))
+        check("voice_en", english, "İngilizce anlatım sesi hazır." if english else "İngilizce ses için espeak-ng kurulmalı.", "guide")
+
+    languages = [lang for lang, key in (("tr", "voice"), ("en", "voice_en")) if common_ready and checks[key]["ready"]]
+    ready = bool(languages)
+    message = ({"tr": "Türkçe üretime hazır", "en": "İngilizce üretime hazır", "tr,en": "Türkçe ve İngilizce üretime hazır"}
+               .get(",".join(languages), "Video için hazırlık gerekiyor. CueToCut’ta Üretim hazırlığına bak."))
     if checks["graphics"].get("problem"):
         message = "ComfyUI görsel ve hareket iş akışı hazır değil. Windows’ta Üretim hazırlığına bak."
     if not ready and writer["ready"]:
         message = "Fikirler için hazır. " + message
     return {"ready": ready, "message": message,
-            "checks": checks, "hardware": computer_resources()}
+            "production_languages": languages, "checks": checks, "hardware": computer_resources()}
 
 
 def script_passages(script, seconds):

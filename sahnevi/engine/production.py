@@ -36,7 +36,7 @@ from .quality import (
     technical,
 )
 from .sound import SHORE_CREDIT
-from .voice import TURKISH_VOICES, turkish_narrator
+from .voice import TURKISH_VOICES, turkish_narrator, windows_english_voice
 
 
 class RequestedFootageMissing(QualityFailure):
@@ -554,6 +554,8 @@ def produce(job, local=None):
     notify("Kaynaklar ve yayın profili", 6)
     audio = next((base / a["relpath"] for a in assets if a["kind"] == "audio"), None)
     narrator = turkish_narrator(original_story) if p["language"] == "tr" and not audio else None
+    if p["language"] == "en" and not audio and os.name == "nt":
+        windows_english_voice()
     p["word_timed_narration"] = narrator == "ema"
     recorded = None
     if audio:

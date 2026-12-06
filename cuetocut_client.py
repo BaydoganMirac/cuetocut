@@ -43,6 +43,7 @@ RELEASES_PAGE = "https://github.com/BaydoganMirac/cuetocut/releases"
 JOB_HEADERS = {"X-CueToCut-Related-Ideas": "1", "X-CueToCut-Script-Input": "1", "X-CueToCut-Draft-Media": "1",
                "X-CueToCut-Continue-Job": "1", "X-CueToCut-Idea-Performance": "1",
                "X-CueToCut-Post-Example-Guidance": "1", "Content-Type": "application/json"}
+PRODUCTION_LANGUAGE_HEADER = "X-CueToCut-Production-Languages"
 LOCAL_MEDIA = {".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "image", ".mp4": "video",
                ".wav": "audio", ".mp3": "audio", ".m4a": "audio"}
 MEDIA_FILE_TYPES = [("Görsel, ses veya video", " ".join("*" + suffix for suffix in LOCAL_MEDIA))]
@@ -50,7 +51,7 @@ LOCAL_STYLES = {"auto": "Stüdyo seçsin", "gouache": "Guaj illüstrasyon", "cin
                 "documentary": "Belgesel", "ink": "Mürekkep çizim", "clay": "Kil animasyonu", "technical": "Teknik şema",
                 "collage": "Editoryal kolaj", "pastel": "Yumuşak pastel", "retro": "Retro baskı", "noir": "Siyah beyaz"}
 SETUP_NAMES = {"engine": "Üretim bileşenleri", "ffmpeg": "Video araçları", "disk": "Depolama",
-               "writer": "Konu ve senaryo", "graphics": "Görsel ve hareket", "voice": "Türkçe anlatım"}
+               "writer": "Konu ve senaryo", "graphics": "Görsel ve hareket", "voice": "Türkçe anlatım", "voice_en": "İngilizce anlatım"}
 PROBE_PROBLEMS = {
     "python_missing": "Python 3.14 x64 kur. Ardından CueToCut’u kapatıp yeniden aç.",
     "package_incomplete": "Bu pakette üretim bileşenleri bulunamadı. Güncel CueToCut paketini indir.",
@@ -539,6 +540,8 @@ class JobAgent:
 
     def send(self, method, endpoint, payload, *, ideas_only=False):
         headers = JOB_HEADERS if endpoint == "claim" else {"Content-Type": "application/json"}
+        if endpoint == "claim" and self.production_languages is not None:
+            headers = {**headers, PRODUCTION_LANGUAGE_HEADER: ",".join(self.production_languages) or "none"}
         if ideas_only:
             headers = {**headers, "X-CueToCut-Ideas-Only": "1"}
         if method == "PUT":
@@ -934,12 +937,14 @@ class JobAgent:
         last_report = 0.0
         runtime_message = self.message
         idea_queue = False
+        language_queue = False
         while not self.stop.is_set():
             online = self.local.online.is_set()
             pending = self.local_jobs()
             if not online:
                 reported = None
                 idea_queue = False
+                language_queue = False
                 self.publication_assets = False
                 self.project_export = False
                 self.source_records = False
@@ -963,9 +968,12 @@ class JobAgent:
             can_start = not hold and ready
             can_write = not hold and self.ideas_ready
             self.message = hold or runtime_message
-            device_status = can_start, self.message, can_write
+            languages = self.production_languages
+            available = () if hold and languages is not None else languages
+            cloud_ready = can_start and (language_queue or languages is None or "tr" in languages)
+            device_status = cloud_ready, self.message, can_write, available
             if online and (device_status != reported or time.monotonic() - last_report >= 45):
-                body = json.dumps({"ready": can_start, "message": self.message}, ensure_ascii=False).encode()
+                body = json.dumps({"ready": cloud_ready, "message": self.message}, ensure_ascii=False).encode()
                 try:
                     headers = {**JOB_HEADERS, "X-CueToCut-Ideas-Ready": "1" if can_write else "0",
                                "X-CueToCut-Publication-Assets": "1", "X-CueToCut-Project-Export": "1",
@@ -975,8 +983,11 @@ class JobAgent:
                                "X-CueToCut-Archive-Space": "1", "X-CueToCut-Archive-Transfer": "1",
                                "X-CueToCut-Archive-Schedule": "1",
                                "X-CueToCut-Archive-Drive": "1" if archives.drive_connected(self.workspace) else "0"}
+                    if available is not None:
+                        headers[PRODUCTION_LANGUAGE_HEADER] = ",".join(available) or "none"
                     status = self.local.client.request("PUT", "/api/v1/device/status", body, headers)
                     idea_queue = status.get("idea_queue") is True
+                    language_queue = status.get("production_language_queue") is True
                     self.publication_assets = status.get("publication_assets") is True
                     self.project_export = status.get("project_export") is True
                     self.source_records = status.get("source_records") is True
@@ -995,7 +1006,8 @@ class JobAgent:
                     self.refresh_channels()
                 except (CloudError, OSError, KeyError, ValueError):
                     pass
-            ideas_only = not can_start and can_write and idea_queue
+            can_claim = can_start and (cloud_ready or language_queue)
+            ideas_only = not can_claim and can_write and idea_queue
             try:
                 first_local = None
                 sync_due = online and time.monotonic() >= next_local_sync
@@ -1021,7 +1033,7 @@ class JobAgent:
                                 self.sync_local(job, result)
                             except CloudError as error:
                                 self.local_problem = str(error)
-                    elif first_local is None:
+                    elif first_local is None and not self.language_wait(job):
                         first_local = job
                 if can_start and first_local:
                     job_state, _ = self.job_paths(first_local)
@@ -1033,12 +1045,13 @@ class JobAgent:
                         self.run_ready(first_local, local_job=True)
                         self.stop.wait(1)
                         continue
-                if online and not can_start and time.monotonic() >= next_result_check and (self.workspace / "jobs").is_dir():
+                if (online and (not can_claim or (languages is not None and len(languages) < 2))
+                        and time.monotonic() >= next_result_check and (self.workspace / "jobs").is_dir()):
                     next_result_check = time.monotonic() + 15
                     if job := self.local.client.request("GET", "/api/v1/jobs/active", headers=JOB_HEADERS)["job"]:
                         if not self.outbox(job).is_file():
                             self.execute(job, result_only=True)
-                if online and (can_start or ideas_only):
+                if online and (can_claim or ideas_only):
                     self.message = "Fikir isteği bekleniyor." if ideas_only else "Üretim işi bekleniyor."
                     if job := self.send("POST", "claim", {}, ideas_only=ideas_only)["job"]:
                         if ideas_only and job["kind"] != "ideas":
@@ -1060,12 +1073,37 @@ class JobAgent:
         if not self.stop.is_set():
             if hold := self.work_hold():
                 self.message = hold
+            elif wait := self.language_wait(job):
+                self.message = wait
+                if self.saved_update(job):
+                    self.execute(job, result_only=True, local_job=local_job)
+                elif not local_job:
+                    update = {"state": "running", "stage": wait, "progress": 0}
+                    if extension := job.get("extension_seconds"):
+                        update["extension_seconds"] = extension
+                    self.send("PUT", job["id"], update)
             else:
                 self.execute(job, local_job=local_job)
 
     @property
     def ideas_ready(self):
         return (self.readiness or {}).get("checks", {}).get("writer", {}).get("ready") is True
+
+    @property
+    def production_languages(self):
+        languages = (self.readiness or {}).get("production_languages")
+        return tuple(languages) if languages is not None else None
+
+    def language_wait(self, job):
+        languages = self.production_languages
+        if languages is None or job.get("kind") == "ideas":
+            return None
+        if any(item.get("kind") == "audio" for item in (job.get("media") or {}).get("items", [])):
+            return None
+        language = job.get("options", {}).get("language", job.get("language", "tr"))
+        if language not in languages:
+            return "İngilizce anlatım hazırlığı bekleniyor." if language == "en" else "Türkçe anlatım hazırlığı bekleniyor."
+        return None
 
     def check_runtime(self):
         python = self.python()
@@ -1086,10 +1124,11 @@ class JobAgent:
         try:
             data = json.loads(result.stdout)
             ready, message, checks = data["ready"], data["message"], data["checks"]
+            languages = data.get("production_languages")
             if not isinstance(ready, bool) or not isinstance(message, str) or not isinstance(checks, dict) or any(
                 name not in SETUP_NAMES or not isinstance(check["ready"], bool)
                 or not isinstance(check["detail"], str) for name, check in checks.items()
-            ):
+            ) or (languages is not None and (languages not in ([], ["tr"], ["en"], ["tr", "en"]) or bool(languages) != ready)):
                 raise ValueError("Invalid readiness response")
         except (KeyError, ValueError, TypeError):
             return self.setup_problem("probe_response")
@@ -2424,6 +2463,7 @@ def run(*, sign_in=False):
         "ollama": ("Ollama’yı indir", "https://ollama.com/download/windows"),
         "comfy": ("ComfyUI kurulumunu aç", "https://docs.comfy.org/installation/desktop/overview"),
         "comfy-update": ("ComfyUI güncelleme kılavuzu", "https://docs.comfy.org/installation/update_comfyui"),
+        "windows-speech": ("Windows konuşma ayarlarını aç", "ms-settings:speech"),
         "guide": ("Kurulum kılavuzunu aç", guide),
         "disk": ("Depolamayı aç", None),
     }
@@ -2466,7 +2506,7 @@ def run(*, sign_in=False):
         if current and not current["ready"] and agent.ideas_ready:
             summary = "Fikirler için hazır · Video için hazırlık gerekiyor"
         elif len(checks) == len(SETUP_NAMES):
-            summary = "Üretime hazır" if current["ready"] else f"{ready}/{len(checks)} hazır"
+            summary = current["message"] if current["ready"] else f"{ready}/{len(checks)} hazır"
         elif checks:
             summary = "Önce bu adımı tamamla"
         if progress:
@@ -2579,7 +2619,9 @@ def run(*, sign_in=False):
             prepare_models(item)
         elif action in setup_links:
             url = setup_links[action][1]
-            if url:
+            if action == "windows-speech":
+                os.startfile(url)
+            elif url:
                 webbrowser.open(url)
             else:
                 show_storage()

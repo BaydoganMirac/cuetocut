@@ -25,6 +25,30 @@ EMA_VOICE_CREDIT = {
     "changes": "Türkçe anlatım yapay zekâ ile sentezlendi.",
 }
 TURKISH_VOICES = {"ema": EMA_VOICE_CREDIT, "pocket": TURKISH_VOICE_CREDIT}
+ENGLISH_VOICE_NEEDED = "İngilizce anlatım için Windows konuşma ayarlarından bir İngilizce ses ekle."
+
+
+def windows_speech(payload, timeout):
+    adapter = Path(__file__).with_name("voice.ps1").read_text(encoding="utf-8")
+    try:
+        result = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", adapter],
+            input=json.dumps(payload, ensure_ascii=False).encode(), capture_output=True, timeout=timeout,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise RuntimeError(ENGLISH_VOICE_NEEDED) from error
+    if result.returncode:
+        raise RuntimeError(ENGLISH_VOICE_NEEDED)
+    return result.stdout.decode("utf-8-sig").strip()
+
+
+@lru_cache(maxsize=1)
+def windows_english_voice():
+    installed = windows_speech({"probe": True}, timeout=7)
+    if not installed:
+        raise RuntimeError(ENGLISH_VOICE_NEEDED)
+    return installed
 
 
 def turkish_narrator(previous_story=None):
@@ -86,9 +110,13 @@ class Voice:
         self.cache = cache / "voice"
         self.cache.mkdir(exist_ok=True)
         self.tts = None
+        self.english_voice = None
 
     def speak(self, text, pace=1.0):
         voice_id = "ema-lightning-1.1.2-s0" if self.narrator == "ema" else "sakin-v2"
+        if self.language == "en" and os.name == "nt":
+            self.english_voice = windows_english_voice()
+            voice_id = f"windows-english-v1|{self.english_voice}"
         key = hashlib.sha256((self.language + f"|{voice_id}|{pace:.2f}|" + text).encode()).hexdigest()
         output = self.cache / (key + ".wav")
         if output.exists():
@@ -111,20 +139,7 @@ class Voice:
             audio = self.tts.generate(text, voice="female_2", emotion="sakin")
             save_wav(str(raw), audio, self.tts.sample_rate)
         elif os.name == "nt":
-            arg = json.dumps({"text": text, "path": str(raw.resolve())}, ensure_ascii=False).encode(
-                "utf-8"
-            )
-            adapter = Path(__file__).with_name("voice.ps1").read_text(encoding="utf-8")
-            result = subprocess.run(
-                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", adapter],
-                input=arg,
-                capture_output=True,
-                timeout=60,
-            )
-            if result.returncode:
-                raise RuntimeError(
-                    "Windows İngilizce ses motoru: " + result.stderr.decode("utf-8", "replace")[:500]
-                )
+            windows_speech({"text": text, "path": str(raw.resolve()), "voice": self.english_voice}, timeout=60)
         else:
             exe = shutil.which("espeak-ng") or shutil.which("espeak")
             if not exe:
