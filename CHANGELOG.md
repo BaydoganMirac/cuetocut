@@ -40,6 +40,11 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
 
+## Windows 0.2.39 · Yayın bekleyen önizleme
+
+- **Uygulama içinden sürüm denetimi.** **Sürüm ve güncelleme** ekranında kullandığın sürümü gör. Yeni önizleme bulunduğunda GitHub’daki sürüm sayfasını açıp kurulum paketini veya taşınabilir ZIP’i seç.
+- **Açık uygulamada kurulum koruması.** CueToCut kullanımdayken kurulum sihirbazı mevcut uygulama dosyalarına dokunmadan durur. Çalışan iş bittiğinde uygulamayı kapatıp kurulumu yeniden başlatabilirsin.
+
 ## 6 Aralık 2026 · Windows 0.2.38 önizlemesi
 
 - **Model indirmeden önce ComfyUI kontrolü.** Üretim hazırlığı, ComfyUI sürümünün görsel ve hareket iş akışlarını destekleyip desteklemediğini gösterir. Bir güncelleme gerekiyorsa kurulum kılavuzuna doğrudan gidebilirsin. Yazım modeli hazırsa fikir işleri devam edebilir.
