@@ -2,7 +2,7 @@
 
 CueToCut Cloud ve Windows uygulamasında nelerin eklendiğini, değiştiğini ve düzeltildiğini burada takip edebilirsin. Her özellik doğrulandığında kayda girer. Tarihli sürüm notları, kullanıma açılan değişiklikleri ve indirme bağlantılarını gösterir.
 
-**Son indirilebilir Windows önizlemesi 0.2.38.** Hazırlanan 0.2.43 paketi GitHub yayını bekliyor. Cloud yeniliklerinin dağıtım durumunu aşağıdaki başlıklarda görebilirsin.
+**Son indirilebilir Windows önizlemesi 0.2.38.** Hazırlanan 0.2.44 paketi GitHub yayını bekliyor. Cloud yeniliklerinin dağıtım durumunu aşağıdaki başlıklarda görebilirsin.
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.38’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.38-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
@@ -61,15 +61,12 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
 
-## Windows · Sonraki paket için hazırlanan yenilikler
+## Windows 0.2.44 · Yayın bekleyen önizleme
+
+Kurulum dosyası ve taşınabilir ZIP hazır. Windows’ta taşınabilir paketten cihaz bağlantısı, Cloud panelinde mevcut klibi oynatma, ileri sarma ve zaman damgalı yorum sınandı. İki dosyanın SHA-256 özeti doğrulandı. Kurulum dosyasının temiz kullanıcı hesabındaki sınaması ve GitHub yayını bekliyor.
 
 - **ComfyUI’nin video için hangi ekran kartını kullandığını gör.** **Üretim hazırlığı → Görsel ve hareket** bölümünde etkin ekran kartı ve varsa boş ekran kartı belleği görünür. ComfyUI işlemci modunda çalışıyorsa video işi bekler ve hazırlık ekranı düzeltme adımını gösterir. Fikir modeli hazırsa fikir işleri devam eder.
 - **Kanal tercihlerini biten videoyla karşılaştır.** İnceleme, tercih için gözlemlediği sahneyi ve farkı kaydeder. Elindeki kareler ve anlatım yeterli olmadığında sonucu **Doğrulanamadı** olarak gösterir. Kayıt, sürümün taşınabilir proje çıktısına da eklenir.
-
-## Windows 0.2.43 · Yayın bekleyen önizleme
-
-Kurulum paketi ve taşınabilir ZIP hazır. Taşınabilir paketin açılışı ve iki dosyanın SHA-256 özeti doğrulandı. Temiz Windows hesabında kurulum sınaması ve GitHub yayını bekliyor.
-
 - **Görsel kaynaklarını Windows’tan bağla.** **Üretim hazırlığı → Görsel kaynakları** bölümünde Google Görseller veya YouTube erişimini doğrula ve yönet. Anahtarlar şifreli olarak bu bilgisayarda saklanır. Açık arşivler bağlantı kurmadan da çalışır.
 - **YouTube’da otomatik aday araması.** YouTube bağlantısı açıksa CueToCut aranan konu için Creative Commons olarak işaretlenmiş video adaylarını ve güncel lisans etiketlerini sorgular. Projede kullanılacak görüntünün izinli dosya kaynağı ayrıca doğrulanır.
 - **Görüntü araması sonucunu Cloud’a gönder.** Gerekli gerçek görüntü doğrulanamadığında Windows, ilgili sahneyi ve kaynakların durumunu kaydeder. Sonraki Cloud güncellemesi bu raporu proje ekranında gösterir.
