@@ -63,10 +63,11 @@ def retry_within_deadline(operation, deadline, notify):
             time.sleep(delay)
 
 
-AGENT = "SahneviStudio/1.0 (local editorial research; Wikimedia Commons client)"
+AGENT = "CueToCut/0.2 (https://github.com/BaydoganMirac/cuetocut; local media research)"
 HOSTS = {
     "en.wikipedia.org",
     "tr.wikipedia.org",
+    "www.wikidata.org",
     "commons.wikimedia.org",
     "upload.wikimedia.org",
     "thumb.wikimedia.org",
@@ -131,7 +132,7 @@ def fetch(url, limit=3_000_000, *, fresh=False):
         until = cooldown["until"] if cooldown else 0
     if until > now():
         raise SourceCooldown(host, until)
-    accept = "application/json" if host in {"api.openverse.org", "www.flickr.com", "m.flickr.com"} else "*/*"
+    accept = "application/json" if host in {"www.wikidata.org", "api.openverse.org", "www.flickr.com", "m.flickr.com"} else "*/*"
     request = Request(url, headers={"User-Agent": AGENT, "Accept": accept})
     try:
         with build_opener(WikimediaRedirect()).open(request, timeout=22) as response:
@@ -326,9 +327,9 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
     if receipt.is_file():
         saved = json.loads(receipt.read_text(encoding="utf-8"))
         search = saved.get("footage_search") or {}
-        current_search = (not search or saved.get("visual_search_version") == 7
-                          or (saved.get("visual_search_version") in {2, 3, 4, 5, 6} and not search.get("requested_scenes"))
-                          or (saved.get("visual_search_version") in {4, 5, 6} and search.get("state") in {"matched", "supplied"}))
+        current_search = (not search or saved.get("visual_search_version") == 8
+                          or (saved.get("visual_search_version") in {2, 3, 4, 5, 6, 7} and not search.get("requested_scenes"))
+                          or (saved.get("visual_search_version") in {4, 5, 6, 7} and search.get("state") in {"matched", "supplied"}))
         old_negative = (search.get("requested_scenes") and search.get("state") in {"no_match", "unavailable"}
                         and not project.get("uploaded_visuals") and receipt.stat().st_mtime < search_since)
         if (saved["topic"] == topic and saved["sources"] and current_search and not old_negative
@@ -477,6 +478,18 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
                 if assets:
                     break
         if required and not assets:
+            from . import wikidata
+
+            coverage["wikidata_checked"] = True
+            if notify:
+                notify("Konuya bağlı açık arşiv kayıtları aranıyor")
+            try:
+                options = wikidata.discover(visual_query, project["language"])
+            except (OSError, ValueError):
+                coverage["state"] = "unavailable"
+            else:
+                assets.extend(identify(options))
+        if required and not assets:
             coverage["openverse_checked"] = True
             try:
                 options = openverse_candidates(visual_query)
@@ -517,7 +530,7 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
     sources = catalog_rights(sources, assets)
     temp = receipt.with_suffix(".tmp")
     temp.write_text(
-        json.dumps({"topic": topic, "sources": sources, "assets": assets, "visual_search_version": 7,
+        json.dumps({"topic": topic, "sources": sources, "assets": assets, "visual_search_version": 8,
                     "footage_search": project.get("footage_search")}, ensure_ascii=False),
         encoding="utf-8",
     )
