@@ -959,6 +959,40 @@ class JobAgent:
                 self.local_problem = "Bir yerel işin kaydı okunamadı. Dosyalar bilgisayarda saklandı."
         return sorted(jobs, key=lambda job: job["local_created"])
 
+    def studio_clip(self, identifier):
+        _, final = self.job_paths({"id": identifier, "project": identifier})
+        clip = final / "video.mp4"
+        return clip if clip.is_file() and (final / "receipt.json").is_file() else None
+
+    def studio_rows(self):
+        pending = {job["id"]: job for job in self.local_jobs()}
+        rows = []
+        for identifier, job in pending.items():
+            directory, _ = self.job_paths(job)
+            if self.studio_clip(identifier):
+                stage = "Hazır · Eşitleme bekliyor"
+            elif (directory / "cloud-hold").is_file():
+                stage = "Cloud’da duraklatıldı"
+            else:
+                stage = (read_json(directory / "status.json") or {}).get("stage", "Sırada")
+            rows.append((identifier, job["title"], stage))
+
+        history = []
+        for identifier in self.local.files:
+            if identifier in pending:
+                continue
+            try:
+                if not self.studio_clip(identifier):
+                    continue
+                directory, _ = self.job_paths({"id": identifier, "project": identifier})
+                job = (read_json(directory / "job.json") or {})["job"]
+                if isinstance(job, dict) and job.get("id") == job.get("project") == identifier:
+                    history.append((float(job["local_created"]), identifier, job["title"]))
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        rows.extend((identifier, title, "Hazır") for _, identifier, title in sorted(history, reverse=True))
+        return rows
+
     def refresh_channels(self):
         channels = self.local.client.request("GET", "/api/v1/channels")["channels"]
         write_local(self.workspace / "channels.json", json.dumps(channels, ensure_ascii=False).encode())
@@ -1693,6 +1727,7 @@ def run(*, sign_in=False):
     studio_media = None
     studio_channels = []
     studio_jobs = []
+    studio_refreshed = 0.0
     cloud_drafts = []
     busy = False
 
@@ -1737,7 +1772,7 @@ def run(*, sign_in=False):
                 if preparation.winfo_manager():
                     render_preparation()
                 if studio.winfo_manager():
-                    render_studio()
+                    render_studio(periodic=True)
                 if storage.winfo_manager():
                     enabled(storage_cleanup, not busy and agent.current is None and storage_temporary > 0)
                 if archive_view.winfo_manager():
@@ -1849,7 +1884,11 @@ def run(*, sign_in=False):
     studio_filename.pack(fill="x")
     studio_actions = tk.Frame(studio, bg=surface)
     studio_actions.pack(fill="x", pady=(5, 5))
-    studio_list = ttk.Treeview(studio, height=2, columns=("state",), selectmode="browse", style="Setup.Treeview")
+    studio_list_panel = tk.Frame(studio, bg=surface)
+    studio_list = ttk.Treeview(studio_list_panel, height=2, columns=("state",), selectmode="browse", style="Setup.Treeview")
+    studio_scroll = ttk.Scrollbar(studio_list_panel, orient="vertical", command=studio_list.yview)
+    studio_list.configure(yscrollcommand=studio_scroll.set)
+    studio_list.pack(side="left", fill="x", expand=True)
     studio_list.heading("#0", text="Yerel işler", anchor="w")
     studio_list.heading("state", text="Durum", anchor="w")
     studio_list.column("#0", width=202, stretch=True)
@@ -2634,20 +2673,6 @@ def run(*, sign_in=False):
         start(agent.prepare_draft_audio, lambda _: message("Anlatım kayıtları için hazırlık tamamlandı.", success),
               "Anlatım kaydı hazırlığı denetleniyor…")
 
-    def studio_rows():
-        rows = []
-        for job in agent.local_jobs():
-            directory, final = agent.job_paths(job)
-            if (final / "receipt.json").is_file():
-                state = "Hazır · Eşitleme bekliyor"
-            elif (directory / "cloud-hold").is_file():
-                state = "Cloud’da duraklatıldı"
-            else:
-                update = read_json(directory / "status.json") or {}
-                state = update.get("stage", "Sırada")
-            rows.append((job["id"], job["title"], state))
-        return rows
-
     def render_studio_channel(reset_duration):
         index = studio_channel.current()
         if index < 0:
@@ -2658,8 +2683,12 @@ def run(*, sign_in=False):
         if reset_duration:
             studio_duration.current(int(channel.get("default_seconds") == 15))
 
-    def render_studio():
-        nonlocal studio_channels, studio_jobs
+    def render_studio(*, periodic=False):
+        nonlocal studio_channels, studio_jobs, studio_refreshed
+        now = time.monotonic()
+        if periodic and now - studio_refreshed < 3:
+            return
+        studio_refreshed = now
         if agent.channels != studio_channels:
             previous = studio_channel.current()
             channel_id = studio_channels[previous]["id"] if previous >= 0 else None
@@ -2676,7 +2705,7 @@ def run(*, sign_in=False):
             else:
                 studio_channel.set("")
                 render_studio_channel(False)
-        rows = studio_rows()
+        rows = agent.studio_rows()
         if rows != studio_jobs:
             selected = studio_list.selection()
             studio_list.delete(*studio_list.get_children())
@@ -2684,11 +2713,17 @@ def run(*, sign_in=False):
                 studio_list.insert("", "end", iid=identifier, text=title, values=(state_name,))
             if selected and studio_list.exists(selected[0]):
                 studio_list.selection_set(selected[0])
+                studio_list.focus(selected[0])
+                studio_list.see(selected[0])
             studio_jobs = rows
         if rows:
-            studio_list.pack(fill="x", pady=(2, 0))
+            studio_list_panel.pack(fill="x", pady=(2, 0))
         else:
-            studio_list.pack_forget()
+            studio_list_panel.pack_forget()
+        if len(rows) > int(studio_list["height"]):
+            studio_scroll.pack(side="right", fill="y")
+        else:
+            studio_scroll.pack_forget()
         selected = studio_list.selection()
         playable = selected and any(identifier == selected[0] and state_name.startswith("Hazır")
                                     for identifier, _, state_name in rows)
@@ -2696,7 +2731,7 @@ def run(*, sign_in=False):
             studio_watch.pack(anchor="w", pady=(4, 0))
         else:
             studio_watch.pack_forget()
-        explanation = agent.local_problem if rows else ""
+        explanation = agent.local_problem if any(stage != "Hazır" for _, _, stage in rows) else ""
         if not studio_channels:
             explanation = "Cloud’a bağlanıp bir kanal oluştur. Kanalın bu bilgisayarda saklanınca çevrimdışı kullanabilirsin."
         studio_feedback.configure(text=explanation)
@@ -2736,10 +2771,11 @@ def run(*, sign_in=False):
 
     def watch_studio_job(_=None):
         selected = studio_list.selection()
-        if selected:
-            _, final = agent.job_paths({"id": selected[0], "project": selected[0]})
-            if (final / "receipt.json").is_file() and (final / "video.mp4").is_file():
-                os.startfile(explorer_path(final / "video.mp4"))
+        if selected and (clip := agent.studio_clip(selected[0])):
+            try:
+                os.startfile(explorer_path(clip))
+            except OSError:
+                message("Klip açılamadı. Bu bilgisayarda bir video oynatıcı seçip yeniden dene.", error_color)
 
     guide = "https://github.com/BaydoganMirac/cuetocut/blob/main/DEVELOPMENT.md#yerel-üretim"
     setup_links = {

@@ -794,6 +794,7 @@ class LocalPlaybackTests(unittest.TestCase):
                     return {"job": idea}
 
                 with (patch.object(client, "request", side_effect=request),
+                      patch.object(worker, "work_hold", return_value=None),
                       patch.object(worker, "check_runtime", return_value=(False, "Video için hazırlık gerekiyor")),
                       patch.object(worker, "run_ready") as run,
                       patch.object(stop, "wait", side_effect=lambda _timeout: stop.set())):
@@ -827,6 +828,7 @@ class LocalPlaybackTests(unittest.TestCase):
                     return {"job": english}
 
                 with (patch.object(client, "request", side_effect=request),
+                      patch.object(worker, "work_hold", return_value=None),
                       patch.object(worker, "check_runtime", return_value=(True, "İngilizce üretime hazır")),
                       patch.object(worker, "run_ready") as run, patch.object(stop, "wait", side_effect=lambda _: stop.set())):
                     worker.serve()
@@ -1319,6 +1321,38 @@ class LocalPlaybackTests(unittest.TestCase):
         write_local(status, json.dumps(failure).encode())
         agent.execute(job, result_only=True)
         agent.send.assert_called_once_with("PUT", job["id"], failure)
+
+    def test_local_studio_keeps_completed_clips_available_after_sync(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        playback = LocalPlayback(client, root / "index.json")
+        agent = JobAgent(playback, threading.Event())
+        channel = str(uuid4())
+        agent.channels = [{"id": channel, "name": "Atölye", "concept": "El aletleri", "language": "tr"}]
+        job = agent.create_local_job(channel, "Hazır bir yerel klip", 15)
+        identifier = job["id"]
+        state, final = agent.job_paths(job)
+        clip = final / "video.mp4"
+        write_local(state / "job.json", json.dumps({"job": job}).encode())
+        write_local(clip, b"\x00\x00\x00\x18ftypisom" + bytes(range(30)))
+        write_local(final / "receipt.json", b'{"summary":{"duration_ms":15000}}')
+        playback.index(clip, identifier)
+        self.assertEqual(agent.studio_rows(), [(identifier, job["title"], "Hazır · Eşitleme bekliyor")])
+
+        imported = root / "imported.mp4"
+        write_local(imported, clip.read_bytes())
+        playback.index(imported)
+        playback.online.set()
+        with patch.object(client, "request", return_value={"id": identifier, "state": "done"}):
+            self.assertTrue(agent.sync_local(job, {"state": "done"}))
+        self.assertEqual(agent.local_jobs(), [])
+
+        restarted = JobAgent(LocalPlayback(client, playback.path), threading.Event())
+        self.assertFalse(restarted.local.online.is_set())
+        self.assertEqual(restarted.studio_rows(), [(identifier, job["title"], "Hazır")])
+        self.assertEqual(restarted.studio_clip(identifier), clip)
+        clip.unlink()
+        self.assertEqual(restarted.studio_rows(), [])
 
 
 class VisualSourceTests(unittest.TestCase):

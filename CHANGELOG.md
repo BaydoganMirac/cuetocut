@@ -62,6 +62,10 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
 
+## Windows · Sonraki paket için hazırlanan yenilikler
+
+- **Çevrimdışıyken tamamladığın klipleri tekrar aç.** Yerel stüdyoda ürettiğin klipler Cloud’a eşitlendikten sonra da listede kalır. Klibi seçip **Klibi bu bilgisayarda izle** ile açabilirsin. Sıradaki işlerin ve eşitleme bekleyen kliplerin durumunu aynı ekranda görürsün.
+
 ## Windows 0.2.44 · Yayın bekleyen önizleme
 
 Kurulum dosyası ve taşınabilir ZIP hazır. Windows’ta taşınabilir paketten cihaz bağlantısı, Cloud panelinde mevcut klibi oynatma, ileri sarma ve zaman damgalı yorum sınandı. İki dosyanın SHA-256 özeti doğrulandı. Kurulum dosyasının temiz kullanıcı hesabındaki sınaması ve GitHub yayını bekliyor.
