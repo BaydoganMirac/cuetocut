@@ -44,6 +44,7 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 
 ## Windows · Sonraki önizleme
 
+- **Duraklatılan işi daha güvenli sürdür.** CueToCut, önceki görsel işlem durana kadar yeni bir deneme başlatmaz. Bekleme nedenini üretim durumunda gösterir ve geçici dosyaları işi durduktan sonra temizler. ComfyUI boşsa model belleğini serbest bırakmasını ister.
 - **Altyazı öncesi hareket denetimi.** Hareket beklenen çekimler altyazı ve geçiş eklenmeden incelenir. Yeni üretilen bir çekim sabit kaldığında CueToCut önce o sahnenin hareketini yeniden dener. En uzun sabit aralıkları **Kalite raporu** bölümünde görebilirsin.
 
 ## Windows 0.2.39 · Yayın bekleyen önizleme

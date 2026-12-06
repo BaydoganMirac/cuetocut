@@ -3,8 +3,10 @@
 import json
 import os
 import re
+import time
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.error import HTTPError
+from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
 from .. import config
@@ -30,6 +32,7 @@ class StudioComfy(LocalComfy):
             inputs = node["inputs"]
             if "filename_prefix" in inputs:
                 inputs["filename_prefix"] = f"sahnevi/{self.job_id}/{uuid4().hex}"
+        self.record(client=payload["client_id"])
         response = super().request(route, json.dumps(payload).encode(), content_type)
         self.record(prompt=json.loads(response)["prompt_id"])
         return response
@@ -52,15 +55,72 @@ class StudioComfy(LocalComfy):
             self.record(kind="output", name=name, sha=digest(destination))
 
 
-def yield_idle_gpu():
-    client = LocalComfy(config.COMFY_PORT)
+def cleanup_client():
+    client = LocalComfy(config.COMFY_PORT, timeout=2)
     client.base_url = config.COMFY_URL
+    return client
+
+
+def yield_idle_gpu():
+    client = cleanup_client()
     try:
         queue = json.loads(client.request("/queue"))
-        if queue.get("queue_running") == [] and queue.get("queue_pending") == []:
+        if isinstance(queue, dict) and queue.get("queue_running") == [] and queue.get("queue_pending") == []:
             client.request("/free", b'{"unload_models":true,"free_memory":true}')
     except (OSError, RuntimeError, ValueError):
         pass
+
+
+class CleanupPending(RuntimeError):
+    pass
+
+
+def cancel_prompts(entries):
+    prompts = {entry["prompt"] for entry in entries if isinstance(entry.get("prompt"), str)}
+    clients = {entry["client"] for entry in entries if isinstance(entry.get("client"), str)}
+    if not (prompts or clients):
+        return
+    client = cleanup_client()
+
+    def owned_queue():
+        queue = json.loads(client.request("/queue"))
+        if not isinstance(queue, dict):
+            raise ValueError("ComfyUI kuyruk yanıtı okunamadı.")
+        groups = []
+        for key in ("queue_running", "queue_pending"):
+            items = queue.get(key)
+            if not isinstance(items, list):
+                raise ValueError("ComfyUI kuyruk yanıtı okunamadı.")
+            owned = set()
+            for item in items:
+                if (not isinstance(item, list) or len(item) < 4 or not isinstance(item[1], str)
+                        or not isinstance(item[3], dict)):
+                    raise ValueError("ComfyUI kuyruk kaydı okunamadı.")
+                marker = item[3].get("client_id")
+                if item[1] in prompts or (isinstance(marker, str) and marker in clients):
+                    owned.add(item[1])
+            groups.append(owned)
+        return groups
+
+    running, pending = owned_queue()
+    if pending:
+        client.request("/queue", json.dumps({"delete": sorted(pending)}).encode())
+        running, pending = owned_queue()
+    for prompt in sorted(running):
+        try:
+            client.request(f"/api/jobs/{quote(prompt, safe='')}/cancel", b"{}")
+        except RuntimeError as error:
+            # Older ComfyUI versions cannot guarantee a targeted cancellation.
+            cause = error.__cause__
+            if not isinstance(cause, HTTPError) or cause.code not in (404, 405):
+                raise
+    for _ in range(4):
+        if not (running or pending):
+            return
+        time.sleep(.5)
+        running, pending = owned_queue()
+    if running or pending:
+        raise CleanupPending("Önceki görsel işlemin durması bekleniyor.")
 
 
 def release(job, interrupt=False):
@@ -76,19 +136,13 @@ def release(job, interrupt=False):
     entries = []
     for line in receipt.read_text(encoding="utf-8").splitlines():
         try:
-            entries.append(json.loads(line))
+            entry = json.loads(line)
+            if isinstance(entry, dict):
+                entries.append(entry)
         except ValueError:
             continue
     if interrupt:
-        client = LocalComfy(config.COMFY_PORT)
-        client.base_url = config.COMFY_URL
-        ids = {e["prompt"] for e in entries if "prompt" in e}
-        if ids:
-            client.request("/queue", json.dumps({"delete": sorted(ids)}).encode())
-            queue = json.loads(client.request("/queue"))
-            for item in queue.get("queue_running", []):
-                if item[1] in ids:
-                    client.request("/interrupt", json.dumps({"prompt_id": item[1]}).encode())
+        cancel_prompts(entries)
     for e in entries:
         kind = e.get("kind")
         if kind not in ("input", "output"):

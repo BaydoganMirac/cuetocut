@@ -11,14 +11,15 @@ from uuid import uuid4
 
 
 class LocalComfy:
-    def __init__(self, port: int):
+    def __init__(self, port: int, *, timeout: float = 60):
         self.base_url = f"http://127.0.0.1:{port}"
         self.opener = build_opener(ProxyHandler({}))
+        self.timeout = timeout
 
     def request(self, route: str, body: bytes | None = None, content_type: str = "application/json") -> bytes:
         request = Request(self.base_url + route, data=body, headers={"Content-Type": content_type})
         try:
-            with self.opener.open(request, timeout=60) as response:
+            with self.opener.open(request, timeout=self.timeout) as response:
                 return response.read()
         except HTTPError as error:
             detail = error.read().decode("utf-8", errors="replace")

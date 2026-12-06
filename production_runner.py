@@ -108,6 +108,38 @@ def local_services(config):
     return local_endpoint(config.OLLAMA_URL) and local_endpoint(config.COMFY_URL)
 
 
+def cleanup_gpu(path, job, *, interrupt):
+    from sahnevi.engine.comfy import release, yield_idle_gpu
+
+    log = path.with_name("cleanup.log")
+    try:
+        release(job, interrupt=interrupt)
+        yield_idle_gpu()
+        log.unlink(missing_ok=True)
+    except (OSError, RuntimeError, ValueError):
+        try:
+            write_local(log, traceback.format_exc(limit=10).encode())
+        except OSError:
+            pass
+
+
+def cleanup_stopped_job(path):
+    from sahnevi import config
+    from sahnevi.readiness import local_endpoint
+
+    if not local_endpoint(config.COMFY_URL):
+        return
+    details = json.loads(path.read_text(encoding="utf-8"))
+    job = details["job"]
+    try:
+        with device_slot(config.DATA):
+            cleanup_gpu(path, {"workspace": disk_key(details["scope"]), "project_id": disk_key(job["project"]),
+                               "id": disk_key(job["id"])}, interrupt=True)
+    except DeviceBusy:
+        # The receipt stays available for cleanup when the stopped job resumes.
+        return
+
+
 def valid_voice_file(path, size, digest):
     if not isinstance(path, str):
         return False
@@ -507,10 +539,6 @@ def run(path):
     os.environ["CUETOCUT_DEVICE_RUNTIME"] = "1"
     os.environ["STUDIO_DISABLE_CODEX"] = "1"
     status = path.with_name("status.json")
-    local = None
-    engine_job = None
-    owns_slot = False
-    complete = False
     try:
         from sahnevi import config
         from sahnevi.readiness import local_endpoint
@@ -559,6 +587,7 @@ def run(path):
             raise ValueError("Ollama ve ComfyUI bu bilgisayarda çalışmalı.")
         config.DATA.mkdir(parents=True, exist_ok=True)
         from sahnevi import storage
+        from sahnevi.engine.comfy import CleanupPending, release
         from sahnevi.engine.production import produce
 
         workspace = disk_key(details["scope"])
@@ -579,10 +608,20 @@ def run(path):
             "elapsed": max(0, elapsed),
         }
         with device_slot(config.DATA):
-            owns_slot = True
-            produce(engine_job, local=local)
-            complete = True
-    except DeviceBusy:
+            try:
+                release(engine_job, interrupt=True)
+            except CleanupPending as error:
+                raise DeviceBusy(str(error)) from None
+            complete = False
+            try:
+                produce(engine_job, local=local)
+                complete = True
+            finally:
+                cleanup_gpu(path, engine_job, interrupt=not complete)
+    except DeviceBusy as error:
+        current = read_json(status) or {}
+        save(status, {**current, "state": "running", "progress": current.get("progress", 0),
+                      "stage": str(error) or "Bilgisayardaki etkin üretim bekleniyor."})
         raise SystemExit(75) from None
     except Exception as error:
         write_local(path.with_name("error.log"), traceback.format_exc(limit=18).encode())
@@ -609,15 +648,6 @@ def run(path):
             "error": concise(" · ".join(info), 1400),
             "quality_findings": sorted(findings),
         })
-    finally:
-        if engine_job and owns_slot:
-            from sahnevi.engine.comfy import release, yield_idle_gpu
-
-            try:
-                release(engine_job, interrupt=not complete)
-                yield_idle_gpu()
-            except (OSError, RuntimeError, ValueError):
-                write_local(path.with_name("cleanup.log"), traceback.format_exc(limit=10).encode())
 
 
 def prepare_draft_audio():
@@ -644,14 +674,6 @@ if __name__ == "__main__":
         except ValueError as error:
             print(json.dumps({"error": str(error)}))
     elif len(sys.argv) == 3 and sys.argv[1] == "--cleanup":
-        from sahnevi import config
-        from sahnevi.engine.comfy import release, yield_idle_gpu
-
-        details = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
-        job = details["job"]
-        if local_services(config):
-            release({"workspace": disk_key(details["scope"]), "project_id": disk_key(job["project"]),
-                     "id": disk_key(job["id"])}, interrupt=True)
-            yield_idle_gpu()
+        cleanup_stopped_job(Path(sys.argv[2]).resolve())
     else:
         run(Path(sys.argv[1]).resolve())

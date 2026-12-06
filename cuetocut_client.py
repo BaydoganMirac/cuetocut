@@ -1212,7 +1212,11 @@ class JobAgent:
                     except (OSError, subprocess.TimeoutExpired):
                         pass
         if process.returncode == 75:
-            self.message = "Bilgisayardaki etkin üretim bekleniyor."
+            waiting = read_json(status) or {"state": "running", "progress": 0,
+                                           "stage": "Bilgisayardaki etkin üretim bekleniyor."}
+            self.message = waiting["stage"]
+            if waiting != last:
+                report(waiting)
             return
         published = final and (final / "receipt.json").exists()
         current = read_json(status) or {}

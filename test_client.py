@@ -14,7 +14,8 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from queue import Queue
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock, call, patch
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import urlopen
 from uuid import UUID, uuid4
@@ -31,6 +32,148 @@ else:
     from cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, device_path, disk_key, explorer_path, support_report, write_local
     from local_storage import DeviceBusy, clean_staging, device_slot, storage_report
     import production_runner
+
+
+class ProductionCleanupTests(unittest.TestCase):
+    def setUp(self):
+        from sahnevi import config
+        from sahnevi.engine import comfy
+
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.comfy = comfy
+        self.config = config
+        self.enterContext(patch.object(config, "DATA", self.root))
+        self.enterContext(patch.object(config, "COMFY_URL", "http://127.0.0.1:8188"))
+        self.enterContext(patch.dict(os.environ))
+        self.job = {"workspace": "workspace", "project_id": "project", "id": "job"}
+        self.work = config.project_dir("workspace", "project") / "work"
+        self.work.mkdir(parents=True)
+
+    @staticmethod
+    def queue(running=(), pending=()):
+        def items(jobs):
+            return [[0, prompt, {}, {"client_id": client}, []] for prompt, client in jobs]
+
+        return json.dumps({"queue_running": items(running), "queue_pending": items(pending)}).encode()
+
+    def test_pending_cleanup_preserves_inputs_until_owned_prompt_stops(self):
+        input_dir = self.root / "inputs"
+        input_dir.mkdir()
+        image = input_dir / ("masal_" + "1" * 32 + ".png")
+        image.write_bytes(b"temporary input")
+        os.environ["STUDIO_COMFY_INPUT_DIR"] = str(input_dir)
+        receipt = self.comfy.StudioComfy(self.work, "job")
+        receipt.record(client="submitted-without-response")
+        receipt.record(prompt="old-receipt")
+        receipt.record(kind="input", name=image.name, sha=self.comfy.digest(image))
+        other = ("other-job", "other-client")
+        active = ("running", "submitted-without-response")
+        waiting = ("old-receipt", "")
+        before = self.queue([active], [waiting, other])
+        stopping = self.queue([active], [other])
+        with (patch.object(self.comfy, "cleanup_client") as transport, patch.object(self.comfy.time, "sleep")):
+            request = transport.return_value.request
+            request.side_effect = [before, b"", stopping, b"", stopping, stopping, stopping, stopping]
+            with self.assertRaises(self.comfy.CleanupPending):
+                self.comfy.release(self.job, interrupt=True)
+            self.assertTrue(image.is_file())
+            self.assertTrue(receipt.receipt.is_file())
+            mutations = [sent for sent in request.call_args_list if len(sent.args) == 2]
+            self.assertEqual(mutations, [call("/queue", b'{"delete": ["old-receipt"]}'),
+                                         call("/api/jobs/running/cancel", b"{}")])
+            request.side_effect = None
+            request.return_value = self.queue([other])
+            self.comfy.release(self.job, interrupt=True)
+        self.assertFalse(image.exists())
+        self.assertFalse(receipt.receipt.exists())
+
+    def test_older_comfy_waits_without_sending_a_global_interrupt(self):
+        receipt = self.comfy.StudioComfy(self.work, "job")
+        receipt.record(prompt="own")
+        active = self.queue([("own", "client")])
+        unavailable = RuntimeError("No targeted cancellation")
+        unavailable.__cause__ = HTTPError("http://127.0.0.1:8188/api/jobs/own/cancel", 404, "Missing", {}, None)
+        with (patch.object(self.comfy, "cleanup_client") as transport, patch.object(self.comfy.time, "sleep")):
+            request = transport.return_value.request
+            request.side_effect = [active, unavailable, active, self.queue()]
+            self.comfy.release(self.job, interrupt=True)
+            self.assertEqual(request.call_args_list, [call("/queue"), call("/api/jobs/own/cancel", b"{}"),
+                                                      call("/queue"), call("/queue")])
+        self.assertFalse(receipt.receipt.exists())
+
+    def test_queue_failure_keeps_ownership_and_never_yields_gpu(self):
+        receipt = self.comfy.StudioComfy(self.work, "job")
+        receipt.record(prompt="own")
+        definition = self.work / "job.json"
+        with (patch.object(self.comfy, "cleanup_client") as transport, patch.object(self.comfy, "yield_idle_gpu") as idle):
+            request = transport.return_value.request
+            request.return_value = b'{"queue_running": []}'
+            production_runner.cleanup_gpu(definition, self.job, interrupt=True)
+            idle.assert_not_called()
+        self.assertTrue(receipt.receipt.is_file())
+        self.assertIn("kuyruk yanıtı okunamadı", definition.with_name("cleanup.log").read_text(encoding="utf-8"))
+
+    def test_stopped_job_cleanup_only_needs_comfy_and_holds_the_device_slot(self):
+        definition = self.root / "job.json"
+        scope, project, job_id = (str(uuid4()) for _ in range(3))
+        production_runner.save(definition, {"scope": scope, "job": {"project": project, "id": job_id}})
+
+        def release(*_args, **_kwargs):
+            with self.assertRaises(DeviceBusy), device_slot(self.root):
+                self.fail("Device slot was released before cleanup")
+
+        with (patch.object(self.config, "OLLAMA_URL", "http://192.0.2.10:11434"),
+              patch.object(self.comfy, "release", side_effect=release) as cleanup,
+              patch.object(self.comfy, "yield_idle_gpu") as idle):
+            with device_slot(self.root):
+                production_runner.cleanup_stopped_job(definition)
+                cleanup.assert_not_called()
+            production_runner.cleanup_stopped_job(definition)
+            cleanup.assert_called_once_with({"workspace": disk_key(scope), "project_id": disk_key(project),
+                                             "id": disk_key(job_id)}, interrupt=True)
+            idle.assert_called_once_with()
+
+    def test_resume_reports_wait_and_produces_only_after_previous_prompt_stops(self):
+        client = Client("http://127.0.0.1:8765")
+        agent = JobAgent(LocalPlayback(client, self.root / "index.json"), threading.Event())
+        agent.send = Mock()
+        agent.python = Mock(return_value=sys.executable)
+        job = {"id": str(uuid4()), "project": str(uuid4()), "kind": "produce"}
+        definition = agent.job_paths(job)[0] / "job.json"
+        status = definition.with_name("status.json")
+        stage = "Önceki görsel işlemin durması bekleniyor."
+        sequence = []
+
+        def release(_job, *, interrupt):
+            with self.assertRaises(DeviceBusy), device_slot(self.root):
+                self.fail("Device slot was released during cleanup")
+            sequence.append(interrupt)
+            if len(sequence) == 1:
+                raise self.comfy.CleanupPending(stage)
+
+        def local_process(args, **_kwargs):
+            try:
+                production_runner.run(Path(args[-1]))
+            except SystemExit as error:
+                return Mock(returncode=error.code, poll=Mock(return_value=error.code))
+            return Mock(returncode=0, poll=Mock(return_value=0))
+
+        def produce(_job, *, local):
+            sequence.append("produce")
+            production_runner.save(local.status, {"state": "running", "stage": "Hazırlanıyor", "progress": 20})
+
+        with (patch.object(self.config, "OLLAMA_URL", "http://127.0.0.1:11434"),
+              patch.dict(sys.modules, {"sahnevi.engine.production": Mock(produce=produce)}),
+              patch.object(production_runner.shutil, "which", return_value="found"),
+              patch.object(self.comfy, "release", side_effect=release), patch.object(self.comfy, "yield_idle_gpu"),
+              patch.object(subprocess, "Popen", side_effect=local_process)):
+            agent.execute(job)
+            self.assertEqual(sequence, [True])
+            self.assertEqual(agent.message, stage)
+            self.assertEqual(agent.send.call_args.args[2]["stage"], stage)
+            self.assertEqual(json.loads(status.read_bytes())["state"], "running")
+            production_runner.run(definition)
+        self.assertEqual(sequence, [True, True, "produce", False])
 
 
 class WindowsReleaseTests(unittest.TestCase):
