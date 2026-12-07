@@ -16,6 +16,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Hızlı geçen altyazıya yorum yaz.** **Yayın görünümü → Altyazı okuma hızı** altında metni ve zaman aralığını gör. **Yorum yaz** doğru aralıkta bir taslak açar. Düzenleyip eklediğinde yorum normal revizyon akışına girer.
+- **Reels ve TikTok görünümlerini ekibinle incele.** İnceleyiciler ve üreticiler **Yayın görünümü** bölümünde platform videosunu, ekran kılavuzunu ve seçilen kapağı açabilir. Kapak seçimini ve yayın işlemlerini proje sahibi yönetir.
 - **Projende bir ekiple çalış.** **Proje ekibi** bölümünde bir CueToCut kullanıcısına inceleyici veya üretici rolü ver. İnceleyici videoyu izleyip kendi yorumlarını düzenler. Üretici ayrıca yorumları uygular ve işi atanmış bilgisayarda yeniden dener. Proje sahibi üyeleri ve yayın işlemlerini yönetir. Ekip üyeleri projeyi **Projeler → Benimle paylaşılanlar** altında bulur.
 - **TikTok teslimini bildirimlerden takip et.** Gelen kutusuna ulaşan taslak, doğrulanan yayın ve işlem gerektiren aktarım ayrı bildirimler olarak görünür. **TikTok ayrıntısını aç** tam o sürümün yayın paketine gider. Bildirimde aktarımın durma nedeni varsa gösterilir. Her aktarım denemesinde aynı sonuç bir kez kaydedilir.
 - **Otomatik üretim durduğunda iki nedeni de gör.** Arka arkaya iki otomatik iş durursa **Bildirimler → Durma raporunu aç** üzerinden her iki çalışmanın takıldığı aşamayı ve gerekçesini incele. Kanalı **Otomatik üretim → Otomatik üretimi yeniden başlat** ile açabilirsin. Rapor yeniden başlattıktan sonra da kayıtlı kalır.
