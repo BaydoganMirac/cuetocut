@@ -18,14 +18,14 @@ class PictureMotionTests(unittest.TestCase):
     def setUp(self):
         self.work = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
-    def take(self, name, *, moving=False):
+    def take(self, name, *, motion_start=None):
         width, height = 180, 320
         base = bytes([90]) * (width * height)
         frames = []
         for index in range(96):
             frame = bytearray(base)
-            if moving and 72 <= index < 82:
-                x = 75 + index - 72
+            if motion_start is not None and motion_start <= index < motion_start + 10:
+                x = 75 + index - motion_start
                 for y in range(95, 100):
                     offset = y * width + x
                     frame[offset:offset + 5] = bytes([210]) * 5
@@ -39,14 +39,27 @@ class PictureMotionTests(unittest.TestCase):
         return output
 
     def test_a_small_late_movement_survives_a_long_setup_hold(self):
-        video = self.take("local-change.mp4", moving=True)
+        video = self.take("local-change.mp4", motion_start=72)
         measurement = check_edited_motion({"motion_value": 1}, {"video": True}, video, 3, 8, 4)
         self.assertGreater(measurement["changed_frames"], 0)
         self.assertGreaterEqual(measurement["longest_hold"], 2.9)
+        self.assertLess(measurement["tail_hold"], 1)
+
+    def test_a_brief_moving_opening_does_not_hide_a_long_frozen_tail(self):
+        video = self.take("early-change.mp4", motion_start=3)
+        measurement = picture_motion(video, 4)
+        self.assertGreater(measurement["changed_frames"], 0)
+        self.assertGreater(measurement["tail_hold"], 3)
+        with self.assertRaises(MotionRetake) as error:
+            check_edited_motion({"motion_value": 2}, {"video": True, "can_retake_motion": True}, video, 2, 4, 4)
+        finding, = json.loads(str(error.exception))
+        self.assertEqual((error.exception.scene, finding["category"], finding["retake_motion"]), (2, "motion", True))
+        self.assertIn("son karede sabit kaldı", finding["detail"])
+        self.assertIn("–8.0 sn", finding["detail"])
 
     def test_a_camera_take_with_no_motion_is_rejected_before_any_subtitle_overlay(self):
         video = self.take("static.mp4")
-        self.assertEqual(picture_motion(video, 4), {"changed_frames": 0, "longest_hold": 4})
+        self.assertEqual(picture_motion(video, 4), {"changed_frames": 0, "longest_hold": 4, "tail_hold": 4})
         audio = self.work / "voice.wav"
         with wave.open(str(audio), "wb") as recording:
             recording.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
@@ -95,7 +108,8 @@ class MotionPolicyTests(unittest.TestCase):
         scan.assert_not_called()
 
     def test_frozen_external_source_is_reported_without_requesting_a_generated_retake(self):
-        with (patch("sahnevi.engine.quality.picture_motion", return_value={"changed_frames": 0, "longest_hold": 4}),
+        with (patch("sahnevi.engine.quality.picture_motion",
+                    return_value={"changed_frames": 0, "longest_hold": 4, "tail_hold": 4}),
               self.assertRaises(QualityFailure) as error):
             check_edited_motion({"motion_value": 2}, {"video": True}, None, 2, 4, 4)
         self.assertNotIsInstance(error.exception, MotionRetake)

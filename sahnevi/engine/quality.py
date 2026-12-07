@@ -173,7 +173,12 @@ def picture_motion(video, duration):
         raise ValueError("Altyazı öncesi görüntüde kare okunamadı.")
     anchors = [0, *times, duration]
     return {"changed_frames": len(times) - 1,
-            "longest_hold": round(max(end - start for start, end in zip(anchors, anchors[1:])), 2)}
+            "longest_hold": round(max(end - start for start, end in zip(anchors, anchors[1:])), 2),
+            "tail_hold": round(max(0, duration - times[-1]), 2)}
+
+
+def excessive_hold(seconds, duration):
+    return seconds > max(2.0, 0.65 * duration)
 
 
 def check_edited_motion(shot, source, video, number, start, duration):
@@ -183,10 +188,16 @@ def check_edited_motion(shot, source, video, number, start, duration):
         measurement = picture_motion(video, duration)
     except ValueError as exc:
         raise QualityFailure(f"Sahne {number} · {exc}", category="technical") from exc
-    if measurement["changed_frames"]:
+    if measurement["changed_frames"] and not excessive_hold(measurement["tail_hold"], duration):
         return measurement
-    detail = (f"{start:.1f}–{start + duration:.1f} sn aralığında hareket bekleniyordu. "
-              "Altyazı ve geçiş eklenmeden önce sahnenin görüntüsü sabit kaldı.")
+    end = start + duration
+    if measurement["changed_frames"]:
+        freeze_start = end - measurement["tail_hold"]
+        detail = (f"{freeze_start:.1f}–{end:.1f} sn aralığında görüntü son karede sabit kaldı. "
+                  "Sahnenin büyük bölümünde beklenen hareket görünmüyor.")
+    else:
+        detail = (f"{start:.1f}–{end:.1f} sn aralığında hareket bekleniyordu. "
+                  "Altyazı ve geçiş eklenmeden önce sahnenin görüntüsü sabit kaldı.")
     retake = source.get("can_retake_motion", False)
     finding = {"scene": number, "category": "motion", "severity": "blocking", "detail": detail,
                "retake_motion": retake}
@@ -309,7 +320,7 @@ def technical(video, srt, scenes, expected_text=None, target_seconds=None, check
             s["number"]
             for s in legacy_animated
             if any(
-                min(s["end"], b) - max(s["start"], a) > max(2.0, 0.65 * (s["end"] - s["start"]))
+                excessive_hold(min(s["end"], b) - max(s["start"], a), s["end"] - s["start"])
                 for a, b in zip(starts, ends)
             )
         ]

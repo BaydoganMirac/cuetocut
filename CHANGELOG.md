@@ -12,7 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
-Sıradaki doğrulanmış Windows değişiklikleri burada yer alır.
+- **Sahnenin sonundaki uzun donma yakalanır.** Hareket beklenen bir sahne, başta hareket etse bile son kare sahnenin büyük bölümünde sabit kalırsa kalite kontrolünden geçmez. Sorunlu zaman aralığı üretim durumunda görünür. CueToCut yeniden üretebildiği çekimi tekrar dener.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
