@@ -89,9 +89,9 @@ Kurulum kullanıcı hesabına yapılır ve Başlat menüsüne CueToCut kısayolu
 
 Yayımlanmış bir ZIP’e kurulum paketi eklerken ZIP’in SHA-256 özetini doğrula ve arşivi çıkar. `installer/build-setup.ps1` içindeki `-Bundle` seçeneğine çıkarılan `CueToCut` klasörünü, `-Icon` seçeneğine `installer/create-icon.py` ile oluşturulan simgeyi ver. Özel kurulum sınamasında aynı klasörü `installer/test-install.ps1 -ExpectedBundle` ile vererek kurulan dosyaları ZIP içeriğiyle karşılaştır.
 
-İstemci reposunda `python -m unittest test_client -v` yerel dosya okuma, değişen dosyalar ve HTTPS adres kontrolü sınamalarını çalıştırır.
+Windows testlerini yerelde çalıştır. Medya sınamaları için `ffmpeg` ve `ffprobe` komutlarının `PATH` üzerinde olduğundan emin ol. `python -X utf8 -B -m unittest discover -s . -v` istemci test takımını çalıştırır.
 
-Yalnızca taşınabilir ZIP için `-Portable` kullan. GitHub’da `v<version>-preview` biçimindeki açıklamalı etiket, iki paket de derlenip sınandıktan sonra önizlemeyi yayımlar. Etiket açıklaması sürüm notu olarak kullanılır. Genel dağıtım için Windows imzası ayrıca gerekir.
+Yalnızca taşınabilir ZIP için `-Portable` kullan. İki paket yerelde derlenip sınandıktan sonra `v<version>-preview` biçiminde açıklamalı bir etiket ekle. GitHub Releases’ta bu etikete bağlı önizlemeyi oluşturup EXE, ZIP ve iki SHA-256 dosyasını yükle. Genel dağıtım için Windows imzası ayrıca gerekir.
 
 ## Bakım yayını
 
