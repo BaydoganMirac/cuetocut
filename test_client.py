@@ -381,6 +381,34 @@ class ArchiveTests(unittest.TestCase):
         target.matches.assert_not_called()
         confirm.assert_not_called()
 
+    def test_pending_manual_archive_does_not_report_a_changed_staged_copy(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:1", "a" * 43)
+        agent = JobAgent(LocalPlayback(client, root / "videos.json"), threading.Event())
+        project, version = str(uuid4()), str(uuid4())
+        base = archives.project_location(agent.data, agent.workspace, project)
+        relative = Path("versions") / disk_key(version) / "video.mp4"
+        write_local(base / relative, b"original")
+        snapshot = {"project": {"id": project}, "versions": [{"id": version, "size": 8}]}
+        records = json.dumps(snapshot, ensure_ascii=False, sort_keys=True).encode()
+        digest, size = archives.archive_stream.write_bundle(base, [base / relative], records)
+        staged = archives.reclaim_path(base, digest)
+        staged.parent.mkdir(parents=True, exist_ok=True)
+        base.rename(staged)
+        write_local(staged / ".restore-verified", json.dumps({"sha256": digest, "snapshot": snapshot, "staged": True}).encode())
+        write_local(staged / relative, b"changed!")
+        archives.save_receipt(agent.workspace, {"project": project, "title": "Klip", "target": "Drive:CueToCut",
+                                               "sha256": digest, "size": size, "versions": [version], "full_project": True})
+        marker = agent.archive_local_marker(project)
+        write_local(marker, digest.encode("ascii"))
+
+        with patch.object(client, "request") as request:
+            agent.sync_archive_local_copies()
+        request.assert_not_called()
+        self.assertFalse(base.exists())
+        self.assertTrue(marker.exists())
+        self.assertEqual((staged / relative).read_bytes(), b"changed!")
+
     def test_only_drive_accounts_are_displayed(self):
         output = b"Work Backup: drive\nLocal: local\nPersonal: drive\nwrong!: drive\nWork Backup: drive\n"
         with patch.object(archives.subprocess, "run", return_value=Mock(stdout=output)):

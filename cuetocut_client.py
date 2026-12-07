@@ -948,10 +948,22 @@ class JobAgent:
 
     def confirm_archive_release(self, receipt, *, schedule=None):
         identifier = receipt["project"]
-        self.archive_local_marker(identifier).unlink(missing_ok=True)
-        result = self.send_archive_receipt(receipt, free_local=True, schedule=schedule)
+        marker = self.archive_local_marker(identifier)
+        if schedule:
+            marker.unlink(missing_ok=True)
+        else:
+            # Until Cloud acknowledges the release, a restart must keep the local copy.
+            write_local(marker, receipt["sha256"].encode("ascii"))
+        try:
+            result = self.send_archive_receipt(receipt, free_local=True, schedule=schedule)
+        except CloudError as error:
+            if not schedule and (error.status is None or error.status in (408, 429) or error.status >= 500):
+                raise CloudError("Cloud onayı alınamadı. Windows bağlanınca yerel kopyayı tekrar Cloud’a bildirecek.",
+                                 error.status) from error
+            raise
         if result.get("archive_only") is not True:
             raise CloudError("Cloud yer açma işlemini doğrulamadı. Yerel dosyalar korundu.")
+        marker.unlink(missing_ok=True)
 
     def send_archive_receipt(self, receipt, *, free_local=False, schedule=None):
         payload = {key: receipt[key] for key in ("sha256", "size", "versions")}
@@ -975,14 +987,25 @@ class JobAgent:
                     with pending.open(encoding="ascii") as stream:
                         digest = stream.read(65)
                     base = archives.project_location(self.data, self.workspace, identifier)
+                    if receipt["sha256"] == digest and not base.exists() and archives.reclaim_path(base, digest).is_dir():
+                        if not archives.restore_staged_copy(base, receipt):
+                            continue
                     if base.is_dir() and receipt["sha256"] == digest:
+                        local = archives.verified_local_receipt(base, receipt)
+                        archives.check_versions(base, local["snapshot"], problem="existing")
                         body = json.dumps({"sha256": digest}).encode()
                         result = self.local.client.request("PUT", f"/api/v1/archive-projects/{identifier}/local-copy",
                                                            body, JOB_HEADERS)
                         if result.get("recorded") is not True:
                             return
                     pending.unlink(missing_ok=True)
-            except (DeviceBusy, CloudError, archives.ArchiveError, OSError, ValueError):
+            except CloudError as error:
+                if error.status == 404:
+                    continue
+                return
+            except (archives.ArchiveError, ValueError, KeyError, TypeError):
+                continue
+            except (DeviceBusy, OSError):
                 return
             break
 
@@ -2640,7 +2663,9 @@ def run(*, sign_in=False):
         enabled(archive_refresh, not busy)
         if receipt:
             state = "Doğrulanmış arşiv var" + (" · Proje bu bilgisayarda" if row[2] else " · Geri yüklenebilir")
-            if not known_drive:
+            if agent.archive_local_marker(row[0]).exists():
+                state = "Yerel kopya Cloud’a bildirilmeyi bekliyor."
+            elif not known_drive:
                 state = "Arşivi açmak için kayıtlı Drive hesabını bağla."
         elif row:
             state = "Cloud’a bağlanınca projeyi arşivleyebilirsin." if not server.online.is_set() else "Proje bu bilgisayarda."

@@ -569,6 +569,35 @@ def restore_files(archive, directory, identifier):
     return snapshot
 
 
+def verified_local_receipt(base, receipt):
+    marker = base / ".restore-verified"
+    info = file_stat(marker)
+    if not info or not stat.S_ISREG(info.st_mode) or info.st_size > RECORD_LIMIT + 4096:
+        raise ArchiveError("Bu bilgisayarda proje zaten var. Mevcut dosyalar korundu.", code="existing")
+    recovered = json.loads(marker.read_bytes())
+    if recovered["sha256"] != receipt["sha256"] or recovered["snapshot"]["project"]["id"] != receipt["project"]:
+        raise ArchiveError("Bu bilgisayarda projenin başka bir kopyası var.", code="existing")
+    return recovered
+
+
+def restore_staged_copy(base, receipt):
+    digest, size = receipt["sha256"], receipt["size"]
+    if receipt.get("full_project") is not True:
+        return None
+    local_copy = reclaim_path(base, digest)
+    if not local_copy.is_dir():
+        return None
+    try:
+        snapshot = verified_local_receipt(local_copy, receipt)["snapshot"]
+        records = json.dumps(snapshot, ensure_ascii=False, sort_keys=True).encode()
+        if archive_stream.write_bundle(local_copy, archive_stream.media_files(local_copy, complete=True), records) != (digest, size):
+            return None
+        local_copy.rename(base)
+        return snapshot
+    except (ArchiveError, OSError, KeyError, ValueError, TypeError):
+        return None
+
+
 def restore_project(root, workspace, receipt, target=None):
     identifier, digest, size = receipt["project"], receipt["sha256"], receipt["size"]
     if (not isinstance(digest, str) or not DIGEST.fullmatch(digest) or type(size) is not int or size < 1
@@ -577,31 +606,15 @@ def restore_project(root, workspace, receipt, target=None):
     base = project_location(root, workspace, identifier)
     with device_slot(root):
         if base.exists():
-            marker = base / ".restore-verified"
-            info = file_stat(marker)
-            if not info or not stat.S_ISREG(info.st_mode) or info.st_size > RECORD_LIMIT + 4096:
-                raise ArchiveError("Bu bilgisayarda proje zaten var. Mevcut dosyalar korundu.", code="existing")
-            recovered = json.loads(marker.read_bytes())
-            if recovered["sha256"] != digest or recovered["snapshot"]["project"]["id"] != identifier:
-                raise ArchiveError("Bu bilgisayarda projenin başka bir kopyası var.", code="existing")
+            recovered = verified_local_receipt(base, receipt)
             if recovered.get("staged"):
                 records = json.dumps(recovered["snapshot"], ensure_ascii=False, sort_keys=True).encode()
                 if archive_stream.write_bundle(base, archive_stream.media_files(base, complete=True), records) != (digest, size):
                     raise ArchiveError("Bu bilgisayardaki proje dosyaları değiştirilmiş. Mevcut dosyalar korundu.", code="existing")
             check_versions(base, recovered["snapshot"], problem="existing")
             return recovered["snapshot"]
-        local_copy = reclaim_path(base, digest)
-        proof = local_copy / ".restore-verified"
-        if receipt.get("full_project") is True and (info := file_stat(proof)) and info.st_size <= RECORD_LIMIT + 4096:
-            try:
-                recovered = json.loads(proof.read_bytes())
-                if recovered["sha256"] == digest and recovered["snapshot"]["project"]["id"] == identifier:
-                    records = json.dumps(recovered["snapshot"], ensure_ascii=False, sort_keys=True).encode()
-                    if archive_stream.write_bundle(local_copy, archive_stream.media_files(local_copy, complete=True), records) == (digest, size):
-                        local_copy.rename(base)
-                        return recovered["snapshot"]
-            except (OSError, KeyError, ValueError, TypeError):
-                pass
+        if snapshot := restore_staged_copy(base, receipt):
+            return snapshot
         if target is None:
             return None
         base.parent.mkdir(parents=True, exist_ok=True)
@@ -631,6 +644,6 @@ def restore_project(root, workspace, receipt, target=None):
                     raise ArchiveError("Proje dosyalarını açmak için diskte yer aç.", code="space") from error
                 raise
             directory.rename(base)
-            if receipt.get("full_project") is True and local_copy.exists():
+            if receipt.get("full_project") is True and (local_copy := reclaim_path(base, digest)).exists():
                 shutil.rmtree(local_copy, ignore_errors=True)
         return snapshot
