@@ -4,17 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.67 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0267-önizlemesi) |
+| Windows | 0.2.68 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0268-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.67’yi indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.67-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.68’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.68-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Windows · Sıradaki yenilikler
 
-- **Üretim klasörünü başka bir diske taşı.** **Depolama → Klasörü taşı** ile yeni konumu seç. CueToCut projelerini, sıradaki işlerini ve üretim araçlarını doğrulayarak taşır. Var olan video sürümleri Cloud’da aynı bağlantıdan açılır.
-
-Son yenilikler [Windows 0.2.67 önizlemesinde](#7-aralık-2026--windows-0267-önizlemesi).
+Son yenilikler [Windows 0.2.68 önizlemesinde](#7-aralık-2026--windows-0268-önizlemesi).
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
@@ -133,6 +131,13 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## 7 Aralık 2026 · Windows 0.2.68 önizlemesi
+
+- **Üretim klasörünü başka bir diske taşı.** **Depolama → Klasörü taşı** ile yeni konumu seç. CueToCut projelerini, sıradaki işlerini ve klasördeki üretim araçlarını doğrulayarak taşır. Var olan video sürümleri Cloud’da aynı bağlantıdan açılır.
+- **Kesintiden sonra kaldığın yerden devam et.** Doğrulanmış kopyanın son geçişi kesilirse iki disk bağlıyken CueToCut’u yeniden aç. Uygulama yeni kopyayı yeniden doğrular ve önceki dosyaları saklar.
+
+Temiz kurulum, 0.2.67’den yükseltme, geri dönüş, kaldırma ve taşınabilir açılış sınandı. Kurulum dosyası imzasızdır. [Windows 0.2.68 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.68-preview) · [Paket sınaması](https://github.com/BaydoganMirac/cuetocut/actions/runs/47843301263)
 
 ## 7 Aralık 2026 · Windows 0.2.67 önizlemesi
 
