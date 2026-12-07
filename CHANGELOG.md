@@ -16,6 +16,7 @@ Windows paketi bekleyen doğrulanmış bir değişiklik bulunmuyor.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Bilgisayar bağlanınca kaldığın yerden izle.** Proje ekranı cihazın geri geldiğini sayfayı yenilemeden gösterir. **Devam et** videoyu kaydedilen konumdan açar. Sürüm değiştirirken bekleyen oynatma isteği iptal edilir.
 - **Yorumun hangi revizyonda olduğunu gör.** Kaynak sürümdeki yorumlar, revizyonun sırada olduğunu, başladığını veya neden durduğunu gösterir. Yeni sürüm hazır olduğunda yorumdan ilgili sonuca git. Değişiklikle eşleşmeyen yorum açık kalır ve iş sonradan başlatılsa da açık inceleme ekranı güncellenir.
 - **Üretim sırasındaki işi neyin beklettiğini gör.** Kuyruk ve proje ekranı, atanan bilgisayarın bağlantısını, seçilen anlatım dilini ve eksik hazırlığı gösterir. Hazır anlatım kaydı olan işin durumu bu kaydı dikkate alır. **Bilgisayarı değiştir** penceresi seçtiğin cihaz hazır olduğunda güncellenir. Fikir üretimi ve video hazırlığı kendi durumlarıyla görünür.
 - **Bölümlerini ve sosyal yayınlarını aynı takvimde gör.** **Takvim → Haftalık plan** bölümünde tarihli taslakları, planlanan Reels yayınlarını, TikTok teslimlerini ve paylaşım kayıtlarını takip et. Haftayı veya kanalı seç ve yayın satırından ilgili sürümü aç. Bölüm tarihlerini **Seriler** görünümünden yönetebilirsin.
