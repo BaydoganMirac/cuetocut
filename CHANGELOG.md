@@ -4,16 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.63 önizlemesi indirilebilir. | [Son Windows sürüm notları](#windows-0263-önizlemesi) |
+| Windows | 0.2.64 önizlemesi indirilebilir. | [Son Windows sürüm notları](#windows-0264-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.63’ü indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.63-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.64’ü indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.64-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Windows · Sıradaki yenilikler
 
-- **Windows yeniden açıldığında biten klibin üretim süresi korunur.** Klip hazır olduktan sonra CueToCut kapanırsa bağlantı döndüğünde mevcut sürüm, ölçülen üretim süresiyle Cloud’a eşitlenir.
-- **Arşiv onayı sırasında değişen dosyaları koru.** **Arşivle ve yer aç**, silmeden önce yerel dosyaları doğrulanmış yedekle yeniden karşılaştırır. Onay sırasında değişen kopyayı aynı bilgisayarda saklar. Korunan kopyalara **Depolama → Proje arşivi → Yerel dosyaları aç** üzerinden ulaşabilirsin.
+Son doğrulanan yenilikler [Windows 0.2.64 önizlemesinde](#windows-0264-önizlemesi).
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
@@ -112,6 +111,13 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## Windows 0.2.64 önizlemesi
+
+- **Arşiv onayı sırasında değişen dosyalar korunur.** **Arşivle ve yer aç**, silmeden önce yerel dosyaları doğrulanmış yedekle yeniden karşılaştırır. Değişen kopyayı aynı bilgisayarda saklar. Korunan kopyalara **Depolama → Proje arşivi → Yerel dosyaları aç** üzerinden ulaşabilirsin.
+- **Windows yeniden açıldığında biten klibin üretim süresi korunur.** Klip hazır olduktan sonra CueToCut kapanırsa bağlantı döndüğünde mevcut sürüm, ölçülen üretim süresiyle Cloud’a eşitlenir.
+
+Temiz kurulum, 0.2.63’ten yükseltme, geri dönüş ve taşınabilir açılış sınandı. İndirilebilir EXE ve ZIP’in SHA-256 değerleri doğrulandı. Yayımlanan taşınabilir paket, hazır klibi üretim süresiyle Cloud’a teslim etti ve yarım kalmış arşiv onayından sonra klibi açtı. Kurulum dosyası imzasızdır. [0.2.64 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.64-preview) · [Paket sınaması](https://github.com/BaydoganMirac/cuetocut/actions/runs/47795447059)
 
 ## Windows 0.2.63 önizlemesi
 
