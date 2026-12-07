@@ -147,19 +147,37 @@ def file_identity(info):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
 
 
+class FileBasicInfo(ctypes.Structure):
+    _fields_ = [("created", ctypes.c_int64), ("accessed", ctypes.c_int64), ("written", ctypes.c_int64),
+                ("changed", ctypes.c_int64), ("attributes", wintypes.DWORD)]
+
+
+def file_change_stamp(stream):
+    if os.name != "nt":
+        return os.fstat(stream.fileno()).st_ctime_ns
+    import msvcrt
+
+    info = FileBasicInfo()
+    handle = wintypes.HANDLE(msvcrt.get_osfhandle(stream.fileno()))
+    if ctypes.windll.kernel32.GetFileInformationByHandleEx(handle, 0, ctypes.byref(info), ctypes.sizeof(info)):
+        return info.changed or None
+    return None
+
+
 @lru_cache(maxsize=32)
-def file_digest(path, identity, changed_at):
-    return verify_file_digest(path, identity, changed_at)
+def file_digest(path, identity, changed_at, stamp=None):
+    return verify_file_digest(path, identity, changed_at, stamp)
 
 
-def verify_file_digest(path, identity, changed_at):
+def verify_file_digest(path, identity, changed_at, stamp=None):
     with path.open("rb") as stream:
-        if file_identity(os.fstat(stream.fileno())) != identity:
+        if (file_identity(os.fstat(stream.fileno())) != identity
+                or (stamp is not None and file_change_stamp(stream) != stamp)):
             raise OSError("File changed before verification")
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
         current = path.stat()
         if (file_identity(os.fstat(stream.fileno())) != identity or file_identity(current) != identity
-                or current.st_ctime_ns != changed_at):
+                or current.st_ctime_ns != changed_at or (stamp is not None and file_change_stamp(stream) != stamp)):
             raise OSError("File changed during verification")
     return digest
 

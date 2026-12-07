@@ -10,11 +10,11 @@ from uuid import uuid4
 
 if __package__:
     from .local_storage import (PRODUCTION_LOCATION, PRODUCTION_MARKER, device_path, device_slot,
-                                file_identity, file_stat, production_available, production_location,
+                                file_change_stamp, file_identity, file_stat, production_available, production_location,
                                 select_production_location, verify_file_digest, write_local)
 else:
     from local_storage import (PRODUCTION_LOCATION, PRODUCTION_MARKER, device_path, device_slot,
-                               file_identity, file_stat, production_available, production_location,
+                               file_change_stamp, file_identity, file_stat, production_available, production_location,
                                select_production_location, verify_file_digest, write_local)
 
 
@@ -77,12 +77,24 @@ def relocated_references(profile, source, target, *, staged=None):
                 new = mapped_path(item.get("path"), source, target)
                 if new is None:
                     continue
-                original = file_stat(device_path(item["path"]))
-                copied = file_stat(staged / new.relative_to(target) if staged else new)
+                original_path = device_path(item["path"])
+                copied_path = staged / new.relative_to(target) if staged else new
+                original = file_stat(original_path)
+                copied = file_stat(copied_path)
                 if not original or not copied or (original.st_size, original.st_mtime_ns) != (item.get("size"), item.get("modified")):
                     continue
                 if "identity" in item and list(file_identity(original)) != item["identity"]:
                     continue
+                if "change_stamp" in item:
+                    with original_path.open("rb") as stream:
+                        if file_change_stamp(stream) != item["change_stamp"]:
+                            continue
+                    with copied_path.open("rb") as stream:
+                        stamp = file_change_stamp(stream)
+                    if stamp is None:
+                        item.pop("change_stamp")
+                    else:
+                        item["change_stamp"] = stamp
                 item["path"] = str(new)
                 item["modified"] = copied.st_mtime_ns
                 if "identity" in item:

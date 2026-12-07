@@ -33,8 +33,8 @@ if __package__:
                                model_partials, models_directory)
     from .ffmpeg_tools import WINDOWS_VIDEO_TOOLS, VideoToolsError, install_video_tools, installed_video_tools
     from .local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
-                                estimated_archive_space, file_digest, file_identity, job_titles, physical_memory, production_available,
-                                production_location, protect, select_production_location, storage_report, verify_file_digest,
+                                estimated_archive_space, file_change_stamp, file_digest, file_identity, job_titles, physical_memory, production_available,
+                                production_location, protect, select_production_location, storage_report,
                                 windows_idle_seconds, write_local)
     from .python_runtime import DOWNLOAD_BYTES as PYTHON_DOWNLOAD_BYTES, PythonRuntimeError, install_python, installed_python
     from .setup_download import DownloadError, check_stopped, download_checked
@@ -45,8 +45,8 @@ else:
                               model_partials, models_directory)
     from ffmpeg_tools import WINDOWS_VIDEO_TOOLS, VideoToolsError, install_video_tools, installed_video_tools
     from local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
-                               estimated_archive_space, file_digest, file_identity, job_titles, physical_memory, production_available,
-                               production_location, protect, select_production_location, storage_report, verify_file_digest,
+                               estimated_archive_space, file_change_stamp, file_digest, file_identity, job_titles, physical_memory, production_available,
+                               production_location, protect, select_production_location, storage_report,
                                windows_idle_seconds, write_local)
     from python_runtime import DOWNLOAD_BYTES as PYTHON_DOWNLOAD_BYTES, PythonRuntimeError, install_python, installed_python
     from setup_download import DownloadError, check_stopped, download_checked
@@ -521,10 +521,34 @@ class PublicationVerificationError(ValueError):
     pass
 
 
-def indexed_file_matches(info, entry):
+def indexed_file_entry(path, stream, *, track_changes):
+    info = os.fstat(stream.fileno())
+    entry = {"path": str(path), "size": info.st_size, "modified": info.st_mtime_ns}
+    if track_changes:
+        entry["identity"] = list(file_identity(info))
+        if (stamp := file_change_stamp(stream)) is not None:
+            entry["change_stamp"] = stamp
+    return entry
+
+
+def indexed_file_matches(stream, entry):
+    info = os.fstat(stream.fileno())
     if (info.st_size, info.st_mtime_ns) != (entry["size"], entry["modified"]):
         return False
-    return "identity" not in entry or file_identity(info) == tuple(entry["identity"])
+    if "identity" in entry and file_identity(info) != tuple(entry["identity"]):
+        return False
+    return "change_stamp" not in entry or file_change_stamp(stream) == entry["change_stamp"]
+
+
+def indexed_digest_matches(path, stream, entry, expected_digest):
+    identity = tuple(entry["identity"])
+    if (stamp := entry.get("change_stamp")) is not None:
+        digest = file_digest(path, identity, path.stat().st_ctime_ns, stamp)
+    else:
+        stream.seek(0)
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    return (digest == expected_digest and indexed_file_matches(stream, entry)
+            and file_identity(path.stat()) == identity)
 
 
 class LocalPlayback:
@@ -632,22 +656,13 @@ class LocalPlayback:
             raise CloudError("Bilgisayarından geçerli bir MP4 seç.")
         try:
             with file.open("rb") as clip:
-                stat = os.fstat(clip.fileno())
-                if not 16 <= stat.st_size <= 2 * 1024**3 or clip.read(8)[4:8] != b"ftyp":
+                entry = indexed_file_entry(file, clip, track_changes=version is not None or expected_digest is not None)
+                if not 16 <= entry["size"] <= 2 * 1024**3 or clip.read(8)[4:8] != b"ftyp":
                     raise CloudError("Bilgisayarından geçerli bir MP4 seç.")
-                if expected_digest is not None:
-                    identity = file_identity(stat)
-                    checked = file.stat()
-                    digest = file_digest(file, identity, checked.st_ctime_ns)
-                    current = file.stat()
-                    if (digest != expected_digest or file_identity(current) != identity
-                            or current.st_ctime_ns != checked.st_ctime_ns):
-                        raise CloudError(VIDEO_VERIFICATION_DETAIL)
+                if expected_digest is not None and not indexed_digest_matches(file, clip, entry, expected_digest):
+                    raise CloudError(VIDEO_VERIFICATION_DETAIL)
         except OSError as error:
             raise CloudError("Dosya okunamadı. Bilgisayarından yeniden seç.") from error
-        entry = {"path": str(file), "size": stat.st_size, "modified": stat.st_mtime_ns}
-        if expected_digest is not None:
-            entry["identity"] = list(identity)
         if version is not None:
             for asset, name in VERSION_FILES.items():
                 expected = expected_artifacts.get(asset) if expected_artifacts is not None else None
@@ -657,14 +672,12 @@ class LocalPlayback:
                     related = file.with_name(name).resolve()
                     if related.parent != file.parent or not related.is_file():
                         raise FileNotFoundError(name)
-                    details = related.stat()
-                    indexed = {"path": str(related), "size": details.st_size, "modified": details.st_mtime_ns}
-                    if expected is not None:
-                        size, digest = expected
-                        identity = file_identity(details)
-                        if details.st_size != size or verify_file_digest(related, identity, details.st_ctime_ns) != digest:
-                            raise PublicationVerificationError(PUBLICATION_VERIFICATION_DETAIL)
-                        indexed["identity"] = list(identity)
+                    with related.open("rb") as artifact:
+                        indexed = indexed_file_entry(related, artifact, track_changes=True)
+                        if expected is not None:
+                            size, digest = expected
+                            if indexed["size"] != size or not indexed_digest_matches(related, artifact, indexed, digest):
+                                raise PublicationVerificationError(PUBLICATION_VERIFICATION_DETAIL)
                     entry[asset] = indexed
                 except OSError as error:
                     if expected is not None:
@@ -676,7 +689,7 @@ class LocalPlayback:
                 files = {**self.files, version: entry}
                 write_local(self.path, json.dumps(files).encode())
                 self.files = files
-        return version, stat.st_size
+        return version, entry["size"]
 
     def cover_frame(self, entry, artifact, frame_ms):
         if type(frame_ms) is not int or not 0 <= frame_ms < 3_600_000 or artifact not in ("reels_cover", "tiktok_cover"):
@@ -684,9 +697,9 @@ class LocalPlayback:
         if artifact == "tiktok_cover":
             entry = entry["tiktok_video"]
         path = Path(entry["path"])
-        stat = path.stat()
-        if not indexed_file_matches(stat, entry):
-            return "missing"
+        with path.open("rb") as clip:
+            if not indexed_file_matches(clip, entry):
+                return "missing"
         directory = configured_video_tools(self.path.parent / "video-tools.json")
         ffmpeg = str(directory / "ffmpeg.exe") if directory else shutil.which("ffmpeg")
         if not ffmpeg:
@@ -702,9 +715,10 @@ class LocalPlayback:
             )
         except (OSError, subprocess.SubprocessError):
             return "missing"
-        stat = path.stat()
-        if (not indexed_file_matches(stat, entry)
-                or not 4 <= len(result.stdout) <= BLOCK
+        with path.open("rb") as clip:
+            if not indexed_file_matches(clip, entry):
+                return "missing"
+        if (not 4 <= len(result.stdout) <= BLOCK
                 or not result.stdout.startswith(b"\xff\xd8") or not result.stdout.endswith(b"\xff\xd9")):
             return "missing"
         return result.stdout
@@ -725,12 +739,11 @@ class LocalPlayback:
             ):
                 return "missing"
             with Path(entry["path"]).open("rb") as clip:
-                stat = os.fstat(clip.fileno())
-                if not indexed_file_matches(stat, entry):
+                if not indexed_file_matches(clip, entry):
                     return "missing"
                 clip.seek(offset)
                 data = clip.read(length)
-                if len(data) != length or not indexed_file_matches(os.fstat(clip.fileno()), entry):
+                if len(data) != length or not indexed_file_matches(clip, entry):
                     return "missing"
                 return data
         except (KeyError, OSError, TypeError, ValueError):

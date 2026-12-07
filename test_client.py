@@ -1941,8 +1941,9 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertEqual(agent.saved_update(job)["state"], "done")
         self.assertEqual(playback.read({"version": identifier, "offset": 0, "length": len(original)}), original)
         original_info = video.stat()
-        write_local(video, changed)
+        video.write_bytes(changed)
         os.utime(video, ns=(original_info.st_atime_ns, original_info.st_mtime_ns))
+        self.assertEqual(desktop.file_identity(video.stat()), desktop.file_identity(original_info))
         self.assertEqual(playback.read({"version": identifier, "offset": 0, "length": len(original)}), "missing")
 
         restarted = JobAgent(LocalPlayback(cloud, playback.path), threading.Event())
@@ -1997,8 +1998,9 @@ class LocalPlaybackTests(unittest.TestCase):
                     self.assertEqual(playback.read(request), clip)
                     artifact = final / "tiktok-video.mp4"
                     metadata = artifact.stat()
-                    write_local(artifact, clip[:-1] + b"!")
+                    artifact.write_bytes(clip[:-1] + b"!")
                     os.utime(artifact, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+                    self.assertEqual(desktop.file_identity(artifact.stat()), desktop.file_identity(metadata))
                     self.assertEqual(playback.read(request), "missing")
 
     def test_finished_review_records_only_observations_for_saved_preferences(self):
