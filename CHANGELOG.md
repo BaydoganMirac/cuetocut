@@ -12,6 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Windows hazırlığında sıradaki adımı aç.** **Üretim hazırlığı** biten adımdan sonraki gereksinime geçer. Bir anlatım dili hazırsa diğer dil isteğe bağlı görünür. Bellek ve ekran kartı bilgileri **Bilgisayar bilgileri** düğmesinden açılır.
 - **Bağlı sahneler güncel görüntüyle hazırlanır.** Revizyonda bir illüstrasyonun dayandığı kare değişirse bağlı illüstrasyon yeniden hazırlanır. Aynı görüntüyü kullanan sahneler korunur.
 
 ## Cloud · Dağıtım bekleyen yenilikler

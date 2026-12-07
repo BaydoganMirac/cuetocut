@@ -2616,6 +2616,20 @@ class PreparationTests(unittest.TestCase):
             self.assertEqual(agent.check_runtime(), (True, "ok"))
             self.assertNotIn("problem", agent.readiness)
 
+    def test_preparation_advances_when_the_selected_requirement_becomes_ready(self):
+        checks = {key: {"ready": key == "engine"} for key in desktop.SETUP_NAMES}
+        before = {**checks, "engine": {"ready": False}}
+        self.assertEqual(desktop.preparation_selection(checks, None, {}, False), "ffmpeg")
+        self.assertEqual(desktop.preparation_selection(checks, "engine", before, False), "ffmpeg")
+        self.assertEqual(desktop.preparation_selection(checks, "writer", before, False), "writer")
+        self.assertEqual(desktop.preparation_selection(checks, "engine", checks, False), "engine")
+
+        # An additional narration language is optional when the device can already produce videos.
+        checks = {key: {"ready": key != "voice_en"} for key in desktop.SETUP_NAMES}
+        before = {**checks, "voice": {"ready": False}}
+        self.assertEqual(desktop.preparation_selection(checks, "voice", before, True), "voice")
+        self.assertEqual(desktop.preparation_selection(checks, "voice_en", checks, True), "voice_en")
+
     def test_readiness_keeps_each_remedy_and_checks_local_voice_cache(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch("sahnevi.config.DATA", root))

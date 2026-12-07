@@ -101,6 +101,16 @@ def channel_style(channel):
     return value if isinstance(value, str) and value in LOCAL_STYLES else "auto"
 
 
+def preparation_selection(checks, selected, previous_checks, ready):
+    if selected in checks and (not checks[selected]["ready"] or previous_checks.get(selected, {}).get("ready")):
+        return selected
+    if not ready:
+        for key in SETUP_NAMES:
+            if key in checks and not checks[key]["ready"]:
+                return key
+    return selected if selected in checks else next((key for key in SETUP_NAMES if key in checks), None)
+
+
 def registered_python_paths():
     import winreg
 
@@ -2572,8 +2582,8 @@ def run(*, sign_in=False):
     detail.configure(yscrollcommand=detail_scroll.set)
     detail_scroll.pack(side="right", fill="y")
     detail.pack(side="left", fill="x", expand=True)
-    resources = label(preparation, color=muted, size=9, wraplength=465)
-    resources.pack(fill="x")
+    preparation_options = tk.Frame(preparation, bg=surface)
+    preparation_options.pack(fill="x")
     rendered_setup = None
 
     sources_view = tk.Frame(card, bg=surface)
@@ -2754,7 +2764,7 @@ def run(*, sign_in=False):
             (origin_entry if setup_address.winfo_manager() else code_entry).focus_set()
         elif target == "preparation":
             heading.configure(text="Üretim hazırlığı")
-            hint.configure(text="Eksik bir adım varsa seçip nasıl tamamlayacağını gör.")
+            hint.configure(text="Gereken adımı tamamladığında sıradaki adım açılır.")
             preparation.pack(fill="x")
             readiness_list.focus_set()
         elif target == "sources":
@@ -3844,11 +3854,17 @@ def run(*, sign_in=False):
         checks = current.get("checks", {}) if current else {}
         if current is not rendered_setup:
             previous = readiness_list.selection()
+            previous_checks = rendered_setup.get("checks", {}) if rendered_setup else {}
             readiness_list.delete(*readiness_list.get_children())
             for key, name in SETUP_NAMES.items():
                 if item := checks.get(key):
-                    readiness_list.insert("", "end", iid=key, text=name,
-                                          values=("Hazır" if item["ready"] else "İşlem gerekiyor",))
+                    if item["ready"]:
+                        status = "Hazır"
+                    elif current["ready"] and key in ("voice", "voice_en"):
+                        status = "İsteğe bağlı"
+                    else:
+                        status = "İşlem gerekiyor"
+                    readiness_list.insert("", "end", iid=key, text=name, values=(status,))
             children = readiness_list.get_children()
             rows = min(5, max(1, len(children)))
             readiness_list.configure(height=rows)
@@ -3856,24 +3872,24 @@ def run(*, sign_in=False):
                 readiness_scroll.pack(side="right", fill="y")
             else:
                 readiness_scroll.pack_forget()
-            choice = previous[0] if previous and previous[0] in children else next(
-                (key for key in children if not checks[key]["ready"]), children[0] if children else None)
+            choice = preparation_selection(checks, previous[0] if previous else None, previous_checks,
+                                           current["ready"] if current else False)
             if choice:
                 readiness_list.selection_set(choice)
                 readiness_list.focus(choice)
                 readiness_list.see(choice)
-            resources.configure(text="\n".join(current.get("hardware", [])) if current else "")
+            if current and current.get("hardware"):
+                hardware_button.pack(side="right")
+            else:
+                hardware_button.pack_forget()
             rendered_setup = current
 
-        ready = sum(check["ready"] for check in checks.values())
         progress = agent.setup_progress if agent else None
         summary = "Hazırlık denetleniyor…" if current is None else current["message"]
-        if current and not current["ready"] and agent.ideas_ready:
-            summary = "Fikirler için hazır · Video için hazırlık gerekiyor"
-        elif len(checks) == len(SETUP_NAMES):
-            summary = current["message"] if current["ready"] else f"{ready}/{len(checks)} hazır"
-        elif checks:
-            summary = "Önce bu adımı tamamla"
+        if current and not current["ready"]:
+            summary = "Video için hazırlık gerekiyor."
+            if agent.ideas_ready:
+                summary = "Fikirler için hazır. " + summary
         if progress:
             done, size, *checking = progress
             if setup_download in ("ffmpeg", "python"):
@@ -3905,12 +3921,14 @@ def run(*, sign_in=False):
                 setup_action.pack(side="right")
             setup_action.configure(text="İndirmeyi durdur" if setup_download else caption)
         else:
+            if window.focus_get() is setup_action:
+                readiness_list.focus_set()
             setup_action.pack_forget()
         can_start = bool(action) and not busy and (action in setup_links or agent.current is None)
         enabled(setup_action, not stop_download.is_set() if setup_download else can_start)
         if os.name == "nt" and readiness_list.selection() == ("ffmpeg",):
             if not video_tools_button.winfo_manager():
-                video_tools_button.pack(anchor="w", before=resources, pady=(1, 7))
+                video_tools_button.pack(side="left")
             enabled(video_tools_button, not busy and agent.current is None)
         else:
             video_tools_button.pack_forget()
@@ -4041,6 +4059,11 @@ def run(*, sign_in=False):
         show("preparation")
         if not agent.readiness:
             run_setup()
+
+    def show_computer_information():
+        details = (agent.readiness or {}).get("hardware", [])
+        if details:
+            messagebox.showinfo("Bilgisayar bilgileri", "\n".join(details), parent=window)
 
     def save_diagnostics():
         report = support_report(
@@ -4181,7 +4204,8 @@ def run(*, sign_in=False):
     source_connect.pack(side="right")
     source_secret.trace_add("write", update_controls)
     source_entry.bind("<Return>", lambda _: source_connect.invoke())
-    video_tools_button = button(preparation, "Video araçlarının klasörünü seç", choose_video_tools)
+    video_tools_button = button(preparation_options, "Video araçlarının klasörünü seç", choose_video_tools)
+    hardware_button = button(preparation_options, "Bilgisayar bilgileri", show_computer_information)
     readiness_list.bind("<<TreeviewSelect>>", lambda _: render_preparation())
     for value in (origin, code, title):
         value.trace_add("write", update_controls)
