@@ -16,6 +16,7 @@ Sıradaki doğrulanmış Windows değişiklikleri burada yer alır.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Eski sürümden yeni sürüme bak.** Projede **Karşılaştır** düğmesini eski sürümde de açabilirsin. Birden fazla seçenek varsa **Karşılaştırılan sürüm** alanından diğer videoyu seç. İzlediğin saniye ve yazmakta olduğun yorum korunur.
 - **Kanalın yayın sınırlarını belirle.** **Kanallarım → Tercihler** bölümünde bir kuralı **Yayın sınırı** olarak kaydet. Atanan Windows bilgisayarı bu denetimi desteklemiyorsa üretim sırasında güncelleme gerektiği görünür. Windows 0.2.57 ve sonraki sürümlerle çalışır.
 - **Oturumu kapatınca cihazdan aktarım da durur.** **Hesap → Açık oturumlar** bölümünde başka bir tarayıcının oturumunu kapattığında o tarayıcıdaki video oynatma ve devam eden medya indirmeleri kesilir. Diğer açık oturumlar ve bağlı Windows bilgisayarı çalışmaya devam eder.
 - **Bilgisayar bağlanınca kaldığın yerden izle.** Proje ekranı cihazın geri geldiğini sayfayı yenilemeden gösterir. **Devam et** videoyu kaydedilen konumdan açar. Sürüm değiştirirken bekleyen oynatma isteği iptal edilir.
