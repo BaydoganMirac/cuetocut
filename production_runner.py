@@ -232,8 +232,8 @@ def check_setup():
         check("graphics", True, "Görsel ve hareket modelleri ile iş akışları hazır.")
     elif graphics.get("local") is False:
         check("graphics", False, "Görsel üretim aracı bu bilgisayarda çalışmalı. Yerel adresi kontrol et.", "guide")
-    elif graphics.get("problem") == "cpu_mode":
-        check("graphics", False, graphics["detail"], "comfy-gpu", problem="cpu_mode")
+    elif graphics.get("problem") in ("cpu_mode", "device_unverified"):
+        check("graphics", False, graphics["detail"], "comfy-gpu", problem=graphics["problem"])
     elif graphics.get("problem") in ("workflow_incompatible", "workflow_check"):
         check("graphics", False, graphics["detail"], "comfy-update", problem=graphics["problem"])
     elif graphics.get("reachable"):
@@ -271,7 +271,7 @@ def check_setup():
     ready = bool(languages)
     message = ({"tr": "Türkçe üretime hazır", "en": "İngilizce üretime hazır", "tr,en": "Türkçe ve İngilizce üretime hazır"}
                .get(",".join(languages), "Video için hazırlık gerekiyor. CueToCut’ta Üretim hazırlığına bak."))
-    if checks["graphics"].get("problem") == "cpu_mode":
+    if checks["graphics"].get("problem") in ("cpu_mode", "device_unverified"):
         message = "Video için ComfyUI’ı ekran kartıyla aç."
     elif checks["graphics"].get("problem"):
         message = "ComfyUI görsel ve hareket iş akışı hazır değil. Windows’ta Üretim hazırlığına bak."

@@ -12,7 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
-Son yenilikler [Windows 0.2.71 önizlemesinde](#7-aralık-2026--windows-0271-önizlemesi).
+- **Üretim hazırlığında ekran kartını doğrula.** CueToCut, görsel üretim aracının kullandığı ekran kartını doğrulayamazsa **Üretim hazırlığı** ekranında yeniden denetleme adımını gösterir. Model indirme adımı ve sıradaki video işleri doğrulamadan sonra açılır. Hazır klipleri izlemeye devam edebilirsin.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 

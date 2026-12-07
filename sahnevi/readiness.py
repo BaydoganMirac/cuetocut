@@ -64,6 +64,9 @@ def check_comfy(*, check_device=False):
     except (HTTPError, ValueError):
         return {**status, "ready": False, "problem": "workflow_check",
                 "detail": "ComfyUI iş akışı bilgisi alınamadı. ComfyUI’ı güncelle, aç ve tekrar denetle."}
+    if check_device and "device" not in status:
+        return {**status, "ready": False, "problem": "device_unverified",
+                "detail": "ComfyUI’ın kullandığı ekran kartı doğrulanamadı. ComfyUI’ı ekran kartıyla aç ve yeniden denetle."}
 
     image = image_graph("", 0, (480, 832), "reference.png")
     motion = wan_workflow("reference.png", "", 0, "readiness", (480, 832))

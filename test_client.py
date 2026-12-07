@@ -3166,6 +3166,17 @@ class PreparationTests(unittest.TestCase):
         self.assertIn("ekran kartıyla", report["message"])
         self.assertEqual(support_report(report, paired=True, connected=True, producing=False)["graphics_problem"], "cpu_mode")
 
+        probes.return_value = [{"ready": True}, {"ready": False, "problem": "device_unverified",
+                                                 "detail": "ComfyUI’ın kullandığı ekran kartı doğrulanamadı."}]
+        report = production_runner.check_setup()
+        self.assertFalse(report["ready"])
+        self.assertTrue(report["checks"]["writer"]["ready"])
+        self.assertEqual(report["production_languages"], [])
+        self.assertEqual(report["checks"]["graphics"]["action"], "comfy-gpu")
+        self.assertIn("ekran kartıyla", report["message"])
+        diagnostics = support_report(report, paired=True, connected=True, producing=False)
+        self.assertEqual(diagnostics["graphics_problem"], "device_unverified")
+
         probes.return_value = [{"ready": True}, {"ready": True, "device": {"type": "cuda", "name": "Accelerator",
                                                                           "vram_total": 16 * 1024**3, "vram_free": 10 * 1024**3}}]
         report = production_runner.check_setup()
@@ -3235,7 +3246,15 @@ class PreparationTests(unittest.TestCase):
                     self.assertEqual(result["device"], {"type": "cuda", "name": "NVIDIA"})
                     self.assertEqual(calls, ["/system_stats", "/object_info", *models])
                     self.assertNotIn("private-user-path", json.dumps(result))
-                    stats["devices"] = []
+                    for unavailable in (None, {"devices": []}, {"devices": [{"type": "unknown"}]}):
+                        with self.subTest(stats=unavailable):
+                            calls.clear()
+                            stats = unavailable
+                            result = readiness.check_comfy(check_device=True)
+                            self.assertFalse(result["ready"])
+                            self.assertEqual(result["problem"], "device_unverified")
+                            self.assertEqual(calls, ["/system_stats", "/object_info"])
+                    stats = {"devices": [{"type": "cuda", "name": "NVIDIA"}]}
                     self.assertTrue(readiness.check_comfy(check_device=True)["ready"])
                     models["/models/vae"].clear()
                     result = readiness.check_comfy()

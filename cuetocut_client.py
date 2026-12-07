@@ -234,7 +234,7 @@ def support_report(readiness, *, paired, connected, producing):
     }
     graphics = checks.get("graphics", {})
     graphics_problem = graphics.get("problem")
-    if graphics_problem in ("workflow_check", "workflow_incompatible", "cpu_mode"):
+    if graphics_problem in ("workflow_check", "workflow_incompatible", "cpu_mode", "device_unverified"):
         report["graphics_problem"] = graphics_problem
     missing = graphics.get("missing")
     if isinstance(missing, list) and missing:
