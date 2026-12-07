@@ -12,7 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
-Son yenilikler [Windows 0.2.72 önizlemesinde](#7-aralık-2026--windows-0272-önizlemesi).
+- **Yayın dosyalarını teslimden önce yeniden doğrula.** CueToCut yeni sürümün videosunu, altyazısını, kapaklarını ve varsa platform paketlerini doğrular. Kalite kontrolünden sonra değişen veya eksilen bir dosya varsa sürüm hazır durumuna geçmez. Windows dosyaları saklar ve panelde durma nedenini gösterir.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 

@@ -18,13 +18,15 @@ from urllib.parse import urlsplit
 if __package__:
     from .archives import PLATFORM_FILES
     from .comfy_models import configured_model_directories
-    from .cuetocut_client import disk_key, draft_media_manifest, draft_media_metadata, measure_job_duration, read_json, write_local
+    from .cuetocut_client import (VERSION_FILES, disk_key, draft_media_manifest, draft_media_metadata, measure_job_duration,
+                                  publication_file_sizes, read_json, write_local)
     from .ffmpeg_tools import DOWNLOAD_BYTES as VIDEO_DOWNLOAD_BYTES
     from .local_storage import DeviceBusy, device_slot, file_digest, file_identity, physical_memory
 else:
     from archives import PLATFORM_FILES
     from comfy_models import configured_model_directories
-    from cuetocut_client import disk_key, draft_media_manifest, draft_media_metadata, measure_job_duration, read_json, write_local
+    from cuetocut_client import (VERSION_FILES, disk_key, draft_media_manifest, draft_media_metadata, measure_job_duration,
+                                 publication_file_sizes, read_json, write_local)
     from ffmpeg_tools import DOWNLOAD_BYTES as VIDEO_DOWNLOAD_BYTES
     from local_storage import DeviceBusy, device_slot, file_digest, file_identity, physical_memory
 
@@ -594,7 +596,15 @@ class LocalProduction:
                 platform_assets[artifact] = size
             if platform_assets.keys() == PLATFORM_FILES.keys():
                 summary["platform_assets"] = platform_assets
+        artifact_sha256 = {}
+        for artifact, expected_size in publication_file_sizes(summary).items():
+            path = out / VERSION_FILES[artifact]
+            info = path.stat()
+            if info.st_size != expected_size:
+                raise ValueError("Yayın dosyası kalite kaydını hazırlarken değişti.")
+            artifact_sha256[artifact] = file_digest(path, file_identity(info), info.st_ctime_ns)
         receipt = {"manifest": manifest, "checks": checks, "summary": summary, "video_sha256": video_sha256,
+                   "artifact_sha256": artifact_sha256,
                    "quality_findings": sorted(self.quality_findings)}
         if self.measure_duration is not None:
             receipt["timing"] = self.measure_duration()

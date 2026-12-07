@@ -34,7 +34,8 @@ if __package__:
     from .ffmpeg_tools import WINDOWS_VIDEO_TOOLS, VideoToolsError, install_video_tools, installed_video_tools
     from .local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
                                 estimated_archive_space, file_digest, file_identity, job_titles, physical_memory, production_available,
-                                production_location, protect, select_production_location, storage_report, windows_idle_seconds, write_local)
+                                production_location, protect, select_production_location, storage_report, verify_file_digest,
+                                windows_idle_seconds, write_local)
     from .python_runtime import DOWNLOAD_BYTES as PYTHON_DOWNLOAD_BYTES, PythonRuntimeError, install_python, installed_python
     from .setup_download import DownloadError, check_stopped, download_checked
     from .storage_move import MOVE_RECORD, mapped_path, move_production, resume_production_move
@@ -45,7 +46,8 @@ else:
     from ffmpeg_tools import WINDOWS_VIDEO_TOOLS, VideoToolsError, install_video_tools, installed_video_tools
     from local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
                                estimated_archive_space, file_digest, file_identity, job_titles, physical_memory, production_available,
-                               production_location, protect, select_production_location, storage_report, windows_idle_seconds, write_local)
+                               production_location, protect, select_production_location, storage_report, verify_file_digest,
+                               windows_idle_seconds, write_local)
     from python_runtime import DOWNLOAD_BYTES as PYTHON_DOWNLOAD_BYTES, PythonRuntimeError, install_python, installed_python
     from setup_download import DownloadError, check_stopped, download_checked
     from storage_move import MOVE_RECORD, mapped_path, move_production, resume_production_move
@@ -59,6 +61,7 @@ VERSION_FILES = {"cover": "cover.jpg", "package": "publish.zip", "captions": "ca
 JOB_LIMIT = 3450
 VIDEO_VERIFICATION_FAILED = "Video doğrulanamadı"
 VIDEO_VERIFICATION_DETAIL = "Video kalite kaydıyla eşleşmedi veya okunamadı. Üretim dosyaları bu bilgisayarda saklandı."
+PUBLICATION_VERIFICATION_DETAIL = "Bir yayın dosyası eksik veya kalite kaydıyla eşleşmedi. Üretim dosyaları bu bilgisayarda saklandı."
 LOCAL_SYNC_PROBLEM = "sync-problem.txt"
 FREE_MEMORY_RESERVE = 1024**3
 IDLE_WORK_MINUTES = 5
@@ -509,6 +512,15 @@ class Client:
         return self.request("POST", "/api/v1/pair", body, {"Content-Type": "application/json"})
 
 
+def publication_file_sizes(summary):
+    return {**{field.removesuffix("_size"): summary[field] for field in archives.VERSION_ARTIFACTS if field in summary},
+            **summary.get("platform_assets", {})}
+
+
+class PublicationVerificationError(ValueError):
+    pass
+
+
 def indexed_file_matches(info, entry):
     if (info.st_size, info.st_mtime_ns) != (entry["size"], entry["modified"]):
         return False
@@ -614,7 +626,7 @@ class LocalPlayback:
                 self.registration_problem = problem
             stop.wait(5)
 
-    def index(self, file, version=None, *, expected_digest=None):
+    def index(self, file, version=None, *, expected_digest=None, expected_artifacts=None):
         file = Path(file).resolve()
         if file.suffix.lower() != ".mp4":
             raise CloudError("Bilgisayarından geçerli bir MP4 seç.")
@@ -638,10 +650,25 @@ class LocalPlayback:
             entry["identity"] = list(identity)
         if version is not None:
             for asset, name in VERSION_FILES.items():
-                related = file.with_name(name).resolve()
-                if related.parent == file.parent and related.is_file():
+                expected = expected_artifacts.get(asset) if expected_artifacts is not None else None
+                if expected_artifacts is not None and expected is None:
+                    continue
+                try:
+                    related = file.with_name(name).resolve()
+                    if related.parent != file.parent or not related.is_file():
+                        raise FileNotFoundError(name)
                     details = related.stat()
-                    entry[asset] = {"path": str(related), "size": details.st_size, "modified": details.st_mtime_ns}
+                    indexed = {"path": str(related), "size": details.st_size, "modified": details.st_mtime_ns}
+                    if expected is not None:
+                        size, digest = expected
+                        identity = file_identity(details)
+                        if details.st_size != size or verify_file_digest(related, identity, details.st_ctime_ns) != digest:
+                            raise PublicationVerificationError(PUBLICATION_VERIFICATION_DETAIL)
+                        indexed["identity"] = list(identity)
+                    entry[asset] = indexed
+                except OSError as error:
+                    if expected is not None:
+                        raise PublicationVerificationError(PUBLICATION_VERIFICATION_DETAIL) from error
         with self.library_lock:
             if version is None:
                 version = next((key for key, value in self.files.items() if value == entry), str(uuid4()))
@@ -1789,10 +1816,23 @@ class JobAgent:
                     if (not isinstance(summary, dict) or summary.get("quality_passed") is not True
                             or ("video_sha256" in saved and not (isinstance(digest, str) and archives.DIGEST.fullmatch(digest)))):
                         raise ValueError("Invalid production receipt")
-                    _, size = self.local.index(final / "video.mp4", job["id"], expected_digest=digest)
-                except (CloudError, KeyError, TypeError, ValueError):
+                    expected_artifacts = None
+                    if "artifact_sha256" in saved:
+                        digests = saved["artifact_sha256"]
+                        sizes = publication_file_sizes(summary)
+                        if (not isinstance(digests, dict) or digests.keys() != sizes.keys() or any(
+                            asset not in VERSION_FILES or type(size) is not int or size <= 0
+                            or not isinstance(digests[asset], str) or not archives.DIGEST.fullmatch(digests[asset])
+                            for asset, size in sizes.items()
+                        )):
+                            raise PublicationVerificationError(PUBLICATION_VERIFICATION_DETAIL)
+                        expected_artifacts = {asset: (size, digests[asset]) for asset, size in sizes.items()}
+                    _, size = self.local.index(final / "video.mp4", job["id"], expected_digest=digest,
+                                               expected_artifacts=expected_artifacts)
+                except (CloudError, OSError, KeyError, TypeError, ValueError) as error:
                     update = {"state": "failed", "stage": VIDEO_VERIFICATION_FAILED, "progress": 99,
-                              "error": VIDEO_VERIFICATION_DETAIL, "quality_findings": ["technical"]}
+                              "error": str(error) if isinstance(error, PublicationVerificationError) else VIDEO_VERIFICATION_DETAIL,
+                              "quality_findings": ["technical"]}
                     try:
                         write_local(status, json.dumps(update, ensure_ascii=False).encode())
                     except OSError:

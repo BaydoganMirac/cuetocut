@@ -1957,6 +1957,50 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertIsNone(restarted.studio_clip(identifier))
         self.assertEqual(video.read_bytes(), changed)
 
+    def test_saved_publication_checks_the_files_listed_in_the_quality_receipt(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        playback = LocalPlayback(client, root / "index.json")
+        agent = JobAgent(playback, threading.Event())
+        clip = b"\x00\x00\x00\x18ftypisom" + bytes(24)
+        files = {"video.mp4": clip, "tiktok-video.mp4": clip, "captions.srt": b"Saklanan altyazi",
+                 "cover.jpg": b"cover", "reels-cover.jpg": b"r" * 20, "tiktok-cover.jpg": b"t" * 20,
+                 "instagram.txt": b"Instagram", "tiktok.txt": b"TikTok"}
+        for changed in ("tiktok-video.mp4", "captions.srt", "cover.jpg", None):
+            with self.subTest(changed=changed):
+                identifier = str(uuid4())
+                job = {"id": identifier, "project": identifier, "kind": "produce"}
+                state, final = agent.job_paths(job)
+                staging = final.with_name("staging")
+                for name, data in files.items():
+                    write_local(staging / name, data)
+                manifest = {"credits": [], "story": {"shots": [{"narration": "Atölyede bir gün."}]}, "scenes": []}
+                producer = production_runner.LocalProduction(job, final.parent.parent, state / "status.json")
+                producer.publish(staging, final, manifest, [{"name": "Teknik kalite", "passed": True}], 30)
+
+                if changed:
+                    artifact = final / changed
+                    if changed == "cover.jpg":
+                        artifact.unlink()
+                    else:
+                        metadata = artifact.stat()
+                        modified = files[changed][:-1] + b"!"
+                        artifact.write_bytes(modified)
+                        os.utime(artifact, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+                    update = agent.saved_update(job)
+                    self.assertEqual((update["state"], update["error"]), ("failed", desktop.PUBLICATION_VERIFICATION_DETAIL))
+                    self.assertNotIn(identifier, playback.files)
+                    self.assertEqual((final / "video.mp4").read_bytes(), clip)
+                else:
+                    self.assertEqual(agent.saved_update(job)["state"], "done")
+                    request = {"version": identifier, "artifact": "tiktok_video", "offset": 0, "length": len(clip)}
+                    self.assertEqual(playback.read(request), clip)
+                    artifact = final / "tiktok-video.mp4"
+                    metadata = artifact.stat()
+                    write_local(artifact, clip[:-1] + b"!")
+                    os.utime(artifact, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+                    self.assertEqual(playback.read(request), "missing")
+
     def test_finished_review_records_only_observations_for_saved_preferences(self):
         from sahnevi.engine import editorial
 
