@@ -1,4 +1,5 @@
 import hashlib
+import json
 import tempfile
 import threading
 import unittest
@@ -60,6 +61,49 @@ class ComfyModelTests(unittest.TestCase):
         self.assertEqual(setup.models_directory(self.root), self.models)
         with self.assertRaises(setup.ModelSetupError):
             setup.missing_models(["models/../some-other-file"])
+
+    def test_picker_uses_shared_directories_reported_by_the_running_comfyui(self):
+        first = self.root / "Ortak modeller"
+        second = self.root / "Seçili modeller"
+        separate = self.root / "Sadece görsel"
+        folders = {}
+        for category in setup.FOLDERS:
+            for root in (first, second):
+                (root / category).mkdir(parents=True)
+            folders[category] = [str(root / category) for root in (second, first)]
+        (separate / "diffusion_models").mkdir(parents=True)
+        folders["diffusion_models"][:0] = [str(separate / "diffusion_models"), "relative/diffusion_models"]
+        requests = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append(self.path)
+                self.send_response(self.server.status)
+                self.send_header("Location", "/unrelated")
+                self.end_headers()
+                self.wfile.write(json.dumps(folders).encode())
+
+            def log_message(self, *_):
+                pass
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            server.status = 200
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                endpoint = f"http://127.0.0.1:{server.server_port}"
+                self.assertEqual(setup.configured_model_directories(endpoint), [str(second), str(first)])
+                folders["text_encoders"] = [str(second / "text_encoders")]
+                self.assertEqual(setup.configured_model_directories(endpoint), [str(second)])
+                folders["vae"] = [str(first / "vae")]
+                self.assertEqual(setup.configured_model_directories(endpoint), [])
+                server.status = 302
+                self.assertEqual(setup.configured_model_directories(endpoint), [])
+                self.assertEqual(setup.configured_model_directories("http://example.invalid"), [])
+                self.assertEqual(requests, ["/internal/folder_paths"] * 4)
+            finally:
+                server.shutdown()
+                worker.join(3)
 
     def test_interrupted_download_resumes_then_atomically_publishes(self):
         with self.serve(self.content, interrupt_at=125):

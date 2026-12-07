@@ -2176,8 +2176,13 @@ class PreparationTests(unittest.TestCase):
         agent.save_model_download_directory(first.parent)
         restarted = JobAgent(local, threading.Event())
         self.assertEqual(restarted.model_download_directory(), first)
+        second = root / "ComfyUI-Shared" / "models"
+        second.mkdir(parents=True)
+        self.assertEqual(restarted.model_download_directory([str(second), str(first)]), first)
+        self.assertEqual(restarted.model_download_directory([str(second)]), second)
         other = JobAgent(LocalPlayback(local.client, root / "other-profile" / "index.json"), threading.Event())
         self.assertIsNone(other.model_download_directory())
+        self.assertEqual(other.model_download_directory([str(second)]), second)
 
         rejected = root / "not-a-model-directory"
         rejected.mkdir()
@@ -2429,6 +2434,7 @@ class PreparationTests(unittest.TestCase):
             "checks": {
                 "engine": {"ready": True, "detail": secret},
                 "writer": {"ready": False, "detail": secret, "endpoint": secret},
+                "graphics": {"ready": False, "detail": secret, "directories": [secret]},
                 "voice_en": {"ready": True, "detail": secret},
                 secret: {"ready": False, "detail": secret},
             },
@@ -2440,7 +2446,7 @@ class PreparationTests(unittest.TestCase):
         self.assertFalse(report["production_active"])
         self.assertEqual(report["readiness"], {
             "engine": "ready", "ffmpeg": "unchecked", "disk": "unchecked",
-            "writer": "needs_attention", "graphics": "unchecked", "voice": "unchecked", "voice_en": "ready",
+            "writer": "needs_attention", "graphics": "needs_attention", "voice": "unchecked", "voice_en": "ready",
         })
         self.assertIsNone(report["probe_problem"])
         self.assertNotIn("private", json.dumps(report))
@@ -2480,6 +2486,7 @@ class PreparationTests(unittest.TestCase):
         voice = self.enterContext(patch.object(production_runner, "voice_cached", return_value=False))
         english = self.enterContext(patch("sahnevi.engine.voice.windows_english_voice", side_effect=RuntimeError("No voice")))
         self.enterContext(patch.object(production_runner, "computer_resources", return_value=["RAM 32 GiB"]))
+        folders = self.enterContext(patch.object(production_runner, "configured_model_directories", return_value=[str(root)]))
         probes = self.enterContext(patch("sahnevi.readiness.services", return_value=[
             {"ready": False, "reachable": True, "model": "qwen3.5:4b"},
             {"ready": False, "reachable": True, "missing": ["models/vae/wan2.2_vae.safetensors"]},
@@ -2494,6 +2501,7 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(missing["checks"]["writer"]["endpoint"], "http://127.0.0.1:11434")
         self.assertIn("models/vae/wan2.2_vae.safetensors", missing["checks"]["graphics"]["detail"])
         self.assertEqual(missing["checks"]["graphics"]["missing"], ["models/vae/wan2.2_vae.safetensors"])
+        self.assertEqual(missing["checks"]["graphics"]["directories"], [str(root)] if os.name == "nt" else [])
         self.assertEqual(missing["hardware"], ["RAM 32 GiB"])
 
         video.return_value = "installed"
@@ -2536,6 +2544,10 @@ class PreparationTests(unittest.TestCase):
         report = production_runner.check_setup()
         self.assertTrue(report["ready"])
         self.assertIn("ComfyUI ekran kartı · Accelerator · Boş 10.0 / 16.0 GiB", report["checks"]["graphics"]["detail"])
+        if os.name == "nt":
+            folders.assert_called_once_with("http://127.0.0.1:8188")
+        else:
+            folders.assert_not_called()
 
     def test_comfy_probes_workflow_compatibility_before_requesting_model_lists(self):
         from sahnevi import readiness

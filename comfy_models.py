@@ -1,12 +1,15 @@
 """The ComfyUI weights used by the built-in image and motion workflows."""
 
 import hashlib
+import json
 import os
 import shutil
 import stat
+from contextlib import closing
 from dataclasses import dataclass
-from http.client import HTTPException
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from pathlib import Path
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 
@@ -59,6 +62,53 @@ def models_directory(folder):
     if not root.is_dir() or (root.name.lower() != "models" and not any((root / name).is_dir() for name in FOLDERS)):
         raise ModelSetupError("ComfyUI’nin kullandığı models klasörünü seç.")
     return root
+
+
+def configured_model_directories(address):
+    # shortcut: use the optional ComfyUI route as a picker hint. Manual selection also works without it.
+    try:
+        url = urlsplit(address)
+        if url.hostname not in ("127.0.0.1", "localhost", "::1") or url.scheme not in ("http", "https"):
+            return []
+        transport = HTTPSConnection if url.scheme == "https" else HTTPConnection
+        with closing(transport(url.hostname, url.port, timeout=1)) as connection:
+            connection.request("GET", url.path.rstrip("/") + "/internal/folder_paths")
+            response = connection.getresponse()
+            if response.status != 200:
+                return []
+            payload = response.read(65_537)
+        folders = json.loads(payload) if len(payload) <= 65_536 else None
+    except (OSError, ValueError, HTTPException):
+        return []
+    if not isinstance(folders, dict):
+        return []
+
+    common = None
+    for name in sorted(FOLDERS):
+        entries = folders.get(name)
+        if not isinstance(entries, list):
+            return []
+        roots = []
+        for entry in entries:
+            if not isinstance(entry, str):
+                continue
+            folder = Path(entry)
+            if (folder.is_absolute() and folder.parent != folder.parent.parent and folder.name.lower() == name
+                    and (os.name != "nt" or len(folder.drive) == 2)):
+                roots.append(folder.parent)
+        common = roots if common is None else [root for root in common if root in roots]
+        if not common:
+            return []
+
+    available = []
+    for root in common:
+        try:
+            directory = models_directory(root)
+        except (OSError, ValueError):
+            continue
+        if directory == root and str(directory) not in available:
+            available.append(str(directory))
+    return available
 
 
 def model_files(root, model):

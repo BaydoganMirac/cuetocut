@@ -17,11 +17,13 @@ from pathlib import Path
 from urllib.parse import urlsplit
 if __package__:
     from .archives import PLATFORM_FILES
+    from .comfy_models import configured_model_directories
     from .cuetocut_client import disk_key, draft_media_manifest, draft_media_metadata, read_json, write_local
     from .ffmpeg_tools import DOWNLOAD_BYTES as VIDEO_DOWNLOAD_BYTES
     from .local_storage import DeviceBusy, device_slot, file_digest, file_identity, physical_memory
 else:
     from archives import PLATFORM_FILES
+    from comfy_models import configured_model_directories
     from cuetocut_client import disk_key, draft_media_manifest, draft_media_metadata, read_json, write_local
     from ffmpeg_tools import DOWNLOAD_BYTES as VIDEO_DOWNLOAD_BYTES
     from local_storage import DeviceBusy, device_slot, file_digest, file_identity, physical_memory
@@ -232,8 +234,9 @@ def check_setup():
     elif graphics.get("problem") in ("workflow_incompatible", "workflow_check"):
         check("graphics", False, graphics["detail"], "comfy-update", problem=graphics["problem"])
     elif graphics.get("reachable"):
-        check("graphics", False, "ComfyUI açık. İndirmeyi başlatıp ComfyUI’nin model klasörünü seç.\n" +
-              "\n".join(graphics["missing"]), "comfy-models", missing=graphics["missing"])
+        check("graphics", False, "ComfyUI açık. İndirmeyi başlat ve dosyaların yazılacağı klasörü kontrol et.\n" +
+              "\n".join(graphics["missing"]), "comfy-models", missing=graphics["missing"],
+              directories=configured_model_directories(config.COMFY_URL) if os.name == "nt" else [])
     else:
         check("graphics", False, "ComfyUI’ı bu bilgisayarda aç ve yeniden denetle.", "comfy")
     if (device := graphics.get("device")) and device["type"] != "cpu":

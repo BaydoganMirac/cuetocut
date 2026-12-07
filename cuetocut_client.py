@@ -906,14 +906,18 @@ class JobAgent:
         except PythonRuntimeError as error:
             raise CloudError(str(error)) from error
 
-    def model_download_directory(self):
+    def model_download_directory(self, configured=()):
+        remembered = None
         try:
             folder = read_json(self.model_directory_file)
             if isinstance(folder, str) and Path(folder).is_absolute():
-                return models_directory(folder)
+                remembered = models_directory(folder)
         except (OSError, ValueError):
             pass
-        return None
+        if configured:
+            directories = [Path(directory) for directory in configured]
+            return remembered if remembered in directories else directories[0]
+        return remembered
 
     def save_model_download_directory(self, folder):
         directory = models_directory(folder)
@@ -3812,7 +3816,7 @@ def run(*, sign_in=False):
 
     def prepare_models(item):
         current = agent
-        directory = current.model_download_directory()
+        directory = current.model_download_directory(item.get("directories", ()))
         folder = filedialog.askdirectory(parent=window, title="ComfyUI’nin model klasörünü seç",
                                          initialdir=str(directory) if directory else None, mustexist=True)
         if not folder:
