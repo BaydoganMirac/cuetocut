@@ -109,7 +109,7 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Üretim bileşenleri kendi ortamında doğrulanır.** **Bileşenleri kur** işlemi, gerekli paketleri CueToCut’un ortamına kurar ve paketler birbiriyle uyumluysa tamamlanır.
 - **ComfyUI açılınca hazırlığı güncelle.** **Üretim hazırlığı → Yeniden denetle**, açık ComfyUI ve ComfyUI Desktop uygulamalarının varsayılan yerel bağlantılarını tanır. Hazırlık denetimi ve üretim aynı bağlantıyı kullanır.
 
-Temiz kurulum, 0.2.58’den yükseltme, önceki sürüme dönüş ve 0.2.59’u yeniden kurma GitHub’ın Windows ortamında sınandı. Yayımlanan EXE ve ZIP’in SHA-256 değerleri doğrulandı. Yayımlanan pakette Python ve üretim bileşenleri hazırlandı, cihazdan mevcut bir klip oynatıldı. Kurulum dosyası imzasızdır. [0.2.59 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.59-preview) · [Paket sınaması](https://github.com/BaydoganMirac/cuetocut/actions/runs/47762070682)
+Temiz kurulum, 0.2.58’den yükseltme, önceki sürüme dönüş ve 0.2.59’u yeniden kurma GitHub’ın Windows ortamında sınandı. Yayımlanan EXE ve ZIP’in SHA-256 değerleri doğrulandı. Yayımlanan pakette Python ve üretim bileşenleri hazırlandı, cihazdan mevcut bir klip oynatıldı. Windows’ta gerçek ComfyUI 0.47.0 bağlantısı, işlemci modu uyarısı ve eksik model listesi doğrulandı. Kurulum dosyası imzasızdır. [0.2.59 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.59-preview) · [Paket sınaması](https://github.com/BaydoganMirac/cuetocut/actions/runs/47762070682)
 
 ## 7 Aralık 2026 · Windows 0.2.58 önizlemesi
 
