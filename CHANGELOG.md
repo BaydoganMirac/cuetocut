@@ -4,18 +4,19 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.53 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0253-önizlemesi) · [Sıradaki Windows yenilikleri](#windows--sıradaki-yenilikler) |
+| Windows | 0.2.54 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0254-önizlemesi) · [Sıradaki Windows yenilikleri](#windows--sıradaki-yenilikler) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.53’ü indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.53-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.54’ü indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.54-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Windows · Sıradaki yenilikler
 
-- **İndirdiğin Windows paketini doğrula.** **Sürüm ve güncelleme → Güncellemeyi denetle → Paketi indir**, kurulum veya taşınabilir sürümüne uygun dosyayı açar. İndirme bitince **İndirilen dosyayı doğrula** ile dosyanın yayımlanan paketle aynı olduğunu gör. Eksik veya değişmiş dosyayı yeniden indirebilirsin.
+Windows paketi bekleyen doğrulanmış bir değişiklik bulunmuyor.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Güncel Windows paketine panelden ulaş.** Giriş ekranı, ilk kullanım rehberi ve **Yenilikler**, yayımlanan son önizlemenin kurulum ve taşınabilir dosyalarını açar. İki paket de hazır olduğunda indirme bağlantıları kendiliğinden güncellenir.
 - **Yorum taslağın yenilemeden sonra açık kalır.** Aynı sekmede projeye döndüğünde yorumun metni, türü ve sahnesi veya zaman aralığı geri gelir. Gönderim sırasında bağlantı kesilirse **Yorum ekle** ile tekrar dene. Cloud aynı gönderimi tek kez kaydeder.
 - **Hızlı geçen altyazıya yorum yaz.** **Yayın görünümü → Altyazı okuma hızı** altında metni ve zaman aralığını gör. **Yorum yaz** doğru aralıkta bir taslak açar. Düzenleyip eklediğinde yorum normal revizyon akışına girer.
 - **Reels ve TikTok görünümlerini ekibinle incele.** İnceleyiciler ve üreticiler **Yayın görünümü** bölümünde platform videosunu, ekran kılavuzunu ve seçilen kapağı açabilir. Kapak seçimini ve yayın işlemlerini proje sahibi yönetir.
@@ -39,7 +40,6 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Videodan Reels veya TikTok kapağını seç.** **Yayın görünümü** ekranında bir kareye gidip **Bu kareyi kapak yap** düğmesine bas. Kapak o platformun önizlemesine ve ZIP dosyasına girer. İki platformun kapağı ayrı seçilir ve önerilen kapağa dönülebilir. Windows 0.2.48 gerekir.
 - **Yayın görünümünde platform çıktısını izle.** TikTok’u seçtiğinde varsa paketteki video ve kapak açılır. Reels görünümü profil kapağını gösterir. Geçiş sırasında izlediğin saniye korunur. TikTok dosyası olmayan sürümlerde panel kılavuzun ana videoda gösterildiğini belirtir.
 - **Reels ve TikTok paylaşım metnini düzenle.** **Yayın paketi** ekranında istediğin platformun metnini seçip **Düzenle**. Kaydettiğin metin o sürümün platform ZIP’ine ve proje dışa aktarımına eklenir. Kaynak atıfları korunur. **Önerilen metne dön** ile CueToCut’un hazırladığı metni geri alabilirsin.
-- **Windows 0.2.53’ü Cloud ekranlarından indir.** Giriş ve ilk kurulum ekranlarındaki bağlantılar güncel kurulum dosyasını ve taşınabilir ZIP’i açar.
 - **Klip bağlantısını açık Cloud sekmesinde aç.** Windows’tan kopyaladığın bağlantı ilgili proje ve sürüme gider. Tarayıcıda geri ve ileri giderek açtığın bağlantılara dönebilirsin. Sürüm bulunamazsa panel bunu gösterir.
 - **Paylaşılan videoya zaman damgalı yorum al.** **İncelemeye aç** ekranında bağlantıya izleme ve yorum izni ver. Misafir videonun bir anına yorum bırakabilir. Yorumu seçili sürümde **Dış inceleme** etiketiyle gör ve istersen **Revizyona ekle**. Bekleyen yorumlar Cloud güncellemesi ve yedekten geri yükleme sırasında korunur. Bağlantının yorum iznini sonradan değiştirebilir veya bağlantıyı iptal edebilirsin.
 - **Kanal tercihlerinin sürümde nasıl göründüğünü incele.** Videonun **Ayrıntılar → Kanal tercihlerinin incelemesi** bölümünde üretim sırasında geçerli olan tercihi, ilgili sahneyi ve inceleme notunu gör. Tercih sonradan değişse veya silinse de sürümün kaydı korunur. Yeni Windows paketi inceleme sonucunu Cloud’a iletir.
@@ -96,6 +96,12 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## 7 Aralık 2026 · Windows 0.2.54 önizlemesi
+
+- **İndirdiğin Windows paketini doğrula.** **Sürüm ve güncelleme → Güncellemeyi denetle → Paketi indir**, kurulum veya taşınabilir sürümüne uygun dosyayı açar. İndirme bitince **İndirilen dosyayı doğrula** ile dosyanın yayımlanan paketle aynı olduğunu gör. Eksik veya değişmiş dosyayı yeniden indirebilirsin.
+
+Kurulum ve taşınabilir paket GitHub Actions üzerinden yayımlandı. İki dosya da oturum açmadan indirilip doğrulandı. Kurulum dosyası imzasızdır. [0.2.54 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.54-preview)
 
 ## 7 Aralık 2026 · Windows 0.2.53 önizlemesi
 
