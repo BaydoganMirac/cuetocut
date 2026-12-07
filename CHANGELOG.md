@@ -4,20 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.72 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0272-önizlemesi) |
+| Windows | 0.2.74 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0274-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.72’yi indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.72-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.74’ü indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.74-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Windows · Sıradaki yenilikler
 
-- **Eklediğin klibin sürümü doğru dosyaya bağlı kalır.** **Klip ekle** ile kaydedilen dosyanın içeriği değişirse eski sürüm o dosyayı oynatmaz. Değişen dosyayı yeniden ekleyerek yeni bir sürüm açabilirsin. Aynı içeriği yeniden seçersen önceki sürüm açılır.
-- **Video araçları indirmesine kaldığın yerden devam et.** İnternet kesilirse veya indirmeyi durdurursan aynı üretim diskinde **Video araçlarını kur** seçeneğini yeniden aç. CueToCut kalan alanı kontrol eder ve tamamlanan paketi doğruladıktan sonra kurar.
-- **Kayıtlı anlatımı kesintiden sonra yeniden dene.** CueToCut model indirmeden önce hedef diskte yer kontrolü yapar ve indirilen dosyayı doğrular. Konuşma çözümlemesi yarıda kalırsa sonraki deneme altyazı zamanlarını yeniden çıkarır.
-- **Kendi anlatım kaydınla üretime başla.** **Taslak dosyaları → Anlatım kaydını hazırla** adımından sonra, hazır üretim araçları kayıtlı sesle çalışabilir. Otomatik ses kullanan projeler seçili anlatım dilinin kurulmasını bekler.
-- **Cihazdan aktarımda değişen videoları durdur.** CueToCut, bir sürümü kaydettikten sonra dosya içeriği değişirse oynatma, kapak karesi ve yayın için cihazdan okumayı durdurur. Üretim klasörü taşındığında doğrulanan kopya aynı sürümden açılmaya devam eder.
-- **Yayın dosyalarını teslimden önce yeniden doğrula.** CueToCut yeni sürümün videosunu, altyazısını, kapaklarını ve varsa platform paketlerini doğrular. Kalite kontrolünden sonra değişen veya eksilen bir dosya varsa sürüm hazır durumuna geçmez. Windows dosyaları saklar ve panelde durma nedenini gösterir.
+Sonraki paketin kayıtları doğrulandıkça bu bölüm güncellenir.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
@@ -150,6 +145,15 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## 7 Aralık 2026 · Windows 0.2.74 önizlemesi
+
+- **Video araçları kurulumuna kaldığın yerden devam et.** İnternet kesilirse veya indirmeyi durdurursan aynı üretim diskinde **Video araçlarını kur** seçeneğini yeniden aç. CueToCut kalan alanı kontrol eder ve tamamlanan arşivi doğruladıktan sonra kurar.
+- **Kendi anlatım kaydını kullan.** **Taslak dosyaları → Anlatım kaydını hazırla** adımından sonra hazır üretim araçları kayıtlı sesle çalışabilir. CueToCut modeli indirmeden önce hedef diskte yer açılması gerekip gerekmediğini gösterir. Konuşma çözümlemesi yarıda kalırsa sonraki deneme altyazı zamanlarını yeniden çıkarır.
+- **Her klibi doğru sürümle incele.** Eklediğin dosyanın içeriği değişirse eski sürüm o dosyayı oynatmaz. İçeriği aynı kalan dosyayı yeniden seçersen yorumlarınla birlikte önceki sürüme dönersin. Üretim klasörü taşındığında içeriği doğrulanan kopya aynı sürümden açılır.
+- **Yayın dosyalarını teslimden önce doğrula.** CueToCut yeni sürümün videosunu, altyazısını, kapaklarını ve platform dosyalarını denetler. Kalite kontrolünden sonra değişen bir dosya cihazdan aktarılmaz.
+
+Temiz kurulum, önceki yayımlanan 0.2.72’den yükseltme, geri alma, kaldırma ve taşınabilir açılış geçti. Kurulum dosyası imzasızdır. [Windows 0.2.74 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.74-preview) · [Paket sınaması](https://github.com/BaydoganMirac/cuetocut/actions/runs/47905532796)
 
 ## 7 Aralık 2026 · Windows 0.2.72 önizlemesi
 
