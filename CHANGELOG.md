@@ -16,6 +16,7 @@ Son doğrulanan yenilikler [Windows 0.2.64 önizlemesinde](#windows-0264-önizle
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Büyük hesaplarda veri indirme.** **Hesap → Hesap verilerini indir (JSON)** seçeneği, kayıtlar hazırlanırken dosyayı indirmeye başlar. Mevcut JSON dosya biçimi korunur.
 - **Bekletilen iş otomatik üretim sırasını kilitlemez.** Sırada duraklatılan iş beklerken hazır bilgisayar yeni otomatik işi alabilir. Çalışan bir iş duraklatılırsa **Otomatik üretim** paneli bunu gösterir. İzleme modu ve hazırlık gibi durumlarda Windows’un bildirdiği gerçek nedeni aynı yerde görebilirsin.
 - **Misafir incelemesinde kaldığın saniyeye dön.** Videonun bulunduğu bilgisayar tekrar bağlandığında inceleme sayfasında **Kaldığın yerden aç** seçeneği görünür. Yorum izni değişirse taslak ekranda kalır. Bağlantı iptal edildiğinde oynatıcı kapanır.
 - **Yayın ZIP’ini güncel açıklamalarla indir.** **Yayın paketi → Yayın ZIP’ini indir** seçili sürümün ana videosunu, kapağını, altyazısını, kaynaklarını ve kaydettiğin Instagram ile TikTok açıklamalarını tek dosyada toplar. İlk üretimin ZIP’i **Proje arşivi** altında durur.
