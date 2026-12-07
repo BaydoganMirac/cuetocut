@@ -2633,10 +2633,11 @@ class PreparationTests(unittest.TestCase):
 
         lines = stream()
         response.readline.side_effect = lambda _: next(lines)
+        stop = threading.Event()
         with patch("http.client.HTTPConnection") as connector:
             connection = connector.return_value
             connection.getresponse.return_value = response
-            agent.download_writer(check)
+            self.assertTrue(agent.download_writer(check, stop.is_set))
             connector.assert_called_once_with("127.0.0.1", 11434, timeout=25)
             verb, path, body, _ = connection.request.call_args.args
             self.assertEqual((verb, path, json.loads(body)), ("POST", "/api/pull", {"model": check["model"], "stream": True}))
@@ -2644,9 +2645,59 @@ class PreparationTests(unittest.TestCase):
 
             response.readline.side_effect = [b'{"status":"verifying sha256 digest"}\n', b'']
             with self.assertRaisesRegex(CloudError, "indirilemedi"):
-                agent.download_writer(check)
+                agent.download_writer(check, stop.is_set)
             with self.assertRaisesRegex(CloudError, "yerel Ollama"):
-                agent.download_writer({**check, "endpoint": "https://example.invalid"})
+                agent.download_writer({**check, "endpoint": "https://example.invalid"}, stop.is_set)
+            stop.set()
+            connector.reset_mock()
+            self.assertFalse(agent.download_writer(check, stop.is_set))
+            connector.assert_not_called()
+
+    def test_stopping_writer_download_closes_a_stalled_pull_and_allows_retry(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        stop = threading.Event()
+        pulsing = threading.Event()
+        disconnected = Queue()
+        requests = []
+        agent = JobAgent(LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json"), threading.Event())
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                self.send_response(200)
+                self.end_headers()
+                if len(requests) == 1:
+                    self.wfile.write(b'{"status":"pulling layer","total":1000,"completed":620}\n')
+                    self.wfile.flush()
+                    pulsing.set()
+                    self.connection.settimeout(5)
+                    disconnected.put(self.connection.recv(1))
+                else:
+                    self.wfile.write(b'{"status":"success"}\n')
+
+            def log_message(self, *_):
+                pass
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            check = {"endpoint": f"http://127.0.0.1:{server.server_port}", "model": "qwen3.5:4b"}
+            try:
+                with ThreadPoolExecutor(max_workers=1) as workers:
+                    result = workers.submit(agent.download_writer, check, stop.is_set)
+                    self.assertTrue(pulsing.wait(5))
+                    stop.set()
+                    agent.interrupt_writer_download()
+                    self.assertFalse(result.result(timeout=3))
+                    self.assertEqual(disconnected.get(timeout=3), b"")
+                    self.assertIsNone(agent.writer_download_socket)
+                    self.assertIsNone(agent.setup_progress)
+                    stop.clear()
+                    self.assertTrue(agent.download_writer(check, stop.is_set))
+                self.assertEqual(requests, [{"model": check["model"], "stream": True}] * 2)
+            finally:
+                server.shutdown()
+                thread.join(3)
 
     def test_voice_download_rejects_same_size_content_with_the_wrong_digest(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

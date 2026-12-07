@@ -818,6 +818,7 @@ class JobAgent:
         self.archive_schedule = False
         self.readiness = None
         self.setup_progress = None
+        self.writer_download_socket = None
         self.python_env = local.path.parent / "engine-runtime"
         self.video_tools_file = local.path.parent / "video-tools.json"
         self.model_directory_file = local.path.parent / "model-directory.json"
@@ -1014,21 +1015,35 @@ class JobAgent:
         if not response.get("ok"):
             raise CloudError(response.get("error") or "Anlatım kaydı hazırlığı tamamlanamadı.")
 
-    def download_writer(self, check):
+    def interrupt_writer_download(self):
+        if active := self.writer_download_socket:
+            try:
+                # Wake a blocked read without touching Ollama or its shared model files.
+                active.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    def download_writer(self, check, stopped):
         url = urlsplit(check["endpoint"])
         if (url.scheme not in ("http", "https") or url.hostname not in ("127.0.0.1", "::1", "localhost")
                 or url.username is not None or url.path or url.query or url.fragment):
             raise CloudError("Yazım modelini indirmek için yerel Ollama adresini kontrol et.")
+        if stopped():
+            return False
         connector = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
         connection = connector(url.hostname, url.port, timeout=25)
         deadline = time.monotonic() + 1800
         try:
+            connection.connect()
+            self.writer_download_socket = connection.sock
+            if stopped():
+                return False
             body = json.dumps({"model": check["model"], "stream": True}).encode()
             connection.request("POST", "/api/pull", body, {"Content-Type": "application/json"})
             with connection.getresponse() as response:
                 if response.status != 200:
                     raise ValueError("Model download rejected")
-                while not self.stop.is_set() and time.monotonic() < deadline:
+                while not stopped() and time.monotonic() < deadline:
                     line = response.readline(16385)
                     if not line or len(line) > 16384:
                         break
@@ -1036,14 +1051,17 @@ class JobAgent:
                     if event.get("error"):
                         break
                     if event.get("status") == "success":
-                        return
+                        return True
                     done, total = event.get("completed"), event.get("total")
                     if type(done) is int and type(total) is int and 0 <= done <= total and total > 0:
                         self.setup_progress = (done, total)
             raise ValueError("Model download did not finish")
         except (OSError, http.client.HTTPException, ValueError, AttributeError) as error:
+            if stopped():
+                return False
             raise CloudError("Yazım modeli indirilemedi. Ollama’yı, interneti ve disk alanını kontrol edip yeniden dene.") from error
         finally:
+            self.writer_download_socket = None
             connection.close()
             self.setup_progress = None
 
@@ -3742,6 +3760,8 @@ def run(*, sign_in=False):
                     f"İndiriliyor · {done / 10**9:.2f} / {size / 10**9:.2f} GB")
             else:
                 summary = f"Model parçası indiriliyor · {done / 10**6:.0f} / {size / 10**6:.0f} MB"
+        elif setup_download == "pull-writer":
+            summary = "Yazım modeli hazırlanıyor…"
         if setup_download and stop_download.is_set():
             summary = "İndirme durduruluyor…"
         readiness_summary.configure(text=summary)
@@ -3787,11 +3807,15 @@ def run(*, sign_in=False):
             nonlocal setup_download
             try:
                 if work:
-                    work()
+                    result = work()
+                    if download == "pull-writer" and result is False:
+                        return "Yazım modeli indirmesi durduruldu. Yeniden başlatabilirsin."
                 _, current.message = current.check_runtime()
                 if download == "models" and not current.readiness.get("checks", {}).get("graphics", {}).get("ready"):
                     raise CloudError("Dosyalar doğrulandı. ComfyUI’nin seçtiğin klasörü kullandığını kontrol et, "
                                      "ComfyUI’ı yeniden aç ve tekrar denetle.")
+                if download == "pull-writer" and not current.ideas_ready:
+                    raise CloudError("Yazım modeli hazır görünmüyor. Ollama’yı açık tutup Yeniden denetle’yi seç.")
             finally:
                 if download:
                     current.setup_progress = None
@@ -3801,8 +3825,9 @@ def run(*, sign_in=False):
                     current.recheck.set()
 
         done = {"models": "Görsel ve hareket modelleri hazır.", "ffmpeg": "Video araçları kuruldu.",
+                "pull-writer": "Yazım modeli hazır.",
                 "python": "Python hazır. Üretim bileşenleri adımından devam edebilirsin."}.get(download, "")
-        thread = start(work_and_check, lambda _: message(done), pending)
+        thread = start(work_and_check, lambda result: message(result or done), pending)
         if download:
             download_thread = thread
 
@@ -3851,15 +3876,24 @@ def run(*, sign_in=False):
 
         run_setup(download, setup_work["comfy-models"][1], download="models")
 
+    def cancel_setup_download():
+        stop_download.set()
+        if setup_download == "pull-writer" and agent:
+            agent.interrupt_writer_download()
+
     def choose_setup_action():
         if setup_download:
-            stop_download.set()
+            cancel_setup_download()
             render_preparation()
             return
         item = selected_check()
         action = item.get("action")
         if action == "comfy-models":
             prepare_models(item)
+        elif action == "pull-writer":
+            current = agent
+            run_setup(lambda: current.download_writer(item, lambda: stop_download.is_set() or current.stop.is_set()),
+                      setup_work[action][1], download=action)
         elif action in ("ffmpeg", "python") and os.name == "nt":
             prepare = agent.prepare_python if action == "python" else agent.prepare_video_tools
             stop_worker = agent.stop
@@ -3874,8 +3908,7 @@ def run(*, sign_in=False):
             else:
                 show_storage()
         elif action in setup_work:
-            actions = {"engine": agent.prepare_dependencies, "pull-voice": agent.download_voice,
-                       "pull-writer": lambda: agent.download_writer(item)}
+            actions = {"engine": agent.prepare_dependencies, "pull-voice": agent.download_voice}
             run_setup(actions[action], setup_work[action][1])
 
     def prepare_work():
@@ -4045,7 +4078,7 @@ def run(*, sign_in=False):
     try:
         window.mainloop()
     finally:
-        stop_download.set()
+        cancel_setup_download()
         stop_playback.set()
         if download_thread:
             download_thread.join(30)

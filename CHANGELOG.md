@@ -14,6 +14,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 - **Comfy Desktop farklı bir bağlantıyla açıldığında da bulunur.** **Üretim hazırlığı → Yeniden denetle**, çalışan tek Comfy Desktop kurulumu varsayılan adres dışında açılmışsa bağlantıyı tanır. Windows hazırlık denetimi ve üretim aynı bağlantıyı kullanır.
 - **Görsel modellerin klasörü hazır gelir.** **Üretim hazırlığı → Görsel ve hareket → Görsel modellerini indir**, ComfyUI’nin kullandığı ortak model klasörü biliniyorsa pencereyi orada açar. Klasörü değiştirebilir, indirme miktarını ve boş disk alanını gördükten sonra onaylayabilirsin.
+- **Yazım modeli indirmesini durdur ve yeniden başlat.** **Üretim hazırlığı → Konu ve senaryo**, indirme ilerlerken **İndirmeyi durdur** düğmesini gösterir. Hazır olduğunda aynı adımdan tekrar başlatabilirsin. Model, Ollama listesinde göründüğünde hazır olarak işaretlenir.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
