@@ -16,6 +16,7 @@ Son yenilikler [Windows 0.2.68 önizlemesinde](#7-aralık-2026--windows-0268-ön
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Yayın denemesinde öğrendiğini kanalına taşı.** Aynı hesaptaki iki sürümün eş süreli ölçümleri hazır olduğunda örnek almak istediğin sürümü seç ve sonraki işlerde neyin kullanılacağını yaz. CueToCut bu tercihi kanalın yeni fikir ve üretim isteklerine ekler. Kaynak denemeyi kanal tercihlerinden tekrar açabilirsin.
 - **Cloud işletiminde saatlik geçmişi incele.** Yetkili hesaplar son 24 saatlik görünümde üretim sırasının en kalabalık anını, en uzun beklemeyi, yarıda kesilen aktarımları ve iletilen veri miktarını görebilir. Cloud yeniden başlasa da kaydedilen ölçümler açılır.
 - **Taslağın üretim saatini seç.** Taslağın son adımında **Üretim başlangıcını planla** bölümünden bir gün ve saat seç. Vakti geldiğinde iş otomatik olarak üretim sırasına girer. Bilgisayar kapalıysa hazır olana kadar sırada bekler. Planı taslaktan değiştirebilir veya kaldırabilirsin.
 - **Tarih değişse de bölüm numarası sabit kalır.** Bölümü takvimde başka bir güne taşıdığında seri numarası korunur. Numarayı haftalık planda, seri listesinde, taslakta ve proje ekranında görebilirsin.
