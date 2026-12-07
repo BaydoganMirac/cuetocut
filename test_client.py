@@ -1338,7 +1338,7 @@ class LocalPlaybackTests(unittest.TestCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         client = Client("http://127.0.0.1:8765")
         channel = {"id": str(uuid4()), "name": "Atölye", "concept": "Gündelik aletler\nHedef kitle: Yeni başlayanlar",
-                   "language": "en", "default_style": "ink", "default_seconds": 15,
+                   "language": "en", "audience": "Yeni başlayanlar", "default_style": "ink", "default_seconds": 15,
                    "preferences": [{"rule_id": str(uuid4()), "kind": "channel_rule", "note": "Use a calm narration."}],
                    "pronunciations": [{"language": "en", "written": "V2 S", "spoken": "vee two ess"},
                                       {"language": "tr", "written": "V2 S", "spoken": "vi iki es"}]}
@@ -1356,15 +1356,18 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertEqual(durable_job["options"], saved["options"])
         expected_reading = channel["pronunciations"][:1]
         self.assertEqual(durable_job["pronunciations"], expected_reading)
-        self.assertEqual(production_runner.LocalProduction(durable_job, root, root / "status.json").inputs()[0]["pronunciations"],
-                         expected_reading)
+        project, profile, *_ = production_runner.LocalProduction(durable_job, root, root / "status.json").inputs()
+        self.assertEqual(project["pronunciations"], expected_reading)
+        self.assertEqual(profile["audience"], channel["audience"])
         offline.channels[0].pop("default_style")
         offline.channels[0].pop("preferences")
         offline.channels[0].pop("pronunciations")
+        offline.channels[0].pop("audience")
         legacy = offline.create_local_job(channel["id"], "A legacy channel", 15)
         self.assertEqual(legacy["options"]["style"], "auto")
         self.assertEqual(legacy["preferences"], [])
         self.assertNotIn("pronunciations", legacy)
+        self.assertNotIn("audience", legacy)
         offline.local.online.set()
         latest_rule = {**channel["preferences"][0], "note": "Pause after important details."}
         with patch.object(client, "request", return_value={"channels": [{**channel, "preferences": [latest_rule]}]}):
@@ -1489,6 +1492,7 @@ class LocalPlaybackTests(unittest.TestCase):
         observed = {"rule": 1, "scene": 1, "outcome": "matches", "evidence": "Kumpasın çeneleri yakın planda."}
         fake = {
             "passed": True, "issues": [], "summary": "Görüntü incelendi.",
+            "channel_findings": [],
             "preference_checks": [observed, {"rule": 2, "scene": 0, "outcome": "matches", "evidence": "Ses duyuldu."},
                                   {**observed, "rule": 3}, {**observed, "rule": 3, "outcome": "different"},
                                   {**observed, "rule": 99}],

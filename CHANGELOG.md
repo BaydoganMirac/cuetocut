@@ -12,10 +12,11 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
-Yeni geliştirmeler doğrulandıkça burada duyurulur.
+- **Kanal sınırları teslimden önce denetlenir.** Windows, kayıtlı hedef kitleyi ve **Yayın sınırı** olarak işaretlenen tercihleri senaryoda ve bitmiş sahnelerde kontrol eder. Bir sınırın aşıldığı sahne gerekçesiyle birlikte gösterilir. Sınır doğrulanamazsa video hazır sayılmaz. Uygun sürümlerde sonucu **Ayrıntılar → Kalite raporu** içinde okuyabilirsin.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Kanalın yayın sınırlarını belirle.** **Kanallarım → Tercihler** bölümünde bir kuralı **Yayın sınırı** olarak kaydet. Atanan Windows bilgisayarı bu denetimi desteklemiyorsa üretim sırasında güncelleme gerektiği görünür. Sınırları uygulamak için sıradaki Windows sürümü gerekir.
 - **Oturumu kapatınca cihazdan aktarım da durur.** **Hesap → Açık oturumlar** bölümünde başka bir tarayıcının oturumunu kapattığında o tarayıcıdaki video oynatma ve devam eden medya indirmeleri kesilir. Diğer açık oturumlar ve bağlı Windows bilgisayarı çalışmaya devam eder.
 - **Bilgisayar bağlanınca kaldığın yerden izle.** Proje ekranı cihazın geri geldiğini sayfayı yenilemeden gösterir. **Devam et** videoyu kaydedilen konumdan açar. Sürüm değiştirirken bekleyen oynatma isteği iptal edilir.
 - **Yorumun hangi revizyonda olduğunu gör.** Kaynak sürümdeki yorumlar, revizyonun sırada olduğunu, başladığını veya neden durduğunu gösterir. Yeni sürüm hazır olduğunda yorumdan ilgili sonuca git. Değişiklikle eşleşmeyen yorum açık kalır ve iş sonradan başlatılsa da açık inceleme ekranı güncellenir.

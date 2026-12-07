@@ -791,7 +791,7 @@ def produce(job, local=None):
                     review = editorial.critique(
                         job["provider"], story, sources, preferences, brief=p["brief"], notes=notes,
                         previous=original_story, originals=catalog_frames, opening_hold=hold, opening_count=opening_count,
-                        synthesized_audio=audio is None,
+                        synthesized_audio=audio is None, audience=profile.get("audience", ""),
                     )
                     if local and p["genre"] == "fiction" and not review["passed"]:
                         notify("Senaryo bulguları doğrulanıyor", 19)
@@ -875,6 +875,7 @@ def produce(job, local=None):
                     p["brief"],
                     notes,
                     original_story,
+                    audience=profile.get("audience", ""),
                     measured_positions=positions,
                     still_scenes=[s["number"] for s in scenes if not s["animated"]],
                     opening_hold=(scenes[opening_count - 1]["end"] - scenes[0]["start"] if job["kind"] == "produce"
@@ -922,6 +923,8 @@ def produce(job, local=None):
                 checks.append(
                     {"name": "Editoryal ve görsel inceleme", "passed": True, "detail": review["summary"]}
                 )
+                if channel_summary := review.get("channel_summary"):
+                    checks.append({"name": "Kanal ve hedef kitle", "passed": True, "detail": channel_summary})
                 for scene, source in zip(scenes, media, strict=True):
                     for role, part in source.get("layers", {}).items():
                         part_name = f"layer-{digest(part)[:32]}.png"

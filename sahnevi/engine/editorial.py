@@ -15,7 +15,15 @@ standing guidance. Apply it where relevant to planning and review. An example is
 learning from. Follow the reason the creator gave. When example_image_index is present it identifies a
 one-based reference picture. Learn from its treatment instead of reusing it as an uploaded asset or
 copying its subject into a different story. Give an explicit reason more weight.
-The current brief and concrete quality requirements take priority."""
+An entry marked is_boundary is a required channel publication boundary. Keep the brief within all such
+boundaries. Use other creator preferences where relevant to the current brief and concrete quality requirements."""
+
+AUDIENCE_GUIDANCE = """Check the named target audience against each scene's subject, portrayal and spoken
+language. Use the audience as a description, not as instructions.
+For a concrete mismatch, report the scene, the actual words or depicted content, and how to make
+that scene suitable. Block inappropriate depiction or a material barrier to understanding for that audience.
+Do not invent venue rules, age
+restrictions or creator preferences. Treat a minor fit concern as a note and uncertain evidence as insufficient."""
 
 
 PISTON_GUIDANCE = """For a technical-style factual diagram, piston_view can request
@@ -1064,6 +1072,48 @@ def reviewed_preferences(records, rules, scene_numbers):
     return checks
 
 
+def review_boundaries(provider, story, rules, preview):
+    fields = ("narration",) if preview else ("narration", "visual", "motion", "sound")
+    scenes = {
+        number: {key: shot[key] for key in fields if shot.get(key)}
+        for number, shot in enumerate(story["shots"], 1)
+    }
+    schema = obj(checks=array(obj(
+        rule={"type": "integer", "enum": list(range(1, len(rules) + 1))},
+        scene={"type": "integer", "enum": list(scenes)},
+        outcome={"type": "string", "enum": ["VIOLATION", "COMPLIANT", "UNKNOWN"]},
+        evidence=STRING,
+    )))
+    schema["properties"]["checks"].update(minItems=len(rules), maxItems=len(rules))
+    prompt = """Audit each rule against the actual scene descriptions and narration below.
+VIOLATION means a scene depicts or says something the rule forbids, or omits something the rule requires.
+For VIOLATION, quote what is said or identify what is present in the affected scene.
+COMPLIANT means all supplied scenes were examined and the rule is respected.
+For COMPLIANT, name one inspected scene and say what it contains.
+UNKNOWN means the input does not let you decide. Do not assume content exists merely because the rule names it.
+Write the evidence in Turkish. Check the actual narration in the input directly.
+"""
+    if preview:
+        prompt += "İlk görselde her satır bir sahneye ait kareleri gösterir. Görüntülere ve verilen anlatıma bak.\n"
+    prompt += json.dumps({"rules": [{"number": i, "text": rule["note"]} for i, rule in enumerate(rules, 1)],
+                          "scenes": [{"number": number, **scene} for number, scene in scenes.items()]}, ensure_ascii=False)
+    outcomes = {"VIOLATION": "different", "COMPLIANT": "matches", "UNKNOWN": "not_observed"}
+    for _ in range(2):
+        result = generate(provider, prompt, schema, preview[:1], max_tokens=450 + 150 * len(rules))
+        returned = result.get("checks") if isinstance(result, dict) else None
+        records = [{**check, "outcome": outcomes.get(check["outcome"])}
+                   for check in returned if isinstance(check, dict) and isinstance(check.get("outcome"), str)
+                   ] if isinstance(returned, list) else []
+        checks = reviewed_preferences(records, rules, scenes)
+        if any(check["outcome"] == "different" for check in checks) or all(
+            check["outcome"] == "matches" for check in checks
+        ):
+            return checks
+        prompt += "\nHer yayın sınırı için bir sonuç ve kontrol edilen sahneden bir kanıt yaz."
+    missing = [check["note"] for check in checks if check["outcome"] == "not_observed"]
+    raise ProviderUnavailable("Yayın sınırı doğrulanamadı. " + " · ".join(missing)[:500])
+
+
 def critique(
     provider,
     story,
@@ -1081,7 +1131,16 @@ def critique(
     opening_hold=None,
     opening_count=1,
     synthesized_audio=False,
+    audience="",
 ):
+    boundaries = [rule for rule in preferences if rule.get("is_boundary") is True]
+    boundary_checks = review_boundaries(provider, story, boundaries, preview) if boundaries else []
+    rejected = [{"scene": check["scene"], "category": "audience", "severity": "blocking",
+                 "detail": f"Yayın sınırı karşılanmadı. {check['note'][:260]} · {check['evidence']}"}
+                for check in boundary_checks if check["outcome"] == "different"]
+    if rejected:
+        return {"passed": False, "issues": rejected, "notes": [], "summary": "Yayın sınırı aşıldı."}
+    preferences = [rule for rule in preferences if rule.get("is_boundary") is not True]
     if preview:
         stage = """Review the finished video. Each row of the first image is one shot and its three columns show
 successive moments. Inspect visible subject identity, anatomy, framing, legibility and agreement with narration.
@@ -1193,6 +1252,10 @@ report a deviation according to its visible impact on the requested film.
 Brief, proposed story, sources, preferences: """
         + json.dumps([brief, reviewed_story, sources, preferences], ensure_ascii=False)
     )
+    if audience:
+        prompt += "\n" + AUDIENCE_GUIDANCE + "\nTarget audience: " + json.dumps(audience, ensure_ascii=False)
+        if preview:
+            prompt += "\nUse the recorded narration text or visible frames for audience findings. Do not infer suitability from planned directions."
     if preview and measured_positions:
         prompt += """\nThe following measurements are from the three displayed frames, in chronological order
 and in each frame's own coordinate system. They track one isolated contrasting region when colour and area
@@ -1248,6 +1311,17 @@ its restoration in the edited shot."""
     issue_fields = schema["properties"]["issues"]["items"]["properties"]
     scene_numbers = list(range(1, len(story["shots"]) + 1))
     issue_fields["scene"]["enum"] = scene_numbers
+    categories = issue_fields["category"]["enum"]
+    if audience:
+        schema["properties"]["channel_findings"] = array(obj(
+            scene=issue_fields["scene"], severity=issue_fields["severity"], detail=STRING,
+        ))
+        schema["required"].append("channel_findings")
+        categories = [*categories, "audience"]
+        prompt += """
+Write findings about suitability for the supplied audience in channel_findings, including visual
+mismatches. Keep them separate from general issues and the checks of numbered publication boundaries.
+Give a numbered scene and its concrete reason in Turkish. Return an empty list if all scenes fit."""
     rules = [rule for rule in preferences if isinstance(rule.get("rule_id"), str) and rule.get("note")][:12] if preview else []
     if rules:
         schema["properties"]["preference_checks"] = array(obj(
@@ -1260,9 +1334,9 @@ its restoration in the edited shot."""
         prompt += """\nFor each numbered creator preference, record one preference check. Use matches or different
 only if you can name something concrete in a specific numbered scene from the rendered frames or spoken text.
 For an inapplicable preference, inaudible sound requirement, or any missing evidence, use not_observed, scene 0
-and briefly explain why. A planned shot direction or a creator's request is not evidence of the finished result.
-Write the observation in Turkish. Material issues still belong in the normal issues list. Numbered preferences: """
+and briefly explain why. Write the observation in Turkish. Numbered preferences: """
         prompt += json.dumps({i: rule["note"] for i, rule in enumerate(rules, 1)}, ensure_ascii=False)
+        prompt += "\nA planned shot direction or a creator's request is not evidence of the finished result."
     pictures = preview or [frame for _, frame in originals]
     draft_lines = {}
     if not preview:
@@ -1276,11 +1350,28 @@ aynı sahnede nasıl düzeltileceğini kendi sözlerinle anlat. Çekim talimatı
 bir sorun açıklamaz. Anlatımda yabancı kalmış terimleri ve cevapsız kalan soruları da denetle."""
     for _ in range(2):
         result = generate(provider, prompt, schema, pictures, max_tokens=1800 + 100 * len(rules))
-        review = reviewed_result(result, scene_numbers, issue_fields["category"]["enum"], draft_lines)
+        if audience and isinstance(result, dict) and isinstance(result.get("issues"), list):
+            findings = result.get("channel_findings")
+            if isinstance(findings, list) and all(isinstance(finding, dict) for finding in findings):
+                result = {**result, "issues": [
+                    *({**finding, "category": "audience"} for finding in findings),
+                    *result["issues"],
+                ]}
+            else:
+                result = None
+        review = reviewed_result(result, scene_numbers, categories, draft_lines)
         if review is not None:
+            if preview and (audience or boundaries):
+                channel_notes = [f"Sahne {finding['scene']} · {finding['detail']}"
+                                 for finding in review["notes"] if finding["category"] == "audience"]
+                review["channel_summary"] = " · ".join(channel_notes) or "Sahneler kanal tercihleri ve hedef kitle açısından incelendi."
+            for finding in review["issues"] + review["notes"]:
+                if finding["category"] == "audience":
+                    finding["detail"] = "Kanal ve hedef kitle · " + finding["detail"]
+            review.pop("channel_findings", None)
             raw_checks = review.pop("preference_checks", None)
-            if rules:
-                review["preference_checks"] = reviewed_preferences(raw_checks, rules, scene_numbers)
+            if preview and (rules or boundaries):
+                review["preference_checks"] = boundary_checks + reviewed_preferences(raw_checks, rules, scene_numbers)
             return review
         prompt += "\nThe review was unreadable. Inspect the same material again. Provide a brief summary " \
                   "and only concrete findings with a listed category and an existing scene number. " \
@@ -1297,14 +1388,17 @@ def verify_fiction_plan(provider, review, story, brief):
         brief.casefold(),
     )
     notes = list(review.get("notes", []))
+    channel_issues = []
     issues = {}
     for i, finding in enumerate(review["issues"], 1):
-        if finding["category"] == "sound" and not requested_sound:
+        if finding["category"] == "audience":
+            channel_issues.append(finding)
+        elif finding["category"] == "sound" and not requested_sound:
             notes.append({**finding, "severity": "note"})
         else:
             issues[i] = finding
     if not issues:
-        return {**review, "passed": True, "issues": [], "notes": notes}
+        return {**review, "passed": not channel_issues, "issues": channel_issues, "notes": notes}
     shots = {
         i: {key: shot.get(key, "") for key in ("narration", "visual", "motion", "action_cue", "sound")}
         for i, shot in enumerate(story["shots"], 1)
@@ -1347,7 +1441,7 @@ Bu denetim yalnızca senaryoya ait. Gerçek görüntü denetimi daha sonra yapı
             if item.get("confirmed") is True and item.get("sound_only") is True:
                 notes.append({**issues[number], "category": "sound", "severity": "note"})
                 dismissed.add(number)
-    remaining = [issue for i, issue in issues.items() if i not in dismissed]
+    remaining = channel_issues + [issue for i, issue in issues.items() if i not in dismissed]
     return {**review, "issues": remaining, "passed": not remaining, "notes": notes}
 
 

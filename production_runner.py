@@ -433,6 +433,8 @@ class LocalProduction:
             "id": self.job["channel"], "name": self.job["channel_name"], "concept": self.job["concept"],
             "language": self.job["language"], "examples": "", "platforms": "instagram,tiktok",
         }
+        if audience := self.job.get("audience"):
+            profile["audience"] = audience
         if media := self.job.get("media"):
             assets = read_json(draft_media_manifest(self.project_dir, media["version"]))
             if not assets or draft_media_metadata(assets) != media["items"]:

@@ -58,7 +58,8 @@ RELEASES_PAGE = "https://github.com/BaydoganMirac/cuetocut/releases"
 CHANGELOG_PAGE = "https://github.com/BaydoganMirac/cuetocut/blob/main/CHANGELOG.md"
 JOB_HEADERS = {"X-CueToCut-Related-Ideas": "1", "X-CueToCut-Script-Input": "1", "X-CueToCut-Draft-Media": "1",
                "X-CueToCut-Continue-Job": "1", "X-CueToCut-Idea-Performance": "1",
-               "X-CueToCut-Post-Example-Guidance": "1", "X-CueToCut-Pronunciations": "1", "Content-Type": "application/json"}
+               "X-CueToCut-Post-Example-Guidance": "1", "X-CueToCut-Pronunciations": "1",
+               "X-CueToCut-Channel-Boundaries": "1", "Content-Type": "application/json"}
 PRODUCTION_LANGUAGE_HEADER = "X-CueToCut-Production-Languages"
 LOCAL_MEDIA = {".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "image", ".mp4": "video",
                ".wav": "audio", ".mp3": "audio", ".m4a": "audio"}
@@ -1371,6 +1372,8 @@ class JobAgent:
                "preferences": profile.get("preferences", []),
                "options": {"language": profile["language"], "target_seconds": seconds, "genre": "fiction",
                            "style": channel_style(profile)}}
+        if audience := profile.get("audience"):
+            job["audience"] = audience
         if script:
             job["options"]["script"] = script
         if pronunciations := [rule for rule in profile.get("pronunciations", ()) if rule["language"] == job["language"]]:
