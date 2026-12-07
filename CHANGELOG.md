@@ -17,6 +17,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Proje ekranında videoya ve yorumlara daha hızlı ulaş.** Sürüm seçimi, karşılaştırma ve yayın paketi oynatıcının üstünde. Zaman çizelgesindeki **Yorum yaz** düğmesi bulunduğun saniyede yorum alanını açar ve yazmaya başladığın taslağı korur. Proje adı, ekip ve arşiv ayarları **Proje seçenekleri** altında.
 - **Paylaşımın neden durduğunu gör.** Bir sürümün video dosyası değişirse veya Windows bilgisayarında erişilemezse Instagram ve TikTok sırasında bu durum görünür. Aynı bilgi cihazdan oynatma ve yayın paketi indirme sırasında da gösterilir.
 - **Bağlantı kesilirse aynı projeye dön.** CueToCut, videoyu sıraya almadan önce taslağı kaydeder. Gönderim onayı ulaşmazsa tekrar deneyebilir veya sayfayı yenileyip aynı projeyi açabilirsin. İkinci bir üretim işi açılmaz.
 - **Arşiv geri yükleme durduğunda nedeni gör.** Hedef bilgisayardaki dosyalar arşivle eşleşmezse panel dosyaların korunduğunu bildirir. Bağlı başka bir bilgisayarı seçip yeniden deneyebilirsin.
@@ -32,7 +33,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Cloud işletiminde saatlik geçmişi incele.** Yetkili hesaplar son 24 saatlik görünümde üretim sırasının en kalabalık anını, en uzun beklemeyi, yarıda kesilen aktarımları ve iletilen veri miktarını görebilir. Cloud yeniden başlasa da kaydedilen ölçümler açılır.
 - **Taslağın üretim saatini seç.** Taslağın son adımında **Üretim başlangıcını planla** bölümünden bir gün ve saat seç. Vakti geldiğinde iş otomatik olarak üretim sırasına girer. Bilgisayar kapalıysa hazır olana kadar sırada bekler. Planı taslaktan değiştirebilir veya kaldırabilirsin.
 - **Tarih değişse de bölüm numarası sabit kalır.** Bölümü takvimde başka bir güne taşıdığında seri numarası korunur. Numarayı haftalık planda, seri listesinde, taslakta ve proje ekranında görebilirsin.
-- **Projeni yeniden adlandır.** Proje başlığının altındaki **Adı değiştir** düğmesini kullan. Yeni ad proje listesinde ve üretim sırasında görünür. İki sekmede düzenleme yaparsan CueToCut güncel adı gösterir ve yazdığın adı saklar.
+- **Projeni yeniden adlandır.** **Proje seçenekleri → Adı değiştir** düğmesini kullan. Yeni ad proje listesinde ve üretim sırasında görünür. İki sekmede düzenleme yaparsan CueToCut güncel adı gösterir ve yazdığın adı saklar.
 - **TikTok ölçümleri kendiliğinden güncellenir.** Ölçüm izni verdiğinde CueToCut, doğrulanmış herkese açık gönderilerin ölçümlerini yeniler. Son ölçümü **Yayın paketi → TikTok taslağı** ve kanal değerlendirmesinde görebilirsin. TikTok geçici olarak yanıt veremezse son başarılı ölçüm ekranda kalır.
 - **Fikir isteğine hangi yayın ölçümlerinin eklendiğini gör.** Fikir sonuçlarında **Fikir isteğine eklenen yayın ölçümleri** bölümünden platformu, ölçüm türünü ve tarihini gör ve kaynak video sürümünü aç. Güncel Windows istemcisi, Instagram ile TikTok ölçümlerini kendi platformlarında karşılaştırır. Karşılaştırmaya yetecek ölçüm yoksa aynı bölümde görünür. İlgili platformun ölçüm izni gerekir.
 - **İlk videonun sıradaki adımına dön.** İlk kullanım kartı devam eden işe, sakladığın taslağa veya duran işin nedenine götürür. Seçili bilgisayar çevrimdışıyken taslağı düzenleyebilirsin. Bilgisayar hazırlanırken **Taslak hazırla** ile konunu kaydedebilirsin.
