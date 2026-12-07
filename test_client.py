@@ -240,19 +240,22 @@ class WindowsReleaseTests(unittest.TestCase):
 
         incomplete = release("0.3.0", ["setup"])
         incomplete["assets"][1]["state"] = "starter"
-        fixtures = [release("0.2.9", ["setup", "portable"]), incomplete, release("0.2.39", ["setup"]),
-                    release("1.0.0", ["setup", "portable"], draft=True), release("0.2.38", ["setup", "portable"])]
+        fixtures = [release("0.2.9", ["setup", "portable"]), incomplete,
+                    release("0.2.39", ["setup"], body_text=" Arşiv onayı korunur.\n"),
+                    release("1.0.0", ["setup", "portable"], draft=True, body_text="Draft release"),
+                    release("0.2.38", ["setup", "portable"], body_text=None)]
         with patch.object(desktop.http.client, "HTTPSConnection") as connect:
             connection = connect.return_value
             response = connection.getresponse.return_value
             response.status = 200
             response.read.return_value = json.dumps(fixtures).encode()
             self.assertEqual(desktop.latest_windows_release(portable=False),
-                             ("0.2.39", desktop.RELEASES_PAGE + "/tag/v0.2.39-preview"))
+                             ("0.2.39", desktop.RELEASES_PAGE + "/tag/v0.2.39-preview", "Arşiv onayı korunur."))
             self.assertEqual(desktop.latest_windows_release(portable=True),
-                             ("0.2.38", desktop.RELEASES_PAGE + "/tag/v0.2.38-preview"))
+                             ("0.2.38", desktop.RELEASES_PAGE + "/tag/v0.2.38-preview", ""))
             request = connection.request.call_args
             self.assertTrue(request.args[1].startswith("/repos/BaydoganMirac/cuetocut/releases?"))
+            self.assertEqual(request.kwargs["headers"]["Accept"], "application/vnd.github.text+json")
             self.assertNotIn("Authorization", request.kwargs["headers"])
             self.assertEqual(connection.close.call_count, 2)
 

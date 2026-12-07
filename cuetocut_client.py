@@ -50,6 +50,7 @@ WINDOWS_PYTHON = r"Software\Python\PythonCore"
 STARTUP_OPTION = "--sign-in"
 WINDOWS_VERSION = r"[0-9]{1,4}(?:\.[0-9]{1,4}){2}"
 RELEASES_PAGE = "https://github.com/BaydoganMirac/cuetocut/releases"
+CHANGELOG_PAGE = "https://github.com/BaydoganMirac/cuetocut/blob/main/CHANGELOG.md"
 JOB_HEADERS = {"X-CueToCut-Related-Ideas": "1", "X-CueToCut-Script-Input": "1", "X-CueToCut-Draft-Media": "1",
                "X-CueToCut-Continue-Job": "1", "X-CueToCut-Idea-Performance": "1",
                "X-CueToCut-Post-Example-Guidance": "1", "Content-Type": "application/json"}
@@ -187,7 +188,7 @@ def latest_windows_release(*, portable):
     connection = http.client.HTTPSConnection("api.github.com", timeout=6)
     try:
         connection.request("GET", "/repos/BaydoganMirac/cuetocut/releases?per_page=20",
-                           headers={"Accept": "application/vnd.github+json", "User-Agent": "CueToCut-Windows"})
+                           headers={"Accept": "application/vnd.github.text+json", "User-Agent": "CueToCut-Windows"})
         response = connection.getresponse()
         if response.status != 200:
             raise CloudError("Güncelleme denetlenemedi. Biraz sonra tekrar dene.")
@@ -214,11 +215,11 @@ def latest_windows_release(*, portable):
         names = {asset["name"] for asset in assets if isinstance(asset, dict) and asset.get("state") == "uploaded"
                  and isinstance(asset.get("name"), str)}
         if package in names and package + ".sha256" in names:
-            candidates.append((tuple(map(int, version.split("."))), version, tag))
+            candidates.append((tuple(map(int, version.split("."))), version, tag, release.get("body_text")))
     if not candidates:
         raise CloudError("Şu anda uygun bir Windows önizlemesi bulunamadı.")
-    _, version, tag = max(candidates)
-    return version, f"{RELEASES_PAGE}/tag/{tag}"
+    _, version, tag, notes = max(candidates, key=lambda candidate: candidate[0])
+    return version, f"{RELEASES_PAGE}/tag/{tag}", notes.strip() if isinstance(notes, str) else ""
 
 
 def cloud_origin(value):
@@ -1911,6 +1912,7 @@ def run(*, sign_in=False):
     import webbrowser
     from queue import Empty, Queue
     from tkinter import filedialog, messagebox, ttk
+    from tkinter.scrolledtext import ScrolledText
 
     window = tk.Tk()
     if sign_in:
@@ -2296,6 +2298,13 @@ def run(*, sign_in=False):
     update_summary.pack(fill="x", pady=(6, 12))
     update_actions = tk.Frame(updates, bg=surface)
     update_actions.pack(fill="x")
+    release_notes = tk.Frame(updates, bg=surface)
+    release_notes_title = label(release_notes, weight="bold")
+    release_notes_title.pack(fill="x", pady=(0, 5))
+    release_notes_text = ScrolledText(release_notes, width=1, height=7, wrap="word", bg=field, fg=text,
+                                      relief="flat", padx=8, pady=6, takefocus=True, state="disabled",
+                                      highlightthickness=1, highlightbackground=border, highlightcolor=accent)
+    release_notes_text.pack(fill="x")
     release_page = RELEASES_PAGE
 
     def update_controls(*_):
@@ -2395,7 +2404,7 @@ def run(*, sign_in=False):
             first_mode.focus_set()
         elif target == "updates":
             heading.configure(text="Sürüm ve güncelleme")
-            hint.configure(text="CueToCut’un sürümünü gör ve Windows paketlerine ulaş.")
+            hint.configure(text="Kullandığın sürümü ve son Windows önizlemesinde nelerin değiştiğini gör.")
             updates.pack(fill="x")
             update_check.focus_set()
         else:
@@ -2490,7 +2499,8 @@ def run(*, sign_in=False):
     def check_for_update():
         nonlocal release_page
         release_page = RELEASES_PAGE
-        update_summary.configure(text="GitHub’daki Windows önizlemeleri denetleniyor…")
+        release_notes.pack_forget()
+        update_summary.configure(text="Windows önizlemeleri denetleniyor…")
 
         def lookup():
             try:
@@ -2504,7 +2514,14 @@ def run(*, sign_in=False):
             if problem:
                 update_summary.configure(text=problem)
                 return message()
-            version, release_page = release
+            version, release_page, notes = release
+            release_notes_title.configure(text=f"Windows {version} önizlemesinde neler değişti?")
+            release_notes_text.configure(state="normal")
+            release_notes_text.delete("1.0", "end")
+            release_notes_text.insert("1.0", notes or "Bu önizleme için sürüm notu eklenmemiş.")
+            release_notes_text.configure(state="disabled")
+            release_notes_text.yview_moveto(0)
+            release_notes.pack(fill="x", pady=(15, 0), before=changes_button)
             if re.fullmatch(WINDOWS_VERSION, current_version):
                 if tuple(map(int, current_version.split("."))) >= tuple(map(int, version.split("."))):
                     update_summary.configure(text="Bu bilgisayar için daha yeni bir önizleme bulunamadı.")
@@ -3442,6 +3459,8 @@ def run(*, sign_in=False):
     button(update_actions, "Sürüm sayfasını aç", lambda: webbrowser.open(release_page)).pack(side="left", padx=6)
     update_check = button(update_actions, "Güncellemeyi denetle", check_for_update, primary=True)
     update_check.pack(side="right")
+    changes_button = button(updates, "Tüm yenilikleri gör", lambda: webbrowser.open(CHANGELOG_PAGE))
+    changes_button.pack(anchor="w", pady=(10, 0))
     pair_button = button(setup_actions, "Cihazı bağla", pair, primary=True)
     pair_button.pack(side="right")
     back_button = button(setup_actions, "Vazgeç", lambda: show("library"))
