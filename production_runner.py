@@ -273,9 +273,9 @@ def check_setup():
     ready = bool(languages)
     recorded_voice_ready = None
     if common_ready:
-        from sahnevi.engine.transcription import model_path
+        from sahnevi.engine.transcription import model_installed, model_path
 
-        recorded_voice_ready = model_path().is_file() and transcription_tool_available()
+        recorded_voice_ready = model_installed(model_path()) and transcription_tool_available()
     message = ({"tr": "Türkçe üretime hazır", "en": "İngilizce üretime hazır", "tr,en": "Türkçe ve İngilizce üretime hazır"}
                .get(",".join(languages), "Video için hazırlık gerekiyor. CueToCut’ta Üretim hazırlığına bak."))
     if not ready and recorded_voice_ready:
@@ -771,12 +771,14 @@ if __name__ == "__main__":
     elif sys.argv[1:] == ["--download-voice"]:
         download_voice_files()
     elif sys.argv[1:] == ["--prepare-draft-audio"]:
+        from sahnevi.storage import LowSpace
+
         try:
             prepare_draft_audio()
             print(json.dumps({"ok": True}))
         except FileNotFoundError:
             print(json.dumps({"error": "Anlatım kaydını kullanmak için Üretim hazırlığı bölümünden video araçlarını kur."}))
-        except ValueError as error:
+        except (ValueError, LowSpace) as error:
             print(json.dumps({"error": str(error)}))
     elif len(sys.argv) == 3 and sys.argv[1] == "--cleanup":
         cleanup_stopped_job(Path(sys.argv[2]).resolve())

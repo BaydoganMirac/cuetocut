@@ -3208,11 +3208,15 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(report["checks"]["voice"]["action"], "pull-voice")
         model = root / "recording.bin"
         with (patch("sahnevi.engine.transcription.model_path", return_value=model),
+              patch("sahnevi.engine.transcription.MODEL_BYTES", 4),
               patch.object(production_runner, "transcription_tool_available", return_value=True) as tool):
             report = production_runner.check_setup()
             self.assertFalse(report["recorded_voice_ready"])
             tool.assert_not_called()
             model.touch()
+            self.assertFalse(production_runner.check_setup()["recorded_voice_ready"])
+            tool.assert_not_called()
+            model.write_bytes(b"test")
             report = production_runner.check_setup()
             self.assertTrue(report["recorded_voice_ready"])
             tool.return_value = False

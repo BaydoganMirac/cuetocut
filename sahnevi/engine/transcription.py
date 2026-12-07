@@ -1,20 +1,23 @@
 """Local transcription for user-supplied narration, with measured caption timestamps."""
 
 import difflib
+import hashlib
 import json
 import os
 import re
 import shutil
+import stat
 import tempfile
 from pathlib import Path
 from urllib.request import urlopen
 
-from .. import config
+from .. import config, storage
 from .media import command, digest, ff, probe
 from .quality import read_srt
 
 MODEL_SHA = "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"
 MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin"
+MODEL_BYTES = 147_951_465
 
 
 def model_path():
@@ -23,17 +26,34 @@ def model_path():
     ).resolve()
 
 
+def model_installed(path):
+    try:
+        info = path.stat()
+    except OSError:
+        return False
+    return stat.S_ISREG(info.st_mode) and info.st_size == MODEL_BYTES
+
+
 def install_model():
     path = model_path()
-    if path.is_file() and digest(path) == MODEL_SHA:
+    if model_installed(path) and digest(path) == MODEL_SHA:
         return path
     path.parent.mkdir(parents=True, exist_ok=True)
+    storage.require_space(MODEL_BYTES, path=path.parent)
     with tempfile.TemporaryDirectory(dir=path.parent) as temp:
         download = Path(temp) / "download.bin"
+        checksum = hashlib.sha256()
+        remaining = MODEL_BYTES
         with urlopen(MODEL_URL, timeout=90) as response, download.open("xb") as output:
-            shutil.copyfileobj(response, output)
-        if digest(download) != MODEL_SHA:
-            raise ValueError("Whisper modelinin dosya özeti uyuşmuyor.")
+            while remaining:
+                block = response.read(min(1024**2, remaining))
+                if not block:
+                    raise ValueError("Anlatım modeli indirmesi yarım kaldı. Tekrar dene.")
+                output.write(block)
+                checksum.update(block)
+                remaining -= len(block)
+            if response.read(1) or checksum.hexdigest() != MODEL_SHA:
+                raise ValueError("Anlatım modeli doğrulanamadı. Tekrar dene.")
         download.replace(path)
     return path
 
@@ -43,10 +63,16 @@ def transcript(path, cache, language):
     if not 2 <= length <= 180:
         raise ValueError("Anlatım kaydı 2–180 saniye olmalı.")
     result = cache / (digest(path) + "-" + language + "-transcript.json")
-    if result.is_file():
-        return json.loads(result.read_text(encoding="utf-8"))
+    try:
+        cached = json.loads(result.read_text(encoding="utf-8"))
+        groups = cached["groups"]
+        if (cached["duration"] == length and isinstance(groups, list)
+                and 3 <= len(groups) <= 6 and all(isinstance(group, list) and group for group in groups)):
+            return cached
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
     model = model_path()
-    if not model.is_file():
+    if not model.is_file() or ("STUDIO_WHISPER_MODEL" not in os.environ and not model_installed(model)):
         raise RuntimeError("Windows’ta Taslak dosyaları bölümünden Anlatım kaydını hazırla seçeneğini kullan.")
     with tempfile.TemporaryDirectory(dir=cache) as t:
         work = Path(t)
@@ -79,6 +105,7 @@ def transcript(path, cache, language):
             try:
                 os.link(model, work / "model.bin")
             except OSError:
+                storage.require_space(model.stat().st_size, path=work)
                 shutil.copyfile(model, work / "model.bin")
             ff(
                 "-i",
@@ -95,15 +122,17 @@ def transcript(path, cache, language):
         if not subtitle.is_file() or not subtitle.stat().st_size:
             raise ValueError("Ses kaydında anlaşılır konuşma bulunamadı.")
         cues = read_srt(subtitle)
-    if len(cues) < 3:
-        raise ValueError("Ses kaydından en az üç ayrı konuşma parçası çıkarılmalı.")
-    count = min(6, len(cues))
-    groups = [
-        cues[round(i * len(cues) / count) : round((i + 1) * len(cues) / count)] for i in range(count)
-    ]
-    data = {"duration": length, "groups": groups}
-    result.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    return data
+        if len(cues) < 3:
+            raise ValueError("Ses kaydından en az üç ayrı konuşma parçası çıkarılmalı.")
+        count = min(6, len(cues))
+        groups = [
+            cues[round(i * len(cues) / count) : round((i + 1) * len(cues) / count)] for i in range(count)
+        ]
+        data = {"duration": length, "groups": groups}
+        pending = work / "transcript.json"
+        pending.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        pending.replace(result)
+        return data
 
 
 def align_script(recorded, script):

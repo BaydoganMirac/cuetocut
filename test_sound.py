@@ -1,5 +1,8 @@
 """Check soundtrack timing, revision scope and the rendered narration mix."""
 
+import hashlib
+import io
+import json
 import math
 import shutil
 import subprocess
@@ -14,6 +17,69 @@ from production_runner import review_sources, revision_changes
 from sahnevi.engine.cut import assemble
 from sahnevi.engine.editorial import presentation_edit
 from sahnevi.engine.sound import music_credits, read_mono, write_mono, write_music
+from sahnevi.engine import transcription
+
+
+class RecordedNarrationTests(unittest.TestCase):
+    def test_install_checks_target_space_and_preserves_model_after_failed_download(self):
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        model = work / "models" / "ggml-base.bin"
+        model.parent.mkdir()
+        model.write_bytes(b"previous")
+        payload = b"verified recording model"
+        self.enterContext(patch.object(transcription, "model_path", return_value=model))
+        self.enterContext(patch.object(transcription, "MODEL_BYTES", len(payload)))
+        self.enterContext(patch.object(transcription, "MODEL_SHA", hashlib.sha256(payload).hexdigest()))
+        space = self.enterContext(patch.object(transcription.storage, "require_space"))
+        download = self.enterContext(patch.object(transcription, "urlopen"))
+        space.side_effect = transcription.storage.LowSpace("Disk is full")
+        with self.assertRaises(transcription.storage.LowSpace):
+            transcription.install_model()
+        space.assert_called_once_with(len(payload), path=model.parent)
+        download.assert_not_called()
+        space.side_effect = None
+        for invalid in (payload[:-1], payload + b"extra", b"x" * len(payload)):
+            with self.subTest(size=len(invalid)):
+                download.return_value = io.BytesIO(invalid)
+                with self.assertRaises(ValueError):
+                    transcription.install_model()
+                self.assertEqual(model.read_bytes(), b"previous")
+                self.assertEqual(list(model.parent.iterdir()), [model])
+        download.return_value = io.BytesIO(payload)
+        self.assertEqual(transcription.install_model(), model)
+        self.assertEqual(model.read_bytes(), payload)
+        download.reset_mock()
+        self.assertEqual(transcription.install_model(), model)
+        download.assert_not_called()
+
+    def test_transcript_rebuilds_interrupted_cache_and_reuses_timed_result(self):
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        model, audio = work / "model.bin", work / "recording.wav"
+        model.write_bytes(b"test model")
+        audio.write_bytes(b"test narration")
+        receipt = work / (transcription.digest(audio) + "-tr-transcript.json")
+        receipt.write_text('{"duration": 4, "groups":', encoding="utf-8")
+        srt = (
+            "1\n00:00:00,100 --> 00:00:01,000\nBirinci söz.\n\n"
+            "2\n00:00:01,200 --> 00:00:02,000\nİkinci söz.\n\n"
+            "3\n00:00:02,200 --> 00:00:03,500\nÜçüncü söz.\n"
+        )
+
+        def transcribe_with_ffmpeg(*args, cwd):
+            (cwd / "heard.srt").write_text(srt, encoding="utf-8")
+
+        with (patch.object(transcription, "model_path", return_value=model),
+              patch.object(transcription, "MODEL_BYTES", model.stat().st_size),
+              patch.object(transcription, "probe", return_value={"format": {"duration": "4.0"}}),
+              patch.object(transcription.shutil, "which", return_value=None),
+              patch.object(transcription, "ff", side_effect=transcribe_with_ffmpeg) as ff):
+            data = transcription.transcript(audio, work, "tr")
+            cues = [cue for group in data["groups"] for cue in group]
+            self.assertEqual([(cue["start"], cue["end"]) for cue in cues], [(.1, 1), (1.2, 2), (2.2, 3.5)])
+            self.assertEqual(json.loads(receipt.read_text(encoding="utf-8")), data)
+            self.assertEqual(transcription.transcript(audio, work, "tr"), data)
+            ff.assert_called_once()
+        self.assertEqual(set(work.iterdir()), {audio, model, receipt})
 
 
 class SoundRevisionTests(unittest.TestCase):
