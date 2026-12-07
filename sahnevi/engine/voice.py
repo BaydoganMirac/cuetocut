@@ -2,6 +2,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -26,6 +27,41 @@ EMA_VOICE_CREDIT = {
 }
 TURKISH_VOICES = {"ema": EMA_VOICE_CREDIT, "pocket": TURKISH_VOICE_CREDIT}
 ENGLISH_VOICE_NEEDED = "İngilizce anlatım için Windows konuşma ayarlarından bir İngilizce ses ekle."
+
+MEASUREMENT = re.compile(
+    r"(?<![\w.,])(?P<amount>[+−-]?\d+(?:[.,]\d+)*)[ \t\u00a0\u202f]*"
+    r"(?P<unit>N(?:[ \t\u00a0\u202f]*[·⋅])?[ \t\u00a0\u202f]*m|rpm|RPM|hp|"
+    r"kW(?:[ \t\u00a0\u202f]*[·⋅])?[ \t\u00a0\u202f]*h|kW|km/h|°[CF])(?![\w/])"
+)
+TURKISH_MEASUREMENTS = {
+    "Nm": "{amount} newton metre", "rpm": "dakikada {amount} devir", "hp": "{amount} beygir gücü",
+    "kWh": "{amount} kilovat saat", "kW": "{amount} kilovat", "km/h": "saatte {amount} kilometre",
+    "°C": "{amount} santigrat derece", "°F": "{amount} derece Fahrenhayt",
+}
+ENGLISH_MEASUREMENTS = {
+    "Nm": ("newton meter", "newton meters"), "rpm": ("revolution per minute", "revolutions per minute"),
+    "hp": ("horsepower", "horsepower"), "kWh": ("kilowatt hour", "kilowatt hours"),
+    "kW": ("kilowatt", "kilowatts"), "km/h": ("kilometer per hour", "kilometers per hour"),
+    "°C": ("degree Celsius", "degrees Celsius"), "°F": ("degree Fahrenheit", "degrees Fahrenheit"),
+}
+
+
+def spoken_measurements(text, language):
+    def reading(match):
+        amount, unit = match.group("amount", "unit")
+        unit = re.sub(r"[\s·⋅]", "", unit)
+        if unit == "RPM":
+            unit = "rpm"
+        if language == "tr":
+            return TURKISH_MEASUREMENTS[unit].format(amount=amount)
+        count = 0 if re.fullmatch(r"[+−-]?0*1(?:\.0+)?", amount) else 1
+        return f"{amount} {ENGLISH_MEASUREMENTS[unit][count]}"
+
+    return MEASUREMENT.sub(reading, text) if language in ("tr", "en") else text
+
+
+def keep_measurements_together(text):
+    return MEASUREMENT.sub(lambda match: re.sub(r"\s", "\u00a0", match[0]), text)
 
 
 def windows_speech(payload, timeout):
@@ -88,7 +124,7 @@ def caption_starts(wav, groups):
         offset = 0
         starts = []
         for group in groups:
-            reading = normalizer.normalize(group, ambiguity_policy="fallback").normalized_text
+            reading = normalizer.normalize(spoken_measurements(group, "tr"), ambiguity_policy="fallback").normalized_text
             terms = [word for piece in reading.split() if (word := token(piece))]
             segment = spoken[offset:offset + len(terms)]
             if not terms or [word for word, _ in segment] != terms:
@@ -113,6 +149,7 @@ class Voice:
         self.english_voice = None
 
     def speak(self, text, pace=1.0):
+        text = spoken_measurements(text, self.language)
         voice_id = "ema-lightning-1.1.2-s0" if self.narrator == "ema" else "sakin-v2"
         if self.language == "en" and os.name == "nt":
             self.english_voice = windows_english_voice()

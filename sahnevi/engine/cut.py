@@ -25,7 +25,7 @@ from .media import (
 )
 from .piston import STROKES
 from .sound import write_effects
-from .voice import Voice, caption_starts
+from .voice import Voice, caption_starts, keep_measurements_together
 
 
 def join_list(folder, name, files):
@@ -129,13 +129,19 @@ def readable_cues(cues, phrases=(), speech_files=None):
     for start, end, text in cues:
         groups = []
         words = text.split()
+        if phrases:
+            boundary = word_cursor
+            for atom in keep_measurements_together(" ".join(words)).split(" "):
+                following = boundary + atom.count("\u00a0") + 1
+                breaks.difference_update(range(boundary + 1, following))
+                boundary = following
         first = 0
         for index in range(1, len(words) + 1):
             if word_cursor + index not in breaks and index < len(words):
                 continue
             passage = words[first:index]
-            lines = wrapper.wrap(" ".join(passage))
-            cards = [" ".join(lines[i : i + 2]) for i in range(0, len(lines), 2)]
+            lines = wrapper.wrap(keep_measurements_together(" ".join(passage)))
+            cards = [" ".join(lines[i : i + 2]).replace("\u00a0", " ") for i in range(0, len(lines), 2)]
             if not phrases and len(cards) == 2:
                 # Prefer a spoken clause boundary when both sides still fit on a two-line card.
                 choices = []

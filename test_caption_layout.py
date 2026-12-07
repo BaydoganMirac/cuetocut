@@ -1,15 +1,19 @@
 """Check caption timing and styles without running production."""
 
 import importlib
+import json
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from sahnevi.engine.captions import CaptionTimingError, fast_caption_starts, fit_caption_cues
+from sahnevi.engine.cut import readable_cues
+from sahnevi.engine.voice import Voice, caption_starts, spoken_measurements
 
 
 def write_style(work, *, social, band, title="", narration="Yağmur bahçeye ulaştı ve yaprakları ıslattı."):
@@ -25,6 +29,54 @@ def write_style(work, *, social, band, title="", narration="Yağmur bahçeye ula
 
 
 class CaptionLayoutTests(unittest.TestCase):
+    def test_spoken_measurements_set_language_and_preserve_unrelated_text(self):
+        self.assertEqual(
+            spoken_measurements("Ducati V2 S, 200 N · m, 7000RPM, 115 hp; 25 °C, 5 kW · h ve 45 km/h.", "tr"),
+            "Ducati V2 S, 200 newton metre, dakikada 7000 devir, 115 beygir gücü; 25 santigrat derece, "
+            "5 kilovat saat ve saatte 45 kilometre.",
+        )
+        self.assertEqual(
+            spoken_measurements("Torque is −1.0 N m; 2 kWh at 60 km/h. A 5 nm particle and 2 N/m are separate.", "en"),
+            "Torque is −1.0 newton meter; 2 kilowatt hours at 60 kilometers per hour. "
+            "A 5 nm particle and 2 N/m are separate.",
+        )
+        self.assertEqual(spoken_measurements("1,6 Multijet ve 2024 HP Workstation", "tr"),
+                         "1,6 Multijet ve 2024 HP Workstation")
+
+    def test_local_voice_caches_the_text_it_actually_reads(self):
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+        def synthesize(text, pace, staging, output):
+            output.write_bytes(b"voice fixture")
+
+        for language, written, spoken in (("tr", "200 N·m", "200 newton metre"), ("en", "2 kW", "2 kilowatts")):
+            with self.subTest(language=language):
+                voice = Voice(language, work, "ema")
+                with patch("sahnevi.engine.voice.windows_english_voice", return_value="Test voice"), \
+                        patch.object(voice, "_synthesize", side_effect=synthesize) as backend:
+                    self.assertEqual(voice.speak(written), voice.speak(spoken))
+                self.assertEqual(backend.call_count, 1)
+                self.assertEqual(backend.call_args.args[:2], (spoken, 1.0))
+
+    def test_subtitle_cards_keep_the_written_value_and_unit_together(self):
+        narration = "Bu değer, motorun düşük devirde üretebildiği 200 N·m torku gösterir."
+        for phrases in ((), (narration.split(" N·m")[0], "N·m torku gösterir.")):
+            with self.subTest(phrases=phrases):
+                cues = readable_cues([(0, 120, narration)], phrases)
+                self.assertEqual(" ".join(text for _, _, text in cues), narration)
+                self.assertTrue(any("200 N·m" in text for _, _, text in cues))
+
+    def test_written_turkish_units_align_with_the_expanded_ema_words(self):
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        wav = work / "speech.wav"
+        marks = [("Motor", 0.0), ("iki", .25), ("yüz", .35), ("newton", .55), ("metre", .75),
+                 ("tork", 1.0), ("üretir", 1.2), ("Ardından", 1.7), ("durur", 2.1)]
+        wav.with_suffix(".words.json").write_text(json.dumps(marks), encoding="utf-8")
+        normalizer = SimpleNamespace(normalize=lambda text, **_: SimpleNamespace(normalized_text=text.replace("200", "iki yüz")))
+        module = SimpleNamespace(Normalizer=lambda: normalizer, NormalizationError=ValueError)
+        with patch.dict(sys.modules, {"normalizer_tr": module}):
+            self.assertEqual(caption_starts(wav, ["Motor 200 N · m tork üretir.", "Ardından durur."]), [0.0, 1.7])
+
     def test_short_cue_uses_the_gap_and_preserves_the_spoken_text(self):
         cues = [(10, 19, "Yağmur yine başladı."), (30, 59, "Gökyüzü açıldı.")]
         fitted = fit_caption_cues(cues, scene_end=65, scene=1, fps=24)

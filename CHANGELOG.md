@@ -4,11 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.52 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0252-önizlemesi) |
+| Windows | 0.2.52 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0252-önizlemesi) · [Sıradaki Windows yenilikleri](#windows--sıradaki-yenilikler) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.52’yi indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.52-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+
+## Windows · Sıradaki yenilikler
+
+- **Teknik birimleri anlatımda açık oku.** Türkçe ve İngilizce seslendirme, sayıya bağlı `N·m`, `rpm`, `hp`, `kW`, `kWh`, `km/h`, `°C` ve `°F` birimlerini diline uygun biçimde okur. Altyazı özgün gösterimi kullanır ve sayıyı birimiyle aynı kartta tutar.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
