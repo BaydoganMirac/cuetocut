@@ -24,6 +24,7 @@ from uuid import UUID, uuid4
 
 if __package__:
     from . import archives
+    from . import storage_move
     from . import cuetocut_client as desktop
     from .cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, device_path, disk_key, explorer_path, support_report, write_local
     from .local_storage import (PRODUCTION_LOCATION, PRODUCTION_UNREADABLE, DeviceBusy, clean_staging, device_slot, estimated_archive_space,
@@ -31,6 +32,7 @@ if __package__:
     from . import production_runner
 else:
     import archives
+    import storage_move
     import cuetocut_client as desktop
     from cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, device_path, disk_key, explorer_path, support_report, write_local
     from local_storage import (PRODUCTION_LOCATION, PRODUCTION_UNREADABLE, DeviceBusy, clean_staging, device_slot, estimated_archive_space,
@@ -925,6 +927,110 @@ class ProductionLocationTests(unittest.TestCase):
             self.assertIn("boş disk alanı", worker.work_hold())
         usage.assert_called_once_with(chosen)
         self.assertFalse((self.profile / "production").exists())
+
+    def test_move_reopens_queued_work_and_same_clip_version(self):
+        source = select_production_location(self.profile, self.folder)
+        secondary_parent = os.environ.get("CUETOCUT_TEST_PRODUCTION_MOVE_DIR")
+        target_folder = Path(self.enterContext(tempfile.TemporaryDirectory(dir=secondary_parent)))
+        local = LocalPlayback(self.client, self.profile / ("video-" + "1" * 64 + ".json"))
+        worker = JobAgent(local, self.stop)
+        project_id = str(uuid4())
+        project = worker.workspace / "projects" / disk_key(project_id)
+        project.mkdir(parents=True)
+        media = project / "clip.mp4"
+        clip = b"0000ftyp00000000" + b"local video body"
+        media.write_bytes(clip)
+        (project / "captions.srt").write_bytes(b"caption data")
+        video_id = str(uuid4())
+        local.index(media, video_id, expected_digest=hashlib.sha256(clip).hexdigest())
+        outside = self.root / "external.mp4"
+        outside.write_bytes(clip)
+        external_id, _ = local.index(outside)
+        job_file = worker.outbox({"id": project_id})
+        write_local(job_file, json.dumps({"id": project_id}).encode())
+        runtime = source / "tools" / "engine-runtime" / "pyvenv.cfg"
+        write_local(runtime, f"home = {explorer_path(source / 'tools' / 'python')}\nversion = 3.14.0\n".encode())
+        tool_config = self.profile / "video-tools.json"
+        write_local(tool_config, json.dumps(explorer_path(source / "tools" / "ffmpeg")).encode())
+
+        progress = Mock()
+        target, retained = storage_move.move_production(self.profile, target_folder, progress)
+        self.assertFalse(retained)
+        self.assertFalse(source.exists())
+        self.assertEqual(production_location(self.profile)[0], target)
+        self.assertEqual(progress.call_args.args[0], progress.call_args.args[1])
+        reopened = LocalPlayback(self.client, local.path)
+        self.assertEqual(reopened.read({"version": video_id, "offset": 0, "length": len(clip)}), clip)
+        self.assertEqual(reopened.read({"version": video_id, "artifact": "captions", "offset": 0, "length": 7}), b"caption")
+        self.assertEqual(Path(reopened.files[external_id]["path"]).resolve(), outside.resolve())
+        reopened_worker = JobAgent(reopened, self.stop)
+        self.assertEqual(json.loads(reopened_worker.outbox({"id": project_id}).read_bytes())["id"], project_id)
+        self.assertEqual(device_path(json.loads(tool_config.read_bytes())), target / "tools" / "ffmpeg")
+        self.assertIn(f"home = {target / 'tools' / 'python'}", (target / runtime.relative_to(source)).read_text(encoding="utf-8"))
+
+    def test_move_copy_failure_preserves_the_active_folder(self):
+        source = select_production_location(self.profile, self.folder)
+        media = source / "clip.mp4"
+        media.write_bytes(b"original clip")
+        target = self.root / "other-drive"
+        target.mkdir()
+
+        def corrupt_copy(_source, destination, **_options):
+            destination.write_bytes(b"damaged copy")
+
+        with patch.object(storage_move.shutil, "copy2", side_effect=corrupt_copy):
+            with self.assertRaisesRegex(ValueError, "doğrulanamadı"):
+                storage_move.move_production(self.profile, target, Mock())
+        self.assertEqual(production_location(self.profile)[0], source)
+        self.assertEqual(media.read_bytes(), b"original clip")
+        self.assertEqual(list(target.iterdir()), [])
+        self.assertFalse((self.profile / storage_move.MOVE_RECORD).exists())
+
+    def test_move_resumes_verified_copy_without_discarding_the_old_files(self):
+        source = select_production_location(self.profile, self.folder)
+        (source / "video.mp4").write_bytes(b"original")
+        target = self.root / "new-drive"
+        target.mkdir()
+        settings = self.profile / PRODUCTION_LOCATION
+        original_save = storage_move.save_json
+
+        def failed_switch(path, value):
+            if path == settings:
+                raise OSError("profile temporarily unavailable")
+            original_save(path, value)
+
+        with patch.object(storage_move, "save_json", side_effect=failed_switch):
+            with self.assertRaises(OSError):
+                storage_move.move_production(self.profile, target, Mock())
+        self.assertEqual(production_location(self.profile)[0], source)
+        self.assertTrue((self.profile / storage_move.MOVE_RECORD).is_file())
+        copied = target / "CueToCut Projects" / "video.mp4"
+        copied.write_bytes(b"changed!")
+        with self.assertRaisesRegex(ValueError, "dosyalar değişmiş"):
+            storage_move.resume_production_move(self.profile)
+        self.assertEqual(production_location(self.profile)[0], source)
+        copied.write_bytes(b"original")
+        self.assertEqual(storage_move.resume_production_move(self.profile), source)
+        self.assertEqual(production_location(self.profile)[0], device_path(target.resolve() / "CueToCut Projects"))
+        self.assertEqual(copied.read_bytes(), b"original")
+        self.assertEqual((source / "video.mp4").read_bytes(), b"original")
+        self.assertIsNone(storage_move.resume_production_move(self.profile))
+
+    def test_move_requires_space_and_refuses_to_merge_existing_folders(self):
+        source = select_production_location(self.profile, self.folder)
+        (source / "clip.mp4").write_bytes(b"original")
+        target = self.root / "other-drive"
+        target.mkdir()
+        with patch.object(storage_move.shutil, "disk_usage", return_value=Mock(free=1)):
+            with self.assertRaisesRegex(ValueError, "boş alan"):
+                storage_move.move_production(self.profile, target, Mock())
+        existing = target / "CueToCut Projects"
+        existing.mkdir()
+        (existing / "keep.mp4").write_bytes(b"existing")
+        with self.assertRaisesRegex(ValueError, "zaten"):
+            storage_move.move_production(self.profile, target, Mock())
+        self.assertEqual((existing / "keep.mp4").read_bytes(), b"existing")
+        self.assertEqual(production_location(self.profile)[0], source)
 
     def test_new_windows_tools_and_setup_temporaries_use_the_selected_disk(self):
         chosen = select_production_location(self.profile, self.folder)

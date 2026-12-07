@@ -36,6 +36,7 @@ if __package__:
                                 production_location, protect, select_production_location, storage_report, windows_idle_seconds, write_local)
     from .python_runtime import DOWNLOAD_BYTES as PYTHON_DOWNLOAD_BYTES, PythonRuntimeError, install_python, installed_python
     from .setup_download import DownloadError, check_stopped, download_checked
+    from .storage_move import MOVE_RECORD, mapped_path, move_production, resume_production_move
 else:
     import archives
     from comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
@@ -45,6 +46,7 @@ else:
                                production_location, protect, select_production_location, storage_report, windows_idle_seconds, write_local)
     from python_runtime import DOWNLOAD_BYTES as PYTHON_DOWNLOAD_BYTES, PythonRuntimeError, install_python, installed_python
     from setup_download import DownloadError, check_stopped, download_checked
+    from storage_move import MOVE_RECORD, mapped_path, move_production, resume_production_move
 
 
 BLOCK = 512 * 1024
@@ -2492,6 +2494,8 @@ def run(*, sign_in=False):
     setup_download = None
     download_thread = None
     storage_temporary = 0
+    storage_move_progress = None
+    moving_storage = False
     archive_entries = []
     archive_executable = None
     studio_media = ()
@@ -2506,7 +2510,7 @@ def run(*, sign_in=False):
         notice.configure(fg=color)
         status.set(value)
 
-    def start_playback(local):
+    def start_playback(local, *, paused=False, keep_editor=False):
         nonlocal server, agent, agent_thread, playback_threads, stop_playback
         stop_playback.set()
         server = local
@@ -2516,9 +2520,12 @@ def run(*, sign_in=False):
         for thread in playback_threads:
             thread.start()
         agent = JobAgent(server, stop_playback)
-        studio_topic.delete("1.0", "end")
-        set_studio_script("")
-        clear_studio_media()
+        if paused:
+            agent.paused.set()
+        if not keep_editor:
+            studio_topic.delete("1.0", "end")
+            set_studio_script("")
+            clear_studio_media()
         agent_thread = threading.Thread(target=agent.serve, daemon=True)
         agent_thread.start()
 
@@ -2567,8 +2574,12 @@ def run(*, sign_in=False):
                     render_studio(periodic=True)
                 if storage.winfo_manager():
                     enabled(storage_cleanup, not busy and agent.current is None and storage_temporary > 0)
+                    enabled(storage_move, not busy and agent.current is None and not agent.storage_problem())
                 if archive_view.winfo_manager():
                     update_archive_controls()
+        if moving_storage and storage_move_progress:
+            done, total = storage_move_progress
+            message(f"Dosyalar taşınıyor ve doğrulanıyor · {size_label(done)} / {size_label(total)}", accent)
         window.after(600, update_connection)
 
     def entry(parent, caption, value):
@@ -2754,8 +2765,10 @@ def run(*, sign_in=False):
     storage = tk.Frame(card, bg=surface)
     storage_free = label(storage, "Boş alan hesaplanıyor…", size=20, weight="bold")
     storage_free.pack(fill="x")
-    storage_location = label(storage, color=muted, wraplength=455)
-    storage_location.pack(fill="x", pady=(3, 0))
+    storage_folder = tk.Frame(storage, bg=surface)
+    storage_folder.pack(fill="x", pady=(3, 0))
+    storage_location = label(storage_folder, color=muted, wraplength=330)
+    storage_location.pack(side="left", fill="x", expand=True)
     storage_summary = label(storage, color=muted, wraplength=455)
     storage_summary.pack(fill="x", pady=(3, 10))
     storage_table = tk.Frame(storage, bg=surface)
@@ -2863,6 +2876,7 @@ def run(*, sign_in=False):
             enabled(storage_refresh, not busy)
             enabled(storage_back, not busy)
             enabled(storage_cleanup, not busy and agent.current is None and storage_temporary > 0)
+            enabled(storage_move, not busy and agent.current is None and not agent.storage_problem())
             enabled(storage_archive, not busy)
         if archive_view.winfo_manager():
             update_archive_controls()
@@ -3200,7 +3214,7 @@ def run(*, sign_in=False):
             help_text += " Korunan dosyalar, arşiv işlemlerinde saklanan eski yerel kopyalardır."
         storage_hint.configure(text=help_text)
 
-    def refresh_storage():
+    def refresh_storage(note=None):
         nonlocal storage_temporary
         selected = storage_list.selection()
         storage_temporary = 0
@@ -3217,7 +3231,7 @@ def run(*, sign_in=False):
 
         def complete(report):
             render_storage(report, selected)
-            message()
+            message(*note) if note else message()
 
         start(read_storage, complete, "Disk kullanımı hesaplanıyor…")
 
@@ -3225,6 +3239,67 @@ def run(*, sign_in=False):
         storage_location.configure(text=explorer_path(agent.data) if not agent.storage_error else "")
         show("storage")
         refresh_storage()
+
+    def move_storage():
+        nonlocal moving_storage, storage_move_progress
+        if busy or agent.current is not None:
+            return
+        folder = filedialog.askdirectory(parent=window, title="Yeni üretim konumunu seç", mustexist=True)
+        if not folder or agent.current is not None:
+            return
+        if not messagebox.askokcancel("Üretim klasörünü taşı", parent=window, message=(
+            "Projeler, klipler ve üretim araçları seçtiğin yerdeki CueToCut Projects klasörüne taşınacak. "
+            "Aktarım sırasında üretim ve Cloud’dan izleme bekler. Kopya doğrulanınca eski dosyalar temizlenir."
+        )):
+            return
+        current_agent, local = agent, server
+        current_agent.preparing.set()
+        if current_agent.current is not None:
+            current_agent.preparing.clear()
+            message("Üretim başladı. İş tamamlandıktan sonra tekrar dene.", error_color)
+            return
+        moving_storage = True
+        storage_move_progress = None
+        previous_threads = (*playback_threads, agent_thread)
+        was_paused, old_root = current_agent.paused.is_set(), current_agent.data
+        profile = local.path.parent
+        stop_playback.set()
+
+        def progress(done, total):
+            nonlocal storage_move_progress
+            storage_move_progress = done, total
+
+        def work():
+            for thread in previous_threads:
+                if thread:
+                    thread.join()
+            try:
+                return move_production(profile, Path(folder), progress), None
+            except (DeviceBusy, OSError, ValueError, KeyError, TypeError) as error:
+                return None, error
+
+        def complete(outcome):
+            nonlocal moving_storage, storage_move_progress, source
+            moving_storage = False
+            storage_move_progress = None
+            result, error = outcome
+            if (profile / MOVE_RECORD).exists():
+                message("Taşıma kaydı bekliyor. Diskleri bağlı tutup CueToCut’u yeniden aç.", error_color)
+                return
+            if result is None:
+                text = str(error) if isinstance(error, ValueError) else "Taşıma tamamlanamadı. Eski üretim klasörü açıldı."
+                note = text, error_color
+            else:
+                target, retained = result
+                if relocated := mapped_path(str(source) if source else None, old_root, target):
+                    source = relocated
+                note = ((f"Üretim klasörü taşındı. Kalan eski dosyalar {explorer_path(old_root)} konumunda." if retained
+                         else "Üretim klasörü taşındı." if target != old_root else "Bu konum zaten kullanılıyor."), success)
+            start_playback(LocalPlayback(local.client, local.path), paused=was_paused, keep_editor=True)
+            storage_location.configure(text=explorer_path(agent.data))
+            refresh_storage(note)
+
+        start(work, complete, "Üretim ve izleme durduruluyor…")
 
     def clear_temporary():
         if not messagebox.askokcancel("Geçici dosyaları temizle", parent=window, message=(
@@ -4285,6 +4360,8 @@ def run(*, sign_in=False):
     storage_cleanup.pack(side="right")
     storage_archive = button(storage_actions, "Proje arşivi", show_storage_archive)
     storage_archive.pack(side="left")
+    storage_move = button(storage_folder, "Klasörü taşı", move_storage)
+    storage_move.pack(side="right", padx=(6, 0))
     archive_back = button(archive_actions, "Depolama", show_storage)
     archive_back.pack(side="left")
     archive_recovery = button(archive_status_row, "Yerel dosyaları aç", open_preserved_files)
@@ -4387,6 +4464,13 @@ def run(*, sign_in=False):
     update_connection()
     if sign_in:
         window.iconify()
+    def close_window():
+        if moving_storage:
+            message("Dosyalar doğrulanırken CueToCut açık kalmalı.", accent)
+            return
+        window.destroy()
+
+    window.protocol("WM_DELETE_WINDOW", close_window)
     try:
         window.mainloop()
     finally:
@@ -4406,6 +4490,19 @@ def launch(*, sign_in=False):
     try:
         profile.mkdir(parents=True, exist_ok=True)
         with device_slot(profile):
+            try:
+                recovered = resume_production_move(profile)
+            except (ValueError, KeyError, TypeError) as error:
+                if not sign_in:
+                    from tkinter import messagebox
+
+                    messagebox.showerror("Üretim klasörü açılamadı", str(error) if isinstance(error, ValueError) else
+                                         "Tamamlanmamış üretim taşımasının kaydı okunamadı.")
+                return
+            if recovered is not None:
+                from tkinter import messagebox
+
+                messagebox.showinfo("Üretim klasörü taşındı", "Yeni konum açılıyor. Önceki klasördeki dosyalar korundu.")
             run(sign_in=sign_in)
     except DeviceBusy:
         if not sign_in:

@@ -12,6 +12,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Üretim klasörünü başka bir diske taşı.** **Depolama → Klasörü taşı** ile yeni konumu seç. CueToCut projelerini, sıradaki işlerini ve üretim araçlarını doğrulayarak taşır. Var olan video sürümleri Cloud’da aynı bağlantıdan açılır.
+
 Son yenilikler [Windows 0.2.67 önizlemesinde](#7-aralık-2026--windows-0267-önizlemesi).
 
 ## Cloud · Dağıtım bekleyen yenilikler

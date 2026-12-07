@@ -99,7 +99,7 @@ try {
             "--add-data=$($style.FullName);engine/frontend/assets/styles"
         }
         foreach ($name in @('production_runner.py', 'cuetocut_client.py', 'comfy_models.py', 'ffmpeg_tools.py',
-                             'python_runtime.py', 'setup_download.py', 'local_storage.py', 'archives.py', 'requirements-engine.txt')) {
+                             'python_runtime.py', 'setup_download.py', 'local_storage.py', 'storage_move.py', 'archives.py', 'requirements-engine.txt')) {
             "--add-data=$(Join-Path $PSScriptRoot $name);engine/client"
         }
     )

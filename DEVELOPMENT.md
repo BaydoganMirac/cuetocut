@@ -51,6 +51,10 @@ Model hazırlığı tamamlandığında iş bilgisayarda çalışır. **Yerel iş
 
 Çevrimdışı üretim kabul sınaması, `CUETOCUT_TEST_OFFLINE_RENDER=1` ile `test_cloud.CloudFlow.test_real_offline_local_studio` üzerinden çalışır. Windows’ta kurulu Ollama, ComfyUI ve anlatıcı modeli gerekir. İş yerelde başlar, kaliteyi geçen çıktıyı bağlantı döndüğünde oynatır ve tek sürüm kaydını denetler. `CUETOCUT_TEST_DURATION` ile 15 veya 30 saniye, `CUETOCUT_TEST_REVISION=1` ile bir altyazı revizyonu denenebilir.
 
+## Üretim klasörünü taşıma
+
+**Depolama → Klasörü taşı**, cihaz boşta olduğunda üretim klasöründeki projeleri, iş sırasını ve yerel araçları seçilen konuma taşır. Yazma ve izleme aktarım sırasında durur. CueToCut dosyaları doğrular, klip bağlantılarını günceller ve eski kopyada temizlik yapar. Boş alan yetersizse veya kopya doğrulanamazsa eski klasör korunur. Tamamlanmış kopyanın son geçişi kesintiye uğrarsa uygulama yeniden açıldığında doğrulama yapılır. Önceki kopya bu durumda kullanıcının denetiminde kalır.
+
 ## Proje arşivi
 
 Windows uygulamasında **Bu bilgisayar → Depolama → Proje arşivi** yolunu aç. rclone ile önceden bağladığın Google Drive hesabını, projeyi ve arşiv klasörünü seç. rclone Windows PATH’inde olmalı. Arşiv, bu bilgisayarda bulunan sürümleri, kaynak dosyalarını ve Cloud’daki yorumları içerir. Uygulama aktarımın sonunda uzak dosyayı baştan sona doğrular ve doğrulama kaydını bu bilgisayara yazar.
