@@ -4,17 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.52 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0252-önizlemesi) · [Sıradaki Windows yenilikleri](#windows--sıradaki-yenilikler) |
+| Windows | 0.2.53 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0253-önizlemesi) · [Sıradaki Windows yenilikleri](#windows--sıradaki-yenilikler) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.52’yi indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.52-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.53’ü indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.53-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Windows · Sıradaki yenilikler
 
-- **Kanalın seçtiği okunuşu yerel anlatımda kullan.** Cloud’daki okunuşlar, işin diline göre Türkçe veya İngilizce anlatıma uygulanır. Windows, daha önce eşitlediği kanal ayarını çevrimdışıyken de kullanabilir. Senaryo, altyazı ve kullanıcı ses kaydı korunur. Kanal ayarının açılması için Cloud dağıtımı gerekir.
-- **Windows sürüm notlarını uygulamada oku.** **Sürüm ve güncelleme → Güncellemeyi denetle**, bilgisayarına uygun önizlemede nelerin değiştiğini gösterir. **Tüm yenilikleri gör** bağlantısı ayrıntılı günlüğü açar.
-- **Teknik birimleri anlatımda açık oku.** Türkçe ve İngilizce seslendirme, sayıya bağlı `N·m`, `rpm`, `hp`, `kW`, `kWh`, `km/h`, `°C` ve `°F` birimlerini diline uygun biçimde okur. Altyazı özgün gösterimi kullanır ve sayıyı birimiyle aynı kartta tutar.
+Windows paketi bekleyen doğrulanmış bir değişiklik bulunmuyor.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
@@ -34,7 +32,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Videodan Reels veya TikTok kapağını seç.** **Yayın görünümü** ekranında bir kareye gidip **Bu kareyi kapak yap** düğmesine bas. Kapak o platformun önizlemesine ve ZIP dosyasına girer. İki platformun kapağı ayrı seçilir ve önerilen kapağa dönülebilir. Windows 0.2.48 gerekir.
 - **Yayın görünümünde platform çıktısını izle.** TikTok’u seçtiğinde varsa paketteki video ve kapak açılır. Reels görünümü profil kapağını gösterir. Geçiş sırasında izlediğin saniye korunur. TikTok dosyası olmayan sürümlerde panel kılavuzun ana videoda gösterildiğini belirtir.
 - **Reels ve TikTok paylaşım metnini düzenle.** **Yayın paketi** ekranında istediğin platformun metnini seçip **Düzenle**. Kaydettiğin metin o sürümün platform ZIP’ine ve proje dışa aktarımına eklenir. Kaynak atıfları korunur. **Önerilen metne dön** ile CueToCut’un hazırladığı metni geri alabilirsin.
-- **Windows 0.2.52’yi Cloud ekranlarından indir.** Giriş ve ilk kurulum ekranlarındaki bağlantılar güncel kurulum dosyasını ve taşınabilir ZIP’i açar.
+- **Windows 0.2.53’ü Cloud ekranlarından indir.** Giriş ve ilk kurulum ekranlarındaki bağlantılar güncel kurulum dosyasını ve taşınabilir ZIP’i açar.
 - **Klip bağlantısını açık Cloud sekmesinde aç.** Windows’tan kopyaladığın bağlantı ilgili proje ve sürüme gider. Tarayıcıda geri ve ileri giderek açtığın bağlantılara dönebilirsin. Sürüm bulunamazsa panel bunu gösterir.
 - **Paylaşılan videoya zaman damgalı yorum al.** **İncelemeye aç** ekranında bağlantıya izleme ve yorum izni ver. Misafir videonun bir anına yorum bırakabilir. Yorumu seçili sürümde **Dış inceleme** etiketiyle gör ve istersen **Revizyona ekle**. Bekleyen yorumlar Cloud güncellemesi ve yedekten geri yükleme sırasında korunur. Bağlantının yorum iznini sonradan değiştirebilir veya bağlantıyı iptal edebilirsin.
 - **Kanal tercihlerinin sürümde nasıl göründüğünü incele.** Videonun **Ayrıntılar → Kanal tercihlerinin incelemesi** bölümünde üretim sırasında geçerli olan tercihi, ilgili sahneyi ve inceleme notunu gör. Tercih sonradan değişse veya silinse de sürümün kaydı korunur. Yeni Windows paketi inceleme sonucunu Cloud’a iletir.
@@ -91,6 +89,14 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## 7 Aralık 2026 · Windows 0.2.53 önizlemesi
+
+- **Kanalın seçtiği okunuşu yerel anlatımda kullan.** Cloud’daki okunuşlar, işin diline göre Türkçe veya İngilizce anlatıma uygulanır. Windows, daha önce eşitlediği kanal ayarını çevrimdışıyken de kullanabilir. Senaryo, altyazı ve kullanıcı ses kaydı korunur. Kanal ayarının açılması için Cloud dağıtımı gerekir.
+- **Windows sürüm notlarını uygulamada oku.** **Sürüm ve güncelleme → Güncellemeyi denetle**, bilgisayarına uygun önizlemede nelerin değiştiğini gösterir. **Tüm yenilikleri gör** bağlantısı ayrıntılı günlüğü açar.
+- **Teknik birimleri anlatımda açık oku.** Türkçe ve İngilizce seslendirme, sayıya bağlı `N·m`, `rpm`, `hp`, `kW`, `kWh`, `km/h`, `°C` ve `°F` birimlerini diline uygun biçimde okur. Altyazı özgün gösterimi kullanır ve sayıyı birimiyle aynı kartta tutar.
+
+Taşınabilir paket geçici PostgreSQL’e bağlandı ve mevcut klibi oynattı. Türkçe EMA Lightning ve İngilizce Windows sesinde okunuşlar sınandı. Kurulum dosyası imzasızdır. [0.2.53 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.53-preview)
 
 ## 7 Aralık 2026 · Windows 0.2.52 önizlemesi
 
