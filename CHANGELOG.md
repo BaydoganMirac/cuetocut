@@ -16,6 +16,7 @@ Son yenilikler [Windows 0.2.71 önizlemesinde](#7-aralık-2026--windows-0271-ön
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Revizyona alacağın yorumların kapsamını gör.** **Yorumları uygula** sıraya alınacak açık yorum sayısını gösterir. Bu yorumlar gönderim sırasında değişirse CueToCut güncel listeyi açar ve yorumları yeniden inceleyebilirsin.
 - **Revizyon gönderimi kesilirse aynı isteğe dön.** Bağlantı koptuğunda kaynak sürümde **Aynı isteği yeniden gönder** görünür. Sayfayı yenilesen de CueToCut bu isteği korur ve Cloud daha önceki iş kaydını kullanır.
 - **Hesabını silmeden önce verilerini incele.** **Hesap → Hesabı sil**, Cloud’da hangi kayıtların silineceğini ve Windows dosyalarıyla Drive arşivine nasıl erişebileceğini gösterir. Hesap verilerini aynı ekrandan indirebilirsin. Silme tamamlandığında açık oturumlar, cihaz bağlantıları ve inceleme bağlantıları kapanır.
 - **Otomatik üretim için güncel ayarlarla çalış.** Başka bir sekmede ayarlar değişirse yazdığın konular ekranda kalır ve panel güncel ayarları yüklemeni ister. Eski bir sekme kapattığın üretimi yeniden açamaz. Üretim bilgisayarı kaldırıldıktan sonra da otomatik üretimi kapatabilirsin.
