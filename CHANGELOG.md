@@ -18,6 +18,7 @@ Son yenilikler [Windows 0.2.70 önizlemesinde](#7-aralık-2026--windows-0270-ön
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Hesabını silmeden önce verilerini incele.** **Hesap → Hesabı sil**, Cloud’da hangi kayıtların silineceğini ve Windows dosyalarıyla Drive arşivine nasıl erişebileceğini gösterir. Hesap verilerini aynı ekrandan indirebilirsin. Silme tamamlandığında açık oturumlar, cihaz bağlantıları ve inceleme bağlantıları kapanır.
 - **Otomatik üretim için güncel ayarlarla çalış.** Başka bir sekmede ayarlar değişirse yazdığın konular ekranda kalır ve panel güncel ayarları yüklemeni ister. Eski bir sekme kapattığın üretimi yeniden açamaz. Üretim bilgisayarı kaldırıldıktan sonra da otomatik üretimi kapatabilirsin.
 - **Altyazı kontrastının ölçüldüğü ana git.** **Yayın görünümü** altında Reels veya TikTok’u seç. Panel en düşük örneği, ölçümün okunabilirlik eşiğini geçip geçmediğini ve ilgili saniyeyi gösterir. Altyazı nedeniyle TikTok çıktısı pakete alınmadığında aynı anı ana videoda açabilirsin. Güncel Windows istemcisi gerekir.
 - **Revizyonu geri yüklediğin bilgisayarda yeniden dene.** Projeyi başka bir bilgisayara geri yüklediğinde CueToCut önceki denemenin yorumlarını o bilgisayarda sıraya alır. Panel hangi bilgisayarın işi alacağını gösterir. Sonradan eklediğin yorumlar açık kalır.
