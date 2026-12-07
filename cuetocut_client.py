@@ -92,6 +92,21 @@ LOCAL_STYLES = {"auto": "Stüdyo seçsin", "gouache": "Guaj illüstrasyon", "cin
                 "collage": "Editoryal kolaj", "pastel": "Yumuşak pastel", "retro": "Retro baskı", "noir": "Siyah beyaz"}
 SETUP_NAMES = {"engine": "Üretim bileşenleri", "ffmpeg": "Video araçları", "disk": "Depolama",
                "writer": "Konu ve senaryo", "graphics": "Görsel ve hareket", "voice": "Türkçe anlatım", "voice_en": "İngilizce anlatım"}
+SETUP_GUIDANCE = {
+    "python": "Windows’ta Python’u kur.",
+    "engine": "Windows’ta üretim bileşenlerini kur.",
+    "ffmpeg": "Windows’ta video araçlarını kur.",
+    "disk": "Üretim diskinde yer aç.",
+    "ollama": "Windows’ta Ollama’yı kur ve aç.",
+    "pull-writer": "Windows’ta yazım modelini indir.",
+    "comfy": "Windows’ta ComfyUI’ı aç.",
+    "comfy-gpu": "ComfyUI’ı ekran kartıyla aç.",
+    "comfy-update": "Windows’ta ComfyUI’ı güncelle.",
+    "comfy-models": "Windows’ta görsel ve hareket modellerini indir.",
+    "pull-voice": "Windows’ta Türkçe ses modelini indir.",
+    "windows-speech": "Windows konuşma ayarlarından İngilizce ses ekle.",
+    "guide": "Windows’ta Üretim hazırlığından kurulum kılavuzunu aç.",
+}
 PROBE_PROBLEMS = {
     "python_missing": (f"Python’u kur ile yaklaşık {PYTHON_DOWNLOAD_BYTES / 10**6:.0f} MB indirilir. "
                        "Daha önce kurduysan Yeniden denetle’yi seç."),
@@ -109,13 +124,27 @@ def channel_style(channel):
     return value if isinstance(value, str) and value in LOCAL_STYLES else "auto"
 
 
+def pending_setup_check(checks):
+    disk = checks.get("disk", {})
+    if disk.get("ready") is False and disk.get("action") == "disk":
+        return "disk"
+    return next((key for key in SETUP_NAMES if key in checks and not checks[key]["ready"]), None)
+
+
+def preparation_message(checks, fallback):
+    action = checks.get(pending_setup_check(checks), {}).get("action")
+    guidance = SETUP_GUIDANCE.get(action)
+    if not guidance:
+        return fallback
+    ideas_ready = action != "disk" and checks.get("writer", {}).get("ready")
+    return ("Fikirler için hazır. " if ideas_ready else "") + guidance
+
+
 def preparation_selection(checks, selected, previous_checks, ready):
     if selected in checks and (not checks[selected]["ready"] or previous_checks.get(selected, {}).get("ready")):
         return selected
-    if not ready:
-        for key in SETUP_NAMES:
-            if key in checks and not checks[key]["ready"]:
-                return key
+    if not ready and (pending := pending_setup_check(checks)):
+        return pending
     return selected if selected in checks else next((key for key in SETUP_NAMES if key in checks), None)
 
 
@@ -2125,16 +2154,21 @@ class JobAgent:
             languages = data.get("production_languages")
             if not isinstance(ready, bool) or not isinstance(message, str) or not isinstance(checks, dict) or any(
                 name not in SETUP_NAMES or not isinstance(check["ready"], bool)
-                or not isinstance(check["detail"], str) for name, check in checks.items()
+                or not isinstance(check["detail"], str)
+                or (check.get("action") is not None and not isinstance(check["action"], str))
+                for name, check in checks.items()
             ) or (languages is not None and (languages not in ([], ["tr"], ["en"], ["tr", "en"]) or bool(languages) != ready)):
                 raise ValueError("Invalid readiness response")
         except (KeyError, ValueError, TypeError):
             return self.setup_problem("probe_response")
+        if not ready:
+            message = preparation_message(checks, message)
+            data["message"] = message
         self.readiness = data
         return ready, message
 
     def setup_problem(self, problem, action=None):
-        message = "Hazırlık gerekiyor. CueToCut’ta Üretim hazırlığına bak."
+        message = SETUP_GUIDANCE.get(action, "Windows’ta Üretim hazırlığından Yeniden denetle’yi seç.")
         self.readiness = {"ready": False, "message": message, "problem": problem,
                           "checks": {"engine": {"ready": False, "detail": PROBE_PROBLEMS[problem], "action": action}}}
         return False, message
@@ -2736,14 +2770,14 @@ def run(*, sign_in=False):
 
     preparation = tk.Frame(card, bg=surface)
     setup_actions_row = tk.Frame(preparation, bg=surface)
-    setup_actions_row.pack(side="bottom", fill="x", pady=(8, 0))
+    setup_actions_row.pack(side="bottom", fill="x", pady=(6, 0))
     preparation_top = tk.Frame(preparation, bg=surface)
-    preparation_top.pack(fill="x", pady=(0, 8))
+    preparation_top.pack(fill="x", pady=(0, 5))
     readiness_summary = label(preparation_top, "Hazırlık denetleniyor…", weight="bold", wraplength=235)
     readiness_summary.pack(side="left", fill="x", expand=True, padx=(0, 8))
     readiness_rows = tk.Frame(preparation, bg=surface)
     readiness_rows.pack(fill="x")
-    readiness_list = ttk.Treeview(readiness_rows, columns=("status",), height=5,
+    readiness_list = ttk.Treeview(readiness_rows, columns=("status",), height=4,
                                   selectmode="browse", style="Setup.Treeview")
     readiness_list.heading("#0", text="Gerekenler", anchor="w")
     readiness_list.heading("status", text="Durum", anchor="w")
@@ -2754,12 +2788,13 @@ def run(*, sign_in=False):
     readiness_list.pack(side="left", fill="x", expand=True)
     detail_box = tk.Frame(preparation, bg=surface)
     detail_box.pack(fill="x", pady=(7, 5))
-    detail = tk.Text(detail_box, height=3, bg=field, fg=text, wrap="word", borderwidth=0,
+    detail = tk.Text(detail_box, height=2, bg=field, fg=text, wrap="word", borderwidth=0,
                      font=("Segoe UI", 10), padx=7, pady=3, state="disabled")
     detail_scroll = ttk.Scrollbar(detail_box, orient="vertical", command=detail.yview)
     detail.configure(yscrollcommand=detail_scroll.set)
     detail_scroll.pack(side="right", fill="y")
     detail.pack(side="left", fill="x", expand=True)
+    preparation_primary = tk.Frame(preparation, bg=surface)
     preparation_options = tk.Frame(preparation, bg=surface)
     preparation_options.pack(fill="x")
     rendered_setup = None
@@ -2921,7 +2956,11 @@ def run(*, sign_in=False):
             render_draft_files()
 
     def show(target):
-        card.configure(pady=11 if target == "archives" else 16)
+        card.configure(pady={"preparation": 10, "archives": 11}.get(target, 16))
+        if target == "preparation":
+            footer.pack_forget()
+        elif not footer.winfo_manager():
+            footer.pack(fill="x", pady=(10, 0))
         setup.pack_forget()
         library.pack_forget()
         preparation.pack_forget()
@@ -4190,7 +4229,7 @@ def run(*, sign_in=False):
                         status = "İşlem gerekiyor"
                     readiness_list.insert("", "end", iid=key, text=name, values=(status,))
             children = readiness_list.get_children()
-            rows = min(5, max(1, len(children)))
+            rows = min(4, max(1, len(children)))
             readiness_list.configure(height=rows)
             if len(children) > rows:
                 readiness_scroll.pack(side="right", fill="y")
@@ -4210,10 +4249,6 @@ def run(*, sign_in=False):
 
         progress = agent.setup_progress if agent else None
         summary = "Hazırlık denetleniyor…" if current is None else current["message"]
-        if current and not current["ready"]:
-            summary = "Video için hazırlık gerekiyor."
-            if agent.ideas_ready:
-                summary = "Fikirler için hazır. " + summary
         if progress:
             done, size, *checking = progress
             if setup_download in ("ffmpeg", "python"):
@@ -4241,13 +4276,13 @@ def run(*, sign_in=False):
         action = item.get("action")
         caption = (setup_work.get(action) or setup_links.get(action) or ("",))[0]
         if caption or setup_download:
-            if not setup_action.winfo_manager():
-                setup_action.pack(side="right")
+            if not preparation_primary.winfo_manager():
+                preparation_primary.pack(fill="x", pady=(0, 5), before=preparation_options)
             setup_action.configure(text="İndirmeyi durdur" if setup_download else caption)
         else:
             if window.focus_get() is setup_action:
                 readiness_list.focus_set()
-            setup_action.pack_forget()
+            preparation_primary.pack_forget()
         can_start = bool(action) and not busy and (action in setup_links or agent.current is None)
         enabled(setup_action, not stop_download.is_set() if setup_download else can_start)
         if os.name == "nt" and readiness_list.selection() == ("ffmpeg",):
@@ -4537,7 +4572,8 @@ def run(*, sign_in=False):
     recheck_button = button(setup_actions_row, "Yeniden denetle", run_setup)
     recheck_button.pack(side="left", padx=(7, 0))
     button(setup_actions_row, "Destek raporu", save_diagnostics).pack(side="left", padx=(7, 0))
-    setup_action = button(setup_actions_row, "Hazırlık adımı", choose_setup_action, primary=True)
+    setup_action = button(preparation_primary, "Hazırlık adımı", choose_setup_action, primary=True)
+    setup_action.pack(side="left")
     source_button = button(preparation_top, "Görsel kaynakları", lambda: show("sources"))
     source_button.pack(side="right")
     button(source_actions, "Kurulum yardımı", lambda: webbrowser.open(VISUAL_SOURCES[source_choice.get()][2])).pack(side="left")

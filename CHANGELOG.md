@@ -12,6 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Üretime hazırlanmak için sıradaki adımı gör.** Windows, eksik video aracı veya model olduğunda yapabileceğin işlemi **Üretim hazırlığı** ekranının üstünde gösterir. Diskte yer açman gerekiyorsa bu adımı öne alır. Hazırlık açıklamasını Cloud’da bilgisayar durumunda ve bekleyen video işinde de görebilirsin.
 - **Cloud bağlantısı geri geldiğinde kliplerini yeniden aç.** CueToCut, oynatma bağlantısı geçici olarak kapanırsa ilk denemeyi iki saniye sonra yapar. Kesinti uzadığında denemeleri seyrekleştirir ve Cloud döndüğünde kayıtlı cihazıyla yeniden bağlanır.
 - **Yayın görünümüne altyazı ölçümünü ekle.** Windows, Reels ve TikTok için en düşük kontrast ölçümünü zamanıyla birlikte kaydeder. Güncel Cloud panelinde bu ölçümün yapıldığı anı açabilirsin.
 

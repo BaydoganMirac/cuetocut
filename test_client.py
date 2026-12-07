@@ -3072,6 +3072,31 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(desktop.preparation_selection(checks, "voice", before, True), "voice")
         self.assertEqual(desktop.preparation_selection(checks, "voice_en", checks, True), "voice_en")
 
+    def test_device_readiness_reports_the_next_action_without_model_paths(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        agent = JobAgent(LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json"), threading.Event())
+        graphics = {"ready": False, "action": "comfy-models", "detail": r"Özel konum: D:\kişisel\models"}
+        disk = {"ready": False, "action": "disk", "detail": "Yer aç."}
+        writer = {"ready": True, "detail": "Hazır."}
+        cases = (
+            ({"graphics": graphics, "disk": disk, "writer": writer}, "disk", "Üretim diskinde yer aç."),
+            ({"graphics": graphics, "writer": writer}, "graphics",
+             "Fikirler için hazır. Windows’ta görsel ve hareket modellerini indir."),
+            ({"writer": {"ready": False, "action": "pull-writer", "detail": "Model: qwen3.5:4b"}},
+             "writer", "Windows’ta yazım modelini indir."),
+        )
+        for checks, selected, expected in cases:
+            with self.subTest(selected=selected):
+                report = {"ready": False, "message": "Hazırlık gerekiyor.", "checks": checks}
+                response = subprocess.CompletedProcess([], 0, json.dumps(report).encode())
+                with (patch("subprocess.run", return_value=response),
+                      patch.object(desktop, "discover_local_comfy", return_value=None)):
+                    self.assertEqual(agent.check_runtime(), (False, expected))
+                self.assertEqual(agent.readiness["message"], expected)
+                self.assertEqual(desktop.preparation_selection(checks, None, {}, False), selected)
+        self.assertEqual(agent.setup_problem("python_missing", "python"), (False, "Windows’ta Python’u kur."))
+        self.assertIn("Yeniden denetle", agent.setup_problem("probe_timeout")[1])
+
     def test_readiness_keeps_each_remedy_and_checks_local_voice_cache(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch("sahnevi.config.DATA", root))
