@@ -16,6 +16,7 @@ Sıradaki doğrulanmış Windows değişiklikleri burada yer alır.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Hesap kurtarmayı ilk kullanımda ayarla.** İlk kullanım kartından kurtarma kodu oluşturup kopyalayabilirsin. **Hesap → Kurtarma kodu** geçerli bir kodun olup olmadığını gösterir. Kodu kullandıktan veya parolanı değiştirdikten sonra yenisini oluşturabilirsin.
 - **Müziğin hangi sahnede çaldığını gör.** İnceleme ekranında **Kurgu izleri → Müzik**, Windows 0.2.61 veya sonraki sürümlerle hazırlanan videonun müzik aralıklarını açar. Bir aralığı seçince oynatıcı o ana gider. Parça ve lisans bilgisi **Ayrıntılar → Kaynaklar** bölümünde görünür.
 - **Yorumları uygulamak için neyi beklediğini gör.** Arşivdeki projede yorumların yanında **Arşiv durumunu gör** düğmesi çıkar. Geri yükleme tamamlanınca **Yorumları uygula** yeniden açılır. Bilgisayar çevrimdışıyken yorumları sıraya alabilirsin. Gönderim hatası aynı düğmenin yanında görünür.
 - **Eski sürümden yeni sürüme bak.** Projede **Karşılaştır** düğmesini eski sürümde de açabilirsin. Birden fazla seçenek varsa **Karşılaştırılan sürüm** alanından diğer videoyu seç. İzlediğin saniye ve yazmakta olduğun yorum korunur.
