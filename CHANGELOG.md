@@ -4,21 +4,19 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.68 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0268-önizlemesi) |
+| Windows | 0.2.69 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0269-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.68’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.68-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.69’u indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.69-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Windows · Sıradaki yenilikler
 
-- **Geçici kaynak kesintisinden toparlan.** Google Görseller ve YouTube araması kısa süreli bir bağlantı veya sağlayıcı hatasında bir kez yeniden denenir. CueToCut kota veya yetki sorunu olan bağlantıda aynı isteği tekrarlamaz.
-- **Taşıma kesilirse dosyaları yeniden doğrula.** CueToCut kurtarma sırasında dosya içeriğini yeniden okur. Yeni klasördeki dosyalar doğrulamadan sonra değişirse önceki kopyayı korur.
-
-Son yenilikler [Windows 0.2.68 önizlemesinde](#7-aralık-2026--windows-0268-önizlemesi).
+Son yenilikler [Windows 0.2.69 önizlemesinde](#7-aralık-2026--windows-0269-önizlemesi).
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **İki sürümü karşılaştırırken kaldığın yerden devam et.** Karşılaştırılan video kesilirse iki oynatıcı da durur. Bilgisayar yeniden bağlandığında **Karşılaştırmaya devam et** aynı zamanı ve seçtiğin ses kaynağını kullanır.
 - **Görüntü aramasının neden durduğunu gör.** Kaynak raporu arama sınırını, anahtar veya izin sorununu ve geçici erişim sorununu ayrı gösterir. Sorunu çözdüğünde **Kaynakları yeniden ara** aynı işi ve varsa önceki yorumlarını kullanır.
 - **Yayın denemesinde öğrendiğini kanalına taşı.** Aynı hesaptaki iki sürümün eş süreli ölçümleri hazır olduğunda örnek almak istediğin sürümü seç ve sonraki işlerde neyin kullanılacağını yaz. CueToCut bu tercihi kanalın yeni fikir ve üretim isteklerine ekler. Kaynak denemeyi kanal tercihlerinden tekrar açabilirsin.
 - **Cloud işletiminde saatlik geçmişi incele.** Yetkili hesaplar son 24 saatlik görünümde üretim sırasının en kalabalık anını, en uzun beklemeyi, yarıda kesilen aktarımları ve iletilen veri miktarını görebilir. Cloud yeniden başlasa da kaydedilen ölçümler açılır.
@@ -136,6 +134,13 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## 7 Aralık 2026 · Windows 0.2.69 önizlemesi
+
+- **Geçici kaynak kesintisinden toparlan.** Google Görseller ve YouTube araması kısa süreli bir bağlantı veya sağlayıcı hatasında bir kez yeniden denenir. CueToCut kota veya yetki sorunu olan bağlantıda isteği durdurur.
+- **Taşıma kesilirse dosyaları yeniden doğrula.** CueToCut kurtarma sırasında dosya içeriğini yeniden okur. Yeni klasördeki dosyalar doğrulamadan sonra değişirse önceki kopyayı korur.
+
+Temiz kurulum, 0.2.68’den yükseltme, geri dönüş, kaldırma, taşınabilir açılış ve yayımlanan iki dosyanın SHA-256 doğrulaması geçti. Kurulum dosyası imzasızdır. [Windows 0.2.69 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.69-preview) · [Paket sınaması](https://github.com/BaydoganMirac/cuetocut/actions/runs/47850408678)
 
 ## 7 Aralık 2026 · Windows 0.2.68 önizlemesi
 
