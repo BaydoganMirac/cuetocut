@@ -4,20 +4,19 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.60 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0260-önizlemesi) |
+| Windows | 0.2.61 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0261-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.60’ı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.60-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.61’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.61-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Windows · Sıradaki yenilikler
 
-- **Sahneye uygun müzik anlatımın altına eklenir.** CueToCut sakin bir parça, merak uyandıran bir parça veya sessizlik seçer. Müzik sahneler arasında yumuşak geçer. **Yorumlar → Ses** ile ilgili sahnenin müziğini değiştirmesini veya kaldırmasını isteyebilirsin. Kullanılan parçanın lisansı ve kaynağı yayın paketine eklenir.
-- **Sahnenin sonundaki uzun donma yakalanır.** Hareket beklenen bir sahne, başta hareket etse bile son kare sahnenin büyük bölümünde sabit kalırsa kalite kontrolünden geçmez. Sorunlu sahne ve zaman aralığı, üretim durumunda görüntü bulgusu olarak görünür. CueToCut yeniden üretebildiği çekimi tekrar dener.
+Sıradaki doğrulanmış Windows değişiklikleri burada yer alır.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
-- **Müziğin hangi sahnede çaldığını gör.** İnceleme ekranında **Kurgu izleri → Müzik**, yeni Windows sürümüyle hazırlanan videonun müzik aralıklarını açar. Bir aralığı seçince oynatıcı o ana gider. Parça ve lisans bilgisi **Ayrıntılar → Kaynaklar** bölümünde görünür.
+- **Müziğin hangi sahnede çaldığını gör.** İnceleme ekranında **Kurgu izleri → Müzik**, Windows 0.2.61 veya sonraki sürümlerle hazırlanan videonun müzik aralıklarını açar. Bir aralığı seçince oynatıcı o ana gider. Parça ve lisans bilgisi **Ayrıntılar → Kaynaklar** bölümünde görünür.
 - **Yorumları uygulamak için neyi beklediğini gör.** Arşivdeki projede yorumların yanında **Arşiv durumunu gör** düğmesi çıkar. Geri yükleme tamamlanınca **Yorumları uygula** yeniden açılır. Bilgisayar çevrimdışıyken yorumları sıraya alabilirsin. Gönderim hatası aynı düğmenin yanında görünür.
 - **Eski sürümden yeni sürüme bak.** Projede **Karşılaştır** düğmesini eski sürümde de açabilirsin. Birden fazla seçenek varsa **Karşılaştırılan sürüm** alanından diğer videoyu seç. İzlediğin saniye ve yazmakta olduğun yorum korunur.
 - **Kanalın yayın sınırlarını belirle.** **Kanallarım → Tercihler** bölümünde bir kuralı **Yayın sınırı** olarak kaydet. Atanan Windows bilgisayarı bu denetimi desteklemiyorsa üretim sırasında güncelleme gerektiği görünür. Windows 0.2.57 ve sonraki sürümlerle çalışır.
@@ -106,6 +105,13 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## 7 Aralık 2026 · Windows 0.2.61 önizlemesi
+
+- **Sahneye uygun müzik anlatımın altına eklenir.** CueToCut sakin bir parça, merak uyandıran bir parça veya sessizlik seçer. Müzik sahneler arasında yumuşak geçer. **Yorumlar → Ses** ile ilgili sahnenin müziğini değiştirmesini veya kaldırmasını isteyebilirsin. Kullanılan parçanın lisansı ve kaynağı yayın paketine eklenir.
+- **Sahnenin sonundaki uzun donma yakalanır.** Hareket beklenen bir sahne, son karesi uzun süre sabit kalırsa kalite kontrolünden geçmez. Sorunlu sahne ve zaman aralığı üretim durumunda görüntü bulgusu olarak görünür. CueToCut yeniden üretebildiği çekimi tekrar dener.
+
+Temiz kurulum, 0.2.60’tan yükseltme, önceki sürüme dönüş ve 0.2.61’i yeniden kurma Windows ortamında sınandı. İki paket de oturum açmadan indirildi ve SHA-256 değerleri doğrulandı. Kurulum dosyası imzasızdır. [0.2.61 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.61-preview) · [Paket sınaması](https://github.com/BaydoganMirac/cuetocut/actions/runs/47775580481)
 
 ## 7 Aralık 2026 · Windows 0.2.60 önizlemesi
 
