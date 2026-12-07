@@ -18,10 +18,12 @@ from urllib.parse import urlsplit
 if __package__:
     from .archives import PLATFORM_FILES
     from .cuetocut_client import disk_key, draft_media_manifest, draft_media_metadata, read_json, write_local
+    from .ffmpeg_tools import DOWNLOAD_BYTES as VIDEO_DOWNLOAD_BYTES
     from .local_storage import DeviceBusy, device_slot, file_digest, file_identity, physical_memory
 else:
     from archives import PLATFORM_FILES
     from cuetocut_client import disk_key, draft_media_manifest, draft_media_metadata, read_json, write_local
+    from ffmpeg_tools import DOWNLOAD_BYTES as VIDEO_DOWNLOAD_BYTES
     from local_storage import DeviceBusy, device_slot, file_digest, file_identity, physical_memory
 
 
@@ -201,7 +203,8 @@ def check_setup():
     check("engine", core_ready, "Üretim bileşenleri kurulu." if core_ready else
           "Video ve ses için gereken üretim bileşenlerini kur.", "engine")
     video_tools = [name for name in ("ffmpeg", "ffprobe") if not shutil.which(name)]
-    install_tools = ("FFmpeg’i indir ve arşivi aç. Ardından video araçlarının klasörünü seç." if os.name == "nt" else
+    install_tools = (f"Video araçlarını kur ile yaklaşık {VIDEO_DOWNLOAD_BYTES / 10**6:.0f} MB indirilir. "
+                     "Hazır bir klasörü de seçebilirsin." if os.name == "nt" else
                      "FFmpeg ve FFprobe’u kurup yeniden denetle.")
     check("ffmpeg", not video_tools, install_tools if video_tools else "Video araçları bulundu.", "ffmpeg")
     config.DATA.mkdir(parents=True, exist_ok=True)

@@ -12,6 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Video araçlarını Windows uygulamasından kur.** **Üretim hazırlığı → Video araçları → Video araçlarını kur**, FFmpeg ve FFprobe’u indirip doğrular. İlerlemeyi görebilir, indirmeyi durdurabilir veya kendi video araçlarının klasörünü seçebilirsin.
 - **Yeni işleri bilgisayar boşta olduğunda başlat.** **Bu bilgisayar → Çalışma ayarları → Yalnızca bilgisayar boşta olduğunda** seçeneği, yeni fikir ve video işlerini klavye ve fare beş dakika kullanılmadığında başlatır. Başlamış işler tamamlanır. Önceki klipleri izlemeye devam edebilirsin.
 
 ## Cloud · Dağıtım bekleyen yenilikler

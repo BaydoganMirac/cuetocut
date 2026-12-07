@@ -29,12 +29,14 @@ from sahnevi.engine import source_api
 if __package__:
     from . import archives
     from .comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
+    from .ffmpeg_tools import WINDOWS_VIDEO_TOOLS, VideoToolsError, install_video_tools
     from .local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
                                 estimated_archive_space, file_digest, file_identity, job_titles, physical_memory, production_available,
                                 production_location, protect, select_production_location, storage_report, windows_idle_seconds, write_local)
 else:
     import archives
     from comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
+    from ffmpeg_tools import WINDOWS_VIDEO_TOOLS, VideoToolsError, install_video_tools
     from local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
                                estimated_archive_space, file_digest, file_identity, job_titles, physical_memory, production_available,
                                production_location, protect, select_production_location, storage_report, windows_idle_seconds, write_local)
@@ -65,7 +67,6 @@ PRODUCTION_LANGUAGE_HEADER = "X-CueToCut-Production-Languages"
 LOCAL_MEDIA = {".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "image", ".mp4": "video",
                ".wav": "audio", ".mp3": "audio", ".m4a": "audio"}
 MEDIA_FILE_TYPES = [("Görsel, ses veya video", " ".join("*" + suffix for suffix in LOCAL_MEDIA))]
-WINDOWS_VIDEO_TOOLS = ("ffmpeg.exe", "ffprobe.exe")
 VISUAL_SOURCES = {
     "google_images": ("Google Görseller", "Serper hesabındaki anahtarla fotoğraf adaylarını ara.", "https://serper.dev/"),
     "youtube": ("YouTube", "YouTube Data API anahtarıyla video adaylarını ve lisans bilgilerini ara.",
@@ -803,6 +804,18 @@ class JobAgent:
                 raise CloudError("Video araçları doğrulanamadı. Açtığın FFmpeg paketinin klasörünü seç.")
         write_local(self.video_tools_file, json.dumps(str(directory), ensure_ascii=False).encode())
         self.recheck.set()
+
+    def prepare_video_tools(self, stopped):
+        def progress(done, total, checking):
+            self.setup_progress = (done, total, checking)
+
+        try:
+            directory = install_video_tools(self.video_tools_file.parent, progress, stopped)
+        except VideoToolsError as error:
+            raise CloudError(str(error)) from error
+        if stopped():
+            raise CloudError("Video araçları seçilmedi. Kurulumu tekrar başlatabilirsin.")
+        self.set_video_tools_directory(directory)
 
     def model_download_directory(self):
         try:
@@ -2147,8 +2160,9 @@ def run(*, sign_in=False):
     agent = None
     agent_thread = None
     stop_playback = threading.Event()
-    stop_models = threading.Event()
-    installing_models = False
+    stop_download = threading.Event()
+    setup_download = None
+    download_thread = None
     storage_temporary = 0
     archive_entries = []
     archive_executable = None
@@ -2348,13 +2362,17 @@ def run(*, sign_in=False):
     preparation_top.pack(fill="x", pady=(0, 8))
     readiness_summary = label(preparation_top, "Hazırlık denetleniyor…", weight="bold", wraplength=235)
     readiness_summary.pack(side="left", fill="x", expand=True, padx=(0, 8))
-    readiness_list = ttk.Treeview(preparation, columns=("status",), height=len(SETUP_NAMES),
+    readiness_rows = tk.Frame(preparation, bg=surface)
+    readiness_rows.pack(fill="x")
+    readiness_list = ttk.Treeview(readiness_rows, columns=("status",), height=5,
                                   selectmode="browse", style="Setup.Treeview")
     readiness_list.heading("#0", text="Gerekenler", anchor="w")
     readiness_list.heading("status", text="Durum", anchor="w")
     readiness_list.column("#0", width=265, minwidth=190, stretch=True)
     readiness_list.column("status", width=126, minwidth=110, stretch=False)
-    readiness_list.pack(fill="x")
+    readiness_scroll = ttk.Scrollbar(readiness_rows, orient="vertical", command=readiness_list.yview)
+    readiness_list.configure(yscrollcommand=readiness_scroll.set)
+    readiness_list.pack(side="left", fill="x", expand=True)
     detail_box = tk.Frame(preparation, bg=surface)
     detail_box.pack(fill="x", pady=(7, 5))
     detail = tk.Text(detail_box, height=3, bg=field, fg=text, wrap="word", borderwidth=0,
@@ -2622,8 +2640,10 @@ def run(*, sign_in=False):
                 complete(result)
             update_controls()
 
-        threading.Thread(target=task, daemon=True).start()
+        thread = threading.Thread(target=task, daemon=True)
+        thread.start()
         window.after(80, check)
+        return thread
 
     def refresh_source_controls():
         provider = source_choice.get()
@@ -3554,6 +3574,9 @@ def run(*, sign_in=False):
         "pull-voice": ("Türkçe ses modelini indir", "Ses modeli indiriliyor…"),
         "comfy-models": ("Görsel modellerini indir", "Görsel ve hareket modelleri hazırlanıyor…"),
     }
+    if os.name == "nt":
+        del setup_links["ffmpeg"]
+        setup_work["ffmpeg"] = ("Video araçlarını kur", "Video araçları indiriliyor…")
 
     def selected_check():
         selection = readiness_list.selection()
@@ -3573,11 +3596,18 @@ def run(*, sign_in=False):
                     readiness_list.insert("", "end", iid=key, text=name,
                                           values=("Hazır" if item["ready"] else "İşlem gerekiyor",))
             children = readiness_list.get_children()
+            rows = min(5, max(1, len(children)))
+            readiness_list.configure(height=rows)
+            if len(children) > rows:
+                readiness_scroll.pack(side="right", fill="y")
+            else:
+                readiness_scroll.pack_forget()
             choice = previous[0] if previous and previous[0] in children else next(
                 (key for key in children if not checks[key]["ready"]), children[0] if children else None)
             if choice:
                 readiness_list.selection_set(choice)
                 readiness_list.focus(choice)
+                readiness_list.see(choice)
             resources.configure(text="\n".join(current.get("hardware", [])) if current else "")
             rendered_setup = current
 
@@ -3592,12 +3622,15 @@ def run(*, sign_in=False):
             summary = "Önce bu adımı tamamla"
         if progress:
             done, size, *checking = progress
-            if installing_models:
+            if setup_download == "ffmpeg":
+                summary = "Video araçları doğrulanıyor ve açılıyor…" if checking and checking[0] else (
+                    f"Video araçları indiriliyor · {done / 10**6:.0f} / {size / 10**6:.0f} MB")
+            elif setup_download == "models":
                 summary = "Model dosyası doğrulanıyor…" if checking and checking[0] else (
                     f"İndiriliyor · {done / 10**9:.2f} / {size / 10**9:.2f} GB")
             else:
                 summary = f"Model parçası indiriliyor · {done / 10**6:.0f} / {size / 10**6:.0f} MB"
-        if installing_models and stop_models.is_set():
+        if setup_download and stop_download.is_set():
             summary = "İndirme durduruluyor…"
         readiness_summary.configure(text=summary)
 
@@ -3610,14 +3643,14 @@ def run(*, sign_in=False):
             detail.configure(state="disabled")
         action = item.get("action")
         caption = (setup_work.get(action) or setup_links.get(action) or ("",))[0]
-        if caption or installing_models:
+        if caption or setup_download:
             if not setup_action.winfo_manager():
                 setup_action.pack(side="right")
-            setup_action.configure(text="İndirmeyi durdur" if installing_models else caption)
+            setup_action.configure(text="İndirmeyi durdur" if setup_download else caption)
         else:
             setup_action.pack_forget()
         can_start = bool(action) and not busy and (action in setup_links or agent.current is None)
-        enabled(setup_action, not stop_models.is_set() if installing_models else can_start)
+        enabled(setup_action, not stop_download.is_set() if setup_download else can_start)
         if os.name == "nt" and readiness_list.selection() == ("ffmpeg",):
             if not video_tools_button.winfo_manager():
                 video_tools_button.pack(anchor="w", before=resources, pady=(1, 7))
@@ -3627,35 +3660,38 @@ def run(*, sign_in=False):
         enabled(recheck_button, not busy)
         enabled(prep_back, not busy)
 
-    def run_setup(work=None, pending="Üretim hazırlığı denetleniyor…", graphics=False):
-        nonlocal installing_models
+    def run_setup(work=None, pending="Üretim hazırlığı denetleniyor…", download=None):
+        nonlocal setup_download, download_thread
         if not agent or busy or (work and agent.current is not None):
             return
         current = agent
         if work:
             current.preparing.set()
-        if graphics:
-            installing_models = True
-            stop_models.clear()
+        if download:
+            setup_download = download
+            stop_download.clear()
 
         def work_and_check():
-            nonlocal installing_models
+            nonlocal setup_download
             try:
                 if work:
                     work()
                 _, current.message = current.check_runtime()
-                if graphics and not current.readiness.get("checks", {}).get("graphics", {}).get("ready"):
+                if download == "models" and not current.readiness.get("checks", {}).get("graphics", {}).get("ready"):
                     raise CloudError("Dosyalar doğrulandı. ComfyUI’nin seçtiğin klasörü kullandığını kontrol et, "
                                      "ComfyUI’ı yeniden aç ve tekrar denetle.")
             finally:
-                if graphics:
+                if download:
                     current.setup_progress = None
-                    installing_models = False
+                    setup_download = None
                 if work:
                     current.preparing.clear()
                     current.recheck.set()
 
-        start(work_and_check, lambda _: message("Görsel ve hareket modelleri hazır." if graphics else ""), pending)
+        done = {"models": "Görsel ve hareket modelleri hazır.", "ffmpeg": "Video araçları kuruldu."}.get(download, "")
+        thread = start(work_and_check, lambda _: message(done), pending)
+        if download:
+            download_thread = thread
 
     def choose_video_tools():
         current = agent
@@ -3696,21 +3732,25 @@ def run(*, sign_in=False):
         def download():
             try:
                 current.save_model_download_directory(root)
-                install_models(root, models, report, lambda: stop_models.is_set() or current.stop.is_set())
+                install_models(root, models, report, lambda: stop_download.is_set() or current.stop.is_set())
             except ModelSetupError as error:
                 raise CloudError(str(error)) from error
 
-        run_setup(download, setup_work["comfy-models"][1], graphics=True)
+        run_setup(download, setup_work["comfy-models"][1], download="models")
 
     def choose_setup_action():
-        if installing_models:
-            stop_models.set()
+        if setup_download:
+            stop_download.set()
             render_preparation()
             return
         item = selected_check()
         action = item.get("action")
         if action == "comfy-models":
             prepare_models(item)
+        elif action == "ffmpeg" and os.name == "nt":
+            current = agent
+            run_setup(lambda: current.prepare_video_tools(lambda: stop_download.is_set() or current.stop.is_set()),
+                      setup_work[action][1], download="ffmpeg")
         elif action in setup_links:
             url = setup_links[action][1]
             if action == "windows-speech":
@@ -3891,7 +3931,10 @@ def run(*, sign_in=False):
     try:
         window.mainloop()
     finally:
+        stop_download.set()
         stop_playback.set()
+        if download_thread:
+            download_thread.join(30)
         if agent_thread:
             agent_thread.join(15)
 
@@ -3929,7 +3972,7 @@ if __name__ == "__main__":
         if getattr(sys, "frozen", False):
             engine = Path(sys._MEIPASS) / "engine"
             if app_version() == "unknown" or not all((engine / name).is_file() for name in (
-                "client/production_runner.py", "client/comfy_models.py", "client/local_storage.py", "client/archives.py",
+                "client/production_runner.py", "client/comfy_models.py", "client/ffmpeg_tools.py", "client/local_storage.py", "client/archives.py",
                 "client/requirements-engine.txt", "sahnevi/archive_stream.py", "sahnevi/readiness.py",
                 "sahnevi/engine/production.py", "sahnevi/engine/voice.ps1", "yerel-masal-pilot/wan.py",
                 "sahnevi/engine/assets/shore.ogg", "sahnevi/engine/source_api.py",
