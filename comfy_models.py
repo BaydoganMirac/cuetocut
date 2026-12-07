@@ -5,7 +5,7 @@ import json
 import os
 import shutil
 import stat
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from pathlib import Path
@@ -111,11 +111,16 @@ def configured_model_directories(address, *, folders=FOLDERS):
     return available
 
 
-def model_files(root, model):
+def model_paths(root, model):
     target = root / model.path
     part = target.with_name(f".{target.name}.cuetocut-{model.sha256[:12]}.part")
     if target.parent.resolve() != target.parent:
         raise ModelSetupError("Model klasörü başka bir konuma yönlendiriliyor. ComfyUI’nin asıl model klasörünü seç.")
+    return target, part
+
+
+def model_files(root, model):
+    target, part = model_paths(root, model)
     if os.path.lexists(target):
         existing = target.lstat()
         if stat.S_ISREG(existing.st_mode) and existing.st_size == model.size:
@@ -152,6 +157,53 @@ def lock_directory(lock):
         raise ModelSetupError("Bu klasörde bir model indirmesi sürüyor.") from error
 
 
+@contextmanager
+def model_download_lock(root):
+    path = root / ".cuetocut-download.lock"
+    if path.resolve() != path:
+        raise ModelSetupError("Model klasörünün kilit dosyası başka bir konuma yönlendiriliyor.")
+    with path.open("a+b") as lock:
+        lock.seek(0)
+        lock_directory(lock)
+        yield
+
+
+def partial_identity(path):
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or path.resolve(strict=True) != path:
+        return None
+    return (info.st_size, info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def model_partials(root):
+    partials = {}
+    for model in MODELS:
+        try:
+            _, path = model_paths(root, model)
+            if identity := partial_identity(path):
+                partials[path] = identity
+        except (FileNotFoundError, ModelSetupError):
+            continue
+    return partials
+
+
+def clean_model_partials(root, expected):
+    with model_download_lock(root):
+        if model_partials(root) != expected:
+            raise ModelSetupError("Yarım indirmeler değişti. Model klasörünü yeniden denetle.")
+        removed, failed = 0, 0
+        for path, identity in expected.items():
+            try:
+                if partial_identity(path) != identity:
+                    failed += 1
+                    continue
+                path.unlink()
+                removed += identity[0]
+            except OSError:
+                failed += 1
+    return removed, failed
+
+
 def check_stopped(stopped):
     if stopped():
         raise ModelSetupError("İndirme durduruldu. Aynı klasörü seçerek kaldığın yerden devam edebilirsin.")
@@ -183,9 +235,7 @@ def install_models(root, models, progress, stopped):
     total = sum(model.size for model in models)
     completed = 0
     try:
-        with (root / ".cuetocut-download.lock").open("a+b") as lock:
-            lock.seek(0)
-            lock_directory(lock)
+        with model_download_lock(root):
             download_size(root, models)
             for model in models:
                 check_stopped(stopped)

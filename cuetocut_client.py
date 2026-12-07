@@ -29,7 +29,8 @@ from sahnevi.engine import source_api
 
 if __package__:
     from . import archives
-    from .comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
+    from .comfy_models import (ModelSetupError, clean_model_partials, download_size, install_models, missing_models,
+                               model_partials, models_directory)
     from .ffmpeg_tools import WINDOWS_VIDEO_TOOLS, VideoToolsError, install_video_tools, installed_video_tools
     from .local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
                                 estimated_archive_space, file_digest, file_identity, job_titles, physical_memory, production_available,
@@ -39,7 +40,8 @@ if __package__:
     from .storage_move import MOVE_RECORD, mapped_path, move_production, resume_production_move
 else:
     import archives
-    from comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
+    from comfy_models import (ModelSetupError, clean_model_partials, download_size, install_models, missing_models,
+                              model_partials, models_directory)
     from ffmpeg_tools import WINDOWS_VIDEO_TOOLS, VideoToolsError, install_video_tools, installed_video_tools
     from local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
                                estimated_archive_space, file_digest, file_identity, job_titles, physical_memory, production_available,
@@ -2799,6 +2801,10 @@ def run(*, sign_in=False):
     storage_list.pack(side="left", fill="x", expand=True)
     storage_hint = label(storage, color=muted, wraplength=455)
     storage_hint.pack(fill="x", pady=(8, 0))
+    storage_model_row = tk.Frame(storage, bg=surface)
+    storage_model_row.pack(fill="x", pady=(9, 0))
+    storage_model_hint = label(storage_model_row, color=muted, wraplength=256)
+    storage_model_hint.pack(side="left", fill="x", expand=True)
     storage_actions = tk.Frame(storage, bg=surface)
     storage_actions.pack(fill="x", pady=(12, 0))
 
@@ -2891,6 +2897,7 @@ def run(*, sign_in=False):
             enabled(storage_cleanup, not busy and agent.current is None and storage_temporary > 0)
             enabled(storage_move, not busy and agent.current is None and not agent.storage_problem())
             enabled(storage_archive, not busy)
+            enabled(storage_model_button, not busy)
         if archive_view.winfo_manager():
             update_archive_controls()
         if preparation.winfo_manager():
@@ -3205,7 +3212,13 @@ def run(*, sign_in=False):
     def read_storage():
         receipts = archives.project_receipts(agent.workspace)
         titles = {disk_key(identifier): receipt["title"] for identifier, receipt in receipts.items()}
-        return storage_report(agent.workspace, agent.storage_volume(), disk_key, archive_titles=titles)
+        report = storage_report(agent.workspace, agent.storage_volume(), disk_key, archive_titles=titles)
+        if directory := agent.model_download_directory():
+            try:
+                report["model_partial_bytes"] = sum(identity[0] for identity in model_partials(directory).values())
+            except OSError:
+                report["model_partial_bytes"] = None
+        return report
 
     def render_storage(report, selected=()):
         nonlocal storage_temporary
@@ -3226,6 +3239,12 @@ def run(*, sign_in=False):
         if any(row["protected"] for row in rows):
             help_text += " Korunan dosyalar, arşiv işlemlerinde saklanan eski yerel kopyalardır."
         storage_hint.configure(text=help_text)
+        partial_bytes = report.get("model_partial_bytes")
+        model_hint = "Bir model klasörünü denetleyebilirsin."
+        if partial_bytes is not None:
+            model_hint = (f"Son model klasöründe {size_label(partial_bytes)} yarım indirme var."
+                          if partial_bytes else "Son model klasöründe yarım indirme yok.")
+        storage_model_hint.configure(text=model_hint)
 
     def refresh_storage(note=None):
         nonlocal storage_temporary
@@ -3235,10 +3254,11 @@ def run(*, sign_in=False):
         storage_summary.configure(text="")
         storage_list.delete(*storage_list.get_children())
         storage_hint.configure(text="")
+        storage_model_hint.configure(text="Model klasörünü denetle")
         if problem := agent.storage_problem():
             storage_free.configure(text="Üretim klasörü erişilemiyor")
             storage_summary.configure(text=problem)
-            message()
+            message(*note) if note else message()
             update_controls()
             return
 
@@ -3340,6 +3360,49 @@ def run(*, sign_in=False):
                 message(f"{size_label(removed)} geçici dosya temizlendi.", success)
 
         start(work, complete, "Geçici dosyalar temizleniyor…")
+
+    def manage_model_partials():
+        directory = agent.model_download_directory()
+        chosen = filedialog.askdirectory(parent=window, title="Model indirmelerinin bulunduğu klasörü seç",
+                                         initialdir=str(directory) if directory else None, mustexist=True)
+        if not chosen:
+            return
+
+        def inspect():
+            try:
+                folder = models_directory(chosen)
+                return folder, model_partials(folder)
+            except ModelSetupError as error:
+                raise CloudError(str(error)) from error
+            except OSError as error:
+                raise CloudError("Model klasörü okunamadı. Diski ve klasör erişimini kontrol et.") from error
+
+        def confirm(result):
+            folder, partials = result
+            if not partials:
+                message("Bu klasörde CueToCut’a ait yarım model indirmesi bulunamadı.")
+                return
+            size = size_label(sum(identity[0] for identity in partials.values()))
+            if not messagebox.askokcancel("Yarım model indirmelerini sil", parent=window, default="cancel", message=(
+                    f"{len(partials)} yarım indirme silinecek. Bu işlem {size} alan açabilir. "
+                    "Bu modellere tekrar ihtiyaç duyarsan indirme baştan başlar.\n\n" + str(folder))):
+                return
+
+            def remove():
+                try:
+                    return clean_model_partials(folder, partials)
+                except ModelSetupError as error:
+                    raise CloudError(str(error)) from error
+
+            def complete(outcome):
+                removed, failed = outcome
+                note = (f"{size_label(removed)} temizlendi. Bazı indirmeler değişti veya dosyaları açık.", error_color) if failed else (
+                    f"Yarım model indirmelerinden {size_label(removed)} alan açıldı.", success)
+                refresh_storage(note)
+
+            start(remove, complete, "Yarım model indirmeleri siliniyor…")
+
+        start(inspect, confirm, "Model klasörü denetleniyor…")
 
     def read_archives():
         workspace = agent.workspace
@@ -4389,6 +4452,8 @@ def run(*, sign_in=False):
     storage_archive.pack(side="left")
     storage_move = button(storage_folder, "Klasörü taşı", move_storage)
     storage_move.pack(side="right", padx=(6, 0))
+    storage_model_button = button(storage_model_row, "Yarım indirmeleri yönet", manage_model_partials)
+    storage_model_button.pack(side="right", padx=(6, 0))
     archive_back = button(archive_actions, "Depolama", show_storage)
     archive_back.pack(side="left")
     archive_recovery = button(archive_status_row, "Yerel dosyaları aç", open_preserved_files)

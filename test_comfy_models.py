@@ -204,6 +204,39 @@ class ComfyModelTests(unittest.TestCase):
             network.assert_not_called()
         self.assertEqual(self.part.read_bytes(), self.content[:9])
 
+    def test_cleanup_removes_only_confirmed_cuetocut_downloads(self):
+        self.target.write_bytes(self.content)
+        self.part.write_bytes(self.content[:125])
+        unrelated = self.part.with_name(self.part.name + ".old")
+        unrelated.write_bytes(b"unrelated")
+        with patch.object(setup, "MODELS", (self.model,)):
+            snapshot = setup.model_partials(self.models)
+            self.assertEqual(list(snapshot), [self.part])
+            self.assertEqual(snapshot[self.part][0], 125)
+            self.assertEqual(setup.clean_model_partials(self.models, snapshot), (125, 0))
+            self.assertEqual(setup.model_partials(self.models), {})
+        self.assertEqual(self.target.read_bytes(), self.content)
+        self.assertEqual(unrelated.read_bytes(), b"unrelated")
+
+    def test_cleanup_waits_for_installer_and_rejects_a_changed_partial(self):
+        self.part.write_bytes(self.content[:125])
+        with patch.object(setup, "MODELS", (self.model,)):
+            snapshot = setup.model_partials(self.models)
+            with setup.model_download_lock(self.models):
+                with self.assertRaisesRegex(setup.ModelSetupError, "bir model indirmesi sürüyor"):
+                    setup.clean_model_partials(self.models, snapshot)
+            self.part.write_bytes(self.content[:150])
+            with self.assertRaisesRegex(setup.ModelSetupError, "Yarım indirmeler değişti"):
+                setup.clean_model_partials(self.models, snapshot)
+            self.assertEqual(self.part.read_bytes(), self.content[:150])
+
+    def test_cleanup_ignores_partials_linked_to_other_files(self):
+        self.target.write_bytes(self.content)
+        self.part.hardlink_to(self.target)
+        with patch.object(setup, "MODELS", (self.model,)):
+            self.assertEqual(setup.model_partials(self.models), {})
+        self.assertEqual(self.part.read_bytes(), self.content)
+
 
 if __name__ == "__main__":
     unittest.main()
