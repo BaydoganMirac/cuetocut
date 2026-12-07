@@ -20,8 +20,26 @@ jobs:
           python-version: '3.14'
           architecture: 'x64'
       - run: python -m pip install -r requirements-build.txt
+      - name: Prepare verified video tools for media tests
+        shell: pwsh
+        run: |
+          @'
+          from os import environ
+          from pathlib import Path
+          from threading import Event
+
+          from ffmpeg_tools import install_video_tools
+
+          profile = Path(environ["RUNNER_TEMP"]) / "CueToCut-TestTools"
+          tools = install_video_tools(profile, lambda *_: None, Event())
+          with Path(environ["GITHUB_PATH"]).open("a", encoding="utf-8") as windows_path:
+              windows_path.write(f"{tools}\n")
+          '@ | python -X utf8 -B -
       - name: Test the client
-        run: python -X utf8 -B -m unittest discover -s . -v
+        shell: pwsh
+        run: |
+          Get-Command ffmpeg, ffprobe -ErrorAction Stop | Out-Null
+          python -X utf8 -B -m unittest discover -s . -v
       - name: Choose the version and workspace
         shell: pwsh
         run: |

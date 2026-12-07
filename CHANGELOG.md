@@ -4,21 +4,20 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.74 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0274-önizlemesi) |
+| Windows | 0.2.75 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0275-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.74’ü indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.74-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.75’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.75-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Windows · Sıradaki yenilikler
 
-- **Hareketli çekimin ortasındaki donmayı yakala.** CueToCut, hareket durup uzun bir aradan sonra yeniden başladığında ilgili sahneyi ve zaman aralığını kalite raporunda gösterir. Yeniden üretilebilen çekimi aynı planla tekrar dener.
-- **Cihaz bağlantısına aynı kodla devam et.** İnternet, bilgisayarı bağlarken kesilirse CueToCut bağlantıyı tekrar dener. Uygulamayı yeniden açtığında yarım kalan kod ekrana gelir. Kodun süresi dolmadıysa **Cihazı bağla** ile aynı kaydı tamamlayabilirsin. Güncel Cloud gerekir.
+Sonraki paketin kayıtları doğrulandıkça bu bölüm güncellenir.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
 - **Proje ekranında gördüğün denemeyi durdur.** Başka bir sekmede yeni deneme başladıysa veya üretim ek süreyle devam ettiyse eski **İşi durdur** komutu güncel işi etkilemez. Proje ekranı yenilenir ve ne olduğunu açıklar. Durdurma yanıtı kesilirse panel sonucu Cloud’dan kontrol eder.
-- **Bağlantı kesilirse aynı bilgisayarı bağlamaya devam et.** Windows’a bağlantı onayı ulaşmadığında Cloud aynı cihaz kaydını döndürür. Bilgisayarlar listesinde yeni bir kayıt oluşmaz. Bu özellik sıradaki Windows paketiyle çalışır.
+- **Bağlantı kesilirse aynı bilgisayarı bağlamaya devam et.** Windows’a bağlantı onayı ulaşmadığında Cloud aynı cihaz kaydını döndürür. Bilgisayarlar listesinde yeni bir kayıt oluşmaz. Windows 0.2.75 ve sonraki sürümlerle çalışır.
 - **Anlatım kayıtlarının neyi beklediğini gör.** Üretim sırası ve bildirimler kayıtlı sesi işleyebilen bilgisayarı tanır. Hazırlık eksikse panel Windows’ta açman gereken seçeneği gösterir. Güncel Windows istemcisi gerekir.
 - **Proje ekranında videoya ve yorumlara daha hızlı ulaş.** Sürüm seçimi, karşılaştırma ve yayın paketi oynatıcının üstünde. Zaman çizelgesindeki **Yorum yaz** düğmesi bulunduğun saniyede yorum alanını açar ve yazmaya başladığın taslağı korur. Proje adı, ekip ve arşiv ayarları **Proje seçenekleri** altında.
 - **Paylaşımın neden durduğunu gör.** Bir sürümün video dosyası değişirse veya Windows bilgisayarında erişilemezse Instagram ve TikTok sırasında bu durum görünür. Aynı bilgi cihazdan oynatma ve yayın paketi indirme sırasında da gösterilir.
@@ -148,6 +147,13 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## 7 Aralık 2026 · Windows 0.2.75 önizlemesi
+
+- **Hareketli çekimin ortasındaki donmayı yakala.** CueToCut, hareket durup uzun bir aradan sonra yeniden başladığında ilgili sahneyi ve zaman aralığını kalite raporunda gösterir. Yeniden üretilebilen çekimi aynı planla tekrar dener.
+- **Cihaz bağlantısına aynı kodla devam et.** İnternet, bilgisayarı bağlarken kesilirse CueToCut bağlantıyı tekrar dener. Uygulamayı yeniden açtığında yarım kalan kod ekrana gelir. Kodun süresi dolmadıysa **Cihazı bağla** ile aynı kaydı tamamlayabilirsin. Güncel Cloud dağıtımı gerekir.
+
+0.2.74’ten yükseltme, geri alma, temiz kurulum, kaldırma ve taşınabilir açılış doğrulandı. GitHub’dan indirilen iki paketin SHA-256 özetleri eşleşti. Kurulum dosyası imzasızdır. [Windows 0.2.75 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.75-preview) · [Paket sınaması](https://github.com/BaydoganMirac/cuetocut/actions/runs/47916216878)
 
 ## 7 Aralık 2026 · Windows 0.2.74 önizlemesi
 
