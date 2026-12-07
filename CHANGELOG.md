@@ -4,16 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.55 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0255-önizlemesi) · [Sıradaki Windows yenilikleri](#windows--sıradaki-yenilikler) |
+| Windows | 0.2.56 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0256-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.55’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.55-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.56’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.56-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Windows · Sıradaki yenilikler
 
-- **Altyazı kontrastı video üzerinde ölçülür.** CueToCut yeni videolarda altyazının harf ve zemin renklerini seçili karelerden kontrol eder. Hazır sürümde ölçümü **Ayrıntılar → Kalite raporu** bölümünde gör. Ana video denetimden geçmezse düşük kontrastın görüldüğü zaman üretim kaydına girer. Sorun TikTok çıktısındaysa ana video korunur ve TikTok dosyası yayın paketine alınmaz.
-- **Cloud’a eşitlenen video kalite kaydıyla karşılaştırılır.** Yeni üretimin ana videosunun dosya özeti kalite kontrolünden sonra kaydedilir. Dosya değişmişse veya artık okunamıyorsa Cloud, **Video doğrulanamadı** durumunu ve gerekçesini gösterir. Üretim dosyaları bilgisayarda saklanır.
+Yeni geliştirmeler doğrulandıkça burada duyurulur.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
@@ -102,6 +101,13 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## 7 Aralık 2026 · Windows 0.2.56 önizlemesi
+
+- **Altyazı kontrastı video üzerinde ölçülür.** CueToCut, yeni videolarda altyazının harf ve zemin renklerini seçili karelerden kontrol eder. Ana video denetimden geçmezse düşük kontrastın görüldüğü zaman üretim kaydına girer. Sorun TikTok çıktısındaysa ana video korunur ve TikTok dosyası yayın paketine alınmaz. Ölçümü destekleyen Cloud panelinde **Ayrıntılar → Kalite raporu** bölümünden okuyabilirsin.
+- **Cloud’a eşitlenen video kalite kaydıyla karşılaştırılır.** Ana video, kalite kontrolünden hemen sonra oluşturulan kayıtla karşılaştırılır. Dosya değişmişse veya artık okunamıyorsa proje **Video doğrulanamadı** durumunu gösterir. Üretim dosyaları bilgisayarda saklanır.
+
+Kurulum, bağımsız açılış ve kaldırma Windows sınamasından geçti. Kurulum EXE’si ve taşınabilir ZIP oturum açmadan indirilip SHA-256 değerleri doğrulandı. Kurulum dosyası imzasızdır. [0.2.56 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.56-preview) · [Paket sınaması](https://github.com/BaydoganMirac/cuetocut/actions/runs/47749301002)
 
 ## 7 Aralık 2026 · Windows 0.2.55 önizlemesi
 
