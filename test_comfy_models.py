@@ -97,10 +97,13 @@ class ComfyModelTests(unittest.TestCase):
                 self.assertEqual(setup.configured_model_directories(endpoint), [str(second)])
                 folders["vae"] = [str(first / "vae")]
                 self.assertEqual(setup.configured_model_directories(endpoint), [])
+                self.assertEqual(setup.configured_model_directories(endpoint, folders={"diffusion_models"}),
+                                 [str(separate), str(second), str(first)])
+                self.assertEqual(setup.configured_model_directories(endpoint, folders={"vae"}), [str(first)])
                 server.status = 302
                 self.assertEqual(setup.configured_model_directories(endpoint), [])
                 self.assertEqual(setup.configured_model_directories("http://example.invalid"), [])
-                self.assertEqual(requests, ["/internal/folder_paths"] * 4)
+                self.assertEqual(requests, ["/internal/folder_paths"] * 6)
             finally:
                 server.shutdown()
                 worker.join(3)

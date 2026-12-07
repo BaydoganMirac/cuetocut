@@ -64,7 +64,7 @@ def models_directory(folder):
     return root
 
 
-def configured_model_directories(address):
+def configured_model_directories(address, *, folders=FOLDERS):
     # shortcut: use the optional ComfyUI route as a picker hint. Manual selection also works without it.
     try:
         url = urlsplit(address)
@@ -77,15 +77,15 @@ def configured_model_directories(address):
             if response.status != 200:
                 return []
             payload = response.read(65_537)
-        folders = json.loads(payload) if len(payload) <= 65_536 else None
+        locations = json.loads(payload) if len(payload) <= 65_536 else None
     except (OSError, ValueError, HTTPException):
         return []
-    if not isinstance(folders, dict):
+    if not isinstance(locations, dict):
         return []
 
     common = None
-    for name in sorted(FOLDERS):
-        entries = folders.get(name)
+    for name in sorted(folders):
+        entries = locations.get(name)
         if not isinstance(entries, list):
             return []
         roots = []

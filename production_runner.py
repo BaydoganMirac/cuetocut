@@ -237,9 +237,11 @@ def check_setup():
     elif graphics.get("problem") in ("workflow_incompatible", "workflow_check"):
         check("graphics", False, graphics["detail"], "comfy-update", problem=graphics["problem"])
     elif graphics.get("reachable"):
-        check("graphics", False, "ComfyUI açık. İndirmeyi başlat ve dosyaların yazılacağı klasörü kontrol et.\n" +
-              "\n".join(graphics["missing"]), "comfy-models", missing=graphics["missing"],
-              directories=configured_model_directories(config.COMFY_URL) if os.name == "nt" else [])
+        missing_graphics = graphics["missing"]
+        folders = {path.split("/")[1] for path in missing_graphics}
+        check("graphics", False, f"ComfyUI açık. {len(missing_graphics)} model dosyası hazırlanacak. "
+              "İndirmeden önce konumu ve gereken alanı görebilirsin.", "comfy-models", missing=missing_graphics,
+              directories=configured_model_directories(config.COMFY_URL, folders=folders) if os.name == "nt" else [])
     else:
         check("graphics", False, "ComfyUI’ı bu bilgisayarda aç ve yeniden denetle.", "comfy")
     if (device := graphics.get("device")) and device["type"] != "cpu":

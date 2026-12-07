@@ -12,6 +12,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Görsel model indirmesinden önce diski ve klasörü gör.** CueToCut, ComfyUI uygun bir klasör bildirdiğinde doğrudan onay ekranını açar. İndirme boyutunu ve boş alanı burada görürsün. **Model klasörünü değiştir** ile başka bir konum seçebilir, ComfyUI bu konumu bildirmediyse indirmeden önce uyarıyı görebilirsin.
+
 Son yenilikler [Windows 0.2.69 önizlemesinde](#7-aralık-2026--windows-0269-önizlemesi).
 
 ## Cloud · Dağıtım bekleyen yenilikler

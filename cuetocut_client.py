@@ -199,9 +199,16 @@ def support_report(readiness, *, paired, connected, producing):
         },
         "probe_problem": next((name for name in PROBE_PROBLEMS if readiness.get("problem") == name), None),
     }
-    graphics_problem = checks.get("graphics", {}).get("problem")
+    graphics = checks.get("graphics", {})
+    graphics_problem = graphics.get("problem")
     if graphics_problem in ("workflow_check", "workflow_incompatible", "cpu_mode"):
         report["graphics_problem"] = graphics_problem
+    missing = graphics.get("missing")
+    if isinstance(missing, list) and missing:
+        try:
+            report["missing_visual_models"] = [model.path.rsplit("/", 1)[-1] for model in missing_models(missing)]
+        except (ModelSetupError, TypeError):
+            pass
     return report
 
 
@@ -4173,6 +4180,12 @@ def run(*, sign_in=False):
             enabled(video_tools_button, not busy and agent.current is None)
         else:
             video_tools_button.pack_forget()
+        if action == "comfy-models" and item.get("directories") and not setup_download:
+            if not model_folder_button.winfo_manager():
+                model_folder_button.pack(side="left")
+            enabled(model_folder_button, can_start)
+        else:
+            model_folder_button.pack_forget()
         enabled(recheck_button, not busy)
         enabled(prep_back, not busy)
 
@@ -4223,11 +4236,15 @@ def run(*, sign_in=False):
         if folder:
             run_setup(lambda: current.set_video_tools_directory(folder), "Video araçları denetleniyor…")
 
-    def prepare_models(item):
+    def prepare_models(item, *, choose_folder=False):
         current = agent
-        directory = current.model_download_directory(item.get("directories", ()))
-        folder = filedialog.askdirectory(parent=window, title="ComfyUI’nin model klasörünü seç",
-                                         initialdir=str(directory) if directory else None, mustexist=True)
+        configured = item.get("directories") or ()
+        directory = current.model_download_directory(configured)
+        folder = directory
+        if choose_folder or not configured or directory is None:
+            initial = (current.model_download_directory() or directory) if choose_folder else directory
+            folder = filedialog.askdirectory(parent=window, title="ComfyUI’nin model klasörünü seç",
+                                             initialdir=str(initial) if initial else None, mustexist=True)
         if not folder:
             return
         try:
@@ -4241,9 +4258,13 @@ def run(*, sign_in=False):
         except OSError:
             message("Model klasörü açılamadı. Erişim izinlerini kontrol et.", error_color)
             return
-        if not messagebox.askokcancel("Görsel ve hareket modelleri", parent=window, message=(
-                f"{len(models)} model dosyası hazırlanacak.\nKalan indirme {remaining / 10**9:.2f} GB. "
-                f"Bu diskte {free / 10**9:.1f} GB boş. Mevcut dosyalar da doğrulanır.\n\n{root}")):
+        confirmation = (f"{len(models)} model dosyası hazırlanacak.\nKalan indirme {remaining / 10**9:.2f} GB. "
+                        f"Bu diskte {free / 10**9:.1f} GB boş. Mevcut dosyalar da doğrulanır.\n\n{root}")
+        if configured and root not in (Path(path) for path in configured):
+            confirmation += ("\n\nComfyUI bu klasörü bildirmedi. Dosyaları bu konuma indireceksen "
+                             "ComfyUI’ye de ekle. ComfyUI şu klasörü öneriyor.\n" + str(directory))
+        if not messagebox.askokcancel("Görsel ve hareket modelleri", parent=window, message=confirmation,
+                                      default="cancel"):
             return
         if busy or current.current is not None:
             message("Bu cihazda üretim sürüyor. İş bittiğinde modelleri indirebilirsin.", error_color)
@@ -4449,6 +4470,8 @@ def run(*, sign_in=False):
     source_secret.trace_add("write", update_controls)
     source_entry.bind("<Return>", lambda _: source_connect.invoke())
     video_tools_button = button(preparation_options, "Video araçlarının klasörünü seç", choose_video_tools)
+    model_folder_button = button(preparation_options, "Model klasörünü değiştir",
+                                 lambda: prepare_models(selected_check(), choose_folder=True))
     hardware_button = button(preparation_options, "Bilgisayar bilgileri", show_computer_information)
     readiness_list.bind("<<TreeviewSelect>>", lambda _: render_preparation())
     for value in (origin, code, title):

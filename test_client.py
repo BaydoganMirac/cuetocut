@@ -2977,7 +2977,7 @@ class PreparationTests(unittest.TestCase):
             "checks": {
                 "engine": {"ready": True, "detail": secret},
                 "writer": {"ready": False, "detail": secret, "endpoint": secret},
-                "graphics": {"ready": False, "detail": secret, "directories": [secret]},
+                "graphics": {"ready": False, "detail": secret, "directories": [secret], "missing": [secret]},
                 "voice_en": {"ready": True, "detail": secret},
                 secret: {"ready": False, "detail": secret},
             },
@@ -2992,6 +2992,7 @@ class PreparationTests(unittest.TestCase):
             "writer": "needs_attention", "graphics": "needs_attention", "voice": "unchecked", "voice_en": "ready",
         })
         self.assertIsNone(report["probe_problem"])
+        self.assertNotIn("missing_visual_models", report)
         self.assertNotIn("private", json.dumps(report))
 
     def test_setup_probe_distinguishes_timeout_exit_and_bad_response(self):
@@ -3056,9 +3057,13 @@ class PreparationTests(unittest.TestCase):
                                    "graphics": "comfy-models", "voice": "pull-voice",
                                    "voice_en": "windows-speech" if os.name == "nt" else "guide"})
         self.assertEqual(missing["checks"]["writer"]["endpoint"], "http://127.0.0.1:11434")
-        self.assertIn("models/vae/wan2.2_vae.safetensors", missing["checks"]["graphics"]["detail"])
+        self.assertIn("1 model dosyası hazırlanacak", missing["checks"]["graphics"]["detail"])
+        self.assertNotIn("wan2.2_vae.safetensors", missing["checks"]["graphics"]["detail"])
         self.assertEqual(missing["checks"]["graphics"]["missing"], ["models/vae/wan2.2_vae.safetensors"])
         self.assertEqual(missing["checks"]["graphics"]["directories"], [str(root)] if os.name == "nt" else [])
+        diagnostics = support_report(missing, paired=True, connected=True, producing=False)
+        self.assertEqual(diagnostics["missing_visual_models"], ["wan2.2_vae.safetensors"])
+        self.assertNotIn(str(root), json.dumps(diagnostics))
         self.assertEqual(missing["hardware"], ["RAM 32 GiB"])
 
         video.return_value = "installed"
@@ -3103,7 +3108,7 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(report["graphics_free_mib"], 10240)
         self.assertIn("ComfyUI ekran kartı · Accelerator · Boş 10.0 / 16.0 GiB", report["checks"]["graphics"]["detail"])
         if os.name == "nt":
-            folders.assert_called_once_with("http://127.0.0.1:8188")
+            folders.assert_called_once_with("http://127.0.0.1:8188", folders={"vae"})
         else:
             folders.assert_not_called()
 
