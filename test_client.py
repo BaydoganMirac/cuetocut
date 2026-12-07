@@ -2508,6 +2508,54 @@ class PreparationTests(unittest.TestCase):
             worker.run_ready(job, local_job=True)
             execute.assert_called_once_with(job, local_job=True)
 
+    def test_device_status_retries_do_not_repeat_the_runtime_probe(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        playback = LocalPlayback(client, root / "index.json")
+        playback.online.set()
+        stop = threading.Event()
+        worker = JobAgent(playback, stop)
+        now = 100
+        probes, reports = [], []
+
+        def check_runtime():
+            probes.append(now)
+            return True, "Hazır"
+
+        def request(method, path, body, headers):
+            self.assertEqual((method, path), ("PUT", "/api/v1/device/status"))
+            reports.append(now)
+            if now < 130:
+                raise CloudError("Cloud geçici olarak yanıt veremiyor.", 503)
+            return {}
+
+        def wait(seconds):
+            nonlocal now
+            now += seconds
+            if now == 130:
+                playback.online.clear()
+            elif now == 133:
+                playback.online.set()
+            elif now == 139:
+                worker.recheck.set()
+            if now >= 187:
+                stop.set()
+            return stop.is_set()
+
+        with (patch.object(desktop.time, "monotonic", side_effect=lambda: now),
+              patch.object(stop, "wait", side_effect=wait),
+              patch.object(worker, "storage_problem", return_value=None),
+              patch.object(worker, "work_hold", return_value=None),
+              patch.object(worker, "check_runtime", side_effect=check_runtime),
+              patch.object(worker, "refresh_channels") as channels,
+              patch.object(worker, "send", return_value={"job": None}),
+              patch.object(client, "request", side_effect=request)):
+            worker.serve()
+
+        self.assertEqual(probes, [100, 133, 139, 184])
+        self.assertEqual(reports, [100, 112, 124, 133, 178])
+        self.assertEqual(channels.call_count, len(reports))
+
     def test_support_report_contains_only_shareable_fields(self):
         secret = r"C:\Users\Test User\private.mp4?token=private-credential"
         readiness = {

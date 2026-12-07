@@ -57,6 +57,7 @@ VIDEO_VERIFICATION_FAILED = "Video doğrulanamadı"
 VIDEO_VERIFICATION_DETAIL = "Video kalite kaydıyla eşleşmedi veya okunamadı. Üretim dosyaları bu bilgisayarda saklandı."
 FREE_MEMORY_RESERVE = 1024**3
 IDLE_WORK_MINUTES = 5
+DEVICE_STATUS_RETRY_SECONDS = 10
 COMFYUI_PORTS = (8188, 8000)
 WINDOWS_INSTALLATION = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\CueToCut"
 WINDOWS_STARTUP = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -1730,11 +1731,17 @@ class JobAgent:
         ready = False
         reported = None
         last_report = 0.0
+        next_report = 0.0
+        was_online = False
         runtime_message = self.message
         idea_queue = False
         language_queue = False
         while not self.stop.is_set():
             online = self.local.online.is_set()
+            reconnected = online and not was_online
+            was_online = online
+            if reconnected:
+                next_report = 0.0
             queue_revision = self.local_queue_revision
             disk_problem = self.storage_problem()
             try:
@@ -1765,7 +1772,7 @@ class JobAgent:
             if hold:
                 last_check = 0.0
             elif (online or pending) and (self.recheck.is_set() or not last_check
-                                          or (online and reported is None) or time.monotonic() - last_check >= 45):
+                                          or reconnected or time.monotonic() - last_check >= 45):
                 self.recheck.clear()
                 ready, runtime_message = self.check_runtime()
                 last_check = time.monotonic()
@@ -1777,7 +1784,8 @@ class JobAgent:
             available = () if hold and languages is not None else languages
             cloud_ready = can_start and (language_queue or languages is None or "tr" in languages)
             device_status = cloud_ready, self.message, can_write, available
-            if online and (device_status != reported or time.monotonic() - last_report >= 45):
+            now = time.monotonic()
+            if online and now >= next_report and (device_status != reported or now - last_report >= 45):
                 body = json.dumps({"ready": cloud_ready, "message": self.message}, ensure_ascii=False).encode()
                 try:
                     headers = {**JOB_HEADERS, "X-CueToCut-Ideas-Ready": "1" if can_write else "0",
@@ -1811,6 +1819,7 @@ class JobAgent:
                     last_report = time.monotonic()
                 except CloudError as error:
                     self.local_problem = str(error)
+                    next_report = time.monotonic() + DEVICE_STATUS_RETRY_SECONDS
                 if not disk_problem:
                     try:
                         self.refresh_channels()

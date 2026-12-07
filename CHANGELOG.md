@@ -12,6 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Cloud geciktiğinde Windows daha hafif çalışır.** CueToCut, durum bildirimini aralıklı yeniden gönderirken normal hazırlık denetimi aralığını korur. Cloud bağlantısı geri geldiğinde veya **Yeniden denetle** seçildiğinde güncel durumu kontrol eder.
 - **Windows paketini uygulama içinden indir ve doğrula.** **Sürüm ve güncelleme → İndir ve doğrula** ile paketi seçtiğin klasöre kaydet. CueToCut dosyayı yayımlanan paketle karşılaştırır. **Önceki sürümü bul** geri dönüş için önceki önizlemeyi gösterir.
 
 ## Cloud · Dağıtım bekleyen yenilikler
