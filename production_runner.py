@@ -18,11 +18,11 @@ from urllib.parse import urlsplit
 if __package__:
     from .archives import PLATFORM_FILES
     from .cuetocut_client import disk_key, draft_media_manifest, draft_media_metadata, read_json, write_local
-    from .local_storage import DeviceBusy, device_slot, physical_memory
+    from .local_storage import DeviceBusy, device_slot, file_digest, file_identity, physical_memory
 else:
     from archives import PLATFORM_FILES
     from cuetocut_client import disk_key, draft_media_manifest, draft_media_metadata, read_json, write_local
-    from local_storage import DeviceBusy, device_slot, physical_memory
+    from local_storage import DeviceBusy, device_slot, file_digest, file_identity, physical_memory
 
 
 EMA_REPO = "canberkkkkkk/ema-lightning"
@@ -511,6 +511,9 @@ class LocalProduction:
     def publish(self, out, final, manifest, checks, duration, previous=None, notes=()):
         if not checks or not all(check["passed"] for check in checks):
             raise ValueError("Kalite kontrolünden geçmeyen sürüm yayımlanamaz.")
+        video = out / "video.mp4"
+        info = video.stat()
+        video_sha256 = file_digest(video, file_identity(info), info.st_ctime_ns)
         sources = list(dict.fromkeys(item.get("url") or item.get("source") for item in manifest["credits"]))
         duration_ms = round(duration * 1000)
         summary = {
@@ -568,7 +571,7 @@ class LocalProduction:
                 platform_assets[artifact] = size
             if platform_assets.keys() == PLATFORM_FILES.keys():
                 summary["platform_assets"] = platform_assets
-        save(out / "receipt.json", {"manifest": manifest, "checks": checks, "summary": summary,
+        save(out / "receipt.json", {"manifest": manifest, "checks": checks, "summary": summary, "video_sha256": video_sha256,
                                     "quality_findings": sorted(self.quality_findings)})
         out.rename(final)
 

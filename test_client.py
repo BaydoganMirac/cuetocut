@@ -1399,6 +1399,8 @@ class LocalPlaybackTests(unittest.TestCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         stage = root / "staging"
         stage.mkdir()
+        video = b"\x00\x00\x00\x18ftypisom" + bytes(24)
+        (stage / "video.mp4").write_bytes(video)
         manifest = {"credits": [], "story": {"shots": [{"narration": "İlk çekim."}, {"narration": "İkinci çekim."}]},
                     "scenes": [
                         {"number": 1, "start": 0, "end": 4 / 24, "narration": "İlk çekim.", "image": "scene1.png",
@@ -1412,6 +1414,7 @@ class LocalPlaybackTests(unittest.TestCase):
         local = production_runner.LocalProduction({}, root, root / "status.json")
         local.publish(stage, final, manifest, [{"name": "Altyazı zamanlaması", "passed": True, "detail": "2 parça"}], 0.332)
         receipt = json.loads((final / "receipt.json").read_text(encoding="utf-8"))
+        self.assertEqual(receipt["video_sha256"], hashlib.sha256(video).hexdigest())
         self.assertEqual(receipt["summary"]["quality_checks"], [{"name": "Altyazı zamanlaması", "detail": "2 parça"}])
         self.assertEqual(receipt["summary"]["scenes"], [
             {"number": 1, "start_ms": 0, "end_ms": 167, "narration": "İlk çekim.",
@@ -1441,6 +1444,40 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertEqual(headers["X-CueToCut-Quality-Findings"], "continuity,technical")
         self.assertNotIn("private", headers["X-CueToCut-Quality-Findings"])
 
+    def test_changed_production_file_is_not_replayed_as_a_completed_version(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        cloud = Client("http://127.0.0.1:8765")
+        playback = LocalPlayback(cloud, root / "index.json")
+        agent = JobAgent(playback, threading.Event())
+        identifier = str(uuid4())
+        job = {"id": identifier, "project": identifier, "kind": "produce"}
+        state, final = agent.job_paths(job)
+        video = final / "video.mp4"
+        original = b"\x00\x00\x00\x18ftypisom" + bytes(24)
+        changed = original[:-1] + b"!"
+        write_local(video, original)
+        production_runner.save(final / "receipt.json", {"summary": {"quality_passed": True, "duration_ms": 30000},
+                                                         "video_sha256": hashlib.sha256(original).hexdigest()})
+
+        self.assertEqual(agent.saved_update(job)["state"], "done")
+        self.assertEqual(playback.read({"version": identifier, "offset": 0, "length": len(original)}), original)
+        original_info = video.stat()
+        write_local(video, changed)
+        os.utime(video, ns=(original_info.st_atime_ns, original_info.st_mtime_ns))
+        self.assertEqual(playback.read({"version": identifier, "offset": 0, "length": len(original)}), "missing")
+
+        restarted = JobAgent(LocalPlayback(cloud, playback.path), threading.Event())
+        with patch.object(restarted, "send") as send, patch.object(subprocess, "Popen") as launch:
+            restarted.execute(job, result_only=True)
+        launch.assert_not_called()
+        send.assert_called_once_with("PUT", identifier, {
+            "state": "failed", "stage": desktop.VIDEO_VERIFICATION_FAILED, "progress": 99,
+            "error": desktop.VIDEO_VERIFICATION_DETAIL, "quality_findings": ["technical"],
+        })
+        self.assertEqual(production_runner.read_json(state / "status.json")["state"], "failed")
+        self.assertIsNone(restarted.studio_clip(identifier))
+        self.assertEqual(video.read_bytes(), changed)
+
     def test_finished_review_records_only_observations_for_saved_preferences(self):
         from sahnevi.engine import editorial
 
@@ -1469,6 +1506,7 @@ class LocalPlaybackTests(unittest.TestCase):
 
         stage, final = root / "stage", root / "final"
         stage.mkdir()
+        (stage / "video.mp4").write_bytes(b"\x00\x00\x00\x18ftypisom" + bytes(24))
         manifest = {"story": story, "credits": [], "scenes": [{"number": 1, "start": 0, "end": 2,
                                                                "narration": story["shots"][0]["narration"]}],
                     "preference_checks": checks}

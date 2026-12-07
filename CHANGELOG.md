@@ -12,7 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
-Windows paketi bekleyen doğrulanmış bir değişiklik bulunmuyor.
+- **Cloud’a eşitlenen video kalite kaydıyla karşılaştırılır.** Yeni üretimin ana videosunun dosya özeti kalite kontrolünden sonra kaydedilir. Dosya değişmişse veya artık okunamıyorsa Cloud, **Video doğrulanamadı** durumunu ve gerekçesini gösterir. Üretim dosyaları bilgisayarda saklanır.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 

@@ -30,14 +30,14 @@ if __package__:
     from . import archives
     from .comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
     from .local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
-                                job_titles, physical_memory, production_available, production_location, protect,
-                                select_production_location, storage_report, write_local)
+                                file_digest, file_identity, job_titles, physical_memory, production_available,
+                                production_location, protect, select_production_location, storage_report, write_local)
 else:
     import archives
     from comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
     from local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
-                               job_titles, physical_memory, production_available, production_location, protect,
-                               select_production_location, storage_report, write_local)
+                               file_digest, file_identity, job_titles, physical_memory, production_available,
+                               production_location, protect, select_production_location, storage_report, write_local)
 
 
 BLOCK = 512 * 1024
@@ -46,6 +46,8 @@ PLAYBACK_API = 1
 VERSION_FILES = {"cover": "cover.jpg", "package": "publish.zip", "captions": "captions.srt", "production": "production.json",
                  **archives.PLATFORM_FILES}
 JOB_LIMIT = 3450
+VIDEO_VERIFICATION_FAILED = "Video doğrulanamadı"
+VIDEO_VERIFICATION_DETAIL = "Video kalite kaydıyla eşleşmedi veya okunamadı. Üretim dosyaları bu bilgisayarda saklandı."
 FREE_MEMORY_RESERVE = 1024**3
 WINDOWS_INSTALLATION = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\CueToCut"
 WINDOWS_STARTUP = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -332,6 +334,12 @@ class Client:
         return self.request("POST", "/api/v1/pair", body, {"Content-Type": "application/json"})
 
 
+def indexed_file_matches(info, entry):
+    if (info.st_size, info.st_mtime_ns) != (entry["size"], entry["modified"]):
+        return False
+    return "identity" not in entry or file_identity(info) == tuple(entry["identity"])
+
+
 class LocalPlayback:
     def __init__(self, client, library_file=None):
         self.client = client
@@ -422,7 +430,7 @@ class LocalPlayback:
                 self.registration_problem = problem
             stop.wait(5)
 
-    def index(self, file, version=None):
+    def index(self, file, version=None, *, expected_digest=None):
         file = Path(file).resolve()
         if file.suffix.lower() != ".mp4":
             raise CloudError("Bilgisayarından geçerli bir MP4 seç.")
@@ -431,9 +439,19 @@ class LocalPlayback:
                 stat = os.fstat(clip.fileno())
                 if not 16 <= stat.st_size <= 2 * 1024**3 or clip.read(8)[4:8] != b"ftyp":
                     raise CloudError("Bilgisayarından geçerli bir MP4 seç.")
+                if expected_digest is not None:
+                    identity = file_identity(stat)
+                    checked = file.stat()
+                    digest = file_digest(file, identity, checked.st_ctime_ns)
+                    current = file.stat()
+                    if (digest != expected_digest or file_identity(current) != identity
+                            or current.st_ctime_ns != checked.st_ctime_ns):
+                        raise CloudError(VIDEO_VERIFICATION_DETAIL)
         except OSError as error:
             raise CloudError("Dosya okunamadı. Bilgisayarından yeniden seç.") from error
         entry = {"path": str(file), "size": stat.st_size, "modified": stat.st_mtime_ns}
+        if expected_digest is not None:
+            entry["identity"] = list(identity)
         if version is not None:
             for asset, name in VERSION_FILES.items():
                 related = file.with_name(name).resolve()
@@ -456,7 +474,7 @@ class LocalPlayback:
             entry = entry["tiktok_video"]
         path = Path(entry["path"])
         stat = path.stat()
-        if (stat.st_size, stat.st_mtime_ns) != (entry["size"], entry["modified"]):
+        if not indexed_file_matches(stat, entry):
             return "missing"
         directory = configured_video_tools(self.path.parent / "video-tools.json")
         ffmpeg = str(directory / "ffmpeg.exe") if directory else shutil.which("ffmpeg")
@@ -474,7 +492,7 @@ class LocalPlayback:
         except (OSError, subprocess.SubprocessError):
             return "missing"
         stat = path.stat()
-        if ((stat.st_size, stat.st_mtime_ns) != (entry["size"], entry["modified"])
+        if (not indexed_file_matches(stat, entry)
                 or not 4 <= len(result.stdout) <= BLOCK
                 or not result.stdout.startswith(b"\xff\xd8") or not result.stdout.endswith(b"\xff\xd9")):
             return "missing"
@@ -497,11 +515,11 @@ class LocalPlayback:
                 return "missing"
             with Path(entry["path"]).open("rb") as clip:
                 stat = os.fstat(clip.fileno())
-                if (stat.st_size, stat.st_mtime_ns) != (entry["size"], entry["modified"]):
+                if not indexed_file_matches(stat, entry):
                     return "missing"
                 clip.seek(offset)
                 data = clip.read(length)
-                if len(data) != length or os.fstat(clip.fileno()).st_mtime_ns != entry["modified"]:
+                if len(data) != length or not indexed_file_matches(os.fstat(clip.fileno()), entry):
                     return "missing"
                 return data
         except (KeyError, OSError, TypeError, ValueError):
@@ -1279,9 +1297,15 @@ class JobAgent:
                 self.starting_local_job = None
 
     def studio_clip(self, identifier):
-        _, final = self.job_paths({"id": identifier, "project": identifier})
+        state, final = self.job_paths({"id": identifier, "project": identifier})
         clip = final / "video.mp4"
-        return clip if clip.is_file() and (final / "receipt.json").is_file() else None
+        if not clip.is_file() or not (final / "receipt.json").is_file():
+            return None
+        try:
+            update = read_json(state / "status.json") or {}
+        except (OSError, ValueError):
+            update = {}
+        return None if isinstance(update, dict) and update.get("stage") == VIDEO_VERIFICATION_FAILED else clip
 
     def studio_rows(self):
         if self.storage_problem():
@@ -1398,12 +1422,35 @@ class JobAgent:
 
     def saved_update(self, job):
         state, final = self.job_paths(job)
-        if final and (saved := read_json(final / "receipt.json")):
-            _, size = self.local.index(final / "video.mp4", job["id"])
-            update = {"state": "done", "stage": "İncelemeye hazır", "progress": 100, "video": {**saved["summary"], "size": size},
-                      "quality_findings": saved.get("quality_findings", [])}
+        status = state / "status.json"
+        if final and (receipt := final / "receipt.json").is_file():
+            try:
+                previous = read_json(status) or {}
+            except (OSError, ValueError):
+                previous = {}
+            if isinstance(previous, dict) and previous.get("state") == "failed" and previous.get("stage") == VIDEO_VERIFICATION_FAILED:
+                update = previous
+            else:
+                try:
+                    saved = read_json(receipt)
+                    summary = saved["summary"]
+                    digest = saved.get("video_sha256")
+                    if (not isinstance(summary, dict) or summary.get("quality_passed") is not True
+                            or ("video_sha256" in saved and not (isinstance(digest, str) and archives.DIGEST.fullmatch(digest)))):
+                        raise ValueError("Invalid production receipt")
+                    _, size = self.local.index(final / "video.mp4", job["id"], expected_digest=digest)
+                except (CloudError, KeyError, TypeError, ValueError):
+                    update = {"state": "failed", "stage": VIDEO_VERIFICATION_FAILED, "progress": 99,
+                              "error": VIDEO_VERIFICATION_DETAIL, "quality_findings": ["technical"]}
+                    try:
+                        write_local(status, json.dumps(update, ensure_ascii=False).encode())
+                    except OSError:
+                        pass
+                else:
+                    update = {"state": "done", "stage": "İncelemeye hazır", "progress": 100,
+                              "video": {**summary, "size": size}, "quality_findings": saved.get("quality_findings", [])}
         else:
-            update = read_json(state / "status.json")
+            update = read_json(status)
         if not update or update["state"] not in ("done", "failed"):
             return None
         if final and (timing := (read_json(state / "job.json") or {}).get("finished_timing")):

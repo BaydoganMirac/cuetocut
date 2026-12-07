@@ -2,6 +2,7 @@
 
 import base64
 import ctypes
+import hashlib
 import json
 import os
 import re
@@ -11,6 +12,7 @@ import tempfile
 import time
 from contextlib import contextmanager
 from ctypes import wintypes
+from functools import lru_cache
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -124,6 +126,23 @@ def file_stat(path):
     if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
         return None
     return info
+
+
+def file_identity(info):
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
+@lru_cache(maxsize=32)
+def file_digest(path, identity, changed_at):
+    with path.open("rb") as stream:
+        if file_identity(os.fstat(stream.fileno())) != identity:
+            raise OSError("File changed before verification")
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        current = path.stat()
+        if (file_identity(os.fstat(stream.fileno())) != identity or file_identity(current) != identity
+                or current.st_ctime_ns != changed_at):
+            raise OSError("File changed during verification")
+    return digest
 
 
 def production_location(profile):
