@@ -93,7 +93,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Yoğun cihazda yeniden deneme.** Bir bilgisayarın eşzamanlı aktarım kapasitesi dolduğunda Cloud durumu açıklar ve tekrar deneme seçeneği sunar.
 - **Hizmet durumu.** Etkin aksamalar ve planlı bakım panelde görünür. Hizmet durumunu ve duyuru geçmişini giriş yapmadan açabilirsin.
 - **Cloud işletimi.** Yetkili operatörler iş kuyruğundaki gecikmeleri ve medya aktarım durumunu tek ekranda görebilir.
-- **Cloud sürüm ve yedek doğrulaması.** Dağıtım provası, güncelleme ve geri dönüş sırasında hesapların, yorumların ve bekleyen işlerin korunmasını sınar. Ayrıca yedeği ayrı bir veritabanına yükleyip projeyi açmayı ve bilgisayar yeniden bağlandığında klibi okumayı doğrular.
+- **Cloud sürüm ve yedek doğrulaması.** Dağıtım provası, güncelleme ve geri dönüş sırasında hesapların, yorumların ve bekleyen işlerin korunmasını sınar. Yedek ayrı bir veritabanına yüklenir. Cihaz tekrar bağlandığında klibin açıldığı ve güncel açıklamaların yayın ZIP’inde yer aldığı doğrulanır.
 - **Meta üzerinden hesap seçimi.** Meta’nın hesap seçim ekranında seçtiğin profesyonel Instagram hesabı ilgili CueToCut kanalına bağlanır. Canlı bağlantı için Meta kurulumu da gerekiyor.
 
 ## Cloud · Instagram bağlantısı gereken özellikler
