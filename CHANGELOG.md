@@ -16,6 +16,7 @@ Son yenilikler [Windows 0.2.72 önizlemesinde](#7-aralık-2026--windows-0272-ön
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Bağlantı kesilirse aynı projeye dön.** CueToCut, videoyu sıraya almadan önce taslağı kaydeder. Gönderim onayı ulaşmazsa tekrar deneyebilir veya sayfayı yenileyip aynı projeyi açabilirsin. İkinci bir üretim işi açılmaz.
 - **Arşiv geri yükleme durduğunda nedeni gör.** Hedef bilgisayardaki dosyalar arşivle eşleşmezse panel dosyaların korunduğunu bildirir. Bağlı başka bir bilgisayarı seçip yeniden deneyebilirsin.
 - **Revizyona alacağın yorumların kapsamını gör.** **Yorumları uygula** sıraya alınacak açık yorum sayısını gösterir. Bu yorumlar gönderim sırasında değişirse CueToCut güncel listeyi açar ve yorumları yeniden inceleyebilirsin.
 - **Revizyon gönderimi kesilirse aynı isteğe dön.** Bağlantı koptuğunda kaynak sürümde **Aynı isteği yeniden gönder** görünür. Sayfayı yenilesen de CueToCut bu isteği korur ve Cloud daha önceki iş kaydını kullanır.
