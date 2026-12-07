@@ -16,6 +16,7 @@ Son yenilikler [Windows 0.2.66 önizlemesinde](#7-aralık-2026--windows-0266-ön
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **İlk videonun sıradaki adımına dön.** İlk kullanım kartı devam eden işe, sakladığın taslağa veya duran işin nedenine götürür. Seçili bilgisayar çevrimdışıyken taslağı düzenleyebilirsin. Bilgisayar hazırlanırken **Taslak hazırla** ile konunu kaydedebilirsin.
 - **Yeniden eşlemeden sonra taslak dosyalarına ve arşivine dön.** Aynı bilgisayarı yeniden bağladığında değişmemiş taslak, dosyalarıyla üretime alınabilir. Arşivi tekrar geri yüklerken önceki bilgisayar seçilir. Bu sırada başka bir bilgisayarda değiştirdiğin dosyalar ve arşiv hedefleri korunur.
 - **Yeniden eşlenen bilgisayardan aynı video sürümünü izle.** Cihazı kaldırdıktan sonra aynı hesabın yeni koduyla yeniden bağla. Windows önceki bağlantıyı doğruladığında mevcut videolar aynı proje ve sürümde açılır. Cloud’da duraklatılan yerel işler, **Üretim sırası** ekranından devam ettirilene kadar bekler. Güncel Windows istemcisi gerekir.
 - **Kanal tercihinin hangi yorumdan geldiğini gör.** **Ayrıntılar → Kanal tercihlerinin incelemesi** bölümünden incelenen sahneye, kaynak yoruma veya örnek sahneye git. Yeni işlerde kaydedilen kaynak bağlantısı, tercih kanal listesinden kaldırılsa da ilgili sürümde kalır.
