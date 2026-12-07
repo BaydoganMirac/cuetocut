@@ -99,6 +99,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm işlemleri bağlantı açıldığında kullanılabilir.
 
+- **Reels açıklamasındaki kaynak atıfları korunur.** **Yayın paketi → Instagram’da paylaş** ekranında gerekli atıflar eksikse yayın sıraya girmez. Düzenlediğin metin ekranda kalır ve hangi kısmı geri eklemen gerektiği görünür. Cloud dağıtımı bekliyor.
 - **Cloud sürümü geri alındığında son yayın saati korunur.** Süresi dolan Reels durur ve açıklaman saklanır. Hâlâ süresi olan yayın, son saati uygulayabilen Cloud sürümü geri gelene kadar bekler. Durumu **Yayın ayrıntıları** ekranında görüp yeni bir saat seçebilirsin. Cloud dağıtımı bekliyor.
 - **Cloud sürümü geri alındığında Reels kapağı korunur.** Seçtiğin kapakla sıraya alınmış yayın, güncel Cloud sürümü geri gelene kadar bekler. Bekleme nedeni **Yayın ayrıntıları** ekranında görünür. Yayın süresi hâlâ geçerliyse kayıtlı kareyle devam eder. Cloud dağıtımı bekliyor.
 - **Seçtiğin kapağı Reels yayınına taşı.** **Yayın paketi → Instagram’da paylaş** ekranı kullanılacak kapak karesini gösterir. Yayın sıraya girince o kare yayın kaydına bağlanır. Başka bir sekmede kapak değişirse form güncel kareyi gösterip yeniden onay ister.
