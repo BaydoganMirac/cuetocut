@@ -9,13 +9,13 @@ from pathlib import Path
 from uuid import uuid4
 
 if __package__:
-    from .local_storage import (PRODUCTION_LOCATION, PRODUCTION_MARKER, device_path, device_slot, file_digest,
+    from .local_storage import (PRODUCTION_LOCATION, PRODUCTION_MARKER, device_path, device_slot,
                                 file_identity, file_stat, production_available, production_location,
-                                select_production_location, write_local)
+                                select_production_location, verify_file_digest, write_local)
 else:
-    from local_storage import (PRODUCTION_LOCATION, PRODUCTION_MARKER, device_path, device_slot, file_digest,
+    from local_storage import (PRODUCTION_LOCATION, PRODUCTION_MARKER, device_path, device_slot,
                                file_identity, file_stat, production_available, production_location,
-                               select_production_location, write_local)
+                               select_production_location, verify_file_digest, write_local)
 
 
 MOVE_RECORD = "production-move.json"
@@ -117,7 +117,7 @@ def verify_recovered_copy(source, copied, target):
         if path == RUNTIME_CONFIG and (copied / path).read_bytes() == relocated_runtime(source / path, source, target):
             continue
         moved = recovered[path]
-        if file_digest(source / path, file_identity(original), original.st_ctime_ns) != file_digest(
+        if verify_file_digest(source / path, file_identity(original), original.st_ctime_ns) != verify_file_digest(
             copied / path, file_identity(moved), moved.st_ctime_ns
         ):
             raise ValueError("Taşınan dosyalar değişmiş. Önceki dosyalar korundu.")
@@ -222,8 +222,8 @@ def move_production(profile, folder, progress):
                         linked[key] = new
                 copied = file_stat(new)
                 if (not copied or not stat.S_ISREG(copied.st_mode)
-                        or file_digest(source / relative, file_identity(info), info.st_ctime_ns)
-                        != file_digest(new, file_identity(copied), copied.st_ctime_ns)):
+                        or verify_file_digest(source / relative, file_identity(info), info.st_ctime_ns)
+                        != verify_file_digest(new, file_identity(copied), copied.st_ctime_ns)):
                     raise ValueError("Kopyalanan dosyalar doğrulanamadı. Eski klasör korundu.")
                 done += info.st_size
                 progress(done, total)
@@ -240,6 +240,7 @@ def move_production(profile, folder, progress):
     try:
         if device_path(source.resolve(strict=True)) != source or fingerprint(entries) != fingerprint(inventory(source)):
             return target, True
+        verify_recovered_copy(source, target, target)
         shutil.rmtree(source)
     except (OSError, ValueError):
         return target, True

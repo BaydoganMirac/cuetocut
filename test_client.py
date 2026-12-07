@@ -1038,6 +1038,25 @@ class ProductionLocationTests(unittest.TestCase):
         self.assertEqual((existing / "keep.mp4").read_bytes(), b"existing")
         self.assertEqual(production_location(self.profile)[0], source)
 
+    def test_move_keeps_the_source_if_destination_changes_before_cleanup(self):
+        source = select_production_location(self.profile, self.folder)
+        (source / "clip.mp4").write_bytes(b"original")
+        folder = self.root / "new-drive"
+        folder.mkdir()
+        resume = storage_move.resume_production_move
+
+        def change_before_cleanup(profile, **options):
+            previous = resume(profile, **options)
+            if options.get("copy_checked"):
+                (folder / "CueToCut Projects" / "clip.mp4").write_bytes(b"modified")
+            return previous
+
+        with patch.object(storage_move, "resume_production_move", side_effect=change_before_cleanup):
+            target, retained = storage_move.move_production(self.profile, folder, Mock())
+        self.assertTrue(retained)
+        self.assertEqual(production_location(self.profile)[0], target)
+        self.assertEqual((source / "clip.mp4").read_bytes(), b"original")
+
     def test_new_windows_tools_and_setup_temporaries_use_the_selected_disk(self):
         chosen = select_production_location(self.profile, self.folder)
         worker = JobAgent(self.playback, self.stop)

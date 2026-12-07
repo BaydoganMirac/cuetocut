@@ -149,6 +149,10 @@ def file_identity(info):
 
 @lru_cache(maxsize=32)
 def file_digest(path, identity, changed_at):
+    return verify_file_digest(path, identity, changed_at)
+
+
+def verify_file_digest(path, identity, changed_at):
     with path.open("rb") as stream:
         if file_identity(os.fstat(stream.fileno())) != identity:
             raise OSError("File changed before verification")

@@ -13,6 +13,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 ## Windows · Sıradaki yenilikler
 
 - **Geçici kaynak kesintisinden toparlan.** Google Görseller ve YouTube araması kısa süreli bir bağlantı veya sağlayıcı hatasında bir kez yeniden denenir. CueToCut kota veya yetki sorunu olan bağlantıda aynı isteği tekrarlamaz.
+- **Taşıma kesilirse dosyaları yeniden doğrula.** CueToCut kurtarma sırasında dosya içeriğini yeniden okur. Yeni klasördeki dosyalar doğrulamadan sonra değişirse önceki kopyayı korur.
 
 Son yenilikler [Windows 0.2.68 önizlemesinde](#7-aralık-2026--windows-0268-önizlemesi).
 
