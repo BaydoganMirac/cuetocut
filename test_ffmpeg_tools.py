@@ -8,8 +8,10 @@ from zipfile import ZipFile
 
 if __package__:
     from . import ffmpeg_tools as tools
+    from . import setup_download
 else:
     import ffmpeg_tools as tools
+    import setup_download
 
 
 class VideoToolsInstallTests(unittest.TestCase):
@@ -27,7 +29,7 @@ class VideoToolsInstallTests(unittest.TestCase):
         self.stopped = Mock(return_value=False)
 
     def test_installs_and_reuses_the_verified_tools(self):
-        with patch.object(tools, "urlopen", return_value=io.BytesIO(self.data)) as download:
+        with patch.object(setup_download, "urlopen", return_value=io.BytesIO(self.data)) as download:
             folder = tools.install_video_tools(self.root, self.progress, self.stopped)
             self.assertEqual(tools.install_video_tools(self.root, self.progress, self.stopped), folder)
         download.assert_called_once_with(tools.DOWNLOAD_URL, timeout=25)
@@ -41,20 +43,20 @@ class VideoToolsInstallTests(unittest.TestCase):
         preference.write_text('"existing"', encoding="utf-8")
         for data, message in ((self.data[:-1], "yarım kaldı"), (bytes(len(self.data)), "doğrulanamadı"),
                               (self.data + b"x", "doğrulanamadı")):
-            with self.subTest(message=message), patch.object(tools, "urlopen", return_value=io.BytesIO(data)):
+            with self.subTest(message=message), patch.object(setup_download, "urlopen", return_value=io.BytesIO(data)):
                 with self.assertRaisesRegex(tools.VideoToolsError, message):
                     tools.install_video_tools(self.root, self.progress, self.stopped)
             self.assertEqual(list((self.root / "video-tools").iterdir()), [])
             self.assertEqual(preference.read_text(encoding="utf-8"), '"existing"')
 
     def test_checks_disk_space_and_cancels_without_installing(self):
-        with (patch.object(tools, "urlopen", return_value=io.BytesIO(self.data)) as download,
+        with (patch.object(setup_download, "urlopen", return_value=io.BytesIO(self.data)) as download,
               patch.object(tools.shutil, "disk_usage", return_value=Mock(free=0))):
             with self.assertRaisesRegex(tools.VideoToolsError, "boş yer"):
                 tools.install_video_tools(self.root, self.progress, self.stopped)
         download.assert_not_called()
-        self.stopped.side_effect = [False, True]
-        with patch.object(tools, "urlopen", return_value=io.BytesIO(self.data)):
+        self.stopped.side_effect = [False, False, True]
+        with patch.object(setup_download, "urlopen", return_value=io.BytesIO(self.data)):
             with self.assertRaisesRegex(tools.VideoToolsError, "durduruldu"):
                 tools.install_video_tools(self.root, self.progress, self.stopped)
         self.assertEqual(list((self.root / "video-tools").iterdir()), [])

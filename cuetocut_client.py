@@ -33,6 +33,7 @@ if __package__:
     from .local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
                                 estimated_archive_space, file_digest, file_identity, job_titles, physical_memory, production_available,
                                 production_location, protect, select_production_location, storage_report, windows_idle_seconds, write_local)
+    from .python_runtime import DOWNLOAD_BYTES as PYTHON_DOWNLOAD_BYTES, PythonRuntimeError, install_python, installed_python
 else:
     import archives
     from comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
@@ -40,6 +41,7 @@ else:
     from local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
                                estimated_archive_space, file_digest, file_identity, job_titles, physical_memory, production_available,
                                production_location, protect, select_production_location, storage_report, windows_idle_seconds, write_local)
+    from python_runtime import DOWNLOAD_BYTES as PYTHON_DOWNLOAD_BYTES, PythonRuntimeError, install_python, installed_python
 
 
 BLOCK = 512 * 1024
@@ -78,7 +80,9 @@ LOCAL_STYLES = {"auto": "Stüdyo seçsin", "gouache": "Guaj illüstrasyon", "cin
 SETUP_NAMES = {"engine": "Üretim bileşenleri", "ffmpeg": "Video araçları", "disk": "Depolama",
                "writer": "Konu ve senaryo", "graphics": "Görsel ve hareket", "voice": "Türkçe anlatım", "voice_en": "İngilizce anlatım"}
 PROBE_PROBLEMS = {
-    "python_missing": "Python 3.14 x64 kur. Kurulum bitince Yeniden denetle’yi seç.",
+    "python_missing": (f"Python’u kur ile yaklaşık {PYTHON_DOWNLOAD_BYTES / 10**6:.0f} MB indirilir. "
+                       "Daha önce kurduysan Yeniden denetle’yi seç."),
+    "engine_missing": "Python hazır. Video ve ses için gereken üretim bileşenlerini kur.",
     "package_incomplete": "Bu pakette üretim bileşenleri bulunamadı. Güncel CueToCut paketini indir.",
     "probe_timeout": "Hazırlık denetimi zamanında yanıt vermedi. Üretim araçlarının çalıştığını kontrol et.",
     "probe_exit": "Hazırlık denetimi tamamlanamadı. Üretim bileşenlerini yeniden kurup tekrar denetle.",
@@ -775,6 +779,8 @@ class JobAgent:
     def base_python(self):
         if self.bootstrap_python or not self.packaged or os.name != "nt":
             return self.bootstrap_python
+        if managed := installed_python(self.python_env.parent):
+            return str(managed)
         if not self.detected_python or not Path(self.detected_python).is_file():
             self.detected_python = find_windows_python()
         return self.detected_python
@@ -816,6 +822,15 @@ class JobAgent:
         if stopped():
             raise CloudError("Video araçları seçilmedi. Kurulumu tekrar başlatabilirsin.")
         self.set_video_tools_directory(directory)
+
+    def prepare_python(self, stopped):
+        def progress(done, total, checking):
+            self.setup_progress = (done, total, checking)
+
+        try:
+            install_python(self.python_env.parent, progress, stopped)
+        except PythonRuntimeError as error:
+            raise CloudError(str(error)) from error
 
     def model_download_directory(self):
         try:
@@ -1769,6 +1784,8 @@ class JobAgent:
             return self.setup_problem("python_missing", "python")
         if not self.requirements.is_file():
             return self.setup_problem("package_incomplete", "guide")
+        if Path(python) == installed_python(self.python_env.parent):
+            return self.setup_problem("engine_missing", "engine")
         try:
             result = subprocess.run([python, "-m", self.runner, "--check"], cwd=self.root,
                                     capture_output=True, timeout=18, env=self.engine_environment(),
@@ -3575,6 +3592,8 @@ def run(*, sign_in=False):
         "comfy-models": ("Görsel modellerini indir", "Görsel ve hareket modelleri hazırlanıyor…"),
     }
     if os.name == "nt":
+        del setup_links["python"]
+        setup_work["python"] = ("Python’u kur", "Python hazırlanıyor…")
         del setup_links["ffmpeg"]
         setup_work["ffmpeg"] = ("Video araçlarını kur", "Video araçları indiriliyor…")
 
@@ -3622,9 +3641,10 @@ def run(*, sign_in=False):
             summary = "Önce bu adımı tamamla"
         if progress:
             done, size, *checking = progress
-            if setup_download == "ffmpeg":
-                summary = "Video araçları doğrulanıyor ve açılıyor…" if checking and checking[0] else (
-                    f"Video araçları indiriliyor · {done / 10**6:.0f} / {size / 10**6:.0f} MB")
+            if setup_download in ("ffmpeg", "python"):
+                tool = "Python" if setup_download == "python" else "Video araçları"
+                summary = f"{tool} doğrulanıyor ve açılıyor…" if checking and checking[0] else (
+                    f"{tool} indiriliyor · {done / 10**6:.0f} / {size / 10**6:.0f} MB")
             elif setup_download == "models":
                 summary = "Model dosyası doğrulanıyor…" if checking and checking[0] else (
                     f"İndiriliyor · {done / 10**9:.2f} / {size / 10**9:.2f} GB")
@@ -3688,7 +3708,8 @@ def run(*, sign_in=False):
                     current.preparing.clear()
                     current.recheck.set()
 
-        done = {"models": "Görsel ve hareket modelleri hazır.", "ffmpeg": "Video araçları kuruldu."}.get(download, "")
+        done = {"models": "Görsel ve hareket modelleri hazır.", "ffmpeg": "Video araçları kuruldu.",
+                "python": "Python hazır. Üretim bileşenleri adımından devam edebilirsin."}.get(download, "")
         thread = start(work_and_check, lambda _: message(done), pending)
         if download:
             download_thread = thread
@@ -3747,10 +3768,11 @@ def run(*, sign_in=False):
         action = item.get("action")
         if action == "comfy-models":
             prepare_models(item)
-        elif action == "ffmpeg" and os.name == "nt":
-            current = agent
-            run_setup(lambda: current.prepare_video_tools(lambda: stop_download.is_set() or current.stop.is_set()),
-                      setup_work[action][1], download="ffmpeg")
+        elif action in ("ffmpeg", "python") and os.name == "nt":
+            prepare = agent.prepare_python if action == "python" else agent.prepare_video_tools
+            stop_worker = agent.stop
+            run_setup(lambda: prepare(lambda: stop_download.is_set() or stop_worker.is_set()),
+                      setup_work[action][1], download=action)
         elif action in setup_links:
             url = setup_links[action][1]
             if action == "windows-speech":
@@ -3972,7 +3994,8 @@ if __name__ == "__main__":
         if getattr(sys, "frozen", False):
             engine = Path(sys._MEIPASS) / "engine"
             if app_version() == "unknown" or not all((engine / name).is_file() for name in (
-                "client/production_runner.py", "client/comfy_models.py", "client/ffmpeg_tools.py", "client/local_storage.py", "client/archives.py",
+                "client/production_runner.py", "client/comfy_models.py", "client/ffmpeg_tools.py", "client/local_storage.py",
+                "client/python_runtime.py", "client/setup_download.py", "client/archives.py",
                 "client/requirements-engine.txt", "sahnevi/archive_stream.py", "sahnevi/readiness.py",
                 "sahnevi/engine/production.py", "sahnevi/engine/voice.ps1", "yerel-masal-pilot/wan.py",
                 "sahnevi/engine/assets/shore.ogg", "sahnevi/engine/source_api.py",

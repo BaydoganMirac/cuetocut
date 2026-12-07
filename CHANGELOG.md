@@ -12,7 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
-Sıradaki doğrulanmış Windows değişiklikleri burada yer alır.
+- **Python’u Windows uygulamasından hazırla.** **Üretim hazırlığı → Python’u kur**, üretim ortamı için gereken Python’u indirip doğrular ve CueToCut’un kendi klasöründe hazırlar. Bilgisayarda uygun bir Python zaten varsa CueToCut onu kullanabilir.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
