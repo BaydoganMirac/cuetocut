@@ -12,10 +12,12 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Yeniden bağlandığında önceki yerel sırana dön.** **Yeniden bağla** ile aynı hesabın yeni kodunu girdiğinde ve önceki bağlantı kaydı bu bilgisayardaysa kliplerin ve yerel işlerin tekrar açılır. Bu akış güncel Cloud sürümünü gerektirir.
 - **Bir klibin Cloud’a neden ulaşmadığını gör.** **Yerel stüdyo** listesinde klibi seçtiğinde ona ait eşitleme açıklaması görünür. Başka bir iş eşitlense veya CueToCut’u yeniden açsan da açıklama korunur. Klip bilgisayarından izlenebilir. Cloud aynı kaydı kabul ettiğinde uyarı kalkar.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Yeniden eşlenen bilgisayardan aynı video sürümünü izle.** Cihazı kaldırdıktan sonra aynı hesabın yeni koduyla yeniden bağla. Windows önceki bağlantıyı doğruladığında mevcut videolar aynı proje ve sürümde açılır. Cloud’da duraklatılan yerel işler, **Üretim sırası** ekranından devam ettirilene kadar bekler. Güncel Windows istemcisi gerekir.
 - **Kanal tercihinin hangi yorumdan geldiğini gör.** **Ayrıntılar → Kanal tercihlerinin incelemesi** bölümünden incelenen sahneye, kaynak yoruma veya örnek sahneye git. Yeni işlerde kaydedilen kaynak bağlantısı, tercih kanal listesinden kaldırılsa da ilgili sürümde kalır.
 - **Yayın denemelerinde iki sürümün TikTok sonuçlarını gör.** **Ayrıntılar → Yayın denemeleri** ekranında her sürümün gönderileri, kayıtlı ölçümleri ve ölçüm zamanı ayrı görünür. Bir sürümden birden fazla gönderi yayımlandıysa hepsini tek tek açabilirsin. Ölçümleri yenilemek için ilgili sürümün TikTok yayın paketine git.
 - **Kanalın TikTok yayınlarını tek yerde gör.** **Kanallarım → Değerlendirme → TikTok performansı**, son on yayın kaydını ve varsa gönderi ölçümlerini gösterir. Bir kaydı seçerek yayımlanan sürümün paketini açabilirsin.

@@ -1054,6 +1054,45 @@ class ProductionLocationTests(unittest.TestCase):
 
 
 class CloudCompatibilityTests(unittest.TestCase):
+    def test_previous_token_is_sent_only_to_cloud_with_renewal_support(self):
+        client = Client("http://127.0.0.1:8765")
+        token = "B" * 43
+        for renewal in (False, True):
+            health = {"device_api": 1, "device_playback": 1, "device_renewal": renewal}
+            with patch.object(client, "request", side_effect=[health, {"token": "A" * 43}]) as request:
+                client.pair("ABCD-EFGH-JKMN", "Windows laptop", previous_token=token)
+                body = json.loads(request.call_args.args[2])
+                self.assertEqual(body.get("previous_token"), token if renewal else None)
+
+    def test_recovered_device_keeps_its_library_and_pending_work_after_restart(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(desktop, "connection_path", return_value=root / "connection.dpapi"))
+        self.enterContext(patch.object(desktop, "protect", side_effect=lambda content, _: content))
+        origin = "http://127.0.0.1:8765"
+        previous = desktop.save_connection(origin, "A" * 43, "Windows laptop")
+        old = LocalPlayback(Client(origin, previous["token"]))
+        path = root / "previous.mp4"
+        path.write_bytes(b"\x00\x00\x00\x10ftypmp42\x00\x00\x00\x00")
+        old.register(path, "Yerel klip", defer=True)
+        agent = JobAgent(old, threading.Event())
+        channel = {"id": str(uuid4()), "name": "Atölye", "concept": "Mekanik", "language": "tr"}
+        agent.channels = [channel]
+        job = agent.create_local_job(channel["id"], "Kaldığı yerden devam edecek iş", 15)
+
+        profile, renewed = desktop.save_paired_device(Client(origin), {"token": "B" * 43, "restored": True}, "Windows laptop", previous)
+        self.assertEqual(desktop.load_connection(), profile)
+        restarted = LocalPlayback(Client(origin, profile["token"]), library_key=profile["library_key"])
+        self.assertEqual((renewed.path, restarted.path), (old.path, old.path))
+        self.assertEqual(restarted.pending_clips, old.pending_clips)
+        self.assertEqual(JobAgent(restarted, threading.Event()).local_jobs(), [job])
+        self.assertEqual(restarted.client.token, "B" * 43)
+
+        new_profile, separate = desktop.save_paired_device(Client(origin), {"token": "C" * 43}, "Windows laptop", profile)
+        self.assertNotIn("library_key", new_profile)
+        self.assertNotEqual(separate.path, old.path)
+        self.assertEqual(separate.pending_clips, {})
+        self.assertEqual(JobAgent(separate, threading.Event()).local_jobs(), [])
+
     def test_pairing_stops_before_using_a_code_on_incompatible_cloud(self):
         client = Client("http://127.0.0.1:8765")
         for health, guidance in (

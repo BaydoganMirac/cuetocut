@@ -452,13 +452,17 @@ class Client:
             raise CloudCompatibilityError("Bu Cloud daha yeni bir CueToCut gerektiriyor. Sürüm ve güncelleme bölümünü aç.")
         if type(playback) is not int or playback < PLAYBACK_API:
             raise CloudCompatibilityError("Bu Cloud sürümü bilgisayardan video izlemeyi henüz desteklemiyor. Güncel Cloud panelini kullan.")
+        return health
 
-    def pair(self, code, name):
+    def pair(self, code, name, *, previous_token=None):
         code = re.sub(r"[\s-]", "", code).upper()
         if not re.fullmatch(r"[A-HJ-NP-Z2-9]{12}", code):
             raise CloudError("Cloud panelindeki 12 karakterlik eşleme kodunu gir.")
-        self.check_compatibility()
-        body = json.dumps({"code": code, "name": name}).encode()
+        health = self.check_compatibility()
+        payload = {"code": code, "name": name}
+        if previous_token and health.get("device_renewal") is True:
+            payload["previous_token"] = previous_token
+        body = json.dumps(payload).encode()
         return self.request("POST", "/api/v1/pair", body, {"Content-Type": "application/json"})
 
 
@@ -469,9 +473,15 @@ def indexed_file_matches(info, entry):
 
 
 class LocalPlayback:
-    def __init__(self, client, library_file=None):
+    @staticmethod
+    def library_key(origin, token):
+        return hashlib.sha256(f"{origin}:{token}".encode()).hexdigest()
+
+    def __init__(self, client, library_file=None, *, library_key=None):
         self.client = client
-        key = hashlib.sha256(f"{client.origin}:{client.token}".encode()).hexdigest()
+        if library_key is not None and not re.fullmatch(r"[0-9a-f]{64}", library_key):
+            raise CloudError("Yerel klip listesi bağlantısı okunamadı.")
+        key = library_key or self.library_key(client.origin, client.token)
         self.path = library_file or connection_path().with_name(f"video-{key}.json")
         try:
             self.files = json.loads(self.path.read_text(encoding="utf-8"))
@@ -2265,10 +2275,14 @@ def connection_path():
     return device_path(data) / "connection.dpapi"
 
 
-def save_connection(origin, token, name):
+def save_connection(origin, token, name, *, library_key=None):
     if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
         raise CloudError("Cloud cihaz bağlantısını doğrulamadı.")
-    write_local(connection_path(), protect(json.dumps({"origin": origin, "token": token, "name": name}).encode(), True))
+    profile = {"origin": origin, "token": token, "name": name}
+    if library_key:
+        profile["library_key"] = library_key
+    write_local(connection_path(), protect(json.dumps(profile).encode(), True))
+    return profile
 
 
 def load_connection():
@@ -2277,6 +2291,17 @@ def load_connection():
         return json.loads(protect(encrypted, False))
     except FileNotFoundError:
         return None
+
+
+def save_paired_device(client, result, name, previous):
+    key = None
+    if result.get("restored") is True:
+        if not previous or previous["origin"] != client.origin:
+            raise CloudError("Cloud önceki cihaz bağlantısını doğrulamadı.")
+        key = previous.get("library_key") or LocalPlayback.library_key(client.origin, previous["token"])
+    client.token = result["token"]
+    local = LocalPlayback(client, library_key=key)
+    return save_connection(client.origin, client.token, name, library_key=key), local
 
 
 def installed_executable():
@@ -2457,6 +2482,7 @@ def run(*, sign_in=False):
     server = None
     agent = None
     agent_thread = None
+    playback_threads = ()
     stop_playback = threading.Event()
     stop_download = threading.Event()
     setup_download = None
@@ -2477,12 +2503,14 @@ def run(*, sign_in=False):
         status.set(value)
 
     def start_playback(local):
-        nonlocal server, agent, agent_thread, stop_playback
+        nonlocal server, agent, agent_thread, playback_threads, stop_playback
         stop_playback.set()
         server = local
         stop_playback = threading.Event()
-        threading.Thread(target=server.serve, args=(stop_playback,), daemon=True).start()
-        threading.Thread(target=server.serve_clip_registrations, args=(stop_playback,), daemon=True).start()
+        playback_threads = tuple(threading.Thread(target=serve, args=(stop_playback,), daemon=True)
+                                 for serve in (server.serve, server.serve_clip_registrations))
+        for thread in playback_threads:
+            thread.start()
         agent = JobAgent(server, stop_playback)
         studio_topic.delete("1.0", "end")
         set_studio_script("")
@@ -3498,14 +3526,22 @@ def run(*, sign_in=False):
     def pair():
         address, entered = origin.get(), code.get()
         name = socket.gethostname()[:64]
+        previous_stop = stop_playback
+        previous_threads = (*playback_threads, agent_thread)
 
         def work():
             client = Client(address)
-            result = client.pair(entered, name)
-            client.token = result["token"]
-            local = LocalPlayback(client)
-            save_connection(client.origin, result["token"], name)
-            return {"origin": client.origin, "token": client.token, "name": name}, local
+            previous = connection if connection and connection["origin"] == client.origin else None
+            result = client.pair(entered, name, previous_token=previous["token"] if previous else None)
+            if previous and result.get("restored") is True:
+                previous_stop.set()
+                deadline = time.monotonic() + 25
+                for thread in previous_threads:
+                    if thread:
+                        thread.join(max(0, deadline - time.monotonic()))
+                        if thread.is_alive():
+                            raise CloudError("Önceki iş henüz durmadı. Yerel dosyalar saklandı. Yeni bir kodla tekrar dene.")
+            return save_paired_device(client, result, name, previous)
 
         def complete(result):
             nonlocal connection, playback
@@ -3516,7 +3552,8 @@ def run(*, sign_in=False):
             origin.set(connection["origin"])
             code.set("")
             show("library")
-            message("Bilgisayarın Cloud hesabına bağlandı.", success)
+            message("Bilgisayar yeniden bağlandı. Önceki klipler ve yerel sıra açıldı."
+                    if connection.get("library_key") else "Bilgisayarın Cloud hesabına bağlandı.", success)
 
         start(work, complete, "Cihaz bağlanıyor…")
 
@@ -4338,7 +4375,7 @@ def run(*, sign_in=False):
             origin.set(cloud_origin(connection["origin"]))
             if not isinstance(connection.get("token"), str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", connection["token"]):
                 raise ValueError("Invalid stored connection")
-            start_playback(LocalPlayback(Client(connection["origin"], connection["token"])))
+            start_playback(LocalPlayback(Client(connection["origin"], connection["token"]), library_key=connection.get("library_key")))
     except (CloudError, OSError, ValueError, TypeError, KeyError):
         connection = None
         message("Önceki bağlantı okunamadı. Cloud panelinden yeni eşleme kodu al.", error_color)
