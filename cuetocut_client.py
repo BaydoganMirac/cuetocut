@@ -55,6 +55,7 @@ VERSION_FILES = {"cover": "cover.jpg", "package": "publish.zip", "captions": "ca
 JOB_LIMIT = 3450
 VIDEO_VERIFICATION_FAILED = "Video doğrulanamadı"
 VIDEO_VERIFICATION_DETAIL = "Video kalite kaydıyla eşleşmedi veya okunamadı. Üretim dosyaları bu bilgisayarda saklandı."
+LOCAL_SYNC_PROBLEM = "sync-problem.txt"
 FREE_MEMORY_RESERVE = 1024**3
 IDLE_WORK_MINUTES = 5
 DEVICE_STATUS_RETRY_SECONDS = 10
@@ -1568,6 +1569,22 @@ class JobAgent:
             update = {}
         return None if isinstance(update, dict) and update.get("stage") == VIDEO_VERIFICATION_FAILED else clip
 
+    def local_sync_problem(self, identifier):
+        try:
+            return (self.workspace / "jobs" / disk_key(identifier) / LOCAL_SYNC_PROBLEM).read_text(encoding="utf-8")
+        except (CloudError, OSError, ValueError):
+            return ""
+
+    def save_local_sync_problem(self, identifier, problem):
+        try:
+            path = self.workspace / "jobs" / disk_key(identifier) / LOCAL_SYNC_PROBLEM
+            if not problem:
+                path.unlink(missing_ok=True)
+            elif self.local_sync_problem(identifier) != problem:
+                write_local(path, problem.encode("utf-8"))
+        except (CloudError, OSError):
+            pass
+
     def studio_rows(self):
         if self.storage_problem():
             return []
@@ -1575,16 +1592,21 @@ class JobAgent:
         rows = []
         for identifier, job in pending.items():
             directory, _ = self.job_paths(job)
+            sync_problem = (directory / LOCAL_SYNC_PROBLEM).is_file()
             if self.studio_clip(identifier):
-                stage = "Hazır · Eşitleme bekliyor"
+                stage = "Hazır · Eşitleme sorunu" if sync_problem else "Hazır · Eşitleme bekliyor"
+            elif sync_problem:
+                stage = "Eşitleme sorunu"
             elif (directory / "cloud-hold").is_file():
                 stage = "Cloud’da duraklatıldı"
             elif self.is_held_local_job(job):
                 stage = "Beklemede"
             else:
-                stage = (read_json(directory / "status.json") or {}).get("stage")
-                if not stage:
-                    stage = "Başlatılıyor" if self.local_job_started(job) else "Sırada"
+                try:
+                    status = read_json(directory / "status.json") or {}
+                    stage = status.get("stage") or ("Başlatılıyor" if self.local_job_started(job) else "Sırada")
+                except (OSError, ValueError, AttributeError):
+                    stage = "İş kaydı okunamadı"
             rows.append((identifier, job["title"], stage))
 
         history = []
@@ -1732,6 +1754,14 @@ class JobAgent:
         hold = state / "cloud-hold"
         if not self.local.online.is_set():
             return not hold.exists()
+        terminal = update["state"] in ("done", "failed")
+
+        def report(problem):
+            if terminal:
+                self.save_local_sync_problem(job["id"], problem)
+            else:
+                self.local_problem = problem
+
         cloud_start = state / "cloud-start"
         if starting and not cloud_start.exists():
             # A restarted client must account for a start whose Cloud response was lost.
@@ -1745,23 +1775,26 @@ class JobAgent:
             if result.get("id") != job["id"]:
                 raise CloudError("Cloud yerel iş kaydını doğrulamadı.")
         except CloudError as error:
-            self.local_problem = str(error)
+            report(str(error))
             if starting and error.status == 423:
                 cloud_start.unlink(missing_ok=True)
             return not hold.exists() and not (starting and error.status == 423)
         if result.get("control") == "pause":
             write_local(hold, b"paused")
+            report("İş Cloud’da duraklatıldı. Üretim sırasından devam ettirince kayıt yeniden eşitlenir.")
             raise CloudError("İş Cloud’da duraklatıldı.", 409)
         hold.unlink(missing_ok=True)
         if result.get("control") == "cancel":
+            report("")
             self.outbox(job).unlink(missing_ok=True)
             raise CloudError("İş Cloud’da iptal edildi. Yerel dosyalar saklandı.", 409)
         if result.get("state") != update["state"]:
-            self.local_problem = "Cloud yerel aşamayı doğrulamadı. Kayıt bu bilgisayarda bekliyor."
+            report("Cloud yerel aşamayı doğrulamadı. Kayıt bu bilgisayarda bekliyor.")
             return not hold.exists()
         job["paused_seconds"] = result.get("paused_seconds", 0)
         self.local_problem = ""
-        if update["state"] in ("done", "failed"):
+        if terminal:
+            self.save_local_sync_problem(job["id"], "")
             self.outbox(job).unlink(missing_ok=True)
         return True
 
@@ -1928,14 +1961,14 @@ class JobAgent:
                     try:
                         result = self.saved_update(job)
                     except (CloudError, OSError, ValueError, KeyError, TypeError):
-                        self.local_problem = "Bir yerel işin sonucu okunamadı. Proje dosyaları bu bilgisayarda saklandı."
+                        self.save_local_sync_problem(job["id"], "Bu işin sonucu okunamadı. Proje dosyaları bu bilgisayarda saklandı.")
                         continue
                     if result:
                         if sync_due:
                             try:
                                 self.sync_local(job, result)
-                            except CloudError as error:
-                                self.local_problem = str(error)
+                            except CloudError:
+                                continue  # The Cloud paused or removed the queued record.
                     elif first_local is None and not self.language_wait(job):
                         first_local = job
                 if can_start and first_local and not self.work_hold():
@@ -3810,8 +3843,14 @@ def run(*, sign_in=False):
         enabled(studio_remove, not busy)
         enabled(studio_hold, not busy)
         enabled(studio_prioritize, not busy)
-        explanation = agent.local_problem if any(stage != "Hazır" for _, _, stage in rows) else ""
-        if not studio_channels:
+        selected_stage = next((stage for identifier, _, stage in rows if selected and identifier == selected[0]), "")
+        explanation = agent.local_sync_problem(selected[0]) if selected_stage and selected_stage != "Hazır" else ""
+        if not explanation and selected_stage == "Hazır · Eşitleme bekliyor":
+            explanation = ("Klip bu bilgisayarda. CueToCut Cloud’a kaydetmeyi yeniden deneyecek." if agent.local.online.is_set()
+                           else "Klip bu bilgisayarda. Cloud bağlantısı dönünce otomatik eşitlenecek.")
+        if not explanation and not selected and any(stage != "Hazır" for _, _, stage in rows):
+            explanation = agent.local_problem
+        if not explanation and not studio_channels:
             explanation = "Cloud’a bağlanıp bir kanal oluştur. Kanalın bu bilgisayarda saklanınca çevrimdışı kullanabilirsin."
         studio_feedback.configure(text=explanation)
         if explanation:

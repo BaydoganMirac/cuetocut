@@ -2080,6 +2080,43 @@ class LocalPlaybackTests(unittest.TestCase):
         clip.unlink()
         self.assertEqual(restarted.studio_rows(), [])
 
+    def test_local_sync_problem_survives_restart_and_another_jobs_success(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        playback = LocalPlayback(client, root / "index.json")
+        agent = JobAgent(playback, threading.Event())
+        channel = str(uuid4())
+        agent.channels = [{"id": channel, "name": "Atölye", "concept": "El aletleri", "language": "tr"}]
+        first = agent.create_local_job(channel, "Eşitlenmesi bekleyen klip", 15)
+        second = agent.create_local_job(channel, "Başka bir klip", 15)
+        completed = {"state": "done"}
+        for job in (first, second):
+            state, final = agent.job_paths(job)
+            write_local(state / "job.json", json.dumps({"job": job}).encode())
+            clip = final / "video.mp4"
+            write_local(clip, b"\x00\x00\x00\x18ftypisom" + bytes(range(30)))
+            write_local(final / "receipt.json", b'{"summary":{"duration_ms":15000,"quality_passed":true}}')
+            playback.index(clip, job["id"])
+
+        playback.online.set()
+        problem = "Kanalın yayın sınırları doğrulanmadı."
+        with patch.object(client, "request", side_effect=[CloudError(problem, 422), {"id": second["id"], "state": "done"}]):
+            agent.sync_local(first, completed)
+            agent.sync_local(second, completed)
+        restarted = JobAgent(LocalPlayback(client, playback.path), threading.Event())
+        self.assertEqual(restarted.local_sync_problem(first["id"]), problem)
+        self.assertEqual(restarted.local_sync_problem(second["id"]), "")
+        self.assertIn((first["id"], first["title"], "Hazır · Eşitleme sorunu"), restarted.studio_rows())
+        self.assertIn((second["id"], second["title"], "Hazır"), restarted.studio_rows())
+        self.assertTrue(restarted.studio_clip(first["id"]).is_file())
+
+        restarted.local.online.set()
+        with patch.object(client, "request", return_value={"id": first["id"], "state": "done"}):
+            self.assertTrue(restarted.sync_local(first, completed))
+        self.assertEqual(restarted.local_sync_problem(first["id"]), "")
+        self.assertEqual(restarted.local_jobs(), [])
+        self.assertIn((first["id"], first["title"], "Hazır"), restarted.studio_rows())
+
     def test_removing_a_waiting_job_preserves_its_files_and_invalidates_the_queue_snapshot(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         client = Client("http://127.0.0.1:8765")

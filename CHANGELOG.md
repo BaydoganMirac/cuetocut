@@ -12,7 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
-Son doğrulanan yenilikler [Windows 0.2.65 önizlemesinde](#7-aralık-2026--windows-0265-önizlemesi).
+- **Bir klibin Cloud’a neden ulaşmadığını gör.** **Yerel stüdyo** listesinde klibi seçtiğinde ona ait eşitleme açıklaması görünür. Başka bir iş eşitlense veya CueToCut’u yeniden açsan da açıklama korunur. Klip bilgisayarından izlenebilir. Cloud aynı kaydı kabul ettiğinde uyarı kalkar.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
