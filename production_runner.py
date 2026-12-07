@@ -297,6 +297,12 @@ def script_passages(script, seconds):
 QUALITY_FINDINGS = frozenset({"accuracy", "continuity", "visual", "narration", "pacing", "captions", "sound", "technical"})
 
 
+def recorded_quality_findings(categories):
+    # Keep the engine's motion retake category under the Cloud's existing image finding.
+    normalized = {"visual" if kind == "motion" else kind for kind in categories if isinstance(kind, str)}
+    return normalized & QUALITY_FINDINGS
+
+
 def source_link(value):
     if not isinstance(value, str) or len(value) > 500 or any(char.isspace() for char in value) or "\\" in value:
         return None
@@ -403,7 +409,7 @@ class LocalProduction:
         self.status = status
         self.last_report = ""
         previous = read_json(status) or {}
-        self.quality_findings = {kind for kind in previous.get("quality_findings", []) if isinstance(kind, str) and kind in QUALITY_FINDINGS}
+        self.quality_findings = recorded_quality_findings(previous.get("quality_findings", []))
         self.recent_stages = previous.get("recent_stages", [])[-6:]
 
     def inputs(self):
@@ -498,16 +504,15 @@ class LocalProduction:
         return frames
 
     def report(self, message, *, category=None):
-        if category in QUALITY_FINDINGS:
-            self.quality_findings.add(category)
+        self.quality_findings.update(recorded_quality_findings((category,)))
         try:
             findings = json.loads(message)
         except ValueError:
             findings = None
         if isinstance(findings, list):
-            self.quality_findings.update(item["category"] for item in findings
-                                         if isinstance(item, dict) and item.get("severity") == "blocking"
-                                         and isinstance(item.get("category"), str) and item["category"] in QUALITY_FINDINGS)
+            self.quality_findings.update(recorded_quality_findings(
+                item.get("category") for item in findings if isinstance(item, dict) and item.get("severity") == "blocking"
+            ))
             details = [f"Sahne {item['scene']} — {item['detail']}" for item in findings[:3]
                        if isinstance(item, dict) and type(item.get("scene")) is int and item.get("detail")]
             if details:
@@ -692,10 +697,7 @@ def run(path):
         else:
             useful = "Bu aşamada yerel üretim durdu. Tekrar dene veya cihazdaki hata kaydını incele."
         info = [part for part in (current.get("stage"), useful, current.get("error")) if part]
-        findings = {kind for kind in current.get("quality_findings", []) if isinstance(kind, str) and kind in QUALITY_FINDINGS}
-        category = getattr(error, "category", None)
-        if isinstance(category, str) and category in QUALITY_FINDINGS:
-            findings.add(category)
+        findings = recorded_quality_findings([*current.get("quality_findings", []), getattr(error, "category", None)])
         failure = {
             "state": "failed", "stage": "Bilgisayarda işlem gerekiyor", "progress": current.get("progress", 0),
             "error": concise(" · ".join(info), 1400),

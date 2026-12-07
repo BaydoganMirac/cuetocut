@@ -1469,15 +1469,18 @@ class LocalPlaybackTests(unittest.TestCase):
                                 {**finding, "category": "C:/private/location"}]))
         restarted = production_runner.LocalProduction({}, root, status)
         restarted.report("Video süresi istenen aralığın dışında.", category="technical")
+        motion = {**finding, "category": "motion", "detail": "4.5–8.0 sn aralığında görüntü son karede sabit kaldı."}
+        restarted.report(json.dumps([motion]))
         update = json.loads(status.read_bytes())
-        self.assertEqual(update["quality_findings"], ["continuity", "technical"])
+        self.assertEqual(update["quality_findings"], ["continuity", "technical", "visual"])
+        self.assertIn("Sahne 2 — " + motion["detail"], update["error"])
         client = Mock()
         agent = JobAgent(Mock(client=client, path=root / "videos.json"), threading.Event())
         agent.send("PUT", "job", update)
         method, target, body, headers = client.request.call_args.args
         self.assertEqual((method, target), ("PUT", "/api/v1/jobs/job"))
         self.assertNotIn("quality_findings", json.loads(body))
-        self.assertEqual(headers["X-CueToCut-Quality-Findings"], "continuity,technical")
+        self.assertEqual(headers["X-CueToCut-Quality-Findings"], "continuity,technical,visual")
         self.assertNotIn("private", headers["X-CueToCut-Quality-Findings"])
 
     def test_changed_production_file_is_not_replayed_as_a_completed_version(self):
@@ -2671,7 +2674,10 @@ class PreparationTests(unittest.TestCase):
                     self.wfile.flush()
                     pulsing.set()
                     self.connection.settimeout(5)
-                    disconnected.put(self.connection.recv(1))
+                    try:
+                        disconnected.put(self.connection.recv(1))
+                    except ConnectionResetError:
+                        disconnected.put(b"")
                 else:
                     self.wfile.write(b'{"status":"success"}\n')
 
