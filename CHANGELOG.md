@@ -102,6 +102,7 @@ Son doğrulanan yenilikler [Windows 0.2.64 önizlemesinde](#windows-0264-önizle
 
 Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm işlemleri bağlantı açıldığında kullanılabilir.
 
+- **Reels’i formda gördüğün hesaba sırala.** **Yayın paketi → Instagram’da paylaş** hedef hesabı formda gösterir. Bağlantı değişirse yayın durur. Açık formdaki açıklama ve seçilen saat korunur. Güncel hesabı kontrol edip yeniden sıraya alabilirsin. Cloud dağıtımı bekliyor.
 - **Reels açıklamasındaki kaynak atıfları korunur.** **Yayın paketi → Instagram’da paylaş** ekranında gerekli atıflar eksikse yayın sıraya girmez. Düzenlediğin metin ekranda kalır ve hangi kısmı geri eklemen gerektiği görünür. Cloud dağıtımı bekliyor.
 - **Cloud sürümü geri alındığında son yayın saati korunur.** Süresi dolan Reels durur ve açıklaman saklanır. Hâlâ süresi olan yayın, son saati uygulayabilen Cloud sürümü geri gelene kadar bekler. Durumu **Yayın ayrıntıları** ekranında görüp yeni bir saat seçebilirsin. Cloud dağıtımı bekliyor.
 - **Cloud sürümü geri alındığında Reels kapağı korunur.** Seçtiğin kapakla sıraya alınmış yayın, güncel Cloud sürümü geri gelene kadar bekler. Bekleme nedeni **Yayın ayrıntıları** ekranında görünür. Yayın süresi hâlâ geçerliyse kayıtlı kareyle devam eder. Cloud dağıtımı bekliyor.
