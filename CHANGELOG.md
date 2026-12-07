@@ -16,6 +16,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Yayın ZIP’ini güncel açıklamalarla indir.** **Yayın paketi → Yayın ZIP’ini indir** seçili sürümün ana videosunu, kapağını, altyazısını, kaynaklarını ve kaydettiğin Instagram ile TikTok açıklamalarını tek dosyada toplar. İlk üretimin ZIP’i **Proje arşivi** altında durur.
 - **Bağlı sahnenin neden yenilendiğini gör.** **Ayrıntılar → Sürüm farkları**, görseli başka bir sahnenin güncel karesine göre hazırlanan sahneyi ve kaynak sahnenin numarasını gösterir.
 - **Eski bildirimlere dön.** **Bildirimler** panelinde yeni ve eski sayfalar arasında gezebilir, her sayfayı ayrı ayrı okundu işaretleyebilirsin. Okunmamış sayısı, seçili kanal ve sıklık tercihine uyan eski kayıtları da kapsar. Yeni bildirimler sayaca eklenirken açık sayfa yerinde kalır.
 - **Hesap kurtarmayı ilk kullanımda ayarla.** İlk kullanım kartından kurtarma kodu oluşturup kopyalayabilirsin. **Hesap → Kurtarma kodu** geçerli bir kodun olup olmadığını gösterir. Kodu kullandıktan veya parolanı değiştirdikten sonra yenisini oluşturabilirsin.
