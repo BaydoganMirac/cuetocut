@@ -484,6 +484,68 @@ class ArchiveTests(unittest.TestCase):
         target.matches.assert_not_called()
         confirm.assert_not_called()
 
+    def test_local_cleanup_checks_files_after_the_remote_verification(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        workspace = root / "workspaces" / "paired"
+        project = str(uuid4())
+        base = archives.project_location(root, workspace, project)
+        source = base / "work" / "source.txt"
+        write_local(source, b"first")
+        snapshot = {"project": {"id": project}}
+        records = json.dumps(snapshot, ensure_ascii=False, sort_keys=True).encode()
+        digest, size = archives.archive_stream.write_bundle(base, [source], records)
+        staged = archives.reclaim_path(base, digest)
+        receipt = {"project": project, "sha256": digest, "size": size, "full_project": True}
+
+        def verify_remote(*_):
+            write_local(staged / "work" / "source.txt", b"later")
+            return True
+
+        target, confirm = Mock(target="Drive:CueToCut"), Mock()
+        target.matches.side_effect = verify_remote
+        with self.assertRaisesRegex(archives.ArchiveError, "Yerel kopya korundu"):
+            archives.release_local_copy(base, snapshot, records, receipt, target, confirm)
+        confirm.assert_not_called()
+        self.assertEqual(source.read_bytes(), b"later")
+        self.assertFalse(staged.exists())
+
+    def test_local_cleanup_retains_edits_during_cloud_confirmation(self):
+        for resumed in (False, True):
+            with self.subTest(resumed=resumed):
+                root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+                workspace = root / "workspaces" / "paired"
+                project = str(uuid4())
+                base = archives.project_location(root, workspace, project)
+                relative = Path("work") / "source.txt"
+                write_local(base / relative, b"first")
+                snapshot = {"project": {"id": project}}
+                records = json.dumps(snapshot, ensure_ascii=False, sort_keys=True).encode()
+                digest, size = archives.archive_stream.write_bundle(base, [base / relative], records)
+                receipt = {"project": project, "sha256": digest, "size": size, "full_project": True}
+                staged = archives.reclaim_path(base, digest)
+
+                def confirm(_):
+                    write_local(staged / relative, b"later")
+
+                target = Mock(target="Drive:CueToCut")
+                target.matches.return_value = True
+                with self.assertRaisesRegex(archives.ArchiveError, "Kopya bu bilgisayarda korundu") as failure:
+                    if resumed:
+                        staged.parent.mkdir(parents=True)
+                        base.rename(staged)
+                        write_local(staged / ".restore-verified", json.dumps(
+                            {"sha256": digest, "snapshot": snapshot, "staged": True},
+                        ).encode())
+                        archives.finish_scheduled_cleanup(root, workspace, receipt, target, confirm)
+                    else:
+                        archives.release_local_copy(base, snapshot, records, receipt, target, confirm)
+                self.assertEqual(failure.exception.code, "cleanup")
+                preserved = archives.preserved_local_folder(base, receipt)
+                copy, = tuple(preserved.iterdir())
+                self.assertEqual((copy / relative).read_bytes(), b"later")
+                self.assertFalse(base.exists())
+                self.assertFalse(staged.exists())
+
     def test_pending_manual_archive_does_not_report_a_changed_staged_copy(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         client = Client("http://127.0.0.1:1", "a" * 43)

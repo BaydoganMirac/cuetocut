@@ -518,6 +518,24 @@ def preserve_staged_copy(base, receipt):
         pass
 
 
+def remove_verified_local_copy(base, staged, receipt, records):
+    try:
+        # The Cloud acknowledgement can wait on the network while other programs still have file handles open.
+        current = archive_stream.write_bundle(staged, archive_stream.media_files(staged, complete=True), records)
+        unchanged = current == (receipt["sha256"], receipt["size"])
+    except (OSError, ValueError):
+        unchanged = False
+    if not unchanged:
+        preserve_staged_copy(base, receipt)
+        raise ArchiveError("Yerel dosyalar arşiv onayı sırasında değişti veya okunamadı. Kopya bu bilgisayarda korundu.",
+                           code="cleanup")
+    try:
+        shutil.rmtree(staged)
+    except OSError as error:
+        raise ArchiveError("Arşiv doğrulandı. Yerel temizliği tamamlamak için açık proje dosyalarını kapat ve projeyi geri yükle.",
+                           code="cleanup") from error
+
+
 def release_local_copy(base, snapshot, records, receipt, target, confirm):
     digest = receipt["sha256"]
     staged = reclaim_path(base, digest)
@@ -526,11 +544,11 @@ def release_local_copy(base, snapshot, records, receipt, target, confirm):
     staged.parent.mkdir(parents=True, exist_ok=True)
     base.rename(staged)
     try:
+        if not target.matches(remote_key(target, receipt["project"], digest), digest):
+            raise ArchiveError("Uzak yedek doğrulanamadı. Yerel kopya korundu.", code="integrity")
         current = archive_stream.write_bundle(staged, archive_stream.media_files(staged, complete=True), records)
         if current != (digest, receipt["size"]):
             raise ArchiveError("Proje dosyaları arşivleme sırasında değişti. Yerel kopya korundu.")
-        if not target.matches(remote_key(target, receipt["project"], digest), digest):
-            raise ArchiveError("Uzak yedek doğrulanamadı. Yerel kopya korundu.", code="integrity")
         write_local(staged / ".restore-verified", json.dumps(
             {"sha256": digest, "snapshot": snapshot, "staged": True}, ensure_ascii=False,
         ).encode())
@@ -539,10 +557,7 @@ def release_local_copy(base, snapshot, records, receipt, target, confirm):
         if not base.exists():
             staged.rename(base)
         raise
-    try:
-        shutil.rmtree(staged)
-    except OSError as error:
-        raise ArchiveError("Arşiv doğrulandı. Yerel temizliği tamamlamak için açık proje dosyalarını kapat ve projeyi geri yükle.") from error
+    remove_verified_local_copy(base, staged, receipt, records)
 
 
 def finish_scheduled_cleanup(root, workspace, receipt, target, confirm):
@@ -573,7 +588,7 @@ def finish_scheduled_cleanup(root, workspace, receipt, target, confirm):
             if not target.matches(remote_key(target, identifier, digest), digest):
                 raise ValueError("Remote archive no longer matches")
             confirm(receipt)
-            shutil.rmtree(staged)
+            remove_verified_local_copy(base, staged, receipt, records)
         except (OSError, ValueError, KeyError, TypeError) as error:
             raise ArchiveError("Yer açma tamamlanamadı. Dosyaları korumak için projeyi geri yükle.", code="cleanup") from error
 

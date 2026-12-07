@@ -12,7 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
-Son doğrulanan yenilikler [Windows 0.2.63 önizlemesinde](#windows-0263-önizlemesi).
+- **Arşiv onayı sırasında değişen dosyaları koru.** **Arşivle ve yer aç**, silmeden önce yerel dosyaları doğrulanmış yedekle yeniden karşılaştırır. Onay sırasında değişen kopyayı aynı bilgisayarda saklar. Korunan kopyalara **Depolama → Proje arşivi → Yerel dosyaları aç** üzerinden ulaşabilirsin.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
