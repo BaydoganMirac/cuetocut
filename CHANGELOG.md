@@ -16,6 +16,7 @@ Windows paketi bekleyen doğrulanmış bir değişiklik bulunmuyor.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Projende bir ekiple çalış.** **Proje ekibi** bölümünde bir CueToCut kullanıcısına inceleyici veya üretici rolü ver. İnceleyici videoyu izleyip kendi yorumlarını düzenler. Üretici ayrıca yorumları uygular ve işi atanmış bilgisayarda yeniden dener. Proje sahibi üyeleri ve yayın işlemlerini yönetir. Ekip üyeleri projeyi **Projeler → Benimle paylaşılanlar** altında bulur.
 - **TikTok teslimini bildirimlerden takip et.** Gelen kutusuna ulaşan taslak, doğrulanan yayın ve işlem gerektiren aktarım ayrı bildirimler olarak görünür. **TikTok ayrıntısını aç** tam o sürümün yayın paketine gider. Bildirimde aktarımın durma nedeni varsa gösterilir. Her aktarım denemesinde aynı sonuç bir kez kaydedilir.
 - **Otomatik üretim durduğunda iki nedeni de gör.** Arka arkaya iki otomatik iş durursa **Bildirimler → Durma raporunu aç** üzerinden her iki çalışmanın takıldığı aşamayı ve gerekçesini incele. Kanalı **Otomatik üretim → Otomatik üretimi yeniden başlat** ile açabilirsin. Rapor yeniden başlattıktan sonra da kayıtlı kalır.
 - **Projelerden hangi sürümün paylaşıldığını gör.** Instagram ve TikTok sütunları kayıtlı paylaşımın ve devam eden yayın işleminin sürümünü ayrı gösterir. Yayın için seçtiğin sürümü aynı satırdan açabilir, **Önceki sürümü paylaşıldı** filtresiyle son sürümü henüz paylaşılmamış projeleri bulabilirsin. Kullanıcının iptal ettiği işler **İptal edildi** olarak görünür.
