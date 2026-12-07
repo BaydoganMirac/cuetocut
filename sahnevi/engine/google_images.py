@@ -29,6 +29,8 @@ def discover(term):
         return [], {"state": "not_configured"}
     try:
         records = source_api.search_images(term, key)
+    except source_api.SourceAccessError as error:
+        return [], {"state": error.state}
     except (OSError, ValueError, HTTPException):
         return [], {"state": "unavailable"}
     catalogs = []

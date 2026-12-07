@@ -192,7 +192,8 @@ class ProductionCleanupTests(unittest.TestCase):
         definition = agent.job_paths(job)[0] / "job.json"
         definition.parent.mkdir(parents=True, exist_ok=True)
         definition.write_text(json.dumps({"job": job, "scope": agent.scope, "started": 0}), encoding="utf-8")
-        failure = MissingOriginal(2, {"commons_check": "partial", "google_images": {"state": "not_configured"}})
+        failure = MissingOriginal(2, {"commons_check": "partial", "google_images": {"state": "quota"},
+                                      "video_catalogs": [{"name": "YouTube", "state": "authorization"}]})
         producer = Mock(produce=Mock(side_effect=failure))
         with (patch.dict(sys.modules, {"sahnevi.engine.production": producer}),
               patch.object(production_runner, "local_services", return_value=True),
@@ -201,15 +202,20 @@ class ProductionCleanupTests(unittest.TestCase):
               patch.object(self.comfy, "yield_idle_gpu"), patch.object(client, "request") as request):
             production_runner.run(definition)
             agent.execute(job, result_only=True)
+            legacy_headers = request.call_args.args[-1]
+            agent.source_diagnostics = True
+            agent.execute(job, result_only=True)
         method, path, payload, headers = request.call_args.args
         self.assertEqual((method, path), ("PUT", f"/api/v1/jobs/{job['id']}"))
         body = json.loads(payload)
         self.assertEqual(body["state"], "failed")
         self.assertIn("2. sahne", body["error"])
+        self.assertIn("arama kotası", body["error"])
         self.assertNotIn("source_report", body)
-        self.assertEqual(json.loads(headers["X-CueToCut-Source-Report"]), {
-            "scene": 2, "checks": {"commons": "partial", "google_images": "not_configured"},
+        self.assertEqual(json.loads(legacy_headers["X-CueToCut-Source-Report"]), {
+            "scene": 2, "checks": {"commons": "partial", "google_images": "unavailable", "youtube": "unavailable"},
         })
+        self.assertEqual(json.loads(headers["X-CueToCut-Source-Report"]), failure.source_report)
 
     @unittest.skipUnless(os.name == "nt", "Windows production profile")
     def test_worker_rechecks_comfy_device_before_starting_a_video(self):

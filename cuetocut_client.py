@@ -895,6 +895,7 @@ class JobAgent:
         self.publication_assets = False
         self.project_export = False
         self.source_records = False
+        self.source_diagnostics = False
         self.platform_assets = False
         self.platform_diagnostics = False
         self.quality_checks = False
@@ -1237,6 +1238,9 @@ class JobAgent:
         if timing := update.get("timing"):
             headers["X-CueToCut-Job-Timing"] = json.dumps(timing, separators=(",", ":"))
         if update.get("state") == "failed" and (report := update.get("source_report")):
+            if not self.source_diagnostics:
+                report = {**report, "checks": {source: "unavailable" if state in source_api.SOURCE_CONNECTION_STATES else state
+                                              for source, state in report["checks"].items()}}
             headers["X-CueToCut-Source-Report"] = json.dumps(report, ensure_ascii=True, separators=(",", ":"))
         return body, headers
 
@@ -1879,6 +1883,7 @@ class JobAgent:
                 self.publication_assets = False
                 self.project_export = False
                 self.source_records = False
+                self.source_diagnostics = False
                 self.platform_assets = False
                 self.platform_diagnostics = False
                 self.quality_checks = False
@@ -1916,7 +1921,7 @@ class JobAgent:
                 try:
                     headers = {**JOB_HEADERS, "X-CueToCut-Ideas-Ready": "1" if can_write else "0",
                                "X-CueToCut-Publication-Assets": "1", "X-CueToCut-Project-Export": "1",
-                               "X-CueToCut-Source-Records": "1", "X-CueToCut-Platform-Assets": "1",
+                               "X-CueToCut-Source-Records": "1", "X-CueToCut-Source-Diagnostics": "1", "X-CueToCut-Platform-Assets": "1",
                                "X-CueToCut-Quality-Checks": "1",
                                "X-CueToCut-Music-Track": "1",
                                "X-CueToCut-Revision-References": "1",
@@ -1934,6 +1939,7 @@ class JobAgent:
                     self.publication_assets = status.get("publication_assets") is True
                     self.project_export = status.get("project_export") is True
                     self.source_records = status.get("source_records") is True
+                    self.source_diagnostics = status.get("source_diagnostics") is True
                     self.platform_assets = status.get("platform_assets") is True
                     self.platform_diagnostics = status.get("platform_diagnostics") is True
                     self.quality_checks = status.get("quality_checks") is True

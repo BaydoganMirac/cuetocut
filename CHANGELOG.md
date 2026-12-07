@@ -12,10 +12,13 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Geçici kaynak kesintisinden toparlan.** Google Görseller ve YouTube araması kısa süreli bir bağlantı veya sağlayıcı hatasında bir kez yeniden denenir. CueToCut kota veya yetki sorunu olan bağlantıda aynı isteği tekrarlamaz.
+
 Son yenilikler [Windows 0.2.68 önizlemesinde](#7-aralık-2026--windows-0268-önizlemesi).
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Görüntü aramasının neden durduğunu gör.** Kaynak raporu arama sınırını, anahtar veya izin sorununu ve geçici erişim sorununu ayrı gösterir. Sorunu çözdüğünde **Kaynakları yeniden ara** aynı işi ve varsa önceki yorumlarını kullanır.
 - **Yayın denemesinde öğrendiğini kanalına taşı.** Aynı hesaptaki iki sürümün eş süreli ölçümleri hazır olduğunda örnek almak istediğin sürümü seç ve sonraki işlerde neyin kullanılacağını yaz. CueToCut bu tercihi kanalın yeni fikir ve üretim isteklerine ekler. Kaynak denemeyi kanal tercihlerinden tekrar açabilirsin.
 - **Cloud işletiminde saatlik geçmişi incele.** Yetkili hesaplar son 24 saatlik görünümde üretim sırasının en kalabalık anını, en uzun beklemeyi, yarıda kesilen aktarımları ve iletilen veri miktarını görebilir. Cloud yeniden başlasa da kaydedilen ölçümler açılır.
 - **Taslağın üretim saatini seç.** Taslağın son adımında **Üretim başlangıcını planla** bölümünden bir gün ve saat seç. Vakti geldiğinde iş otomatik olarak üretim sırasına girer. Bilgisayar kapalıysa hazır olana kadar sırada bekler. Planı taslaktan değiştirebilir veya kaldırabilirsin.

@@ -147,17 +147,22 @@ def youtube_licenses(ids):
     key = os.environ.get(source_api.KEY_ENV["youtube"], "").strip()
     if not key or not ids:
         return {}
-    try:
-        items = source_api.youtube_items("videos", key, part="status", id=",".join(ids), fields="items(id,status(license))")
-        return {item["id"]: item["status"]["license"] for item in items}
-    except (*NETWORK_ERRORS, KeyError, TypeError):
-        return {}
+    items = source_api.youtube_items("videos", key, part="status", id=",".join(ids), fields="items(id,status(license))")
+    return {item["id"]: item["status"]["license"] for item in items}
 
 
-def youtube_leads(links, matches):
+def youtube_leads(links, matches, *, check_licenses):
     videos = {f"https://www.youtube.com/watch?v={identifier}": identifier for identifier in matches}
     videos.update({url: m[1] for url in links if (m := YOUTUBE_VIDEO.fullmatch(url))})
-    licenses = youtube_licenses(videos.values())
+    licenses = {}
+    license_problem = None
+    if check_licenses:
+        try:
+            licenses = youtube_licenses(videos.values())
+        except source_api.SourceAccessError as error:
+            license_problem = error.state
+        except (*NETWORK_ERRORS, KeyError, TypeError):
+            license_problem = "unavailable"
     results = []
     for url, identifier in videos.items():
         title = matches.get(identifier)
@@ -172,7 +177,7 @@ def youtube_leads(links, matches):
             title = item["title"]
         results.append({"url": url, "title": research.plain(title)[:200],
                         "license": licenses.get(identifier, "unverified")})
-    return results
+    return results, license_problem
 
 
 def youtube_discovery(query, links, web_search):
@@ -190,9 +195,13 @@ def youtube_discovery(query, links, web_search):
                 if isinstance(identifier, str) and re.fullmatch(r"[A-Za-z0-9_-]{11}", identifier) and isinstance(title, str) and title:
                     matches[identifier] = title
             state = "discovery"
+        except source_api.SourceAccessError as error:
+            state = error.state
         except (*NETWORK_ERRORS, KeyError, TypeError):
             state = "unavailable"
-    videos = youtube_leads(links, matches)
+    videos, license_problem = youtube_leads(links, matches, check_licenses=state not in source_api.SOURCE_CONNECTION_STATES)
+    if license_problem and state == "discovery":
+        state = license_problem
     if state == "unavailable" and videos:
         state = "partial"
     elif state == "not_configured" and (web_search or videos):

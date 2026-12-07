@@ -14,6 +14,7 @@ from urllib.parse import unquote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from . import primary_sources
+from .source_api import SOURCE_CONNECTION_STATES
 
 
 class NoEvidence(ValueError):
@@ -55,6 +56,8 @@ class MissingOriginal(NoEvidence):
             reason = "Doğru modelin arşivi bulundu. Yayıncının erişim koşulunun karşılandığı doğrulanamadı."
         elif search.get("publisher_gallery"):
             reason = "Üreticinin arşivi bulundu. Kullanım izni doğrulanmış bir görüntü bulunamadı."
+        elif SOURCE_CONNECTION_STATES.intersection(checks.values()):
+            reason = "Bazı kaynaklar bağlantı veya arama kotası nedeniyle taranamadı."
         else:
             reason = "Doğru konuyu gösteren ve kullanım izni doğrulanmış bir görüntü bulunamadı."
         scope = f"{scene}. sahne" if scene else "Videonun tamamı"
