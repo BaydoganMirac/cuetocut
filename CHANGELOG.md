@@ -4,18 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.69 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0269-önizlemesi) |
+| Windows | 0.2.70 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0270-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.69’u indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.69-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.70’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.70-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Windows · Sıradaki yenilikler
 
-- **Görsel model indirmesinden önce diski ve klasörü gör.** CueToCut, ComfyUI uygun bir klasör bildirdiğinde doğrudan onay ekranını açar. İndirme boyutunu ve boş alanı burada görürsün. **Model klasörünü değiştir** ile başka bir konum seçebilir, ComfyUI bu konumu bildirmediyse indirmeden önce uyarıyı görebilirsin.
-- **Yarım model indirmelerinden yer aç.** **Depolama → Yarım indirmeleri yönet** ile son model klasörünün boyutunu gör, bir konumu denetle ve vazgeçtiğin indirmelerin geçici dosyalarını onaylayarak sil.
-
-Son yenilikler [Windows 0.2.69 önizlemesinde](#7-aralık-2026--windows-0269-önizlemesi).
+Son yenilikler [Windows 0.2.70 önizlemesinde](#7-aralık-2026--windows-0270-önizlemesi).
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
@@ -138,6 +135,13 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## 7 Aralık 2026 · Windows 0.2.70 önizlemesi
+
+- **Görsel model indirmesinden önce diski ve klasörü gör.** CueToCut, ComfyUI uygun bir klasör bildirdiğinde doğrudan onay ekranını açar. İndirme boyutunu ve boş alanı burada görürsün. ComfyUI seçtiğin farklı konumu bildirmediyse uyarı indirmeden önce görünür.
+- **Yarım model indirmelerinden yer aç.** **Depolama → Yarım indirmeleri yönet** ile son model klasöründeki yarım indirmelerin boyutunu gör. Bir klasörü seçip vazgeçtiğin indirmelerin geçici dosyalarını onaylayarak silebilirsin.
+
+Temiz kurulum, 0.2.69’dan yükseltme, geri dönüş, kaldırma, taşınabilir açılış ve yayımlanan iki dosyanın SHA-256 doğrulaması geçti. Kurulum dosyası imzasızdır. [Windows 0.2.70 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.70-preview) · [Paket sınaması](https://github.com/BaydoganMirac/cuetocut/actions/runs/47858446146)
 
 ## 7 Aralık 2026 · Windows 0.2.69 önizlemesi
 
