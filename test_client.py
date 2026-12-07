@@ -2059,17 +2059,57 @@ class PreparationTests(unittest.TestCase):
             for thread in threads:
                 thread.start()
             try:
-                with patch.object(desktop, "COMFYUI_PORTS", (standalone.server_port, desktop_server.server_port)):
+                with (patch.object(desktop, "COMFYUI_PORTS", (standalone.server_port, desktop_server.server_port)),
+                      patch.object(desktop, "comfy_desktop_port", return_value=None)):
                     self.assertEqual(desktop.discover_local_comfy(), f"http://127.0.0.1:{desktop_server.server_port}")
                     self.assertEqual(requests, [(standalone.server_port, "/system_stats"),
                                                 (desktop_server.server_port, "/system_stats")])
                     standalone.redirect = None
                     self.assertEqual(desktop.discover_local_comfy(), f"http://127.0.0.1:{standalone.server_port}")
+                if os.name == "nt":
+                    profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
+                    locks = profile / "Comfy Desktop" / "port-locks"
+                    locks.mkdir(parents=True)
+                    record = locks / f"port-{desktop_server.server_port}.json"
+                    record.write_text(json.dumps({"pid": os.getpid(), "installationName": "ComfyUI"}), encoding="utf-8")
+                    with (patch.dict(os.environ, {"APPDATA": str(profile)}),
+                          patch.object(desktop, "COMFYUI_PORTS", (standalone.server_port,))):
+                        requests.clear()
+                        self.assertEqual(desktop.discover_local_comfy(), f"http://127.0.0.1:{desktop_server.server_port}")
+                        self.assertEqual(requests, [(desktop_server.server_port, "/system_stats")])
+                        desktop_server.redirect = "http://127.0.0.1:1/"
+                        self.assertEqual(desktop.discover_local_comfy(), f"http://127.0.0.1:{standalone.server_port}")
             finally:
                 for server in (standalone, desktop_server):
                     server.shutdown()
                 for thread in threads:
                     thread.join(3)
+
+    @unittest.skipUnless(os.name == "nt", "Windows Comfy Desktop process records")
+    def test_comfy_desktop_ignores_stale_and_invalid_records_without_guessing_between_live_builds(self):
+        profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        locks = profile / "Comfy Desktop" / "port-locks"
+        locks.mkdir(parents=True)
+        finished = subprocess.Popen([sys.executable, "-c", "pass"],
+                                    creationflags=subprocess.CREATE_NO_WINDOW)
+        self.assertEqual(finished.wait(timeout=10), 0)
+        live = json.dumps({"pid": os.getpid()})
+        for name, document in {
+            "port-8189.json": "{",
+            "port-8190.json": json.dumps({"pid": finished.pid}),
+            "port-8191.json": '{"pid": true}',
+            "port-8192.json": '{"pid": 4294967296}',
+            "port-8193.json": " " * 4096 + live,
+            "port-70000.json": live,
+            "port-other.json": live,
+        }.items():
+            (locks / name).write_text(document, encoding="utf-8")
+        with patch.dict(os.environ, {"APPDATA": str(profile)}):
+            self.assertIsNone(desktop.comfy_desktop_port())
+            (locks / "port-8194.json").write_text(live, encoding="utf-8")
+            self.assertEqual(desktop.comfy_desktop_port(), 8194)
+            (locks / "port-8195.json").write_text(live, encoding="utf-8")
+            self.assertIsNone(desktop.comfy_desktop_port())
 
     @unittest.skipUnless(os.name == "nt", "Windows ComfyUI Desktop detection")
     def test_comfy_detection_reaches_the_worker_and_preserves_explicit_settings(self):

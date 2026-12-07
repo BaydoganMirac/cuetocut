@@ -271,9 +271,56 @@ def verify_windows_package(path, release):
         raise CloudError("Dosyanın içeriği yayımlanan paketle eşleşmiyor. Paketi yeniden indir.")
 
 
+def comfy_desktop_port():
+    appdata = os.environ.get("APPDATA")
+    if os.name != "nt" or not appdata:
+        return None
+
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel.CloseHandle.restype = wintypes.BOOL
+
+    # Comfy Desktop records the process it launched under its selected port.
+    directory = Path(appdata) / "Comfy Desktop" / "port-locks"
+    selected = None
+    for lock in directory.glob("port-*.json"):
+        match = re.fullmatch(r"port-([1-9][0-9]{0,4})\.json", lock.name)
+        if not match or (port := int(match[1])) > 65535 or lock.is_symlink() or not lock.is_file():
+            continue
+        try:
+            with lock.open("rb") as stream:
+                payload = stream.read(4097)
+            pid = json.loads(payload)["pid"] if len(payload) <= 4096 else None
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if type(pid) is not int or not 0 < pid <= 0xFFFFFFFF:
+            continue
+        handle = kernel.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+        if not handle:
+            continue
+        try:
+            running = kernel.WaitForSingleObject(handle, 0) == 0x102  # WAIT_TIMEOUT
+        finally:
+            kernel.CloseHandle(handle)
+        if running:
+            if selected is not None:
+                return None
+            selected = port
+    return selected
+
+
 def discover_local_comfy():
     # Standalone ComfyUI and older Comfy Desktop use different defaults.
-    for port in COMFYUI_PORTS:
+    desktop_port = comfy_desktop_port()
+    ports = dict.fromkeys((desktop_port, *COMFYUI_PORTS)) if desktop_port else COMFYUI_PORTS
+    for port in ports:
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
         try:
             connection.request("GET", "/system_stats")

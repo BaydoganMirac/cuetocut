@@ -12,7 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
-Sıradaki doğrulanmış Windows değişiklikleri burada yer alır.
+- **Comfy Desktop farklı bir bağlantıyla açıldığında da bulunur.** **Üretim hazırlığı → Yeniden denetle**, çalışan tek Comfy Desktop kurulumu varsayılan adres dışında açılmışsa bağlantıyı tanır. Windows hazırlık denetimi ve üretim aynı bağlantıyı kullanır.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 

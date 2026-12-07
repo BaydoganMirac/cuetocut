@@ -23,7 +23,7 @@ Kurulum dosyası masaüstü istemcisini ve üretim motoru kaynaklarını taşır
 
 CueToCut, model indirmesini önermeden önce ComfyUI sürümünün görsel ve hareket iş akışlarını desteklediğini kontrol eder. **ComfyUI güncelleme kılavuzu** görünüyorsa ComfyUI’ı güncelle, yeniden aç ve **Yeniden denetle**. Fikir modeli hazırsa fikir işleri bu sırada devam edebilir. [ComfyUI güncelleme kılavuzu](https://docs.comfy.org/installation/update_comfyui)
 
-Windows hazırlık denetimi ComfyUI’ın 8188 ve ComfyUI Desktop’ın önceki 8000 yerel bağlantısını tanır. Üretim, hazırlıkta bulunan bağlantıyı kullanır. Özel kurulumlarda `STUDIO_COMFY_URL` veya `COMFY_PORT` ayarı önceliklidir. [ComfyUI bağlantı ayarları](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy/cli_args.py) · [ComfyUI Desktop bağlantı ayarları](https://github.com/Comfy-Org/desktop/blob/main/src/constants.ts)
+Windows hazırlık denetimi, çalışan tek Comfy Desktop kurulumu başka bir yerel port seçtiğinde uygulamanın bağlantı kaydını kullanır. Kayıtta doğrulanan tek bağlantı bulunamazsa 8188 ve 8000 denenir. Üretim, hazırlıkta bulunan bağlantıyı kullanır. Özel kurulumlarda `STUDIO_COMFY_URL` veya `COMFY_PORT` ayarı önceliklidir. [Comfy Desktop bağlantı kaydı](https://github.com/Comfy-Org/comfy-mcp/issues/281) · [ComfyUI bağlantı ayarları](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy/cli_args.py)
 
 **Görsel ve hareket** ayrıntısında ComfyUI’nin seçtiği ekran kartını ve bildirilen boş belleği görebilirsin. ComfyUI işlemci modunda çalışıyorsa Windows video işlerini bekletir. ComfyUI’ı ekran kartıyla yeniden açıp **Yeniden denetle** seçeneğini kullan. [ComfyUI Windows kurulumu](https://docs.comfy.org/installation/desktop/overview)
 
