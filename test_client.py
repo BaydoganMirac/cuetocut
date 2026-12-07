@@ -2206,16 +2206,62 @@ class PreparationTests(unittest.TestCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         local = LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json")
         worker = JobAgent(local, threading.Event())
-        self.assertFalse(worker.playback_only)
-        worker.set_playback_only(True)
+        self.assertEqual(worker.work_mode, "automatic")
+        worker.work_mode_file.write_bytes(b"playback-only\n")
         restarted = JobAgent(local, threading.Event())
-        self.assertTrue(restarted.playback_only)
+        self.assertEqual(restarted.work_mode, "playback")
         self.assertIn("izleme modunda", restarted.work_hold())
         with patch.object(restarted, "execute") as execute:
             restarted.run_ready({"kind": "ideas"})
         execute.assert_not_called()
-        restarted.set_playback_only(False)
-        self.assertFalse(JobAgent(local, threading.Event()).playback_only)
+        restarted.set_work_mode("automatic")
+        self.assertEqual(JobAgent(local, threading.Event()).work_mode, "automatic")
+
+    def test_idle_work_mode_defers_cloud_claims_and_local_starts_until_the_session_is_idle(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        playback = LocalPlayback(client, root / "index.json")
+        playback.online.set()
+        stop = threading.Event()
+        JobAgent(playback, stop).set_work_mode("idle")
+        worker = JobAgent(playback, stop)
+        self.assertEqual(worker.work_mode, "idle")
+        worker.readiness = {"production_languages": ["tr"], "checks": {"writer": {"ready": True}}}
+        job = {"id": str(uuid4()), "kind": "ideas", "title": "Fikir önerileri"}
+        seconds = desktop.IDLE_WORK_MINUTES * 60
+        statuses = []
+
+        def request(method, path, payload=None, headers=None):
+            if path == "/api/v1/device/status":
+                statuses.append((json.loads(payload), headers["X-CueToCut-Ideas-Ready"]))
+                if len(statuses) == 1:
+                    self.assertEqual(statuses[0][0]["ready"], False)
+                    self.assertEqual(statuses[0][1], "0")
+                    self.assertIn("klavye ve fare", statuses[0][0]["message"])
+                return {"idea_queue": True, "production_language_queue": True}
+            if path == "/api/v1/channels":
+                return {"channels": []}
+            self.assertEqual((method, path), ("POST", "/api/v1/jobs/claim"))
+            self.assertEqual(statuses[-1], ({"ready": True, "message": "Hazır"}, "1"))
+            return {"job": job}
+
+        with (patch.object(client, "request", side_effect=request),
+              patch.object(worker, "check_runtime", return_value=(True, "Hazır")),
+              patch.object(desktop, "windows_idle_seconds", return_value=seconds - 1) as idle,
+              patch.object(desktop, "physical_memory", return_value=None),
+              patch.dict(os.environ, {"STUDIO_DISK_RESERVE_MIB": "0"}),
+              patch.object(worker, "execute") as execute,
+              patch.object(stop, "wait", side_effect=lambda _: stop.set())):
+            worker.run_ready(job, local_job=True)
+            worker.serve()
+            execute.assert_not_called()
+            self.assertEqual(len(statuses), 1)
+            stop.clear()
+            idle.return_value = seconds
+            worker.serve()
+            execute.assert_called_once_with(job, local_job=False)
+            idle.return_value = None
+            self.assertIn("kullanım durumu okunamadı", worker.work_hold())
 
     def test_production_conditions_are_checked_again_before_launch(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

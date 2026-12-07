@@ -31,13 +31,13 @@ if __package__:
     from .comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
     from .local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
                                 estimated_archive_space, file_digest, file_identity, job_titles, physical_memory, production_available,
-                                production_location, protect, select_production_location, storage_report, write_local)
+                                production_location, protect, select_production_location, storage_report, windows_idle_seconds, write_local)
 else:
     import archives
     from comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
     from local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
                                estimated_archive_space, file_digest, file_identity, job_titles, physical_memory, production_available,
-                               production_location, protect, select_production_location, storage_report, write_local)
+                               production_location, protect, select_production_location, storage_report, windows_idle_seconds, write_local)
 
 
 BLOCK = 512 * 1024
@@ -49,6 +49,7 @@ JOB_LIMIT = 3450
 VIDEO_VERIFICATION_FAILED = "Video doğrulanamadı"
 VIDEO_VERIFICATION_DETAIL = "Video kalite kaydıyla eşleşmedi veya okunamadı. Üretim dosyaları bu bilgisayarda saklandı."
 FREE_MEMORY_RESERVE = 1024**3
+IDLE_WORK_MINUTES = 5
 WINDOWS_INSTALLATION = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\CueToCut"
 WINDOWS_STARTUP = r"Software\Microsoft\Windows\CurrentVersion\Run"
 WINDOWS_PYTHON = r"Software\Python\PythonCore"
@@ -712,7 +713,13 @@ class JobAgent:
         self.local_queue_revision = 0
         self.starting_local_job = None
         self.work_mode_file = local.path.parent / "playback-only"
-        self.playback_only = self.work_mode_file.is_file()
+        # Older installers treat any existing marker as playback-only.
+        try:
+            self.work_mode = "idle" if self.work_mode_file.read_bytes() == b"idle\n" else "playback"
+        except FileNotFoundError:
+            self.work_mode = "automatic"
+        except OSError:
+            self.work_mode = "playback"
         self.scope = str(uuid5(NAMESPACE_URL, local.path.stem))
         self.storage_error = None
         try:
@@ -1501,22 +1508,30 @@ class JobAgent:
             self.outbox(job).unlink(missing_ok=True)
         return True
 
-    def set_playback_only(self, enabled):
-        if enabled:
-            write_local(self.work_mode_file, b"playback-only\n")
-        else:
+    def set_work_mode(self, mode):
+        if mode == "automatic":
             self.work_mode_file.unlink(missing_ok=True)
-        self.playback_only = enabled
+        elif mode in ("idle", "playback"):
+            write_local(self.work_mode_file, b"idle\n" if mode == "idle" else b"playback-only\n")
+        else:
+            raise ValueError("Unknown work mode")
+        self.work_mode = mode
 
     def work_hold(self):
         if problem := self.storage_problem():
             return problem
-        if self.playback_only:
+        if self.work_mode == "playback":
             return "Bu bilgisayar izleme modunda. İşleri başlatmak için Windows’ta Çalışma ayarlarını aç."
         if self.paused.is_set():
             return "Üretim bu bilgisayarda duraklatıldı. Windows’ta Üretime devam et’i seç."
         if self.preparing.is_set():
             return "Bilgisayar hazırlanıyor. İşler hazırlık tamamlandığında başlayabilir."
+        if self.work_mode == "idle":
+            idle_seconds = windows_idle_seconds()
+            if idle_seconds is None:
+                return "Windows oturumunun kullanım durumu okunamadı. Çalışma ayarlarından üretim seçimini değiştirebilirsin."
+            if idle_seconds < IDLE_WORK_MINUTES * 60:
+                return f"Yeni işler klavye ve fare {IDLE_WORK_MINUTES} dakika kullanılmadığında başlar."
         try:
             reserve = max(0, int(os.environ.get("STUDIO_DISK_RESERVE_MIB", "1024"))) * 1024**2
             if shutil.disk_usage(self.storage_volume()).free < reserve:
@@ -1566,7 +1581,7 @@ class JobAgent:
                 next_result_check = 0.0
                 next_local_sync = 0.0
             hold = disk_problem
-            if not hold and (online or pending or self.playback_only or self.paused.is_set()):
+            if not hold and (online or pending or self.work_mode != "automatic" or self.paused.is_set()):
                 hold = self.work_hold()
             if hold:
                 last_check = 0.0
@@ -1652,7 +1667,7 @@ class JobAgent:
                                 self.local_problem = str(error)
                     elif first_local is None and not self.language_wait(job):
                         first_local = job
-                if can_start and first_local:
+                if can_start and first_local and not self.work_hold():
                     if self.start_local_job(first_local, queue_revision=queue_revision):
                         self.stop.wait(1)
                         continue
@@ -1665,7 +1680,7 @@ class JobAgent:
                     if job := self.local.client.request("GET", "/api/v1/jobs/active", headers=JOB_HEADERS)["job"]:
                         if not self.outbox(job).is_file():
                             self.execute(job, result_only=True)
-                if online and (can_claim or ideas_only):
+                if online and (can_claim or ideas_only) and not self.work_hold():
                     self.message = "Fikir isteği bekleniyor." if ideas_only else "Üretim işi bekleniyor."
                     if job := self.send("POST", "claim", {}, ideas_only=ideas_only)["job"]:
                         if ideas_only and job["kind"] != "ideas":
@@ -2256,6 +2271,8 @@ def run(*, sign_in=False):
     mode_choice = tk.StringVar()
     mode_options = (
         ("automatic", "Otomatik üretim", "Bilgisayar hazır olduğunda sıradaki fikir ve video işlerini alır."),
+        ("idle", "Yalnızca bilgisayar boşta olduğunda",
+         f"Klavye ve fare {IDLE_WORK_MINUTES} dakika kullanılmadığında yeni iş başlar. Başlamış işler tamamlanır."),
         ("playback", "Yalnızca izleme", "Önceki klipleri izleyebilirsin. Çalışan iş tamamlanır, yeni işler sırada bekler."),
     )
     for key, caption, explanation in mode_options:
@@ -2556,7 +2573,7 @@ def run(*, sign_in=False):
         elif target == "work-mode":
             heading.configure(text="Çalışma ayarları")
             hint.configure(text="Bu bilgisayarın sıradaki işleri ne zaman alacağını seç.")
-            mode_choice.set("playback" if agent.playback_only else "automatic")
+            mode_choice.set(agent.work_mode)
             show_startup_setting()
             work_mode.pack(fill="x")
             first_mode.focus_set()
@@ -3157,7 +3174,7 @@ def run(*, sign_in=False):
 
     def save_work_mode():
         try:
-            agent.set_playback_only(mode_choice.get() == "playback")
+            agent.set_work_mode(mode_choice.get())
         except OSError:
             message("Çalışma ayarı kaydedilemedi. Depolama erişimini kontrol edip tekrar dene.", error_color)
             return

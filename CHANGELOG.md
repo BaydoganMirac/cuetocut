@@ -12,7 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
-Bir sonraki Windows paketine giren doğrulanmış değişiklikler burada yer alır.
+- **Yeni işleri bilgisayar boşta olduğunda başlat.** **Bu bilgisayar → Çalışma ayarları → Yalnızca bilgisayar boşta olduğunda** seçeneği, yeni fikir ve video işlerini klavye ve fare beş dakika kullanılmadığında başlatır. Başlamış işler tamamlanır. Önceki klipleri izlemeye devam edebilirsin.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 

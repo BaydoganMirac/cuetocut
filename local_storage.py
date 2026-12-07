@@ -54,6 +54,21 @@ def physical_memory():
     return None
 
 
+class LastInputInfo(ctypes.Structure):
+    _fields_ = [("size", wintypes.UINT), ("tick", wintypes.DWORD)]
+
+
+def windows_idle_seconds():
+    if os.name != "nt":
+        return None
+    event = LastInputInfo(size=ctypes.sizeof(LastInputInfo))
+    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(event)):
+        return None
+    elapsed = (ctypes.windll.kernel32.GetTickCount() - event.tick) & 0xFFFFFFFF
+    # A future event timestamp would otherwise look like 49 days of inactivity.
+    return elapsed / 1000 if elapsed < 2**31 else None
+
+
 class Blob(ctypes.Structure):
     _fields_ = [("size", wintypes.DWORD), ("data", ctypes.POINTER(ctypes.c_ubyte))]
 
