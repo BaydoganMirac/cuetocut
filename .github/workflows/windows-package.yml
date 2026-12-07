@@ -81,12 +81,23 @@ jobs:
               Remove-Item -LiteralPath $scratch -Recurse
             }
           }
-      - name: Install, start and uninstall
+      - name: Test installation and preview upgrades
         if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         run: |
           $setup = "dist/CueToCut-Setup-$env:CUETOCUT_PACKAGE_VERSION-x64.exe"
-          ./installer/test-install.ps1 -Installer $setup -ExpectedBundle (Join-Path $env:CUETOCUT_BUILD_DIRECTORY 'dist/CueToCut') -VerifyStartup
+          $bundle = Join-Path $env:CUETOCUT_BUILD_DIRECTORY 'dist/CueToCut'
+          ./installer/test-install.ps1 -Installer $setup -ExpectedBundle $bundle -VerifyStartup
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $previous = Join-Path $env:CUETOCUT_BUILD_DIRECTORY 'previous-preview.exe'
+            try {
+              python -X utf8 -B -m installer.fetch_previous_preview $env:CUETOCUT_PACKAGE_VERSION $previous
+              if ($LASTEXITCODE -ne 0) { throw 'Could not verify the previous Windows preview.' }
+              ./installer/test-install.ps1 -Installer $setup -PreviousInstaller $previous -ExpectedBundle $bundle -VerifyStartup
+            } finally {
+              if (Test-Path -LiteralPath $previous) { Remove-Item -LiteralPath $previous }
+            }
+          }
       - uses: actions/upload-artifact@v7
         with:
           name: CueToCut-Portable-x64

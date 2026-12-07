@@ -201,7 +201,7 @@ class WindowsRelease:
     sha256: str | None
 
 
-def latest_windows_release(*, portable):
+def latest_windows_release(*, portable, before=None):
     connection = http.client.HTTPSConnection("api.github.com", timeout=6)
     try:
         connection.request("GET", "/repos/BaydoganMirac/cuetocut/releases?per_page=20",
@@ -218,6 +218,7 @@ def latest_windows_release(*, portable):
     finally:
         connection.close()
 
+    cutoff = tuple(map(int, before.split("."))) if before is not None else None
     candidates = []
     for release in releases:
         if not isinstance(release, dict) or release.get("draft") is not False or release.get("prerelease") is not True:
@@ -228,6 +229,8 @@ def latest_windows_release(*, portable):
         if not match or not isinstance(assets, list):
             continue
         version = match[1]
+        if cutoff is not None and tuple(map(int, version.split("."))) >= cutoff:
+            continue
         package = f"CueToCut-Portable-{version}-x64.zip" if portable else f"CueToCut-Setup-{version}-x64.exe"
         uploaded = {asset["name"]: asset for asset in assets if isinstance(asset, dict) and asset.get("state") == "uploaded"
                     and isinstance(asset.get("name"), str)}

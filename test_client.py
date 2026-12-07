@@ -263,11 +263,13 @@ class WindowsReleaseTests(unittest.TestCase):
             self.assertEqual((portable.version, portable.page, portable.notes),
                              ("0.2.38", desktop.RELEASES_PAGE + "/tag/v0.2.38-preview", ""))
             self.assertEqual(portable.filename, "CueToCut-Portable-0.2.38-x64.zip")
+            previous = desktop.latest_windows_release(portable=False, before="0.2.39")
+            self.assertEqual(previous.version, "0.2.38")
             request = connection.request.call_args
             self.assertTrue(request.args[1].startswith("/repos/BaydoganMirac/cuetocut/releases?"))
             self.assertEqual(request.kwargs["headers"]["Accept"], "application/vnd.github.text+json")
             self.assertNotIn("Authorization", request.kwargs["headers"])
-            self.assertEqual(connection.close.call_count, 2)
+            self.assertEqual(connection.close.call_count, 3)
 
     def test_checks_a_local_package_against_published_bytes(self):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))

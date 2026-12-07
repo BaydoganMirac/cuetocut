@@ -117,13 +117,21 @@ try {
         $env:PYTHONPATH = $savedPythonPath
     }
     if ($PreviousInstaller) {
+        $newHash = (Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash
         Run-Checked $PreviousInstaller @('/S', "/D=$scratch")
         if ((Get-ItemProperty -LiteralPath $registryKey).DisplayVersion -ne $priorVersion -or
+            (Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash -ne $priorHash -or
             (Get-Content -LiteralPath $keep) -ne $sentinel) {
             throw 'Rolling back did not restore the previous version and preserve the user file.'
         }
         Run-Checked $app @('--self-test')
         Run-Checked $Installer @('/S', "/D=$scratch")
+        if ((Get-ItemProperty -LiteralPath $registryKey).DisplayVersion -ne $version -or
+            (Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash -ne $newHash -or
+            (Get-Content -LiteralPath $keep) -ne $sentinel) {
+            throw 'Reinstalling the new version did not restore its executable and preserve the user file.'
+        }
+        Run-Checked $app @('--self-test')
     }
     Set-Content -LiteralPath $keep -Value $sentinel
     if ($VerifyStartup) {
