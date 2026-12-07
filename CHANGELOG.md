@@ -17,6 +17,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Yeniden eşlemeden sonra taslak dosyalarına ve arşivine dön.** Aynı bilgisayarı yeniden bağladığında değişmemiş taslak, dosyalarıyla üretime alınabilir. Arşivi tekrar geri yüklerken önceki bilgisayar seçilir. Bu sırada başka bir bilgisayarda değiştirdiğin dosyalar ve arşiv hedefleri korunur.
 - **Yeniden eşlenen bilgisayardan aynı video sürümünü izle.** Cihazı kaldırdıktan sonra aynı hesabın yeni koduyla yeniden bağla. Windows önceki bağlantıyı doğruladığında mevcut videolar aynı proje ve sürümde açılır. Cloud’da duraklatılan yerel işler, **Üretim sırası** ekranından devam ettirilene kadar bekler. Güncel Windows istemcisi gerekir.
 - **Kanal tercihinin hangi yorumdan geldiğini gör.** **Ayrıntılar → Kanal tercihlerinin incelemesi** bölümünden incelenen sahneye, kaynak yoruma veya örnek sahneye git. Yeni işlerde kaydedilen kaynak bağlantısı, tercih kanal listesinden kaldırılsa da ilgili sürümde kalır.
 - **Yayın denemelerinde iki sürümün TikTok sonuçlarını gör.** **Ayrıntılar → Yayın denemeleri** ekranında her sürümün gönderileri, kayıtlı ölçümleri ve ölçüm zamanı ayrı görünür. Bir sürümden birden fazla gönderi yayımlandıysa hepsini tek tek açabilirsin. Ölçümleri yenilemek için ilgili sürümün TikTok yayın paketine git.
