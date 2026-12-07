@@ -4,16 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.64 önizlemesi indirilebilir. | [Son Windows sürüm notları](#windows-0264-önizlemesi) |
+| Windows | 0.2.65 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0265-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.64’ü indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.64-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.65’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.65-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Windows · Sıradaki yenilikler
 
-- **Yeni üretim araçlarını seçtiğin diske kur.** **Üretim diski seç** ile bir disk belirlediğinde, **Üretim hazırlığı** sırasında CueToCut’ın kurduğu Python, video araçları ve üretim bileşenleri o diski kullanır. Çalışan araçlar yeniden indirilmez.
-- **Bağlantısı kaldırılan bilgisayarı yeniden bağla.** Cloud bir bilgisayarın eski bağlantısını kapattığında Windows nedeni gösterir. **Yeniden bağla** ile yeni kodu gireceğin ekrana geçebilirsin. Geçici ağ kesintilerinde CueToCut bağlantıyı kendisi yeniden dener.
+Son doğrulanan yenilikler [Windows 0.2.65 önizlemesinde](#7-aralık-2026--windows-0265-önizlemesi).
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
@@ -116,6 +115,13 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## 7 Aralık 2026 · Windows 0.2.65 önizlemesi
+
+- **Yeni üretim araçlarını seçtiğin diske kur.** **Üretim diski seç** ile bir disk belirlediğinde, **Üretim hazırlığı** sırasında CueToCut’ın kurduğu Python, video araçları ve üretim bileşenleri o diski kullanır. Çalışan araçlar yeniden kullanılır.
+- **Bağlantısı kaldırılan bilgisayarı yeniden bağla.** Cloud bir bilgisayarın eski bağlantısını kapattığında Windows nedeni gösterir. **Yeniden bağla** ile yeni kodu gireceğin ekrana geçebilirsin. Geçici ağ kesintilerinde CueToCut bağlantıyı kendisi yeniden dener.
+
+Temiz kurulum, 0.2.64’ten yükseltme, geri dönüş ve taşınabilir açılış sınandı. İndirilebilir EXE ve ZIP’in SHA-256 değerleri doğrulandı. Yayımlanan taşınabilir paket, kesinti sonrasında mevcut klibi Cloud’a eşitledi ve klip tarayıcıda açıldı. Kurulum dosyası imzasızdır. [0.2.65 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.65-preview) · [Paket sınaması](https://github.com/BaydoganMirac/cuetocut/actions/runs/47804067480)
 
 ## Windows 0.2.64 önizlemesi
 
