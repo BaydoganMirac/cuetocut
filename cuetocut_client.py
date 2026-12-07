@@ -59,6 +59,7 @@ LOCAL_SYNC_PROBLEM = "sync-problem.txt"
 FREE_MEMORY_RESERVE = 1024**3
 IDLE_WORK_MINUTES = 5
 DEVICE_STATUS_RETRY_SECONDS = 10
+GRAPHICS_MEMORY_HEADER = "X-CueToCut-Graphics-Free-MiB"
 COMFYUI_PORTS = (8188, 8000)
 WINDOWS_INSTALLATION = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\CueToCut"
 WINDOWS_STARTUP = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -1905,7 +1906,8 @@ class JobAgent:
             languages = self.production_languages
             available = () if hold and languages is not None else languages
             cloud_ready = can_start and (language_queue or languages is None or "tr" in languages)
-            device_status = cloud_ready, self.message, can_write, available
+            graphics_free = (self.readiness or {}).get("graphics_free_mib") if cloud_ready else None
+            device_status = cloud_ready, self.message, can_write, available, graphics_free
             now = time.monotonic()
             if online and now >= next_report and (device_status != reported or now - last_report >= 45):
                 body = json.dumps({"ready": cloud_ready, "message": self.message}, ensure_ascii=False).encode()
@@ -1922,6 +1924,8 @@ class JobAgent:
                                "X-CueToCut-Archive-Drive": "1" if not disk_problem and archives.drive_connected(self.workspace) else "0"}
                     if available is not None:
                         headers[PRODUCTION_LANGUAGE_HEADER] = ",".join(available) or "none"
+                    if type(graphics_free) is int and 0 <= graphics_free <= 1024**2:
+                        headers[GRAPHICS_MEMORY_HEADER] = str(graphics_free)
                     status = self.local.client.request("PUT", "/api/v1/device/status", body, headers)
                     idea_queue = status.get("idea_queue") is True
                     language_queue = status.get("production_language_queue") is True

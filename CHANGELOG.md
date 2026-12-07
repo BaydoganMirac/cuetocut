@@ -12,6 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Birden fazla bilgisayar hazırsa işi otomatik dağıt.** CueToCut, aynı işe hazır ve sırayı kontrol eden bilgisayarlar arasında boş ekran kartı belleği daha fazla olanı tercih eder. Seçim için güncel Windows istemcisi ve Cloud sürümü gerekir.
 - **TikTok ve Instagram sonuçlarından yeni fikirler geliştir.** CueToCut, yeterli geçmiş ölçüm olduğunda yayın sonuçlarını platformlarına göre karşılaştırır ve yeni konu, giriş veya anlatım önerisi için kullanır. TikTok ölçüm izni ve yeni Cloud sürümü gerekir.
 
 ## Cloud · Dağıtım bekleyen yenilikler

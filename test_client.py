@@ -2799,10 +2799,12 @@ class PreparationTests(unittest.TestCase):
 
         def check_runtime():
             probes.append(now)
+            worker.readiness = {"graphics_free_mib": 8192}
             return True, "Hazır"
 
         def request(method, path, body, headers):
             self.assertEqual((method, path), ("PUT", "/api/v1/device/status"))
+            self.assertEqual(headers[desktop.GRAPHICS_MEMORY_HEADER], "8192")
             reports.append(now)
             if now < 130:
                 raise CloudError("Cloud geçici olarak yanıt veremiyor.", 503)
@@ -2967,6 +2969,7 @@ class PreparationTests(unittest.TestCase):
                                                                           "vram_total": 16 * 1024**3, "vram_free": 10 * 1024**3}}]
         report = production_runner.check_setup()
         self.assertTrue(report["ready"])
+        self.assertEqual(report["graphics_free_mib"], 10240)
         self.assertIn("ComfyUI ekran kartı · Accelerator · Boş 10.0 / 16.0 GiB", report["checks"]["graphics"]["detail"])
         if os.name == "nt":
             folders.assert_called_once_with("http://127.0.0.1:8188")

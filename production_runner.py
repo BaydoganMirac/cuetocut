@@ -275,8 +275,10 @@ def check_setup():
         message = "ComfyUI görsel ve hareket iş akışı hazır değil. Windows’ta Üretim hazırlığına bak."
     if not ready and writer["ready"]:
         message = "Fikirler için hazır. " + message
+    graphics_free = device.get("vram_free") if device and device["type"] != "cpu" else None
     return {"ready": ready, "message": message,
-            "production_languages": languages, "checks": checks, "hardware": computer_resources()}
+            "production_languages": languages, "checks": checks, "hardware": computer_resources(),
+            "graphics_free_mib": graphics_free // 1024**2 if graphics_free is not None else None}
 
 
 def script_passages(script, seconds):
