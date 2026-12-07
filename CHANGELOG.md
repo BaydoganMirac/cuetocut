@@ -16,6 +16,7 @@ Son doğrulanan yenilikler [Windows 0.2.65 önizlemesinde](#7-aralık-2026--wind
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Kanal değerlendirmesinde seçilen sürümleri aç.** **Kanallarım → Değerlendirme** içinde kaydettiğin sürümleri görebilirsin. Tekrarlanan bir yorum türünü veya kalite bulgusunu açıp ilgili projelere git. **Duran işler** bölümünde kaynak ve cihaz bağlantısı gibi nedenlerle duran projelerin aşaması da görünür.
 - **Üretim sırası değiştiğinde güncel durumu gör.** İş başka bir sekmede bekletilir, başka bilgisayara taşınır veya Windows işi alırsa eski komut durur. Panel sırayı yeniler ve nedenini ilgili işin altında gösterir. Güncel durum için uygun olan işlemi oradan seçebilirsin.
 - **Eksik düzeltmeyi yeni sürümden sürdür.** **Ayrıntılar → Sürüm farkları** bölümünde açık kalan yorum için **Bu sürümde yeniden yorumla** seçeneğini kullan. Yorumun metni ve türü yeni sürümde taslak olarak açılır. Uygun sahne veya zaman aralığı korunur. Taslağı düzenleyip ekledikten sonra **Yorumları uygula** ile yeni sürümden devam edebilirsin.
 - **Büyük hesaplarda veri indirme.** **Hesap → Hesap verilerini indir (JSON)** seçeneği, kayıtlar hazırlanırken dosyayı indirmeye başlar. Mevcut JSON dosya biçimi korunur.
