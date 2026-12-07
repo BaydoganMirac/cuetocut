@@ -16,6 +16,7 @@ Windows paketi bekleyen doğrulanmış bir değişiklik bulunmuyor.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Bölümlerini ve sosyal yayınlarını aynı takvimde gör.** **Takvim → Haftalık plan** bölümünde tarihli taslakları, planlanan Reels yayınlarını, TikTok teslimlerini ve paylaşım kayıtlarını takip et. Haftayı veya kanalı seç ve yayın satırından ilgili sürümü aç. Bölüm tarihlerini **Seriler** görünümünden yönetebilirsin.
 - **Güncel Windows paketine panelden ulaş.** Giriş ekranı, ilk kullanım rehberi ve **Yenilikler**, yayımlanan son önizlemenin kurulum ve taşınabilir dosyalarını açar. İki paket de hazır olduğunda indirme bağlantıları kendiliğinden güncellenir.
 - **Yorum taslağın yenilemeden sonra açık kalır.** Aynı sekmede projeye döndüğünde yorumun metni, türü ve sahnesi veya zaman aralığı geri gelir. Gönderim sırasında bağlantı kesilirse **Yorum ekle** ile tekrar dene. Cloud aynı gönderimi tek kez kaydeder.
 - **Hızlı geçen altyazıya yorum yaz.** **Yayın görünümü → Altyazı okuma hızı** altında metni ve zaman aralığını gör. **Yorum yaz** doğru aralıkta bir taslak açar. Düzenleyip eklediğinde yorum normal revizyon akışına girer.
