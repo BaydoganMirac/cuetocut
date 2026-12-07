@@ -12,7 +12,13 @@ import time
 from contextlib import contextmanager
 from ctypes import wintypes
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
+
+
+PRODUCTION_LOCATION = "production-location.json"
+PRODUCTION_MARKER = ".cuetocut-storage"
+PRODUCTION_DISCONNECTED = "Üretim klasörü erişilemiyor. Seçtiğin diski yeniden bağla."
+PRODUCTION_UNREADABLE = "Üretim klasörü ayarı okunamadı. CueToCut destek raporunu aç."
 
 
 def disk_key(value):
@@ -118,6 +124,87 @@ def file_stat(path):
     if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
         return None
     return info
+
+
+def production_location(profile):
+    try:
+        location = json.loads((profile / PRODUCTION_LOCATION).read_bytes())
+        if not isinstance(location, list):
+            raise ValueError
+        path, marker = location
+        if not Path(path).is_absolute() or not re.fullmatch(r"[a-f0-9]{32}", marker):
+            raise ValueError
+    except FileNotFoundError:
+        return device_path(profile / "production"), None
+    except (OSError, ValueError, TypeError):
+        raise ValueError(PRODUCTION_UNREADABLE) from None
+    return device_path(path), marker
+
+
+def production_available(root, marker):
+    if marker is None:
+        return True
+    path = root / PRODUCTION_MARKER
+    info = file_stat(path) if file_stat(root) else None
+    if not info or not stat.S_ISREG(info.st_mode) or info.st_size != 32:
+        return False
+    try:
+        with path.open("rb") as file:
+            return file.read(33) == marker.encode("ascii")
+    except OSError:
+        return False
+
+
+def production_has_files(root):
+    try:
+        root.lstat()
+    except FileNotFoundError:
+        return False
+    if not file_stat(root):
+        return True
+    for entry in root.iterdir():
+        info = file_stat(entry)
+        if entry.name in ("worker.lock", PRODUCTION_MARKER) and info and stat.S_ISREG(info.st_mode):
+            continue
+        if entry.name != "workspaces" or not info or not stat.S_ISDIR(info.st_mode):
+            return True
+        for workspace in entry.iterdir():
+            info = file_stat(workspace)
+            if not info or not stat.S_ISDIR(info.st_mode) or any(
+                child.name != "channels.json" or not (child_info := file_stat(child)) or not stat.S_ISREG(child_info.st_mode)
+                for child in workspace.iterdir()
+            ):
+                return True
+    return False
+
+
+def select_production_location(profile, folder):
+    previous, marker = production_location(profile)
+    if not production_available(previous, marker):
+        raise ValueError(PRODUCTION_DISCONNECTED)
+    root = device_path(folder.resolve(strict=True) / "CueToCut Projects")
+    if root == previous:
+        return root
+    if production_has_files(previous):
+        raise ValueError("Bu çalışma klasöründe kayıtlı üretim dosyaları var. Dosyaların mevcut klasörde saklanıyor.")
+    if root.is_relative_to(previous):
+        raise ValueError("Mevcut üretim klasörünün dışında bir klasör seç.")
+    if marker and production_available(root, marker) and not production_has_files(root):
+        write_local(profile / PRODUCTION_LOCATION, json.dumps([str(root), marker]).encode())
+        return root
+    try:
+        root.mkdir()
+    except FileExistsError:
+        raise ValueError("Bu konumda zaten bir CueToCut Projects klasörü var. Başka bir konum seç.") from None
+    marker = marker or uuid4().hex
+    try:
+        write_local(root / PRODUCTION_MARKER, marker.encode("ascii"))
+        write_local(profile / PRODUCTION_LOCATION, json.dumps([str(root), marker]).encode())
+    except OSError:
+        (root / PRODUCTION_MARKER).unlink(missing_ok=True)
+        root.rmdir()
+        raise
+    return root
 
 
 def directories(parent):

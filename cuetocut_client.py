@@ -29,13 +29,15 @@ from sahnevi.engine import source_api
 if __package__:
     from . import archives
     from .comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
-    from .local_storage import (DeviceBusy, clean_staging, device_path, device_slot, disk_key, job_titles,
-                                physical_memory, protect, storage_report, write_local)
+    from .local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
+                                job_titles, physical_memory, production_available, production_location, protect,
+                                select_production_location, storage_report, write_local)
 else:
     import archives
     from comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
-    from local_storage import (DeviceBusy, clean_staging, device_path, device_slot, disk_key, job_titles,
-                               physical_memory, protect, storage_report, write_local)
+    from local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
+                               job_titles, physical_memory, production_available, production_location, protect,
+                               select_production_location, storage_report, write_local)
 
 
 BLOCK = 512 * 1024
@@ -690,7 +692,12 @@ class JobAgent:
         self.work_mode_file = local.path.parent / "playback-only"
         self.playback_only = self.work_mode_file.is_file()
         self.scope = str(uuid5(NAMESPACE_URL, local.path.stem))
-        self.data = device_path(local.path.parent / "production")
+        self.storage_error = None
+        try:
+            self.data, self.storage_marker = production_location(local.path.parent)
+        except ValueError as error:
+            self.data, self.storage_marker = device_path(local.path.parent / "production"), None
+            self.storage_error = str(error)
         self.message = "Üretim bileşenleri kurulmalı."
         self.current = None
         self.publication_assets = False
@@ -732,7 +739,7 @@ class JobAgent:
         self.local_problem = ""
         try:
             self.channels = read_json(self.workspace / "channels.json") or []
-        except (OSError, ValueError):
+        except (CloudError, OSError, ValueError):
             self.channels = []
 
     def base_python(self):
@@ -940,8 +947,22 @@ class JobAgent:
             headers["X-CueToCut-Source-Report"] = json.dumps(report, ensure_ascii=True, separators=(",", ":"))
         return body, headers
 
+    def storage_problem(self):
+        if self.storage_error:
+            return self.storage_error
+        if not production_available(self.data, self.storage_marker):
+            return PRODUCTION_DISCONNECTED
+        return None
+
+    def storage_volume(self):
+        if problem := self.storage_problem():
+            raise CloudError(problem)
+        return self.data if self.storage_marker or self.data.is_dir() else self.local.path.parent
+
     @property
     def workspace(self):
+        if problem := self.storage_problem():
+            raise CloudError(problem)
         return self.data / "workspaces" / disk_key(self.scope)
 
     def outbox(self, job):
@@ -1263,6 +1284,8 @@ class JobAgent:
         return clip if clip.is_file() and (final / "receipt.json").is_file() else None
 
     def studio_rows(self):
+        if self.storage_problem():
+            return []
         pending = {job["id"]: job for job in self.local_jobs(include_held=True)}
         rows = []
         for identifier, job in pending.items():
@@ -1290,7 +1313,7 @@ class JobAgent:
                 job = (read_json(directory / "job.json") or {})["job"]
                 if isinstance(job, dict) and job.get("id") == job.get("project") == identifier:
                     history.append((float(job["local_created"]), identifier, job["title"]))
-            except (OSError, ValueError, KeyError, TypeError):
+            except (CloudError, OSError, ValueError, KeyError, TypeError):
                 continue
         rows.extend((identifier, title, "Hazır") for _, identifier, title in sorted(history, reverse=True))
         return rows
@@ -1433,6 +1456,8 @@ class JobAgent:
         self.playback_only = enabled
 
     def work_hold(self):
+        if problem := self.storage_problem():
+            return problem
         if self.playback_only:
             return "Bu bilgisayar izleme modunda. İşleri başlatmak için Windows’ta Çalışma ayarlarını aç."
         if self.paused.is_set():
@@ -1440,10 +1465,11 @@ class JobAgent:
         if self.preparing.is_set():
             return "Bilgisayar hazırlanıyor. İşler hazırlık tamamlandığında başlayabilir."
         try:
-            volume = self.data if self.data.is_dir() else self.local.path.parent
             reserve = max(0, int(os.environ.get("STUDIO_DISK_RESERVE_MIB", "1024"))) * 1024**2
-            if shutil.disk_usage(volume).free < reserve:
+            if shutil.disk_usage(self.storage_volume()).free < reserve:
                 return "Bu bilgisayarda boş disk alanı bekleniyor. Windows’ta Depolama bölümünden yer aç."
+        except CloudError as error:
+            return str(error)
         except (OSError, ValueError):
             return "Depolama denetlenemedi. Windows’ta çalışma diskinin erişilebilir olduğunu kontrol et."
         memory = physical_memory()
@@ -1464,7 +1490,11 @@ class JobAgent:
         while not self.stop.is_set():
             online = self.local.online.is_set()
             queue_revision = self.local_queue_revision
-            pending = self.local_jobs()
+            disk_problem = self.storage_problem()
+            try:
+                pending = [] if disk_problem else self.local_jobs()
+            except CloudError as error:
+                disk_problem, pending = str(error), []
             if not online:
                 reported = None
                 idea_queue = False
@@ -1482,7 +1512,9 @@ class JobAgent:
                 self.archive_schedule = False
                 next_result_check = 0.0
                 next_local_sync = 0.0
-            hold = self.work_hold() if online or pending or self.playback_only or self.paused.is_set() else None
+            hold = disk_problem
+            if not hold and (online or pending or self.playback_only or self.paused.is_set()):
+                hold = self.work_hold()
             if hold:
                 last_check = 0.0
             elif (online or pending) and (self.recheck.is_set() or not last_check
@@ -1508,7 +1540,7 @@ class JobAgent:
                                "X-CueToCut-Archive-Status": "1", "X-CueToCut-Archive-Restore": "1",
                                "X-CueToCut-Archive-Space": "1", "X-CueToCut-Archive-Transfer": "1",
                                "X-CueToCut-Archive-Schedule": "1",
-                               "X-CueToCut-Archive-Drive": "1" if archives.drive_connected(self.workspace) else "0"}
+                               "X-CueToCut-Archive-Drive": "1" if not disk_problem and archives.drive_connected(self.workspace) else "0"}
                     if available is not None:
                         headers[PRODUCTION_LANGUAGE_HEADER] = ",".join(available) or "none"
                     status = self.local.client.request("PUT", "/api/v1/device/status", body, headers)
@@ -1530,10 +1562,14 @@ class JobAgent:
                     last_report = time.monotonic()
                 except CloudError as error:
                     self.local_problem = str(error)
-                try:
-                    self.refresh_channels()
-                except (CloudError, OSError, KeyError, ValueError):
-                    pass
+                if not disk_problem:
+                    try:
+                        self.refresh_channels()
+                    except (CloudError, OSError, KeyError, ValueError):
+                        pass
+            if disk_problem:
+                self.stop.wait(3)
+                continue
             can_claim = can_start and (cloud_ready or language_queue)
             ideas_only = not can_claim and can_write and idea_queue
             try:
@@ -1643,6 +1679,10 @@ class JobAgent:
         return "İngilizce anlatım hazırlığı bekleniyor." if language == "en" else "Türkçe anlatım hazırlığı bekleniyor."
 
     def check_runtime(self):
+        if problem := self.storage_problem():
+            self.readiness = {"ready": False, "message": problem,
+                              "checks": {"disk": {"ready": False, "detail": problem, "action": "disk"}}}
+            return False, problem
         python = self.python()
         if not python:
             return self.setup_problem("python_missing", "python")
@@ -2124,6 +2164,9 @@ def run(*, sign_in=False):
     setup_actions.pack(fill="x", pady=(15, 0))
     setup_tools = tk.Frame(setup, bg=surface)
     setup_tools.pack(fill="x", pady=(8, 0))
+    setup_disk = tk.Frame(setup, bg=surface)
+    setup_disk_path = label(setup_disk, color=muted, wraplength=245)
+    setup_disk_path.pack(side="left", fill="x", expand=True)
 
     def toggle_address():
         if setup_address.winfo_manager():
@@ -2283,6 +2326,8 @@ def run(*, sign_in=False):
     storage = tk.Frame(card, bg=surface)
     storage_free = label(storage, "Boş alan hesaplanıyor…", size=20, weight="bold")
     storage_free.pack(fill="x")
+    storage_location = label(storage, color=muted, wraplength=455)
+    storage_location.pack(fill="x", pady=(3, 0))
     storage_summary = label(storage, color=muted, wraplength=455)
     storage_summary.pack(fill="x", pady=(3, 10))
     storage_table = tk.Frame(storage, bg=surface)
@@ -2348,6 +2393,7 @@ def run(*, sign_in=False):
         ready = bool(origin.get().strip()) and not busy
         enabled(pair_button, ready and bool(code.get().strip()))
         enabled(panel_button, ready)
+        enabled(setup_disk_button, not busy and not connection)
         enabled(origin_entry, not busy)
         enabled(code_entry, not busy)
         enabled(browse_button, not busy)
@@ -2401,6 +2447,15 @@ def run(*, sign_in=False):
             hint.configure(text="Projelerini tarayıcıda görmek için bu bilgisayarı CueToCut hesabına bağla.")
             badge.configure(text="Bağlantı gerekiyor", fg=masthead_text)
             setup.pack(fill="x")
+            if connection:
+                setup_disk.pack_forget()
+            else:
+                setup_disk.pack(fill="x", pady=(8, 0))
+                try:
+                    path, marker = production_location(connection_path().parent)
+                    setup_disk_path.configure(text=explorer_path(path) if marker else "Üretim klasörü · Bu bilgisayar")
+                except ValueError as error:
+                    setup_disk_path.configure(text=str(error))
             if not origin.get() and not setup_address.winfo_manager():
                 toggle_address()
             (origin_entry if setup_address.winfo_manager() else code_entry).focus_set()
@@ -2614,7 +2669,7 @@ def run(*, sign_in=False):
         return f"{size} B"
 
     def read_storage():
-        return storage_report(agent.workspace, agent.local.path.parent, disk_key)
+        return storage_report(agent.workspace, agent.storage_volume(), disk_key)
 
     def render_storage(report):
         nonlocal storage_temporary
@@ -2631,6 +2686,19 @@ def run(*, sign_in=False):
                                      if storage_temporary else "Temizlenebilecek geçici render dosyası yok."))
 
     def refresh_storage():
+        nonlocal storage_temporary
+        storage_temporary = 0
+        storage_free.configure(text="Boş alan hesaplanıyor…")
+        storage_summary.configure(text="")
+        storage_list.delete(*storage_list.get_children())
+        storage_hint.configure(text="")
+        if problem := agent.storage_problem():
+            storage_free.configure(text="Üretim klasörü erişilemiyor")
+            storage_summary.configure(text=problem)
+            message()
+            update_controls()
+            return
+
         def complete(report):
             render_storage(report)
             message()
@@ -2638,6 +2706,7 @@ def run(*, sign_in=False):
         start(read_storage, complete, "Disk kullanımı hesaplanıyor…")
 
     def show_storage():
+        storage_location.configure(text=explorer_path(agent.data) if not agent.storage_error else "")
         show("storage")
         refresh_storage()
 
@@ -2668,8 +2737,9 @@ def run(*, sign_in=False):
         start(work, complete, "Geçici dosyalar temizleniyor…")
 
     def read_archives():
+        workspace = agent.workspace
         executable = archives.archive_helper(agent.data)
-        managed = archives.drive_connected(agent.workspace)
+        managed = archives.drive_connected(workspace)
         try:
             drives = archives.drive_accounts(executable) if executable else []
         except archives.ArchiveError:
@@ -2765,9 +2835,12 @@ def run(*, sign_in=False):
         start(read_archives, complete, "Arşivler kontrol ediliyor…")
 
     def show_archives():
+        if problem := agent.storage_problem():
+            message(problem, error_color)
+            return
         try:
             drive, _, folder = archives.saved_restore_target(agent.workspace).partition(":")
-        except (OSError, UnicodeError):
+        except (CloudError, OSError, UnicodeError):
             drive, folder = "", ""
         archive_drive.set(drive)
         archive_folder.set(folder or archives.DEFAULT_FOLDER)
@@ -2778,8 +2851,9 @@ def run(*, sign_in=False):
         try:
             target = archives.archive_target(archive_executable, agent.workspace, archive_drive.get() + ":" + archive_folder.get())
             write_local(agent.workspace / "archive-target.txt", target.address.encode("utf-8"))
-        except (archives.ArchiveError, OSError) as error:
-            message(str(error) if isinstance(error, archives.ArchiveError) else "Arşiv konumu kaydedilemedi.", error_color)
+        except (archives.ArchiveError, CloudError, OSError) as error:
+            message(str(error) if isinstance(error, (archives.ArchiveError, CloudError))
+                    else "Arşiv konumu kaydedilemedi.", error_color)
             return
         message("Arşiv konumu kaydedildi. Cloud’dan bu bilgisayara geri yükleyebilirsin.", success)
 
@@ -2791,7 +2865,11 @@ def run(*, sign_in=False):
             return
         current = agent
         row = selected_archive()
-        unlink = archives.drive_connected(current.workspace)
+        try:
+            unlink = archives.drive_connected(current.workspace)
+        except CloudError as error:
+            message(str(error), error_color)
+            return
         if unlink and not messagebox.askyesno(
             "Google Drive bağlantısı",
             "Google Drive bu bilgisayardan ayrılacak. Yedeklerin Drive’da kalacak.", parent=window,
@@ -2865,6 +2943,27 @@ def run(*, sign_in=False):
                     "Arşiv doğrulandı ve diskte yer açıldı." if free_space else "Arşiv doğrulandı.", success)
 
         start(work, complete, "Proje geri yükleniyor…" if restore else "Proje arşivleniyor ve uzak kopya doğrulanıyor…")
+
+    def choose_setup_disk():
+        if busy or connection:
+            return
+        folder = filedialog.askdirectory(parent=window, title="Üretim dosyalarının saklanacağı konumu seç", mustexist=True)
+        if not folder:
+            return
+
+        def work():
+            try:
+                return select_production_location(connection_path().parent, Path(folder))
+            except ValueError as error:
+                raise CloudError(str(error)) from None
+            except OSError:
+                raise CloudError("CueToCut bu konuma klasör açamadı. Yazılabilir başka bir klasör seç.") from None
+
+        def complete(path):
+            setup_disk_path.configure(text=explorer_path(path))
+            message("Üretim dosyaları seçtiğin klasöre kaydedilecek.", success)
+
+        start(work, complete, "Üretim klasörü hazırlanıyor…")
 
     def pair():
         address, entered = origin.get(), code.get()
@@ -2978,9 +3077,12 @@ def run(*, sign_in=False):
 
     def open_outputs():
         if agent:
-            folder = agent.data / "workspaces" / disk_key(agent.scope) / "projects"
-            folder.mkdir(parents=True, exist_ok=True)
-            os.startfile(explorer_path(folder))
+            try:
+                folder = agent.workspace / "projects"
+                folder.mkdir(parents=True, exist_ok=True)
+                os.startfile(explorer_path(folder))
+            except (CloudError, OSError) as error:
+                message(str(error) if isinstance(error, CloudError) else "Üretim klasörü açılamadı.", error_color)
 
     def clear_studio_media():
         nonlocal studio_media
@@ -3517,6 +3619,8 @@ def run(*, sign_in=False):
     address_button = button(setup_tools, "Bağlantı ayarları", toggle_address)
     address_button.pack(side="left")
     button(setup_tools, "Destek raporu", save_diagnostics).pack(side="right")
+    setup_disk_button = button(setup_disk, "Üretim diski seç", choose_setup_disk)
+    setup_disk_button.pack(side="right")
     version_button = button(main, "Sürüm ve güncelleme", lambda: show("updates"))
     version_button.pack(in_=footer, side="right", pady=(4, 0))
     update_back = button(update_actions, "Geri dön", lambda: show("library" if connection else "setup"))

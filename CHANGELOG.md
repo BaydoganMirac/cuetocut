@@ -12,7 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
-Windows paketi bekleyen doğrulanmış bir değişiklik bulunmuyor.
+- **Üretim dosyalarının konumunu ilk kurulumda seç.** **Bilgisayarını bağla → Üretim diski seç** ile projelerin ve üretim kuyruğun için bir klasör seç. Eşlemeden sonra **Depolama**, bu klasörün yolunu ve diskin boş alanını gösterir. Disk çıkarılırsa üretim bekler ve disk geri geldiğinde sıra yeniden kontrol edilir. Başka bir diskteki hazır klipler oynatılmaya devam eder. Mevcut üretim klasörleri bulundukları yerde kalır.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 

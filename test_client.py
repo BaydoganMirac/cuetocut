@@ -26,13 +26,15 @@ if __package__:
     from . import archives
     from . import cuetocut_client as desktop
     from .cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, device_path, disk_key, explorer_path, support_report, write_local
-    from .local_storage import DeviceBusy, clean_staging, device_slot, storage_report
+    from .local_storage import (PRODUCTION_LOCATION, PRODUCTION_UNREADABLE, DeviceBusy, clean_staging, device_slot,
+                                production_location, select_production_location, storage_report)
     from . import production_runner
 else:
     import archives
     import cuetocut_client as desktop
     from cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, device_path, disk_key, explorer_path, support_report, write_local
-    from local_storage import DeviceBusy, clean_staging, device_slot, storage_report
+    from local_storage import (PRODUCTION_LOCATION, PRODUCTION_UNREADABLE, DeviceBusy, clean_staging, device_slot,
+                               production_location, select_production_location, storage_report)
     import production_runner
 
 
@@ -709,6 +711,95 @@ class LocalStorageTests(unittest.TestCase):
         self.assertEqual(clean_staging(self.root, self.workspace), (0, 0))
         self.assertTrue((target / "keep.mp4").is_file())
         self.assertTrue(abandoned.exists())
+
+
+class ProductionLocationTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.profile = self.root / "profile"
+        self.folder = self.root / "working-drive"
+        self.folder.mkdir()
+        self.client = Client("http://127.0.0.1:8765")
+        self.playback = LocalPlayback(self.client, self.profile / "index.json")
+        self.stop = threading.Event()
+
+    def test_location_survives_restart_and_reports_free_space_on_selected_drive(self):
+        second = self.root / "another-drive"
+        second.mkdir()
+        chosen = select_production_location(self.profile, self.folder)
+        select_production_location(self.profile, second)
+        self.assertEqual(select_production_location(self.profile, self.folder), chosen)
+        worker = JobAgent(self.playback, self.stop)
+        self.assertEqual(worker.workspace.parent.parent, chosen)
+        self.assertEqual(worker.engine_environment()["SAHNEVI_DATA"], str(chosen))
+
+        with (patch.dict(os.environ, {"STUDIO_DISK_RESERVE_MIB": "1024"}),
+              patch.object(desktop.shutil, "disk_usage", return_value=Mock(free=100)) as usage):
+            self.assertIn("boş disk alanı", worker.work_hold())
+        usage.assert_called_once_with(chosen)
+        self.assertFalse((self.profile / "production").exists())
+
+    def test_worker_waits_on_a_replaced_drive_and_can_read_an_independent_clip(self):
+        chosen = select_production_location(self.profile, self.folder)
+        clip = self.root / "independent.mp4"
+        clip_content = b"\x00\x00\x00\x18ftypisom" + bytes(24)
+        clip.write_bytes(clip_content)
+        clip_id, size = self.playback.index(clip)
+        worker = JobAgent(self.playback, self.stop)
+        parked = chosen.with_name("disconnected")
+        chosen.rename(parked)
+        chosen.mkdir()
+        self.playback.online.set()
+
+        with (patch.object(self.client, "request", return_value={"archive_space": True}) as request,
+              patch.object(self.stop, "wait", side_effect=lambda _: self.stop.set())):
+            worker.serve()
+        request.assert_called_once()
+        method, path, body, headers = request.call_args.args
+        self.assertEqual((method, path), ("PUT", "/api/v1/device/status"))
+        self.assertFalse(json.loads(body)["ready"])
+        self.assertIn("yeniden bağla", json.loads(body)["message"])
+        self.assertEqual(headers["X-CueToCut-Archive-Drive"], "0")
+        self.assertEqual(list(chosen.iterdir()), [])
+        self.assertFalse((self.profile / "production").exists())
+        with self.assertRaisesRegex(CloudError, "yeniden bağla"):
+            worker.storage_volume()
+        self.assertEqual(self.playback.read({"version": clip_id, "offset": 0, "length": size}), clip_content)
+
+        chosen.rmdir()
+        parked.rename(chosen)
+        self.assertIsNone(worker.storage_problem())
+        self.assertEqual(worker.storage_volume(), chosen)
+
+    def test_existing_production_and_existing_target_files_are_preserved(self):
+        chosen = self.folder / "CueToCut Projects"
+        other = chosen / "user.mp4"
+        write_local(other, b"user clip")
+        with self.assertRaisesRegex(ValueError, "zaten bir"):
+            select_production_location(self.profile, self.folder)
+        self.assertEqual(other.read_bytes(), b"user clip")
+
+        worker = JobAgent(self.playback, self.stop)
+        record = worker.workspace / "outbox" / "queued.json"
+        write_local(record, b"queued job")
+        second = self.root / "another-drive"
+        second.mkdir()
+        with self.assertRaisesRegex(ValueError, "kayıtlı üretim dosyaları"):
+            select_production_location(self.profile, second)
+        self.assertEqual(record.read_bytes(), b"queued job")
+        self.assertEqual(list(second.iterdir()), [])
+        self.assertFalse((self.profile / PRODUCTION_LOCATION).exists())
+
+    def test_invalid_setting_never_falls_back_to_the_system_drive(self):
+        write_local(self.profile / PRODUCTION_LOCATION, b'["relative", "unknown"]')
+        with self.assertRaisesRegex(ValueError, PRODUCTION_UNREADABLE):
+            production_location(self.profile)
+        worker = JobAgent(self.playback, self.stop)
+        self.assertEqual(worker.work_hold(), PRODUCTION_UNREADABLE)
+        self.assertEqual(worker.check_runtime(), (False, PRODUCTION_UNREADABLE))
+        with self.assertRaisesRegex(CloudError, PRODUCTION_UNREADABLE):
+            _ = worker.workspace
+        self.assertFalse((self.profile / "production").exists())
 
 
 class CloudCompatibilityTests(unittest.TestCase):
