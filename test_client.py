@@ -1571,8 +1571,9 @@ class LocalPlaybackTests(unittest.TestCase):
         agent.python = Mock(return_value=sys.executable)
         job = {"id": str(uuid4()), "project": None, "kind": "ideas", "topic": "Tork",
                "language": "tr", "concept": "Yeni başlayanlara aletler",
-               "channel_name": "Atölye", "idea_performance": {"goal": "watch", "examples": [
+               "channel_name": "Atölye", "idea_performance": {"goal": "balanced", "examples": [
                    {"title": "Anahtarın kolu", "opening": "Bir kolu yaklaştır.", "watch_percent": 40.0},
+                   {"title": "Kısa kol", "opening": "Farkı göster.", "platform": "tiktok", "interactions_per_100_views": 1.5},
                ]}}
 
         def local_process(args, *, env, **_kwargs):
@@ -1588,8 +1589,10 @@ class LocalPlaybackTests(unittest.TestCase):
             definition = agent.job_paths(job)[0] / "job.json"
             self.assertNotIn("idea_performance", json.loads(definition.read_text(encoding="utf-8"))["job"])
             agent.execute(empty)
-        self.assertIn("longer viewing", first_prompt)
+        self.assertIn("views, watch time, engagement and originality together", first_prompt)
         self.assertIn('"watch_percent": 40.0', first_prompt)
+        self.assertIn('"interactions_per_100_views": 1.5', first_prompt)
+        self.assertIn("only within the same platform", first_prompt)
         self.assertIn("Bir kolu yaklaştır.", first_prompt)
         self.assertIn("too little comparable publication data", provider.call_args.args[1])
 

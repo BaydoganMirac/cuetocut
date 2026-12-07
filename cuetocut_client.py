@@ -68,7 +68,7 @@ WINDOWS_VERSION = r"[0-9]{1,4}(?:\.[0-9]{1,4}){2}"
 RELEASES_PAGE = "https://github.com/BaydoganMirac/cuetocut/releases"
 CHANGELOG_PAGE = "https://github.com/BaydoganMirac/cuetocut/blob/main/CHANGELOG.md"
 JOB_HEADERS = {"X-CueToCut-Related-Ideas": "1", "X-CueToCut-Script-Input": "1", "X-CueToCut-Draft-Media": "1",
-               "X-CueToCut-Continue-Job": "1", "X-CueToCut-Idea-Performance": "1",
+               "X-CueToCut-Continue-Job": "1", "X-CueToCut-Idea-Performance": "1", "X-CueToCut-Idea-TikTok": "1",
                "X-CueToCut-Post-Example-Guidance": "1", "X-CueToCut-Pronunciations": "1",
                "X-CueToCut-Channel-Boundaries": "1", "Content-Type": "application/json"}
 PRODUCTION_LANGUAGE_HEADER = "X-CueToCut-Production-Languages"

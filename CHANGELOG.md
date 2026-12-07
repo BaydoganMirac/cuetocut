@@ -12,11 +12,11 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
-Son yenilikler [Windows 0.2.66 önizlemesinde](#7-aralık-2026--windows-0266-önizlemesi).
+- **TikTok ve Instagram sonuçlarından yeni fikirler geliştir.** CueToCut, yeterli geçmiş ölçüm olduğunda yayın sonuçlarını platformlarına göre karşılaştırır ve yeni konu, giriş veya anlatım önerisi için kullanır. TikTok ölçüm izni ve yeni Cloud sürümü gerekir.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
-- **Fikir isteğine hangi yayın ölçümlerinin eklendiğini gör.** Fikir sonuçlarında **Fikir isteğine eklenen Instagram ölçümleri** bölümünü aç. Ölçüm türünü ve tarihini gör, kaynak video sürümüne git. Karşılaştırmaya yetecek ölçüm yoksa aynı bölümde görünür. Instagram ölçüm izni gerekir.
+- **Fikir isteğine hangi yayın ölçümlerinin eklendiğini gör.** Fikir sonuçlarında **Fikir isteğine eklenen yayın ölçümleri** bölümünden platformu, ölçüm türünü ve tarihini gör ve kaynak video sürümünü aç. Güncel Windows istemcisi, Instagram ile TikTok ölçümlerini kendi platformlarında karşılaştırır. Karşılaştırmaya yetecek ölçüm yoksa aynı bölümde görünür. İlgili platformun ölçüm izni gerekir.
 - **İlk videonun sıradaki adımına dön.** İlk kullanım kartı devam eden işe, sakladığın taslağa veya duran işin nedenine götürür. Seçili bilgisayar çevrimdışıyken taslağı düzenleyebilirsin. Bilgisayar hazırlanırken **Taslak hazırla** ile konunu kaydedebilirsin.
 - **Yeniden eşlemeden sonra taslak dosyalarına ve arşivine dön.** Aynı bilgisayarı yeniden bağladığında değişmemiş taslak, dosyalarıyla üretime alınabilir. Arşivi tekrar geri yüklerken önceki bilgisayar seçilir. Bu sırada başka bir bilgisayarda değiştirdiğin dosyalar ve arşiv hedefleri korunur.
 - **Yeniden eşlenen bilgisayardan aynı video sürümünü izle.** Cihazı kaldırdıktan sonra aynı hesabın yeni koduyla yeniden bağla. Windows önceki bağlantıyı doğruladığında mevcut videolar aynı proje ve sürümde açılır. Cloud’da duraklatılan yerel işler, **Üretim sırası** ekranından devam ettirilene kadar bekler. Güncel Windows istemcisi gerekir.
