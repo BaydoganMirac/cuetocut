@@ -16,6 +16,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Proje ekranında gördüğün denemeyi durdur.** Başka bir sekmede yeni deneme başladıysa veya üretim ek süreyle devam ettiyse eski **İşi durdur** komutu güncel işi etkilemez. Proje ekranı yenilenir ve ne olduğunu açıklar. Durdurma yanıtı kesilirse panel sonucu Cloud’dan kontrol eder.
 - **Bağlantı kesilirse aynı bilgisayarı bağlamaya devam et.** Windows’a bağlantı onayı ulaşmadığında Cloud aynı cihaz kaydını döndürür. Bilgisayarlar listesinde yeni bir kayıt oluşmaz. Bu özellik sıradaki Windows paketiyle çalışır.
 - **Anlatım kayıtlarının neyi beklediğini gör.** Üretim sırası ve bildirimler kayıtlı sesi işleyebilen bilgisayarı tanır. Hazırlık eksikse panel Windows’ta açman gereken seçeneği gösterir. Güncel Windows istemcisi gerekir.
 - **Proje ekranında videoya ve yorumlara daha hızlı ulaş.** Sürüm seçimi, karşılaştırma ve yayın paketi oynatıcının üstünde. Zaman çizelgesindeki **Yorum yaz** düğmesi bulunduğun saniyede yorum alanını açar ve yazmaya başladığın taslağı korur. Proje adı, ekip ve arşiv ayarları **Proje seçenekleri** altında.
