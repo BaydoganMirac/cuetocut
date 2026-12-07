@@ -1255,6 +1255,38 @@ class CloudCompatibilityTests(unittest.TestCase):
                     client.pair("ABCD-EFGH-JKMN", "Windows laptop")
                 request.assert_called_once_with("GET", "/healthz")
 
+    @unittest.skipUnless(os.name == "nt", "Windows DPAPI required")
+    def test_pairing_retries_and_restores_the_same_attempt_after_reopening(self):
+        pending = Path(self.enterContext(tempfile.TemporaryDirectory())) / "pairing.dpapi"
+        origin = "http://127.0.0.1:8765"
+        code = "ABCD-EFGH-JKMN"
+        name = "Windows laptop"
+        previous = "A" * 43
+        health = {"device_api": 1, "device_playback": 1, "device_pair_retry": True, "device_renewal": True}
+        client = Client(origin)
+        with patch.object(client, "request", side_effect=[health, CloudError("Network stopped"), CloudError("Offline")]) as request:
+            with self.assertRaisesRegex(CloudError, "aynı kodla"):
+                client.pair(code, name, previous_token=previous, attempt_path=pending)
+            first, second = request.call_args_list[1:]
+        self.assertEqual(first, second)
+        submission = json.loads(first.args[2])
+        self.assertEqual(submission["previous_token"], previous)
+        self.assertNotIn(submission["attempt"].encode(), pending.read_bytes())
+        self.assertEqual(desktop.load_pair_attempt(pending)["code"], code.replace("-", ""))
+
+        reopened = Client(origin)
+        result = {"device": {"id": str(uuid4()), "name": name}, "token": "B" * 43, "restored": True}
+        with patch.object(reopened, "request", side_effect=[health, result]) as request:
+            self.assertEqual(reopened.pair(code, name, previous_token=previous, attempt_path=pending), result)
+            self.assertEqual(request.call_args, first)
+
+        legacy = {"device_api": 1, "device_playback": 1}
+        with patch.object(reopened, "request", side_effect=[legacy, CloudError("Network stopped")]) as request:
+            with self.assertRaisesRegex(CloudError, "Network stopped"):
+                reopened.pair(code, name, attempt_path=pending)
+            self.assertEqual(request.call_count, 2)
+            self.assertNotIn("attempt", json.loads(request.call_args.args[2]))
+
     def test_rejected_playback_reconnects_when_the_saved_pairing_is_still_valid(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         client = Client("http://127.0.0.1:8765", "existing-device-token")

@@ -12,10 +12,11 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
-Sonraki paketin kayıtları doğrulandıkça bu bölüm güncellenir.
+- **Cihaz bağlantısına aynı kodla devam et.** İnternet, bilgisayarı bağlarken kesilirse CueToCut bağlantıyı tekrar dener. Uygulamayı yeniden açtığında yarım kalan kod ekrana gelir. Kodun süresi dolmadıysa **Cihazı bağla** ile aynı kaydı tamamlayabilirsin. Güncel Cloud gerekir.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Bağlantı kesilirse aynı bilgisayarı bağlamaya devam et.** Windows’a bağlantı onayı ulaşmadığında Cloud aynı cihaz kaydını döndürür. Bilgisayarlar listesinde yeni bir kayıt oluşmaz. Bu özellik sıradaki Windows paketiyle çalışır.
 - **Anlatım kayıtlarının neyi beklediğini gör.** Üretim sırası ve bildirimler kayıtlı sesi işleyebilen bilgisayarı tanır. Hazırlık eksikse panel Windows’ta açman gereken seçeneği gösterir. Güncel Windows istemcisi gerekir.
 - **Proje ekranında videoya ve yorumlara daha hızlı ulaş.** Sürüm seçimi, karşılaştırma ve yayın paketi oynatıcının üstünde. Zaman çizelgesindeki **Yorum yaz** düğmesi bulunduğun saniyede yorum alanını açar ve yazmaya başladığın taslağı korur. Proje adı, ekip ve arşiv ayarları **Proje seçenekleri** altında.
 - **Paylaşımın neden durduğunu gör.** Bir sürümün video dosyası değişirse veya Windows bilgisayarında erişilemezse Instagram ve TikTok sırasında bu durum görünür. Aynı bilgi cihazdan oynatma ve yayın paketi indirme sırasında da gösterilir.

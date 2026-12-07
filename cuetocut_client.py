@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -12,6 +13,7 @@ import sys
 import tempfile
 import threading
 import time
+from contextlib import suppress
 from dataclasses import dataclass
 from itertools import chain
 from pathlib import Path
@@ -501,7 +503,7 @@ class Client:
             raise CloudCompatibilityError("Bu Cloud sürümü bilgisayardan video izlemeyi henüz desteklemiyor. Güncel Cloud panelini kullan.")
         return health
 
-    def pair(self, code, name, *, previous_token=None):
+    def pair(self, code, name, *, previous_token=None, attempt_path=None):
         code = re.sub(r"[\s-]", "", code).upper()
         if not re.fullmatch(r"[A-HJ-NP-Z2-9]{12}", code):
             raise CloudError("Cloud panelindeki 12 karakterlik eşleme kodunu gir.")
@@ -509,8 +511,22 @@ class Client:
         payload = {"code": code, "name": name}
         if previous_token and health.get("device_renewal") is True:
             payload["previous_token"] = previous_token
+        if health.get("device_pair_retry") is True:
+            payload["attempt"] = (prepare_pair_attempt(attempt_path, self.origin, code, previous_token)
+                                  if attempt_path else secrets.token_urlsafe(32))
         body = json.dumps(payload).encode()
-        return self.request("POST", "/api/v1/pair", body, {"Content-Type": "application/json"})
+        headers = {"Content-Type": "application/json"}
+        for remaining in (1, 0):
+            try:
+                return self.request("POST", "/api/v1/pair", body, headers)
+            except CloudError as error:
+                if "attempt" not in payload or error.status not in (None, 502, 503, 504):
+                    if attempt_path and error.status in (401, 409, 422):
+                        with suppress(OSError):
+                            attempt_path.unlink(missing_ok=True)
+                    raise
+                if not remaining:
+                    raise CloudError("Bağlantı onayı alınamadı. İnternet geri geldiğinde aynı kodla tekrar dene.", error.status) from error
 
 
 def publication_file_sizes(summary):
@@ -2456,6 +2472,28 @@ def load_connection():
         return None
 
 
+def load_pair_attempt(path):
+    try:
+        pending = json.loads(protect(path.read_bytes(), False))
+        if (pending["expires"] > time.time() and re.fullmatch(r"[A-HJ-NP-Z2-9]{12}", pending["code"])
+                and re.fullmatch(r"[A-Za-z0-9_-]{43}", pending["attempt"])):
+            cloud_origin(pending["origin"])
+            return pending
+    except (OSError, ValueError, TypeError, KeyError, CloudError):
+        return None
+
+
+def prepare_pair_attempt(path, origin, code, previous_token):
+    previous = hashlib.sha256(previous_token.encode()).hexdigest() if previous_token else None
+    saved = load_pair_attempt(path)
+    if saved and (saved["origin"], saved["code"], saved.get("previous")) == (origin, code, previous):
+        return saved["attempt"]
+    pending = {"origin": origin, "code": code, "previous": previous,
+               "attempt": secrets.token_urlsafe(32), "expires": time.time() + 300}
+    write_local(path, protect(json.dumps(pending).encode(), True))
+    return pending["attempt"]
+
+
 def save_paired_device(client, result, name, previous):
     key = None
     if result.get("restored") is True:
@@ -2638,6 +2676,7 @@ def run(*, sign_in=False):
     notice.pack(fill="x")
     origin = tk.StringVar(value=os.environ.get("CUETOCUT_CLOUD_URL", "https://cuetocut.baydoganmirac.net"))
     code = tk.StringVar()
+    pair_attempt_path = connection_path().with_name("pairing.dpapi")
     title = tk.StringVar()
     connection = None
     source = None
@@ -3834,7 +3873,8 @@ def run(*, sign_in=False):
         def work():
             client = Client(address)
             previous = connection if connection and connection["origin"] == client.origin else None
-            result = client.pair(entered, name, previous_token=previous["token"] if previous else None)
+            result = client.pair(entered, name, previous_token=previous["token"] if previous else None,
+                                 attempt_path=pair_attempt_path)
             if previous and result.get("restored") is True:
                 previous_stop.set()
                 deadline = time.monotonic() + 25
@@ -3842,8 +3882,11 @@ def run(*, sign_in=False):
                     if thread:
                         thread.join(max(0, deadline - time.monotonic()))
                         if thread.is_alive():
-                            raise CloudError("Önceki iş henüz durmadı. Yerel dosyalar saklandı. Yeni bir kodla tekrar dene.")
-            return save_paired_device(client, result, name, previous)
+                            raise CloudError("Önceki iş henüz durmadı. Yerel dosyalar saklandı. Biraz sonra tekrar dene.")
+            saved = save_paired_device(client, result, name, previous)
+            with suppress(OSError):
+                pair_attempt_path.unlink(missing_ok=True)
+            return saved
 
         def complete(result):
             nonlocal connection, playback
@@ -4698,7 +4741,16 @@ def run(*, sign_in=False):
     except (CloudError, OSError, ValueError, TypeError, KeyError):
         connection = None
         message("Önceki bağlantı okunamadı. Cloud panelinden yeni eşleme kodu al.", error_color)
-    show("library" if connection else "setup")
+    pending = load_pair_attempt(pair_attempt_path)
+    previous = (hashlib.sha256(connection["token"].encode()).hexdigest()
+                if pending and connection and pending["origin"] == connection["origin"] else None)
+    if pending and pending.get("previous") == previous:
+        origin.set(pending["origin"])
+        code.set(pending["code"])
+        show("setup")
+        message("Önceki cihaz bağlantısını tamamlamak için Cihazı bağla’ya bas.")
+    else:
+        show("library" if connection else "setup")
     update_connection()
     if sign_in:
         window.iconify()
