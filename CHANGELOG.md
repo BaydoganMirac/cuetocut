@@ -16,6 +16,7 @@ Son doğrulanan yenilikler [Windows 0.2.65 önizlemesinde](#7-aralık-2026--wind
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Yayın denemelerinde iki sürümün TikTok sonuçlarını gör.** **Ayrıntılar → Yayın denemeleri** ekranında her sürümün gönderileri, kayıtlı ölçümleri ve ölçüm zamanı ayrı görünür. Bir sürümden birden fazla gönderi yayımlandıysa hepsini tek tek açabilirsin. Ölçümleri yenilemek için ilgili sürümün TikTok yayın paketine git.
 - **Kanalın TikTok yayınlarını tek yerde gör.** **Kanallarım → Değerlendirme → TikTok performansı**, son on yayın kaydını ve varsa gönderi ölçümlerini gösterir. Bir kaydı seçerek yayımlanan sürümün paketini açabilirsin.
 - **TikTok yayın ölçümlerini gör.** **Kanallarım → TikTok → Ölçüm izni ver** adımından sonra **Yayın paketi → TikTok taslağı → Ölçümleri yenile** ile gönderi başına izlenme, beğeni, yorum ve paylaşım sayısını görebilirsin. Ölçüm zamanı aynı ekranda görünür. TikTok uygulamasında Display API erişimi gerekir.
 - **TikTok gönderisini doğru sürümden aç.** **Yayın paketi → TikTok taslağı** altında platformun doğruladığı herkese açık gönderiler görünür. Bir taslaktan birden fazla gönderi yayımlandığında her biri kendi bağlantısıyla açılır. TikTok bağlantısı ve taslak aktarımı izni gerekir.
