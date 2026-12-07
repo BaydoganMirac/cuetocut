@@ -4,20 +4,19 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.56 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0256-önizlemesi) |
+| Windows | 0.2.57 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0257-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.56’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.56-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.57’yi indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.57-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Windows · Sıradaki yenilikler
 
-- **Depolamadan doğru projeyi arşive aç.** **Depolama** ekranı, saklanan eski yerel kopyaların alanını **Korunan** sütununda gösterir. Projeyi seçip **Proje arşivi** ile doğrudan ilgili kaydı aç. **Arşivle ve yer aç** ekranında yedek doğrulandığında yaklaşık ne kadar alan açılacağını gör.
-- **Kanal sınırları teslimden önce denetlenir.** Windows, kayıtlı hedef kitleyi ve **Yayın sınırı** olarak işaretlenen tercihleri senaryoda ve bitmiş sahnelerde kontrol eder. Bir sınırın aşıldığı sahne gerekçesiyle birlikte gösterilir. Sınır doğrulanamazsa video hazır sayılmaz. Uygun sürümlerde sonucu **Ayrıntılar → Kalite raporu** içinde okuyabilirsin.
+Bir sonraki Windows paketine giren doğrulanmış değişiklikler burada yer alır.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
-- **Kanalın yayın sınırlarını belirle.** **Kanallarım → Tercihler** bölümünde bir kuralı **Yayın sınırı** olarak kaydet. Atanan Windows bilgisayarı bu denetimi desteklemiyorsa üretim sırasında güncelleme gerektiği görünür. Sınırları uygulamak için sıradaki Windows sürümü gerekir.
+- **Kanalın yayın sınırlarını belirle.** **Kanallarım → Tercihler** bölümünde bir kuralı **Yayın sınırı** olarak kaydet. Atanan Windows bilgisayarı bu denetimi desteklemiyorsa üretim sırasında güncelleme gerektiği görünür. Windows 0.2.57 ve sonraki sürümlerle çalışır.
 - **Oturumu kapatınca cihazdan aktarım da durur.** **Hesap → Açık oturumlar** bölümünde başka bir tarayıcının oturumunu kapattığında o tarayıcıdaki video oynatma ve devam eden medya indirmeleri kesilir. Diğer açık oturumlar ve bağlı Windows bilgisayarı çalışmaya devam eder.
 - **Bilgisayar bağlanınca kaldığın yerden izle.** Proje ekranı cihazın geri geldiğini sayfayı yenilemeden gösterir. **Devam et** videoyu kaydedilen konumdan açar. Sürüm değiştirirken bekleyen oynatma isteği iptal edilir.
 - **Yorumun hangi revizyonda olduğunu gör.** Kaynak sürümdeki yorumlar, revizyonun sırada olduğunu, başladığını veya neden durduğunu gösterir. Yeni sürüm hazır olduğunda yorumdan ilgili sonuca git. Değişiklikle eşleşmeyen yorum açık kalır ve iş sonradan başlatılsa da açık inceleme ekranı güncellenir.
@@ -103,6 +102,13 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## 7 Aralık 2026 · Windows 0.2.57 önizlemesi
+
+- **Depolamadan doğru projeyi arşive aç.** **Depolama** ekranı, saklanan eski yerel kopyaların alanını **Korunan** sütununda gösterir. Projeyi seçip **Proje arşivi** ile doğrudan ilgili kaydı aç. **Arşivle ve yer aç** ekranında yedek doğrulandığında yaklaşık ne kadar alan açılacağını gör.
+- **Kanal sınırları teslimden önce denetlenir.** Windows, kayıtlı hedef kitleyi ve **Yayın sınırı** olarak işaretlenen tercihleri senaryoda ve bitmiş sahnelerde kontrol eder. Bir sınırın aşıldığı sahne gerekçesiyle birlikte gösterilir. Sınır doğrulanamazsa video hazır sayılmaz. Sonucu **Ayrıntılar → Kalite raporu** içinde okumak için Cloud güncellemesi gerekir.
+
+Temiz kurulum, 0.2.56’dan yükseltme, önceki sürüme dönüş ve 0.2.57’yi yeniden kurma GitHub’ın Windows ortamında sınandı. Kurulum ve taşınabilir paketlerin SHA-256 değerleri doğrulandı. Kurulum dosyası imzasızdır. [0.2.57 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.57-preview) · [Paket sınaması](https://github.com/BaydoganMirac/cuetocut/actions/runs/47755060979)
 
 ## 7 Aralık 2026 · Windows 0.2.56 önizlemesi
 
