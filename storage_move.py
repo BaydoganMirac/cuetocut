@@ -81,14 +81,19 @@ def relocated_references(profile, source, target, *, staged=None):
                 copied_path = staged / new.relative_to(target) if staged else new
                 original = file_stat(original_path)
                 copied = file_stat(copied_path)
-                if not original or not copied or (original.st_size, original.st_mtime_ns) != (item.get("size"), item.get("modified")):
+                if not original or not copied or original.st_size != item.get("size"):
                     continue
-                if "identity" in item and list(file_identity(original)) != item["identity"]:
-                    continue
-                if "change_stamp" in item:
+                expected = item.get("import_sha256")
+                stamp = item.get("change_stamp")
+                matches = (original.st_mtime_ns == item.get("modified")
+                           and ("identity" not in item or list(file_identity(original)) == item["identity"]))
+                if matches and stamp is not None:
                     with original_path.open("rb") as stream:
-                        if file_change_stamp(stream) != item["change_stamp"]:
-                            continue
+                        matches = file_change_stamp(stream) == stamp
+                if not matches or (expected is not None and stamp is None):
+                    if not expected or verify_file_digest(copied_path, file_identity(copied), copied.st_ctime_ns) != expected:
+                        continue
+                if stamp is not None or expected is not None:
                     with copied_path.open("rb") as stream:
                         stamp = file_change_stamp(stream)
                     if stamp is None:

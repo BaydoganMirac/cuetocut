@@ -959,6 +959,11 @@ class ProductionLocationTests(unittest.TestCase):
         (project / "captions.srt").write_bytes(b"caption data")
         video_id = str(uuid4())
         local.index(media, video_id, expected_digest=hashlib.sha256(clip).hexdigest())
+        imported = project / "imported.mp4"
+        imported.write_bytes(clip)
+        imported_id, _ = local.index(imported)
+        info = imported.stat()
+        os.utime(imported, ns=(info.st_atime_ns, info.st_mtime_ns + 2 * 10**9))
         outside = self.root / "external.mp4"
         outside.write_bytes(clip)
         external_id, _ = local.index(outside)
@@ -977,6 +982,8 @@ class ProductionLocationTests(unittest.TestCase):
         self.assertEqual(progress.call_args.args[0], progress.call_args.args[1])
         reopened = LocalPlayback(self.client, local.path)
         self.assertEqual(reopened.read({"version": video_id, "offset": 0, "length": len(clip)}), clip)
+        self.assertEqual(reopened.read({"version": imported_id, "offset": 0, "length": len(clip)}), clip)
+        self.assertEqual(Path(reopened.files[imported_id]["path"]).resolve(), (target / imported.relative_to(source)).resolve())
         self.assertEqual(reopened.read({"version": video_id, "artifact": "captions", "offset": 0, "length": 7}), b"caption")
         self.assertEqual(Path(reopened.files[external_id]["path"]).resolve(), outside.resolve())
         reopened_worker = JobAgent(reopened, self.stop)
@@ -2295,6 +2302,51 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertEqual({file.name for file in root.iterdir()}, {"original.mp4", "index.json"})
         video.write_bytes(content + b"x")
         self.assertEqual(playback.read(request), "missing")
+
+    def test_imported_clip_keeps_its_content_after_metadata_changes_and_restart(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        video = root / "original.mp4"
+        content = b"\x00\x00\x00\x18ftypisom" + bytes(range(30))
+        video.write_bytes(content)
+        client = Client("http://127.0.0.1:8765")
+        playback = LocalPlayback(client, root / "index.json")
+        version, size = playback.index(video)
+        region = {"version": version, "offset": 12, "length": 1}
+        stamp = video.stat()
+        os.utime(video, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 2 * 10**9))
+        self.assertEqual(playback.read(region), content[12:13])
+        self.assertEqual(playback.index(video), (version, size))
+        playback.register(video, "Hazır klip", defer=True)
+
+        stamp = video.stat()
+        video.write_bytes(content[:12] + b"x" + content[13:])
+        os.utime(video, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        self.assertEqual(video.stat().st_mtime_ns, stamp.st_mtime_ns)
+        restarted = LocalPlayback(client, playback.path)
+        self.assertEqual(restarted.read(region), "missing")
+        with patch.object(client, "request") as send:
+            with self.assertRaisesRegex(CloudError, "değişti"):
+                restarted.send_clip_registration(version)
+        send.assert_not_called()
+        replacement, _ = restarted.index(video)
+        self.assertNotEqual(replacement, version)
+        self.assertEqual(restarted.read({**region, "version": replacement}), b"x")
+        self.assertEqual(restarted.read(region), "missing")
+
+    def test_reselecting_a_legacy_import_keeps_its_version(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        video = root / "legacy.mp4"
+        video.write_bytes(b"\x00\x00\x00\x18ftypisom" + bytes(24))
+        stat = video.stat()
+        version = str(uuid4())
+        library = root / "index.json"
+        write_local(library, json.dumps({version: {
+            "path": str(video.resolve()), "size": stat.st_size, "modified": stat.st_mtime_ns,
+        }}).encode())
+        playback = LocalPlayback(Client("http://127.0.0.1:8765"), library)
+        self.assertEqual(playback.read({"version": version, "offset": 4, "length": 4}), b"ftyp")
+        self.assertEqual(playback.index(video), (version, stat.st_size))
+        self.assertIn("import_sha256", playback.files[version])
 
     def test_remote_cloud_requires_https(self):
         for address in ("http://example.invalid", "https://user:pass@example.invalid", "https://example.invalid/path"):

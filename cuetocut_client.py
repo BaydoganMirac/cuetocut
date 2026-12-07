@@ -522,34 +522,49 @@ class PublicationVerificationError(ValueError):
     pass
 
 
-def indexed_file_entry(path, stream, *, track_changes):
+def indexed_file_entry(path, stream):
     info = os.fstat(stream.fileno())
-    entry = {"path": str(path), "size": info.st_size, "modified": info.st_mtime_ns}
-    if track_changes:
-        entry["identity"] = list(file_identity(info))
-        if (stamp := file_change_stamp(stream)) is not None:
-            entry["change_stamp"] = stamp
+    entry = {"path": str(path), "size": info.st_size, "modified": info.st_mtime_ns, "identity": list(file_identity(info))}
+    if (stamp := file_change_stamp(stream)) is not None:
+        entry["change_stamp"] = stamp
     return entry
+
+
+def current_clip_digest(path, stream):
+    info = os.fstat(stream.fileno())
+    identity = file_identity(info)
+    stamp = file_change_stamp(stream)
+    named = path.stat()
+    if file_identity(named) != identity:
+        raise OSError("File changed before verification")
+    if stamp is not None:
+        digest = file_digest(path, identity, named.st_ctime_ns, stamp)
+    else:
+        stream.seek(0)
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    current = path.stat()
+    if (file_identity(os.fstat(stream.fileno())) != identity or file_identity(current) != identity
+            or current.st_ctime_ns != named.st_ctime_ns or file_change_stamp(stream) != stamp):
+        raise OSError("File changed during verification")
+    return digest
 
 
 def indexed_file_matches(stream, entry):
     info = os.fstat(stream.fileno())
-    if (info.st_size, info.st_mtime_ns) != (entry["size"], entry["modified"]):
+    if info.st_size != entry["size"]:
         return False
-    if "identity" in entry and file_identity(info) != tuple(entry["identity"]):
-        return False
-    return "change_stamp" not in entry or file_change_stamp(stream) == entry["change_stamp"]
+    stamp = entry.get("change_stamp")
+    expected = entry.get("import_sha256")
+    if (info.st_mtime_ns == entry["modified"]
+            and ("identity" not in entry or file_identity(info) == tuple(entry["identity"]))
+            and (stamp is None or file_change_stamp(stream) == stamp)
+            and (expected is None or stamp is not None)):
+        return True
+    return expected is not None and current_clip_digest(Path(entry["path"]), stream) == expected
 
 
 def indexed_digest_matches(path, stream, entry, expected_digest):
-    identity = tuple(entry["identity"])
-    if (stamp := entry.get("change_stamp")) is not None:
-        digest = file_digest(path, identity, path.stat().st_ctime_ns, stamp)
-    else:
-        stream.seek(0)
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    return (digest == expected_digest and indexed_file_matches(stream, entry)
-            and file_identity(path.stat()) == identity)
+    return current_clip_digest(path, stream) == expected_digest and indexed_file_matches(stream, entry)
 
 
 class LocalPlayback:
@@ -610,8 +625,8 @@ class LocalPlayback:
         title = self.pending_clips[version]
         try:
             entry = self.files[version]
-            stat = Path(entry["path"]).stat()
-            unchanged = (stat.st_size, stat.st_mtime_ns) == (entry["size"], entry["modified"])
+            with Path(entry["path"]).open("rb") as clip:
+                unchanged = indexed_file_matches(clip, entry)
         except (KeyError, OSError, TypeError, ValueError):
             unchanged = False
         if not unchanged:
@@ -657,9 +672,14 @@ class LocalPlayback:
             raise CloudError("Bilgisayarından geçerli bir MP4 seç.")
         try:
             with file.open("rb") as clip:
-                entry = indexed_file_entry(file, clip, track_changes=version is not None or expected_digest is not None)
+                entry = indexed_file_entry(file, clip)
                 if not 16 <= entry["size"] <= 2 * 1024**3 or clip.read(8)[4:8] != b"ftyp":
                     raise CloudError("Bilgisayarından geçerli bir MP4 seç.")
+                if version is None:
+                    digest = current_clip_digest(file, clip)
+                    if not indexed_file_matches(clip, entry):
+                        raise OSError("File changed during import")
+                    entry["import_sha256"] = digest
                 if expected_digest is not None and not indexed_digest_matches(file, clip, entry, expected_digest):
                     raise CloudError(VIDEO_VERIFICATION_DETAIL)
         except OSError as error:
@@ -674,7 +694,7 @@ class LocalPlayback:
                     if related.parent != file.parent or not related.is_file():
                         raise FileNotFoundError(name)
                     with related.open("rb") as artifact:
-                        indexed = indexed_file_entry(related, artifact, track_changes=True)
+                        indexed = indexed_file_entry(related, artifact)
                         if expected is not None:
                             size, digest = expected
                             if indexed["size"] != size or not indexed_digest_matches(related, artifact, indexed, digest):
@@ -685,7 +705,11 @@ class LocalPlayback:
                         raise PublicationVerificationError(PUBLICATION_VERIFICATION_DETAIL) from error
         with self.library_lock:
             if version is None:
-                version = next((key for key, value in self.files.items() if value == entry), str(uuid4()))
+                legacy_entry = {key: entry[key] for key in ("path", "size", "modified")}
+                version = next((key for key, value in self.files.items() if value == legacy_entry or (
+                    isinstance(value, dict) and value.get("path") == entry["path"]
+                    and value.get("import_sha256") == entry["import_sha256"]
+                )), str(uuid4()))
             if self.files.get(version) != entry:
                 files = {**self.files, version: entry}
                 write_local(self.path, json.dumps(files).encode())
