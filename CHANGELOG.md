@@ -12,6 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **ComfyUI açılınca hazırlığı güncelle.** **Üretim hazırlığı → Yeniden denetle**, açık ComfyUI ve ComfyUI Desktop uygulamalarının varsayılan yerel bağlantılarını tanır. Hazırlık denetimi ve üretim aynı bağlantıyı kullanır.
 - **Python’u Windows uygulamasından hazırla.** **Üretim hazırlığı → Python’u kur**, üretim ortamı için gereken Python’u indirip doğrular ve CueToCut’un kendi klasöründe hazırlar. Bilgisayarda uygun bir Python zaten varsa CueToCut onu kullanabilir.
 - **Üretim bileşenleri kendi ortamında doğrulanır.** **Bileşenleri kur** işlemi, gerekli paketleri CueToCut’un ortamına kurar ve paketler birbiriyle uyumluysa tamamlanır.
 

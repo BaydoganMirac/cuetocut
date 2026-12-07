@@ -54,6 +54,7 @@ VIDEO_VERIFICATION_FAILED = "Video doğrulanamadı"
 VIDEO_VERIFICATION_DETAIL = "Video kalite kaydıyla eşleşmedi veya okunamadı. Üretim dosyaları bu bilgisayarda saklandı."
 FREE_MEMORY_RESERVE = 1024**3
 IDLE_WORK_MINUTES = 5
+COMFYUI_PORTS = (8188, 8000)
 WINDOWS_INSTALLATION = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\CueToCut"
 WINDOWS_STARTUP = r"Software\Microsoft\Windows\CurrentVersion\Run"
 WINDOWS_PYTHON = r"Software\Python\PythonCore"
@@ -268,6 +269,28 @@ def verify_windows_package(path, release):
         raise CloudError("Dosya okunamadı. İndirilen paketi yeniden seç.") from None
     if digest != release.sha256:
         raise CloudError("Dosyanın içeriği yayımlanan paketle eşleşmiyor. Paketi yeniden indir.")
+
+
+def discover_local_comfy():
+    # Standalone ComfyUI and older Comfy Desktop use different defaults.
+    for port in COMFYUI_PORTS:
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
+        try:
+            connection.request("GET", "/system_stats")
+            response = connection.getresponse()
+            if response.status != 200:
+                continue
+            payload = response.read(200_001)
+            stats = json.loads(payload) if len(payload) <= 200_000 else None
+            if isinstance(stats, dict) and isinstance(stats.get("devices"), list):
+                system = stats.get("system")
+                if isinstance(system, dict) and isinstance(version := system.get("comfyui_version"), str) and version.strip():
+                    return f"http://127.0.0.1:{port}"
+        except (OSError, ValueError, http.client.HTTPException):
+            continue
+        finally:
+            connection.close()
+    return None
 
 
 def cloud_origin(value):
@@ -755,6 +778,7 @@ class JobAgent:
         self.packaged = getattr(sys, "frozen", False)
         self.bootstrap_python = os.environ.get("CUETOCUT_ENGINE_PYTHON")
         self.detected_python = None
+        self.comfy_endpoint = None
         if self.packaged:
             default = Path(sys._MEIPASS) / "engine"
         else:
@@ -850,6 +874,8 @@ class JobAgent:
 
     def engine_environment(self, **options):
         environment = {**os.environ, "SAHNEVI_DATA": str(self.data), **options}
+        if self.comfy_endpoint and "COMFY_PORT" not in environment:
+            environment.setdefault("STUDIO_COMFY_URL", self.comfy_endpoint)
         if self.prepared_python():
             for name in ("PYTHONHOME", "PYTHONPATH", "PYTHONUSERBASE", "PYTHONSAFEPATH", "PYTHONPYCACHEPREFIX"):
                 environment.pop(name, None)
@@ -1798,6 +1824,9 @@ class JobAgent:
             return self.setup_problem("package_incomplete", "guide")
         if Path(python) == installed_python(self.python_env.parent):
             return self.setup_problem("engine_missing", "engine")
+        if (os.name == "nt" and self.current is None and
+                "STUDIO_COMFY_URL" not in os.environ and "COMFY_PORT" not in os.environ):
+            self.comfy_endpoint = discover_local_comfy()
         try:
             result = subprocess.run([python, "-m", self.runner, "--check"], cwd=self.root,
                                     capture_output=True, timeout=18, env=self.engine_environment(),

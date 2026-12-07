@@ -235,7 +235,7 @@ def check_setup():
         check("graphics", False, "ComfyUI açık. İndirmeyi başlatıp ComfyUI’nin model klasörünü seç.\n" +
               "\n".join(graphics["missing"]), "comfy-models", missing=graphics["missing"])
     else:
-        check("graphics", False, f"Yerel ComfyUI’ı aç. Beklenen adres {config.COMFY_URL}.", "comfy")
+        check("graphics", False, "ComfyUI’ı bu bilgisayarda aç ve yeniden denetle.", "comfy")
     if (device := graphics.get("device")) and device["type"] != "cpu":
         selected = "ComfyUI ekran kartı · " + device.get("name", device["type"])
         if "vram_total" in device:

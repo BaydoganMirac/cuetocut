@@ -2029,6 +2029,76 @@ class VisualSourceTests(unittest.TestCase):
 
 
 class PreparationTests(unittest.TestCase):
+    def test_comfy_discovery_identifies_the_server_without_following_redirects(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        requests = []
+        stats = {"system": {"comfyui_version": "0.20.0"}, "devices": [{"type": "cuda"}]}
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                pass
+
+            def do_GET(self):
+                requests.append((self.server.server_port, self.path))
+                if self.server.redirect:
+                    self.send_response(302)
+                    self.send_header("Location", self.server.redirect)
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(stats).encode())
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as standalone, \
+                ThreadingHTTPServer(("127.0.0.1", 0), Handler) as desktop_server:
+            desktop_server.redirect = None
+            standalone.redirect = f"http://127.0.0.1:{desktop_server.server_port}/other"
+            threads = [threading.Thread(target=server.serve_forever, daemon=True)
+                       for server in (standalone, desktop_server)]
+            for thread in threads:
+                thread.start()
+            try:
+                with patch.object(desktop, "COMFYUI_PORTS", (standalone.server_port, desktop_server.server_port)):
+                    self.assertEqual(desktop.discover_local_comfy(), f"http://127.0.0.1:{desktop_server.server_port}")
+                    self.assertEqual(requests, [(standalone.server_port, "/system_stats"),
+                                                (desktop_server.server_port, "/system_stats")])
+                    standalone.redirect = None
+                    self.assertEqual(desktop.discover_local_comfy(), f"http://127.0.0.1:{standalone.server_port}")
+            finally:
+                for server in (standalone, desktop_server):
+                    server.shutdown()
+                for thread in threads:
+                    thread.join(3)
+
+    @unittest.skipUnless(os.name == "nt", "Windows ComfyUI Desktop detection")
+    def test_comfy_detection_reaches_the_worker_and_preserves_explicit_settings(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        worker = JobAgent(LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json"), threading.Event())
+        worker.requirements = root / "requirements-engine.txt"
+        worker.requirements.touch()
+        detected = "http://127.0.0.1:8000"
+        response = subprocess.CompletedProcess([], 0, b'{"ready":false,"message":"Hazirlik","checks":{}}')
+        with (patch.dict(os.environ), patch.object(desktop, "discover_local_comfy", return_value=detected) as discover,
+              patch.object(subprocess, "run", return_value=response) as probe):
+            for name in ("STUDIO_COMFY_URL", "COMFY_PORT"):
+                os.environ.pop(name, None)
+            worker.check_runtime()
+            self.assertEqual(probe.call_args.kwargs["env"]["STUDIO_COMFY_URL"], detected)
+            self.assertEqual(worker.production_environment()["STUDIO_COMFY_URL"], detected)
+            worker.current = "Producing"
+            worker.check_runtime()
+            discover.assert_called_once_with()
+            worker.current = None
+            with patch.dict(os.environ, {"STUDIO_COMFY_URL": "http://localhost:9000"}):
+                worker.check_runtime()
+                self.assertEqual(probe.call_args.kwargs["env"]["STUDIO_COMFY_URL"], "http://localhost:9000")
+            with patch.dict(os.environ, {"COMFY_PORT": "9191"}):
+                worker.check_runtime()
+                self.assertNotIn("STUDIO_COMFY_URL", probe.call_args.kwargs["env"])
+                self.assertEqual(probe.call_args.kwargs["env"]["COMFY_PORT"], "9191")
+            discover.assert_called_once_with()
+
     def test_engine_setup_isolates_python_and_checks_dependencies_before_enabling_the_worker(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         local = LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json")
