@@ -18,13 +18,13 @@ from urllib.parse import urlsplit
 if __package__:
     from .archives import PLATFORM_FILES
     from .comfy_models import configured_model_directories
-    from .cuetocut_client import disk_key, draft_media_manifest, draft_media_metadata, read_json, write_local
+    from .cuetocut_client import disk_key, draft_media_manifest, draft_media_metadata, measure_job_duration, read_json, write_local
     from .ffmpeg_tools import DOWNLOAD_BYTES as VIDEO_DOWNLOAD_BYTES
     from .local_storage import DeviceBusy, device_slot, file_digest, file_identity, physical_memory
 else:
     from archives import PLATFORM_FILES
     from comfy_models import configured_model_directories
-    from cuetocut_client import disk_key, draft_media_manifest, draft_media_metadata, read_json, write_local
+    from cuetocut_client import disk_key, draft_media_manifest, draft_media_metadata, measure_job_duration, read_json, write_local
     from ffmpeg_tools import DOWNLOAD_BYTES as VIDEO_DOWNLOAD_BYTES
     from local_storage import DeviceBusy, device_slot, file_digest, file_identity, physical_memory
 
@@ -406,10 +406,11 @@ def portable_production_record(job, manifest):
 
 
 class LocalProduction:
-    def __init__(self, job, project_dir, status):
+    def __init__(self, job, project_dir, status, *, measure_duration=None):
         self.job = job
         self.project_dir = project_dir
         self.status = status
+        self.measure_duration = measure_duration
         self.last_report = ""
         previous = read_json(status) or {}
         self.quality_findings = recorded_quality_findings(previous.get("quality_findings", []))
@@ -587,8 +588,11 @@ class LocalProduction:
                 platform_assets[artifact] = size
             if platform_assets.keys() == PLATFORM_FILES.keys():
                 summary["platform_assets"] = platform_assets
-        save(out / "receipt.json", {"manifest": manifest, "checks": checks, "summary": summary, "video_sha256": video_sha256,
-                                    "quality_findings": sorted(self.quality_findings)})
+        receipt = {"manifest": manifest, "checks": checks, "summary": summary, "video_sha256": video_sha256,
+                   "quality_findings": sorted(self.quality_findings)}
+        if self.measure_duration is not None:
+            receipt["timing"] = self.measure_duration()
+        save(out / "receipt.json", receipt)
         out.rename(final)
 
 
@@ -650,7 +654,6 @@ def run(path):
         workspace = disk_key(details["scope"])
         project_id, job_id = disk_key(job["project"]), disk_key(job["id"])
         project_dir = config.project_dir(workspace, project_id)
-        local = LocalProduction(job, project_dir, status)
         storage.require_space()
         final = project_dir / "versions" / job_id
         if (final / "receipt.json").is_file() and (final / "video.mp4").is_file():
@@ -660,11 +663,17 @@ def run(path):
         if any(shutil.which(bin_name) is None for bin_name in ("ffmpeg", "ffprobe")):
             raise ValueError("Bu bilgisayarda FFmpeg ve FFprobe kurulmalı.")
         started = float(details["started"])
-        elapsed = time.time() - started - float(details.get("paused_seconds", 0))
+        paused = float(details.get("paused_seconds", 0))
+
+        def elapsed():
+            return time.time() - started - paused
+
+        local = LocalProduction(job, project_dir, status,
+                                measure_duration=lambda: measure_job_duration(elapsed(), config.JOB_LIMIT))
         engine_job = {
             "workspace": workspace, "project_id": project_id, "id": job_id, "kind": job["kind"],
             "provider": "ollama", "created": started, "started": time.time(),
-            "elapsed": max(0, elapsed),
+            "elapsed": max(0, elapsed()),
         }
         with device_slot(config.DATA):
             try:

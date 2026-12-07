@@ -690,6 +690,19 @@ def read_json(path):
         return None
 
 
+def measure_job_duration(elapsed, limit):
+    return {"elapsed_seconds": max(0, min(limit, int(elapsed))), "limit_seconds": limit}
+
+
+def saved_job_timing(value):
+    if not isinstance(value, dict):
+        return None
+    elapsed, limit = value.get("elapsed_seconds"), value.get("limit_seconds")
+    if type(elapsed) is int and type(limit) is int and 0 < limit <= 4500 and 0 <= elapsed <= limit:
+        return {"elapsed_seconds": elapsed, "limit_seconds": limit}
+    return None
+
+
 def configured_video_tools(config):
     try:
         value = read_json(config)
@@ -1657,12 +1670,19 @@ class JobAgent:
                 else:
                     update = {"state": "done", "stage": "İncelemeye hazır", "progress": 100,
                               "video": {**summary, "size": size}, "quality_findings": saved.get("quality_findings", [])}
+                    if timing := saved_job_timing(saved.get("timing")):
+                        update["timing"] = timing
         else:
             update = read_json(status)
         if not update or update["state"] not in ("done", "failed"):
             return None
-        if final and (timing := (read_json(state / "job.json") or {}).get("finished_timing")):
-            update["timing"] = timing
+        if final and "timing" not in update:
+            try:
+                inputs = read_json(state / "job.json")
+            except (OSError, ValueError):
+                inputs = None
+            if isinstance(inputs, dict) and (timing := saved_job_timing(inputs.get("finished_timing"))):
+                update["timing"] = timing
         return update
 
     def sync_local(self, job, update, *, starting=False):
@@ -2011,8 +2031,7 @@ class JobAgent:
         budget = JOB_LIMIT + extension
 
         def timing(now):
-            elapsed = max(0, min(budget, int(budget + now - deadline)))
-            return {"elapsed_seconds": elapsed, "limit_seconds": budget}
+            return measure_job_duration(budget + now - deadline, budget)
 
         def finish_timing(now):
             if final:

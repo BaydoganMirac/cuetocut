@@ -1848,6 +1848,42 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertEqual(completed["timing"], {"elapsed_seconds": 48, "limit_seconds": desktop.JOB_LIMIT})
         self.assertNotIn("local_pause", production_runner.read_json(definition))
 
+    def test_completed_video_recovers_its_timing_without_starting_production_again(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        worker = JobAgent(LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json"), threading.Event())
+        job = {"id": str(uuid4()), "project": str(uuid4()), "kind": "produce"}
+        state, final = worker.job_paths(job)
+        staging = final.with_name("staging")
+        write_local(staging / "video.mp4", b"\x00\x00\x00\x18ftypisom" + bytes(30))
+        shot = {"narration": "Atölyede bir gün"}
+        manifest = {"story": {"shots": [shot]}, "credits": [],
+                    "scenes": [{**shot, "number": 1, "start": 0, "end": 15}]}
+        timing = {"elapsed_seconds": 148, "limit_seconds": desktop.JOB_LIMIT}
+        production_runner.LocalProduction(job, final.parent.parent, state / "status.json",
+                                          measure_duration=lambda: timing).publish(
+            staging, final, manifest, [{"name": "Teknik kalite", "passed": True}], 15)
+        definition = state / "job.json"
+        write_local(definition, b'{"unfinished":')
+
+        restarted = JobAgent(LocalPlayback(worker.local.client, worker.local.path), threading.Event())
+        restarted.send = Mock()
+        restarted.python = Mock(side_effect=AssertionError("Completed video was scheduled again"))
+        restarted.execute(job)
+        update = restarted.send.call_args.args[2]
+        self.assertEqual(update["state"], "done")
+        self.assertEqual(update["timing"], timing)
+        self.assertEqual(restarted.local.read({"version": job["id"], "offset": 0, "length": 12}),
+                         (final / "video.mp4").read_bytes()[:12])
+
+        receipt = production_runner.read_json(final / "receipt.json")
+        legacy = {"elapsed_seconds": 150, "limit_seconds": desktop.JOB_LIMIT}
+        production_runner.save(definition, {"finished_timing": legacy})
+        receipt.pop("timing")
+        production_runner.save(final / "receipt.json", receipt)
+        self.assertEqual(restarted.saved_update(job)["timing"], legacy)
+        production_runner.save(final / "receipt.json", {**receipt, "timing": {"elapsed_seconds": True, "limit_seconds": 3450}})
+        self.assertEqual(restarted.saved_update(job)["timing"], legacy)
+
     def test_scene_example_uses_only_available_local_source_and_midpoint(self):
         from sahnevi.engine import media
 

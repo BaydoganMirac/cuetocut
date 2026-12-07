@@ -12,6 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Windows yeniden açıldığında biten klibin üretim süresi korunur.** Klip hazır olduktan sonra CueToCut kapanırsa bağlantı döndüğünde mevcut sürüm, ölçülen üretim süresiyle Cloud’a eşitlenir.
 - **Arşiv onayı sırasında değişen dosyaları koru.** **Arşivle ve yer aç**, silmeden önce yerel dosyaları doğrulanmış yedekle yeniden karşılaştırır. Onay sırasında değişen kopyayı aynı bilgisayarda saklar. Korunan kopyalara **Depolama → Proje arşivi → Yerel dosyaları aç** üzerinden ulaşabilirsin.
 
 ## Cloud · Dağıtım bekleyen yenilikler
