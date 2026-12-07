@@ -4,16 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.57 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0257-önizlemesi) |
+| Windows | 0.2.58 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0258-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.57’yi indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.57-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.58’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.58-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Windows · Sıradaki yenilikler
 
-- **Video araçlarını Windows uygulamasından kur.** **Üretim hazırlığı → Video araçları → Video araçlarını kur**, FFmpeg ve FFprobe’u indirip doğrular. İlerlemeyi görebilir, indirmeyi durdurabilir veya kendi video araçlarının klasörünü seçebilirsin.
-- **Yeni işleri bilgisayar boşta olduğunda başlat.** **Bu bilgisayar → Çalışma ayarları → Yalnızca bilgisayar boşta olduğunda** seçeneği, yeni fikir ve video işlerini klavye ve fare beş dakika kullanılmadığında başlatır. Başlamış işler tamamlanır. Önceki klipleri izlemeye devam edebilirsin.
+Sıradaki doğrulanmış Windows değişiklikleri burada yer alır.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
@@ -103,6 +102,13 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## 7 Aralık 2026 · Windows 0.2.58 önizlemesi
+
+- **Video araçlarını Windows uygulamasından kur.** **Üretim hazırlığı → Video araçları → Video araçlarını kur**, FFmpeg ve FFprobe’u indirip doğrular. İlerlemeyi görebilir, indirmeyi durdurabilir veya kendi video araçlarının klasörünü seçebilirsin.
+- **Yeni işleri bilgisayar boşta olduğunda başlat.** **Bu bilgisayar → Çalışma ayarları → Yalnızca bilgisayar boşta olduğunda** seçeneği, yeni fikir ve video işlerini klavye ve fare beş dakika kullanılmadığında başlatır. Başlamış işler tamamlanır. Önceki klipleri izlemeye devam edebilirsin.
+
+Temiz kurulum, 0.2.57’den yükseltme, önceki sürüme dönüş ve 0.2.58’i yeniden kurma GitHub’ın Windows ortamında sınandı. Yayımlanan EXE ve ZIP’in SHA-256 değerleri doğrulandı. Taşınabilir pakette video araçları kurulumu ve mevcut klibin Cloud’dan oynatılması sınandı. Kurulum dosyası imzasızdır. [0.2.58 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.58-preview) · [Paket sınaması](https://github.com/BaydoganMirac/cuetocut/actions/runs/47758178656)
 
 ## 7 Aralık 2026 · Windows 0.2.57 önizlemesi
 
