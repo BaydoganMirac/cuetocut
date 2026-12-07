@@ -691,13 +691,14 @@ class LocalPlayback:
                 entry = indexed_file_entry(file, clip)
                 if not 16 <= entry["size"] <= 2 * 1024**3 or clip.read(8)[4:8] != b"ftyp":
                     raise CloudError("Bilgisayarından geçerli bir MP4 seç.")
-                if version is None:
+                if expected_digest is None:
                     digest = current_clip_digest(file, clip)
                     if not indexed_file_matches(clip, entry):
                         raise OSError("File changed during import")
-                    entry["import_sha256"] = digest
-                if expected_digest is not None and not indexed_digest_matches(file, clip, entry, expected_digest):
+                elif not indexed_digest_matches(file, clip, entry, expected_digest):
                     raise CloudError(VIDEO_VERIFICATION_DETAIL)
+                else:
+                    digest = expected_digest
         except OSError as error:
             raise CloudError("Dosya okunamadı. Bilgisayarından yeniden seç.") from error
         if version is not None:
@@ -721,11 +722,17 @@ class LocalPlayback:
                         raise PublicationVerificationError(PUBLICATION_VERIFICATION_DETAIL) from error
         with self.library_lock:
             if version is None:
+                entry["import_sha256"] = digest
                 legacy_entry = {key: entry[key] for key in ("path", "size", "modified")}
                 version = next((key for key, value in self.files.items() if value == legacy_entry or (
                     isinstance(value, dict) and value.get("path") == entry["path"]
                     and value.get("import_sha256") == entry["import_sha256"]
                 )), str(uuid4()))
+            else:
+                previous = self.files.get(version)
+                if isinstance(previous, dict) and previous.get("video_sha256", digest) != digest:
+                    raise CloudError(VIDEO_VERIFICATION_DETAIL)
+                entry["video_sha256"] = digest
             if self.files.get(version) != entry:
                 files = {**self.files, version: entry}
                 write_local(self.path, json.dumps(files).encode())
@@ -1327,7 +1334,8 @@ class JobAgent:
                                          json.dumps(payload, ensure_ascii=False).encode(), headers)
 
     def job_update(self, update):
-        metadata = {"quality_findings", "recent_stages", "timeout_report", "can_continue", "extension_seconds", "timing", "source_report"}
+        metadata = {"quality_findings", "recent_stages", "timeout_report", "can_continue", "extension_seconds",
+                    "timing", "source_report", "video_sha256"}
         body = {key: value for key, value in update.items() if key not in metadata}
         if video := body.get("video"):
             video = body["video"] = video.copy()
@@ -1360,6 +1368,8 @@ class JobAgent:
                     for change in video["changes"]
                 ]
         headers = {"Content-Type": "application/json"}
+        if digest := update.get("video_sha256"):
+            headers["X-CueToCut-Video-SHA256"] = digest
         if findings := update.get("quality_findings"):
             headers["X-CueToCut-Quality-Findings"] = ",".join(findings)
         if timeout := update.get("timeout_report"):
@@ -1897,6 +1907,8 @@ class JobAgent:
                 else:
                     update = {"state": "done", "stage": "İncelemeye hazır", "progress": 100,
                               "video": {**summary, "size": size}, "quality_findings": saved.get("quality_findings", [])}
+                    if digest:
+                        update["video_sha256"] = digest
                     if timing := saved_job_timing(saved.get("timing")):
                         update["timing"] = timing
         else:

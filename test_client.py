@@ -1986,7 +1986,11 @@ class LocalPlaybackTests(unittest.TestCase):
         production_runner.save(final / "receipt.json", {"summary": {"quality_passed": True, "duration_ms": 30000},
                                                          "video_sha256": hashlib.sha256(original).hexdigest()})
 
-        self.assertEqual(agent.saved_update(job)["state"], "done")
+        update = agent.saved_update(job)
+        self.assertEqual(update["state"], "done")
+        body, headers = agent.job_update(update)
+        self.assertNotIn("video_sha256", body)
+        self.assertEqual(headers["X-CueToCut-Video-SHA256"], hashlib.sha256(original).hexdigest())
         self.assertEqual(playback.read({"version": identifier, "offset": 0, "length": len(original)}), original)
         original_info = video.stat()
         video.write_bytes(changed)
@@ -2005,6 +2009,38 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertEqual(production_runner.read_json(state / "status.json")["state"], "failed")
         self.assertIsNone(restarted.studio_clip(identifier))
         self.assertEqual(video.read_bytes(), changed)
+
+    def test_rewritten_receipt_cannot_replace_an_indexed_version(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        playback = LocalPlayback(client, root / "index.json")
+        agent = JobAgent(playback, threading.Event())
+        identifier = str(uuid4())
+        job = {"id": identifier, "project": identifier, "kind": "produce"}
+        _, final = agent.job_paths(job)
+        video = final / "video.mp4"
+        receipt = final / "receipt.json"
+        original = b"\x00\x00\x00\x18ftypisom" + bytes(24)
+        digest = hashlib.sha256(original).hexdigest()
+        saved = {"summary": {"quality_passed": True, "duration_ms": 30000}, "video_sha256": digest}
+        write_local(video, original)
+        production_runner.save(receipt, saved)
+        self.assertEqual(agent.saved_update(job)["state"], "done")
+
+        changed = original[:-1] + b"!"
+        write_local(video, changed)
+        production_runner.save(receipt, {**saved, "video_sha256": hashlib.sha256(changed).hexdigest()})
+        restarted = JobAgent(LocalPlayback(client, playback.path), threading.Event())
+        self.assertEqual(restarted.saved_update(job)["stage"], desktop.VIDEO_VERIFICATION_FAILED)
+        request = {"version": identifier, "offset": 0, "length": len(original)}
+        self.assertEqual(restarted.local.read(request), "missing")
+        with self.assertRaises(CloudError):
+            restarted.local.index(video, identifier)
+
+        restored = root / "restored" / "video.mp4"
+        write_local(restored, original)
+        restarted.local.index(restored, identifier)
+        self.assertEqual(restarted.local.read(request), original)
 
     def test_saved_publication_checks_the_files_listed_in_the_quality_receipt(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

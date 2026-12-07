@@ -12,10 +12,11 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
-Sonraki paketin kayıtları doğrulandıkça bu bölüm güncellenir.
+- **Bağlantı dönünce doğrulanmış sonucu eşitle.** Windows, eski bir sürümün dosyası değişirse o sürümü oynatmadan önce değişikliği yakalar ve aynı sürüm kimliğine farklı bir video kaydetmez. Tamamlanan videonun dosya özetini Cloud’a gönderir. Cloud denetimi için güncel Cloud gerekir.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Tamamlanan sürümün kaydını koru.** Aynı sonuç bağlantı kesintisinden sonra yeniden gelirse Cloud önceki sürümü kullanır. İşin dosya özeti, boyutu veya video süresi kayıtla uyuşmazsa çelişen gönderimi reddeder.
 - **Proje ekranında gördüğün denemeyi durdur.** Başka bir sekmede yeni deneme başladıysa veya üretim ek süreyle devam ettiyse eski **İşi durdur** komutu güncel işi etkilemez. Proje ekranı yenilenir ve ne olduğunu açıklar. Durdurma yanıtı kesilirse panel sonucu Cloud’dan kontrol eder.
 - **Bağlantı kesilirse aynı bilgisayarı bağlamaya devam et.** Windows’a bağlantı onayı ulaşmadığında Cloud aynı cihaz kaydını döndürür. Bilgisayarlar listesinde yeni bir kayıt oluşmaz. Windows 0.2.75 ve sonraki sürümlerle çalışır.
 - **Anlatım kayıtlarının neyi beklediğini gör.** Üretim sırası ve bildirimler kayıtlı sesi işleyebilen bilgisayarı tanır. Hazırlık eksikse panel Windows’ta açman gereken seçeneği gösterir. Güncel Windows istemcisi gerekir.
