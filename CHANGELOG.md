@@ -4,17 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.58 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0258-önizlemesi) |
+| Windows | 0.2.59 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0259-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.58’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.58-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.59’u indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.59-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Windows · Sıradaki yenilikler
 
-- **ComfyUI açılınca hazırlığı güncelle.** **Üretim hazırlığı → Yeniden denetle**, açık ComfyUI ve ComfyUI Desktop uygulamalarının varsayılan yerel bağlantılarını tanır. Hazırlık denetimi ve üretim aynı bağlantıyı kullanır.
-- **Python’u Windows uygulamasından hazırla.** **Üretim hazırlığı → Python’u kur**, üretim ortamı için gereken Python’u indirip doğrular ve CueToCut’un kendi klasöründe hazırlar. Bilgisayarda uygun bir Python zaten varsa CueToCut onu kullanabilir.
-- **Üretim bileşenleri kendi ortamında doğrulanır.** **Bileşenleri kur** işlemi, gerekli paketleri CueToCut’un ortamına kurar ve paketler birbiriyle uyumluysa tamamlanır.
+Sıradaki doğrulanmış Windows değişiklikleri burada yer alır.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
@@ -104,6 +102,14 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## 7 Aralık 2026 · Windows 0.2.59 önizlemesi
+
+- **Python’u Windows uygulamasından hazırla.** **Üretim hazırlığı → Python’u kur**, üretim ortamı için gereken Python’u indirip doğrular ve CueToCut’un kendi klasöründe hazırlar. Bilgisayarda uygun bir Python zaten varsa CueToCut onu kullanabilir.
+- **Üretim bileşenleri kendi ortamında doğrulanır.** **Bileşenleri kur** işlemi, gerekli paketleri CueToCut’un ortamına kurar ve paketler birbiriyle uyumluysa tamamlanır.
+- **ComfyUI açılınca hazırlığı güncelle.** **Üretim hazırlığı → Yeniden denetle**, açık ComfyUI ve ComfyUI Desktop uygulamalarının varsayılan yerel bağlantılarını tanır. Hazırlık denetimi ve üretim aynı bağlantıyı kullanır.
+
+Temiz kurulum, 0.2.58’den yükseltme, önceki sürüme dönüş ve 0.2.59’u yeniden kurma GitHub’ın Windows ortamında sınandı. Yayımlanan EXE ve ZIP’in SHA-256 değerleri doğrulandı. Yayımlanan pakette Python ve üretim bileşenleri hazırlandı, cihazdan mevcut bir klip oynatıldı. Kurulum dosyası imzasızdır. [0.2.59 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.59-preview) · [Paket sınaması](https://github.com/BaydoganMirac/cuetocut/actions/runs/47762070682)
 
 ## 7 Aralık 2026 · Windows 0.2.58 önizlemesi
 
