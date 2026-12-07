@@ -8,6 +8,12 @@ from .cutout import travel_parameters
 from .piston import CAD_ACTIONS, VIEWS as PISTON_VIEWS
 from .providers import IDEAS, INT, PLAN, REVIEW, SHOT, STRING, ProviderUnavailable, array, generate, obj
 
+MUSIC_DIRECTION = (
+    "Set music to none for silence, dense instruction, or a scene led by a key sound effect. "
+    "Use calm for a quiet emotional beat or reveal for a moment of mystery or discovery. "
+    "Keep the same choice through adjacent beats when the music should continue. Respect requests for no music."
+)
+
 PREFERENCE_GUIDANCE = """Treat a timestamped correction as feedback on the named film. In a comparison
 the user chose preferred over other. Use relevant evidence from similar scenes as a preference. If several
 settings changed, the choice alone does not establish which one motivated it. A channel_rule is a creator's
@@ -291,14 +297,16 @@ def presentation_edit(provider, previous, feedback):
             allowed.update(caption_position=SHOT["properties"]["caption_position"],
                            caption_size={"type": "integer", "minimum": 32, "maximum": 43})
         if "sound" in channels:
-            allowed["sound"] = SHOT["properties"]["sound"]
+            allowed.update({field: SHOT["properties"][field] for field in ("sound", "music")})
         key = f"scene_{scene}"
         fields[key] = obj(**allowed)
-        defaults = {"sound": "none", "caption_size": 37, "caption_position": "lower"}
+        defaults = {"sound": "none", "music": "none", "caption_size": 37, "caption_position": "lower"}
         context[key] = {"current": {field: previous["shots"][scene - 1].get(field, defaults[field]) for field in allowed},
                         "notes": [note["text"] for note in notes]}
     edits = generate(provider, """Apply the creator's timed presentation comments to the affected scenes.
 Return only the requested fields. Keep the same values when a field has no requested change.
+For requests about background music, change music (none, calm or reveal) and retain the existing effect in sound.
+For requests about effects, keep the current music unless the creator also asks to change it.
 For Turkish, 'üst alana', 'üste' and 'yukarı' mean upper. 'Alt alana', 'alta' and 'aşağı' mean lower.
 Caption size must be between 32 and 43 pixels. For caption repositioning choose upper or lower.
 Keep the spoken text, timing and footage unchanged. Current values and comments: """
@@ -422,7 +430,9 @@ mechanical clock is a story event, use clock_start in the shot that sets it runn
 the start), then clock while it is audible. Keep a stopped clock silent. Let the effect carry the
 sound unless the brief asks the narrator to imitate it. Set speech pace
 near 1.0 (0.8 to 1.2) and caption_size in 32–43 pixels for a 720px wide output. Revise only the target scenes
-and respect feedback channels. For sound feedback edit sound; for caption sizing edit caption_size.
+and respect feedback channels. For sound feedback edit the requested effect in sound or soundtrack in music.
+{MUSIC_DIRECTION}
+For caption sizing edit caption_size.
 When revising narration, preserve the original line's supported explanation and the answer to the
 opening question. Fit the clarification into the requested shot, using short spoken sentences.
 Keep caption_position lower across the film. Choose upper only for a shot where the lower caption would
@@ -546,7 +556,7 @@ in the shot direction and answer their question in your own spoken words."""
         uses_layers = project["style"] == "collage"
         fields = (
             "narration", "visual", "motion", "action_cue", "motion_value", "show_character",
-            "reference_shot", "reference_moment", "transition", "sound",
+            "reference_shot", "reference_moment", "transition", "sound", "music",
             *(["cutout"] if uses_layers else []),
         )
         shot_schema["properties"] = {key: shot_schema["properties"][key] for key in fields}
@@ -578,6 +588,7 @@ Use an earlier reference_shot if the new shot needs continuity. Use 0 when it do
 Use reference_moment end if the next shot continues the preceding action. Otherwise use start.
 Use room or none by default. Add a specific sound only when its source is present in the shot or
 the story needs a character to hear it. Use clock or clock_start only for a working clock in the story.
+{MUSIC_DIRECTION}
 {layered_direction}
 On revision of a rejected draft, address the concrete finding while following the original request.
 {PREFERENCE_GUIDANCE}
@@ -637,7 +648,8 @@ Creator request, account, preferences, prior draft and findings:
                 if i not in targets:
                     shots[i - 1] = old
                 elif all(issue.get("category") == "sound" for issue in issues if issue["scene"] == i):
-                    shots[i - 1] = {**old, "sound": shots[i - 1]["sound"]}
+                    shots[i - 1] = {**old, "sound": shots[i - 1]["sound"],
+                                    "music": shots[i - 1].get("music", old.get("music", "none"))}
                     continue
                 elif (i in retakes and old.get("piston_view") in CAD_ACTIONS and shots[i - 1].get("kind") == "diagram"
                       and not shots[i - 1].get("asset_number")
@@ -713,6 +725,7 @@ Creator request, account, preferences, prior draft and findings:
                         shot["action_cue"] = old.get("action_cue", "")
                 for key, channel, default in (
                     ("sound", "sound", "none"),
+                    ("music", "sound", "none"),
                     ("pace", "narration", 1),
                     ("caption_size", "captions", 37),
                     ("caption_position", "captions", "lower"),
@@ -725,6 +738,8 @@ Creator request, account, preferences, prior draft and findings:
     original_scenes = coverage.get('requested_scenes', [])
     visual_edits = {i for n in (feedback or ()) if n['channel'] in {'scene', 'visual'} for i in n['scenes']}
     for index, shot in enumerate(shots):
+        if shot.get("music", "none") not in SHOT["properties"]["music"]["enum"]:
+            raise ValueError(f"{index + 1}. sahnede müzik seçimi geçersiz.")
         if project.get("provided_narration"):
             shot["narration"] = fixed_narration[index]
         if ((0 in original_scenes or index + 1 in original_scenes) and not shot.get('asset_number')
@@ -1073,7 +1088,7 @@ def reviewed_preferences(records, rules, scene_numbers):
 
 
 def review_boundaries(provider, story, rules, preview):
-    fields = ("narration",) if preview else ("narration", "visual", "motion", "sound")
+    fields = ("narration",) if preview else ("narration", "visual", "motion", "sound", "music")
     scenes = {
         number: {key: shot[key] for key in fields if shot.get(key)}
         for number, shot in enumerate(story["shots"], 1)
@@ -1168,6 +1183,8 @@ of the shot. A stopped clock should be quiet. If a supported and essential sound
 before its cause, identify the affected scene, quote the brief, and request the appropriate sound field.
 Respect requests for silence or for the narrator to imitate sounds. Optional foley is a creative choice.
 Do not claim to have heard the mix or infer volume from these settings."""
+        stage += ("\nThe music field selects optional background music independently of effects. "
+                  "Flag a music choice that contradicts an explicit soundtrack or silence request.")
         stationary = [
             i for i, shot in enumerate(story["shots"], 1)
             if (move := shot.get("cutout")) and move.get("plate") and shot.get("motion_value", 1) > 0
@@ -1400,7 +1417,7 @@ def verify_fiction_plan(provider, review, story, brief):
     if not issues:
         return {**review, "passed": not channel_issues, "issues": channel_issues, "notes": notes}
     shots = {
-        i: {key: shot.get(key, "") for key in ("narration", "visual", "motion", "action_cue", "sound")}
+        i: {key: shot.get(key, "") for key in ("narration", "visual", "motion", "action_cue", "sound", "music")}
         for i, shot in enumerate(story["shots"], 1)
     }
     prompt = """Bu kısa öykü henüz taslak. Önceki inceleme somut sorunlar bildirdi.

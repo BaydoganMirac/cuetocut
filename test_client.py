@@ -1561,6 +1561,18 @@ class LocalPlaybackTests(unittest.TestCase):
         agent.preference_checks = True
         self.assertEqual(agent.job_update(update)[0]["video"]["preference_checks"], checks)
 
+    def test_music_timeline_only_uses_negotiated_track_kind(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        agent = JobAgent(Mock(path=root / "index.json"), threading.Event())
+        narration = {"kind": "narration", "start_ms": 0, "end_ms": 1000}
+        music = {"kind": "music", "start_ms": 0, "end_ms": 2000}
+        scene = {"number": 1, "start_ms": 0, "end_ms": 2000, "tracks": [narration, music]}
+        update = {"video": {"scenes": [scene]}}
+        self.assertEqual(agent.job_update(update)[0]["video"]["scenes"][0]["tracks"], [narration])
+        self.assertEqual(scene["tracks"], [narration, music])
+        agent.music_track = True
+        self.assertEqual(agent.job_update(update)[0]["video"]["scenes"][0]["tracks"], [narration, music])
+
     def test_publication_assets_only_use_negotiated_metadata_fields(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         client = Mock()

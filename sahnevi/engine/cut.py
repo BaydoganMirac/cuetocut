@@ -24,7 +24,7 @@ from .media import (
     write_captions,
 )
 from .piston import STROKES
-from .sound import write_effects
+from .sound import write_effects, write_music
 from .voice import Voice, caption_starts, keep_measurements_together
 
 
@@ -466,11 +466,18 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
         for scene, effect in zip(scene_map, write_effects(work / "effects.wav", story, scene_map), strict=True):
             if effect is not None:
                 scene["tracks"].append(effect)
-        mix = f"[1:a][2:a]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-18:TP=-1.5:LRA=7,aresample=48000,apad,atrim=end_sample={samples}[mix]"
+        args += ["-i", work / "effects.wav"]
+        mix_inputs = ["[1:a]", "[2:a]"]
+        music_tracks = write_music(work / "music.wav", story, scene_map)
+        if music_tracks:
+            args += ["-i", work / "music.wav"]
+            mix_inputs.append("[3:a]")
+            for index, track in music_tracks:
+                scene_map[index]["tracks"].append(track)
+        mix = (f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:duration=first:normalize=0,"
+               f"loudnorm=I=-18:TP=-1.5:LRA=7,aresample=48000,apad,atrim=end_sample={samples}[mix]")
         ff(
             *args,
-            "-i",
-            work / "effects.wav",
             "-filter_complex",
             mix,
             "-map",

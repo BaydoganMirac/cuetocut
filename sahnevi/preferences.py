@@ -2,10 +2,10 @@
 
 import json
 
-from .db import dump, rows
-
 
 def decisions(con, pid):
+    from .db import rows
+
     return rows(
         con,
         """SELECT d.id,d.project_id,d.version_id,d.kind,d.note,d.moment,d.created,c.other_version AS compared_to FROM decisions d
@@ -25,6 +25,7 @@ def shot_settings(scene, shot):
         "caption_position": shot.get("caption_position", "lower"),
         "pace": shot.get("pace", 1),
         "sound": shot.get("sound", "none"),
+        "music": shot.get("music", "none"),
         "transition": shot.get("transition", "cut"),
         "offset_x": shot.get("offset_x", 0),
         "offset_y": shot.get("offset_y", 0),
@@ -81,6 +82,8 @@ def compare_manifests(preferred, other):
 
 def recent_evidence(items, character_budget):
     """Keep complete JSON entries and leave room in the local model for the current film."""
+    from .db import dump
+
     fits = []
     for item in items:
         for key in ("note", "text"):
@@ -98,6 +101,8 @@ def recent_evidence(items, character_budget):
 
 
 def preference_history(con, wid, profile_id):
+    from .db import rows
+
     choices = rows(
         con,
         """WITH ranked AS (

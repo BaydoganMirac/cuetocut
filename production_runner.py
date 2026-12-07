@@ -74,7 +74,7 @@ def revision_changes(manifest, previous, notes):
         "visual": {"visual", "detail_region", "offset_x", "offset_y"},
         "motion": {"animated", "motion", "action_seconds", "start_x", "start_y", "end_x", "end_y", "arc", "tilt", "width"},
         "narration": {"narration", "pace"},
-        "sound": {"sound"},
+        "sound": {"sound", "music"},
         "captions": {"caption_size", "caption_position"},
         "edit": {"transition"},
     }
@@ -381,7 +381,7 @@ def portable_production_record(job, manifest):
     scenes = []
     for scene, shot in zip(manifest["scenes"], story["shots"]):
         scenes.append({**{key: scene[key] for key in ("number", "start", "end", "source_method") if key in scene},
-                       **{key: shot[key] for key in ("narration", "visual", "motion", "kind", "transition", "sound",
+                       **{key: shot[key] for key in ("narration", "visual", "motion", "kind", "transition", "sound", "music",
                                                     "caption_position", "caption_size", "reference_shot") if key in shot}})
     sources = []
     for credit in manifest["credits"]:

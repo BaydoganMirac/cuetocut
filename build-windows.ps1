@@ -90,6 +90,8 @@ try {
         }
         "--add-data=$(Join-Path $repo 'sahnevi/engine/voice.ps1');engine/sahnevi/engine"
         "--add-data=$(Join-Path $repo 'sahnevi/engine/assets/shore.ogg');engine/sahnevi/engine/assets"
+        "--add-data=$(Join-Path $repo 'sahnevi/engine/assets/music-calm.ogg');engine/sahnevi/engine/assets"
+        "--add-data=$(Join-Path $repo 'sahnevi/engine/assets/music-reveal.ogg');engine/sahnevi/engine/assets"
         foreach ($name in @('flux.py', 'render.py', 'studio.py', 'wan.py')) {
             "--add-data=$(Join-Path $repo "yerel-masal-pilot/$name");engine/yerel-masal-pilot"
         }

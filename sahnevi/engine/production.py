@@ -35,7 +35,7 @@ from .quality import (
     scene_grid,
     technical,
 )
-from .sound import SHORE_CREDIT
+from .sound import SHORE_CREDIT, music_credits
 from .voice import TURKISH_VOICES, turkish_narrator, windows_english_voice
 
 
@@ -944,6 +944,7 @@ def produce(job, local=None):
                     credits.append({**TURKISH_VOICES[narrator], "role": "narrator"})
                 if any(shot.get("sound") == "shore" for shot in story["shots"]):
                     credits.append({**SHORE_CREDIT, "role": "sound"})
+                credits.extend(music_credits(story))
                 platform_issue = package(out, story, sources + credits,
                                          expect_platforms=bool(local and story.get("social_caption_layout")),
                                          caption_checks=checks)

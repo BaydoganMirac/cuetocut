@@ -12,10 +12,12 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Sahneye uygun müzik anlatımın altına eklenir.** CueToCut sakin bir parça, merak uyandıran bir parça veya sessizlik seçer. Müzik sahneler arasında yumuşak geçer. **Yorumlar → Ses** ile ilgili sahnenin müziğini değiştirmesini veya kaldırmasını isteyebilirsin. Kullanılan parçanın lisansı ve kaynağı yayın paketine eklenir.
 - **Sahnenin sonundaki uzun donma yakalanır.** Hareket beklenen bir sahne, başta hareket etse bile son kare sahnenin büyük bölümünde sabit kalırsa kalite kontrolünden geçmez. Sorunlu sahne ve zaman aralığı, üretim durumunda görüntü bulgusu olarak görünür. CueToCut yeniden üretebildiği çekimi tekrar dener.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Müziğin hangi sahnede çaldığını gör.** İnceleme ekranında **Kurgu izleri → Müzik**, yeni Windows sürümüyle hazırlanan videonun müzik aralıklarını açar. Bir aralığı seçince oynatıcı o ana gider. Parça ve lisans bilgisi **Ayrıntılar → Kaynaklar** bölümünde görünür.
 - **Yorumları uygulamak için neyi beklediğini gör.** Arşivdeki projede yorumların yanında **Arşiv durumunu gör** düğmesi çıkar. Geri yükleme tamamlanınca **Yorumları uygula** yeniden açılır. Bilgisayar çevrimdışıyken yorumları sıraya alabilirsin. Gönderim hatası aynı düğmenin yanında görünür.
 - **Eski sürümden yeni sürüme bak.** Projede **Karşılaştır** düğmesini eski sürümde de açabilirsin. Birden fazla seçenek varsa **Karşılaştırılan sürüm** alanından diğer videoyu seç. İzlediğin saniye ve yazmakta olduğun yorum korunur.
 - **Kanalın yayın sınırlarını belirle.** **Kanallarım → Tercihler** bölümünde bir kuralı **Yayın sınırı** olarak kaydet. Atanan Windows bilgisayarı bu denetimi desteklemiyorsa üretim sırasında güncelleme gerektiği görünür. Windows 0.2.57 ve sonraki sürümlerle çalışır.

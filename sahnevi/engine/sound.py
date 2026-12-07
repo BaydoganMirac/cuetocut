@@ -1,4 +1,4 @@
-"""Mix quiet effects and field ambience below the narration."""
+"""Prepare effects, ambience and music for the narration mix."""
 
 import math
 import random
@@ -6,8 +6,6 @@ import sys
 import wave
 from array import array
 from pathlib import Path
-
-from .media import command
 
 SHORE_CREDIT = {
     "title": "Water lapping at shore on McClintock Bay",
@@ -17,6 +15,72 @@ SHORE_CREDIT = {
     "source": "https://freesound.org/people/SoundsLikeYukon/sounds/758708/",
     "changes": "Kıyı kaydından otuz saniye seçildi, mono döngü hazırlandı ve anlatımın altına miksaj yapıldı.",
 }
+
+MUSIC = {
+    "calm": ("Overworld (BGM)", "Another Page Studio", "https://opengameart.org/content/overworld-bgm"),
+    "reveal": ("Quantum Stone", "Chris Murphy", "https://opengameart.org/content/quantum-stone"),
+}
+
+
+def music_credits(story):
+    used = {shot.get("music") for shot in story["shots"]}
+    return [
+        {"title": title, "artist": artist, "source": source, "role": "sound", "license": "CC0 1.0",
+         "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+         "license_proof": "creator_source_page", "license_checked_on": "2026-12-07",
+         "changes": "Mono dönüştürüldü, seviyesi ayarlandı ve anlatımın altında kullanıldı."}
+        for cue, (title, artist, source) in MUSIC.items() if cue in used
+    ]
+
+
+def read_mono(name, rate):
+    from .media import command
+
+    path = Path(__file__).with_name("assets") / name
+    samples = array("h", command(["ffmpeg", "-v", "error", "-i", path, "-ac", 1, "-ar", rate, "-f", "s16le", "-"]))
+    if sys.byteorder != "little":
+        samples.byteswap()
+    if not samples:
+        raise ValueError(f"Ses kaydı boş: {name}")
+    return samples
+
+
+def write_mono(path, samples, rate):
+    if sys.byteorder != "little":
+        samples.byteswap()
+    with wave.open(str(path), "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(rate)
+        out.writeframes(samples.tobytes())
+
+
+def write_music(path, story, scenes):
+    cues = [shot.get("music", "none") for shot in story["shots"]]
+    if all(cue == "none" for cue in cues):
+        return []
+    rate = 32000
+    tracks = {cue: read_mono(f"music-{cue}.ogg", rate) for cue in MUSIC if cue in cues}
+    music = array("h")
+    extents = []
+    track_start = 0
+    for i, (cue, timing) in enumerate(zip(cues, scenes, strict=True)):
+        start, end = len(music), round(timing["end"] * rate)
+        if cue == "none":
+            music.extend(array("h", [0]) * (end - start))
+            continue
+        track = tracks[cue]
+        fade_in = i == 0 or cues[i - 1] != cue
+        fade_out = i + 1 == len(cues) or cues[i + 1] != cue
+        if fade_in:
+            track_start = start
+        fade = rate * .3
+        for n in range(start, end):
+            gain = min(1, (n - start) / fade if fade_in else 1, (end - n - 1) / fade if fade_out else 1)
+            music.append(round(track[(n - track_start) % len(track)] * gain * .18))
+        extents.append((i, {"kind": "music", "start": start / rate, "end": end / rate}))
+    write_mono(path, music, rate)
+    return extents
 
 
 def clock_cycle(rate):
@@ -39,18 +103,11 @@ def clock_cycle(rate):
 def write_effects(path, story, scenes):
     rate = 16000
     sound = array("h")
-    shoreline = array("h")
     cues = [shot.get("sound", "none") for shot in story["shots"]]
     clock_cues = {"clock_start", "clock"}
     ticks = clock_cycle(rate) if clock_cues.intersection(cues) else None
     clock_start = None
-    if "shore" in cues:
-        track = Path(__file__).with_name("assets") / "shore.ogg"
-        shoreline.frombytes(command(["ffmpeg", "-v", "error", "-i", track, "-ac", 1, "-ar", rate, "-f", "s16le", "-"]))
-        if sys.byteorder != "little":
-            shoreline.byteswap()
-        if not shoreline:
-            raise ValueError("Kıyı sesi kaydı boş.")
+    shoreline = read_mono("shore.ogg", rate) if "shore" in cues else None
     for i, (cue, timing) in enumerate(zip(cues, scenes, strict=True)):
         count = round(timing["end"] * rate) - len(sound)
         if cue in clock_cues:
@@ -124,11 +181,5 @@ def write_effects(path, story, scenes):
             extent = {"kind": "effects", "start": first / rate, "end": (last + 1) / rate}
         extents.append(extent)
         offset = end
-    if sys.byteorder != "little":
-        sound.byteswap()
-    with wave.open(str(path), "wb") as out:
-        out.setnchannels(1)
-        out.setsampwidth(2)
-        out.setframerate(rate)
-        out.writeframes(sound.tobytes())
+    write_mono(path, sound, rate)
     return extents

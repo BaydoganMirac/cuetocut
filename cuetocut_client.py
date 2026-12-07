@@ -810,6 +810,7 @@ class JobAgent:
         self.platform_assets = False
         self.platform_diagnostics = False
         self.quality_checks = False
+        self.music_track = False
         self.preference_checks = False
         self.archive_status = False
         self.archive_restore = False
@@ -1096,6 +1097,12 @@ class JobAgent:
                 video.pop("quality_checks", None)
             if not self.preference_checks:
                 video.pop("preference_checks", None)
+            if not self.music_track and video.get("scenes"):
+                video["scenes"] = [
+                    {**scene, "tracks": [track for track in scene["tracks"] if track["kind"] != "music"]}
+                    if scene.get("tracks") else scene
+                    for scene in video["scenes"]
+                ]
         headers = {"Content-Type": "application/json"}
         if findings := update.get("quality_findings"):
             headers["X-CueToCut-Quality-Findings"] = ",".join(findings)
@@ -1708,6 +1715,7 @@ class JobAgent:
                 self.platform_assets = False
                 self.platform_diagnostics = False
                 self.quality_checks = False
+                self.music_track = False
                 self.preference_checks = False
                 self.archive_status = False
                 self.archive_restore = False
@@ -1740,6 +1748,7 @@ class JobAgent:
                                "X-CueToCut-Publication-Assets": "1", "X-CueToCut-Project-Export": "1",
                                "X-CueToCut-Source-Records": "1", "X-CueToCut-Platform-Assets": "1",
                                "X-CueToCut-Quality-Checks": "1",
+                               "X-CueToCut-Music-Track": "1",
                                "X-CueToCut-Archive-Status": "1", "X-CueToCut-Archive-Restore": "1",
                                "X-CueToCut-Archive-Space": "1", "X-CueToCut-Archive-Transfer": "1",
                                "X-CueToCut-Archive-Schedule": "1",
@@ -1755,6 +1764,7 @@ class JobAgent:
                     self.platform_assets = status.get("platform_assets") is True
                     self.platform_diagnostics = status.get("platform_diagnostics") is True
                     self.quality_checks = status.get("quality_checks") is True
+                    self.music_track = status.get("music_track") is True
                     self.preference_checks = status.get("preference_checks") is True
                     self.archive_status = status.get("archive_status") is True
                     self.archive_restore = status.get("archive_restore") is True
@@ -4124,6 +4134,7 @@ if __name__ == "__main__":
                 "client/requirements-engine.txt", "sahnevi/archive_stream.py", "sahnevi/readiness.py",
                 "sahnevi/engine/production.py", "sahnevi/engine/voice.ps1", "yerel-masal-pilot/wan.py",
                 "sahnevi/engine/assets/shore.ogg", "sahnevi/engine/source_api.py",
+                "sahnevi/engine/assets/music-calm.ogg", "sahnevi/engine/assets/music-reveal.ogg",
             )):
                 raise SystemExit(2)
     else:
