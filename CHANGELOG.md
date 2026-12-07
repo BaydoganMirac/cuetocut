@@ -4,17 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.59 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0259-önizlemesi) |
+| Windows | 0.2.60 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0260-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.59’u indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.59-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.60’ı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.60-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Windows · Sıradaki yenilikler
 
-- **Comfy Desktop farklı bir bağlantıyla açıldığında da bulunur.** **Üretim hazırlığı → Yeniden denetle**, çalışan tek Comfy Desktop kurulumu varsayılan adres dışında açılmışsa bağlantıyı tanır. Windows hazırlık denetimi ve üretim aynı bağlantıyı kullanır.
-- **Görsel modellerin klasörü hazır gelir.** **Üretim hazırlığı → Görsel ve hareket → Görsel modellerini indir**, ComfyUI’nin kullandığı ortak model klasörü biliniyorsa pencereyi orada açar. Klasörü değiştirebilir, indirme miktarını ve boş disk alanını gördükten sonra onaylayabilirsin.
-- **Yazım modeli indirmesini durdur ve yeniden başlat.** **Üretim hazırlığı → Konu ve senaryo**, indirme ilerlerken **İndirmeyi durdur** düğmesini gösterir. Hazır olduğunda aynı adımdan tekrar başlatabilirsin. Model, Ollama listesinde göründüğünde hazır olarak işaretlenir.
+Sıradaki doğrulanmış Windows değişiklikleri burada yer alır.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
@@ -104,6 +102,14 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## 7 Aralık 2026 · Windows 0.2.60 önizlemesi
+
+- **Comfy Desktop farklı bir bağlantıyla açıldığında da bulunur.** **Üretim hazırlığı → Yeniden denetle**, çalışan tek Comfy Desktop kurulumu varsayılan adres dışında açılmışsa bağlantıyı tanır. Windows hazırlık denetimi ve üretim aynı bağlantıyı kullanır.
+- **Görsel modellerin klasörü hazır gelir.** **Üretim hazırlığı → Görsel ve hareket → Görsel modellerini indir**, ComfyUI’nin kullandığı ortak model klasörü biliniyorsa pencereyi orada açar. Klasörü değiştirebilir, indirme miktarını ve boş disk alanını gördükten sonra onaylayabilirsin.
+- **Yazım modeli indirmesini durdur ve yeniden başlat.** **Üretim hazırlığı → Konu ve senaryo**, indirme ilerlerken **İndirmeyi durdur** düğmesini gösterir. Hazır olduğunda aynı adımdan tekrar başlatabilirsin. Model, Ollama listesinde göründüğünde hazır olarak işaretlenir.
+
+Temiz kurulum, 0.2.59’dan yükseltme, önceki sürüme dönüş ve 0.2.60’ı yeniden kurma Windows ortamında sınandı. İki paket de oturum açmadan indirildi ve SHA-256 değerleri doğrulandı. Ayrı bir Ollama ortamında küçük bir modelin indirilmesi, durdurulması ve yeniden denenmesi sınandı. Kurulum dosyası imzasızdır. [0.2.60 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.60-preview) · [Paket sınaması](https://github.com/BaydoganMirac/cuetocut/actions/runs/47768175492)
 
 ## 7 Aralık 2026 · Windows 0.2.59 önizlemesi
 
