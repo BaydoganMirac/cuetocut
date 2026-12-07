@@ -17,7 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from threading import Timer
 from urllib.request import Request, urlopen
-from uuid import UUID
+from uuid import UUID, uuid4
 
 if not __package__ and not getattr(sys, "frozen", False):
     source = Path(__file__).resolve().parent
@@ -485,6 +485,39 @@ def reclaim_path(base, digest):
     return staged
 
 
+def recovery_folder(base):
+    workspace = base.parent.parent
+    folder = workspace / "recovery" / base.name
+    if folder.resolve() != workspace.resolve() / "recovery" / base.name:
+        raise ArchiveError("Korunan yerel dosyaların konumu doğrulanamadı.")
+    return folder
+
+
+def preserved_local_folder(base, receipt):
+    folder = recovery_folder(base)
+    if (info := file_stat(folder)) and stat.S_ISDIR(info.st_mode) and any(directories(folder)):
+        return folder
+    if receipt.get("full_project") is True and base.is_dir():
+        staged = reclaim_path(base, receipt["sha256"])
+        if (info := file_stat(staged)) and stat.S_ISDIR(info.st_mode):
+            return staged
+    return None
+
+
+def preserve_staged_copy(base, receipt):
+    if receipt.get("full_project") is not True:
+        return
+    try:
+        staged = reclaim_path(base, receipt["sha256"])
+        if (info := file_stat(staged)) and stat.S_ISDIR(info.st_mode):
+            folder = recovery_folder(base)
+            folder.mkdir(parents=True, exist_ok=True)
+            staged.rename(folder / uuid4().hex)
+    except (ArchiveError, OSError):
+        # An open file can prevent the move. The restored project and the staged files both remain usable.
+        pass
+
+
 def release_local_copy(base, snapshot, records, receipt, target, confirm):
     digest = receipt["sha256"]
     staged = reclaim_path(base, digest)
@@ -612,6 +645,7 @@ def restore_project(root, workspace, receipt, target=None):
                 if archive_stream.write_bundle(base, archive_stream.media_files(base, complete=True), records) != (digest, size):
                     raise ArchiveError("Bu bilgisayardaki proje dosyaları değiştirilmiş. Mevcut dosyalar korundu.", code="existing")
             check_versions(base, recovered["snapshot"], problem="existing")
+            preserve_staged_copy(base, receipt)
             return recovered["snapshot"]
         if snapshot := restore_staged_copy(base, receipt):
             return snapshot
@@ -644,6 +678,5 @@ def restore_project(root, workspace, receipt, target=None):
                     raise ArchiveError("Proje dosyalarını açmak için diskte yer aç.", code="space") from error
                 raise
             directory.rename(base)
-            if receipt.get("full_project") is True and (local_copy := reclaim_path(base, digest)).exists():
-                shutil.rmtree(local_copy, ignore_errors=True)
+            preserve_staged_copy(base, receipt)
         return snapshot

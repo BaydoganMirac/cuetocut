@@ -2350,25 +2350,34 @@ def run(*, sign_in=False):
 
     archive_view = tk.Frame(card, bg=surface)
     archive_feedback = label(archive_view, color=muted, wraplength=455)
-    archive_feedback.pack(fill="x", pady=(0, 6))
+    archive_feedback.pack(fill="x", pady=(0, 3))
     drive_actions = tk.Frame(archive_view, bg=surface)
-    drive_actions.pack(fill="x", pady=(0, 10))
+    drive_actions.pack(fill="x", pady=(0, 5))
     drive_cancel = threading.Event()
     linking_drive = False
     label(archive_view, "Proje", weight="bold").pack(fill="x")
     archive_project_picker = ttk.Combobox(archive_view, state="readonly", style="Studio.TEntry")
-    archive_project_picker.pack(fill="x", pady=(4, 9))
-    label(archive_view, "Google Drive hesabı", weight="bold").pack(fill="x")
-    archive_drive = ttk.Combobox(archive_view, state="readonly", style="Studio.TEntry")
-    archive_drive.pack(fill="x", pady=(4, 3))
+    archive_project_picker.pack(fill="x", pady=(3, 2))
+    archive_target_fields = tk.Frame(archive_view, bg=surface)
+    archive_target_fields.pack(fill="x")
+    archive_target_fields.columnconfigure((0, 1), weight=1, uniform="archive-target")
+    archive_account_field = tk.Frame(archive_target_fields, bg=surface)
+    archive_account_field.grid(row=0, column=0, sticky="ew", padx=(0, 8))
+    archive_folder_field = tk.Frame(archive_target_fields, bg=surface)
+    archive_folder_field.grid(row=0, column=1, sticky="ew")
+    label(archive_account_field, "Google Drive hesabı", weight="bold").pack(fill="x", pady=(7, 4))
+    archive_drive = ttk.Combobox(archive_account_field, state="readonly", style="Studio.TEntry")
+    archive_drive.pack(fill="x")
     archive_folder = tk.StringVar(value=archives.DEFAULT_FOLDER)
-    entry(archive_view, "Drive’daki arşiv klasörü", archive_folder)
-    archive_state = label(archive_view, color=muted, wraplength=455)
-    archive_state.pack(fill="x", pady=(8, 0))
+    entry(archive_folder_field, "Drive’daki arşiv klasörü", archive_folder)
+    archive_status_row = tk.Frame(archive_view, bg=surface)
+    archive_status_row.pack(fill="x", pady=(6, 0))
+    archive_state = label(archive_status_row, color=muted, wraplength=455)
+    archive_state.pack(side="left", fill="x", expand=True)
     archive_actions = tk.Frame(archive_view, bg=surface)
-    archive_actions.pack(fill="x", pady=(10, 0))
+    archive_actions.pack(fill="x", pady=(5, 0))
     archive_controls = tk.Frame(archive_view, bg=surface)
-    archive_controls.pack(fill="x", pady=(7, 0))
+    archive_controls.pack(fill="x", pady=(4, 0))
 
     updates = tk.Frame(card, bg=surface)
     current_version = app_version()
@@ -2432,6 +2441,7 @@ def run(*, sign_in=False):
             render_draft_files()
 
     def show(target):
+        card.configure(pady=11 if target == "archives" else 16)
         setup.pack_forget()
         library.pack_forget()
         preparation.pack_forget()
@@ -2487,7 +2497,7 @@ def run(*, sign_in=False):
             storage_list.focus_set()
         elif target == "archives":
             heading.configure(text="Proje arşivi")
-            hint.configure(text="Projenin sürümlerini ve yorumlarını Google Drive’a sakla veya geri yükle.")
+            hint.configure(text="Projelerini Google Drive’da yedekle veya geri yükle.")
             archive_view.pack(fill="x")
             archive_project_picker.focus_set()
         elif target == "work-mode":
@@ -2790,12 +2800,28 @@ def run(*, sign_in=False):
         index = archive_project_picker.current()
         return archive_entries[index] if 0 <= index < len(archive_entries) else None
 
+    def preserved_archive_folder(row):
+        if not row or not row[3]:
+            return None
+        workspace = agent.workspace
+        base = archives.project_location(agent.data, workspace, row[0])
+        return archives.preserved_local_folder(base, row[3])
+
+    def open_preserved_files():
+        try:
+            folder = preserved_archive_folder(selected_archive())
+            if folder is not None:
+                os.startfile(explorer_path(folder))
+        except (CloudError, archives.ArchiveError, OSError):
+            message("Korunan dosyaların klasörü açılamadı. Depolama bağlantısını kontrol et.", error_color)
+
     def update_archive_controls():
         nonlocal linking_drive
         if not busy:
             linking_drive = False
         row = selected_archive()
-        available = not busy and agent is not None and agent.current is None
+        problem = agent.storage_problem() if agent else None
+        available = not busy and agent is not None and agent.current is None and not problem
         drive = archive_drive.get()
         receipt = row[3] if row else None
         known_drive = receipt and receipt["target"].partition(":")[0] in archive_drive["values"]
@@ -2813,17 +2839,32 @@ def run(*, sign_in=False):
         enabled(archive_connect, linking_drive or bool(available and (linked or (setup_allowed and server.online.is_set()))))
         enabled(archive_back, not busy)
         enabled(archive_refresh, not busy)
-        if receipt:
+        preserved = None
+        if problem:
+            state = problem
+        elif receipt:
             state = "Doğrulanmış arşiv var" + (" · Proje bu bilgisayarda" if row[2] else " · Geri yüklenebilir")
-            if agent.archive_local_marker(row[0]).exists():
-                state = "Yerel kopya Cloud’a bildirilmeyi bekliyor."
-            elif not known_drive:
-                state = "Arşivi açmak için kayıtlı Drive hesabını bağla."
+            try:
+                preserved = preserved_archive_folder(row)
+                if agent.archive_local_marker(row[0]).exists():
+                    state = "Yerel kopya Cloud’a bildirilmeyi bekliyor."
+                elif not known_drive:
+                    state = "Arşivi açmak için kayıtlı Drive hesabını bağla."
+            except (CloudError, archives.ArchiveError, OSError) as error:
+                state = str(error) if isinstance(error, (CloudError, archives.ArchiveError)) else state
+            if preserved is not None:
+                state = "Geri yüklemeden önceki yerel dosyaların korundu."
         elif row:
             state = "Cloud’a bağlanınca projeyi arşivleyebilirsin." if not server.online.is_set() else "Proje bu bilgisayarda."
         else:
             state = "Bu bilgisayarda arşivlenecek proje yok. Cloud’dan geri yükleyebilirsin."
-        archive_state.configure(text=state)
+        archive_state.configure(text=state, wraplength=275 if preserved is not None else 455)
+        if preserved is not None:
+            if not archive_recovery.winfo_manager():
+                archive_recovery.pack(side="right", padx=(7, 0), before=archive_state)
+            enabled(archive_recovery, not busy)
+        else:
+            archive_recovery.pack_forget()
 
     def refresh_archives():
         row = selected_archive()
@@ -3654,6 +3695,7 @@ def run(*, sign_in=False):
     storage_archive.pack(side="left")
     archive_back = button(archive_actions, "Depolama", show_storage)
     archive_back.pack(side="left")
+    archive_recovery = button(archive_status_row, "Yerel dosyaları aç", open_preserved_files)
     archive_make = button(archive_actions, "Arşivle", manage_archive, primary=True)
     archive_make.pack(side="right")
     archive_restore = button(archive_actions, "Geri yükle", lambda: manage_archive(True))
@@ -3665,7 +3707,7 @@ def run(*, sign_in=False):
     archive_refresh.pack(side="left")
     archive_reclaim = button(archive_controls, "Arşivle ve yer aç", lambda: manage_archive(free_space=True))
     archive_reclaim.pack(side="left", padx=6)
-    archive_save_location = button(archive_controls, "Arşiv konumunu kaydet", save_archive_location)
+    archive_save_location = button(archive_controls, "Konumu kaydet", save_archive_location)
     archive_save_location.pack(side="left", padx=6)
     archive_project_picker.bind("<<ComboboxSelected>>", lambda _: update_archive_controls())
     archive_drive.bind("<<ComboboxSelected>>", lambda _: update_archive_controls())

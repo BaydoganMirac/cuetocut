@@ -619,8 +619,11 @@ class ArchiveTests(unittest.TestCase):
         original = buffer.getvalue()
         changed = original[:-8] + b"modified"
         receipt = {"project": project, "sha256": hashlib.sha256(original).hexdigest(),
-                   "size": len(original), "target": "Drive:Atölye"}
+                   "size": len(original), "target": "Drive:Atölye", "full_project": True}
         target = Mock(address=receipt["target"], target=receipt["target"])
+        staged = archives.reclaim_path(base, receipt["sha256"])
+        local_changes = staged / "work" / "changed.txt"
+        write_local(local_changes, b"yerelde kalan degisiklik")
 
         def index(*args):
             if args[0] == "lsjson":
@@ -641,6 +644,7 @@ class ArchiveTests(unittest.TestCase):
                     archives.restore_project(root, workspace, receipt, target)
                 self.assertEqual(failure.exception.code, "integrity")
                 self.assertEqual(list(base.parent.iterdir()), [])
+                self.assertTrue(local_changes.is_file())
 
         indexed = original
         target.download.reset_mock()
@@ -650,8 +654,28 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(failure.exception.code, "space")
         target.download.assert_not_called()
         target.download.return_value = nullcontext(io.BytesIO(original))
-        self.assertEqual(archives.restore_project(root, workspace, receipt, target), snapshot)
+
+        rename = Path.rename
+
+        def locked_move(folder, destination):
+            if folder == staged:
+                raise PermissionError("Local file is open")
+            return rename(folder, destination)
+
+        with patch.object(Path, "rename", locked_move):
+            self.assertEqual(archives.restore_project(root, workspace, receipt, target), snapshot)
+        self.assertEqual(archives.preserved_local_folder(base, receipt), staged)
         self.assertEqual((base / "versions" / disk_key(version) / "video.mp4").read_bytes(), b"video")
+        self.assertEqual(local_changes.read_bytes(), b"yerelde kalan degisiklik")
+
+        target.download.reset_mock()
+        self.assertEqual(archives.restore_project(root, workspace, receipt, target), snapshot)
+        target.download.assert_not_called()
+        preserved = archives.preserved_local_folder(base, receipt)
+        self.assertEqual(preserved, workspace / "recovery" / base.name)
+        (entry,) = preserved.iterdir()
+        self.assertEqual((entry / "work" / "changed.txt").read_bytes(), b"yerelde kalan degisiklik")
+        self.assertFalse(staged.exists())
 
 
 class LocalStorageTests(unittest.TestCase):
