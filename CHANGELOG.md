@@ -4,19 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.70 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0270-önizlemesi) |
+| Windows | 0.2.71 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0271-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.70’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.70-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.71’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.71-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Windows · Sıradaki yenilikler
 
-- **Üretime hazırlanmak için sıradaki adımı gör.** Windows, eksik video aracı veya model olduğunda yapabileceğin işlemi **Üretim hazırlığı** ekranının üstünde gösterir. Diskte yer açman gerekiyorsa bu adımı öne alır. Hazırlık açıklamasını Cloud’da bilgisayar durumunda ve bekleyen video işinde de görebilirsin.
-- **Cloud bağlantısı geri geldiğinde kliplerini yeniden aç.** CueToCut, oynatma bağlantısı geçici olarak kapanırsa ilk denemeyi iki saniye sonra yapar. Kesinti uzadığında denemeleri seyrekleştirir ve Cloud döndüğünde kayıtlı cihazıyla yeniden bağlanır.
-- **Yayın görünümüne altyazı ölçümünü ekle.** Windows, Reels ve TikTok için en düşük kontrast ölçümünü zamanıyla birlikte kaydeder. Güncel Cloud panelinde bu ölçümün yapıldığı anı açabilirsin.
-
-Son yenilikler [Windows 0.2.70 önizlemesinde](#7-aralık-2026--windows-0270-önizlemesi).
+Son yenilikler [Windows 0.2.71 önizlemesinde](#7-aralık-2026--windows-0271-önizlemesi).
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
@@ -142,6 +138,14 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## 7 Aralık 2026 · Windows 0.2.71 önizlemesi
+
+- **Üretime hazırlanmak için sıradaki adımı gör.** Windows, eksik video aracı veya model olduğunda yapabileceğin işlemi **Üretim hazırlığı** ekranının üstünde gösterir. Diskte yer açman gerekiyorsa bu adımı öne alır. Hazırlık açıklaması Cloud’da bilgisayar durumunda ve bekleyen video işinde de görünür.
+- **Cloud bağlantısı geri geldiğinde kliplerini yeniden aç.** CueToCut, oynatma bağlantısı geçici olarak kapanırsa ilk denemeyi iki saniye sonra yapar. Kesinti uzadığında denemeleri seyrekleştirir ve Cloud döndüğünde kayıtlı cihazıyla yeniden bağlanır.
+- **Reels ve TikTok altyazı kontrastını ölç.** Windows, her platform için en düşük kontrast ölçümünü zamanıyla birlikte kaydeder. Tarayıcıda ölçümün yapıldığı ana gitmek için sıradaki Cloud güncellemesi gerekir.
+
+Temiz kurulum, 0.2.70’ten yükseltme, geri dönüş, kaldırma, taşınabilir açılış ve yayımlanan iki dosyanın SHA-256 doğrulaması geçti. Kurulum dosyası imzasızdır. [Windows 0.2.71 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.71-preview) · [Paket sınaması](https://github.com/BaydoganMirac/cuetocut/actions/runs/47871338774)
 
 ## 7 Aralık 2026 · Windows 0.2.70 önizlemesi
 
