@@ -480,6 +480,7 @@ class LocalPlayback:
             raise CloudError("Klip listesi okunamadı.")
         self.online = threading.Event()
         self.compatibility_problem = None
+        self.pairing_required = False
         self.library_lock = threading.Lock()
         self.registration_lock = threading.Lock()
         self.pending_path = self.path.with_suffix(".pending.json")
@@ -489,6 +490,8 @@ class LocalPlayback:
     def register(self, file, title, *, defer=False):
         if self.compatibility_problem:
             raise CloudCompatibilityError(self.compatibility_problem)
+        if self.pairing_required:
+            raise CloudError("Klip eklemek için bu bilgisayarı Cloud’a yeniden bağla.", 401)
         if not 1 <= len(title) <= 120 or not title.isprintable():
             raise CloudError("Klip adı 1–120 karakter arasında olmalı.")
         with self.registration_lock:
@@ -652,6 +655,14 @@ class LocalPlayback:
         except (KeyError, OSError, TypeError, ValueError):
             return "missing"
 
+    def confirm_pairing_ended(self):
+        self.online.clear()
+        try:
+            self.client.request("GET", "/api/v1/device")
+        except CloudError as error:
+            self.pairing_required = error.status == 401
+        return self.pairing_required
+
     def serve(self, stop):
         uri = self.client.origin.replace("http", "ws", 1) + "/api/v1/playback"
         while not stop.is_set():
@@ -671,10 +682,13 @@ class LocalPlayback:
             except CloudCompatibilityError as error:
                 self.compatibility_problem = str(error)
             except InvalidStatus as error:
-                if error.response.status_code in (401, 403, 404):
+                if error.response.status_code == 404:
+                    return
+                if error.response.status_code in (401, 403) and self.confirm_pairing_ended():
                     return
             except ConnectionClosed as error:
-                if error.rcvd and error.rcvd.code in (1008, 4001):
+                if error.rcvd and (error.rcvd.code == 4001 or
+                                   (error.rcvd.code == 1008 and self.confirm_pairing_ended())):
                     return
             except (CloudError, WebSocketException, OSError, ValueError):
                 pass
@@ -2362,6 +2376,9 @@ def run(*, sign_in=False):
     compatibility_banner = tk.Frame(main, bg=background)
     compatibility_notice = label(compatibility_banner, bg=background, color=error_color, wraplength=325)
     compatibility_notice.pack(side="left", fill="x", expand=True)
+    reconnect_banner = tk.Frame(main, bg=background)
+    label(reconnect_banner, "Cloud bağlantısı kaldırıldı. Yeni bağlantı koduyla devam et.",
+          bg=background, color=error_color, wraplength=325).pack(side="left", fill="x", expand=True)
     card = tk.Frame(main, bg=surface, highlightthickness=1, highlightbackground=border, padx=19, pady=16)
     card.pack(fill="x")
     footer = tk.Frame(main, bg=background)
@@ -2414,10 +2431,20 @@ def run(*, sign_in=False):
 
     def update_connection():
         problem = server.compatibility_problem if server else None
+        needs_pairing = server is not None and server.pairing_required
         if server:
             is_online = server.online.is_set()
-            connection_status = "Sürüm uyumu gerekiyor" if problem else "Cloud’a bağlı" if is_online else "Bağlantı bekleniyor"
+            if needs_pairing:
+                connection_status = "Yeni bağlantı kodu gerekiyor"
+                enabled(send_button, False)
+            else:
+                connection_status = "Sürüm uyumu gerekiyor" if problem else "Cloud’a bağlı" if is_online else "Bağlantı bekleniyor"
             badge.configure(text=connection_status, fg="#9ee0bd" if is_online else masthead_text)
+        if needs_pairing and not setup.winfo_manager():
+            if not reconnect_banner.winfo_manager():
+                reconnect_banner.pack(fill="x", pady=(0, 12), before=card)
+        elif reconnect_banner.winfo_manager():
+            reconnect_banner.pack_forget()
         if problem:
             compatibility_notice.configure(text=problem)
             if not compatibility_banner.winfo_manager():
@@ -2718,7 +2745,8 @@ def run(*, sign_in=False):
         enabled(code_entry, not busy)
         enabled(browse_button, not busy)
         enabled(title_field, not busy and source is not None and playback is None)
-        enabled(send_button, not busy and (playback is not None or (source is not None and bool(title.get().strip()))))
+        enabled(send_button, not busy and not (server and server.pairing_required) and
+                (playback is not None or (source is not None and bool(title.get().strip()))))
         enabled(change_button, not busy)
         enabled(back_button, not busy)
         enabled(prepare_button, not busy)
@@ -2765,8 +2793,13 @@ def run(*, sign_in=False):
         updates.pack_forget()
         sources_view.pack_forget()
         if target == "setup":
-            heading.configure(text="Bilgisayarını bağla")
-            hint.configure(text="Projelerini tarayıcıda görmek için bu bilgisayarı CueToCut hesabına bağla.")
+            reconnect_banner.pack_forget()
+            if server and server.pairing_required:
+                heading.configure(text="Bilgisayarını yeniden bağla")
+                hint.configure(text="Cloud panelinden yeni bir bağlantı kodu al ve aşağıya gir.")
+            else:
+                heading.configure(text="Bilgisayarını bağla")
+                hint.configure(text="Projelerini tarayıcıda görmek için bu bilgisayarı CueToCut hesabına bağla.")
             badge.configure(text="Bağlantı gerekiyor", fg=masthead_text)
             setup.pack(fill="x")
             if connection:
@@ -4128,6 +4161,7 @@ def run(*, sign_in=False):
     update_previous.pack(side="right")
     pair_button = button(setup_actions, "Cihazı bağla", pair, primary=True)
     pair_button.pack(side="right")
+    button(reconnect_banner, "Yeniden bağla", change).pack(side="right", padx=(8, 0))
     back_button = button(setup_actions, "Vazgeç", lambda: show("library"))
     browse_button = button(file_row, "MP4 seç", browse)
     browse_button.pack(side="right")

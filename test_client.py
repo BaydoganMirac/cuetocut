@@ -1004,6 +1004,33 @@ class CloudCompatibilityTests(unittest.TestCase):
                     client.pair("ABCD-EFGH-JKMN", "Windows laptop")
                 request.assert_called_once_with("GET", "/healthz")
 
+    def test_rejected_playback_reconnects_when_the_saved_pairing_is_still_valid(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765", "existing-device-token")
+        playback = LocalPlayback(client, root / "library.json")
+        stop = threading.Event()
+        tracked = []
+
+        def receive(*, timeout):
+            tracked.append(playback.online.is_set())
+            stop.set()
+            raise TimeoutError
+
+        with (patch.object(client, "check_compatibility"),
+              patch.object(client, "request", return_value={"id": "paired-device"}) as request,
+              patch.object(stop, "wait", return_value=False),
+              patch.object(desktop, "connect") as connect):
+            connection = Mock()
+            connection.__enter__ = Mock(return_value=Mock(recv=Mock(side_effect=receive)))
+            connection.__exit__ = Mock(return_value=False)
+            connect.side_effect = [desktop.InvalidStatus(Mock(status_code=403)), connection]
+            playback.serve(stop)
+
+        request.assert_called_once_with("GET", "/api/v1/device")
+        self.assertEqual(connect.call_count, 2)
+        self.assertEqual(tracked, [True])
+        self.assertFalse(playback.pairing_required)
+
     def test_saved_pairing_and_local_files_survive_incompatible_cloud_and_reconnect(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         client = Client("http://127.0.0.1:8765", "existing-device-token")

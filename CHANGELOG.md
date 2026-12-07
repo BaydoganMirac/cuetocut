@@ -12,7 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
-Son doğrulanan yenilikler [Windows 0.2.64 önizlemesinde](#windows-0264-önizlemesi).
+- **Bağlantısı kaldırılan bilgisayarı yeniden bağla.** Cloud bir bilgisayarın eski bağlantısını kapattığında Windows nedeni gösterir. **Yeniden bağla** ile yeni kodu gireceğin ekrana geçebilirsin. Geçici ağ kesintilerinde CueToCut bağlantıyı kendisi yeniden dener.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
