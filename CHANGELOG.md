@@ -4,16 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.71 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0271-önizlemesi) |
+| Windows | 0.2.72 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0272-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.71’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.71-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.72’yi indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.72-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Windows · Sıradaki yenilikler
 
-- **Arşivden dönen dosyalar yeniden doğrulanır.** Geri yükleme onayı kesilirse CueToCut bir sonraki denemede bilgisayardaki dosyaların içeriğini kontrol eder. Arşivle eşleşmeyen dosyalar korunur.
-- **Üretim hazırlığında ekran kartını doğrula.** CueToCut, görsel üretim aracının kullandığı ekran kartını doğrulayamazsa **Üretim hazırlığı** ekranında yeniden denetleme adımını gösterir. Model indirme adımı ve sıradaki video işleri doğrulamadan sonra açılır. Hazır klipleri izlemeye devam edebilirsin.
+Son yenilikler [Windows 0.2.72 önizlemesinde](#7-aralık-2026--windows-0272-önizlemesi).
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
@@ -142,6 +141,13 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## 7 Aralık 2026 · Windows 0.2.72 önizlemesi
+
+- **Arşivden dönen dosyalar yeniden doğrulanır.** Geri yükleme onayı kesilirse CueToCut bir sonraki denemede bilgisayardaki dosyaların içeriğini kontrol eder. Arşivle eşleşmeyen dosyalar korunur.
+- **Üretim hazırlığında ekran kartını doğrula.** CueToCut, görsel üretim aracının kullandığı ekran kartını doğrulayamazsa **Üretim hazırlığı** ekranında yeniden denetleme adımını gösterir. Model indirme adımı ve sıradaki video işleri doğrulamadan sonra açılır. Hazır klipleri izlemeye devam edebilirsin.
+
+Temiz kurulum, 0.2.71’den yükseltme, geri dönüş, kaldırma ve taşınabilir açılış geçti. GitHub’dan indirilen iki dosyanın SHA-256 özetleri eşleşti. Kurulum dosyası imzasızdır. [Windows 0.2.72 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.72-preview) · [Paket sınaması](https://github.com/BaydoganMirac/cuetocut/actions/runs/47884799571)
 
 ## 7 Aralık 2026 · Windows 0.2.71 önizlemesi
 
