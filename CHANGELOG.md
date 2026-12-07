@@ -16,6 +16,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Yorum taslağın yenilemeden sonra açık kalır.** Aynı sekmede projeye döndüğünde yorumun metni, türü ve sahnesi veya zaman aralığı geri gelir. Gönderim sırasında bağlantı kesilirse **Yorum ekle** ile tekrar dene. Cloud aynı gönderimi tek kez kaydeder.
 - **Hızlı geçen altyazıya yorum yaz.** **Yayın görünümü → Altyazı okuma hızı** altında metni ve zaman aralığını gör. **Yorum yaz** doğru aralıkta bir taslak açar. Düzenleyip eklediğinde yorum normal revizyon akışına girer.
 - **Reels ve TikTok görünümlerini ekibinle incele.** İnceleyiciler ve üreticiler **Yayın görünümü** bölümünde platform videosunu, ekran kılavuzunu ve seçilen kapağı açabilir. Kapak seçimini ve yayın işlemlerini proje sahibi yönetir.
 - **Projende bir ekiple çalış.** **Proje ekibi** bölümünde bir CueToCut kullanıcısına inceleyici veya üretici rolü ver. İnceleyici videoyu izleyip kendi yorumlarını düzenler. Üretici ayrıca yorumları uygular ve işi atanmış bilgisayarda yeniden dener. Proje sahibi üyeleri ve yayın işlemlerini yönetir. Ekip üyeleri projeyi **Projeler → Benimle paylaşılanlar** altında bulur.
