@@ -63,6 +63,8 @@ LOCAL_SYNC_PROBLEM = "sync-problem.txt"
 FREE_MEMORY_RESERVE = 1024**3
 IDLE_WORK_MINUTES = 5
 DEVICE_STATUS_RETRY_SECONDS = 10
+PLAYBACK_RETRY_MIN_SECONDS = 2
+PLAYBACK_RETRY_MAX_SECONDS = 20
 GRAPHICS_MEMORY_HEADER = "X-CueToCut-Graphics-Free-MiB"
 COMFYUI_PORTS = (8188, 8000)
 WINDOWS_INSTALLATION = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\CueToCut"
@@ -688,13 +690,16 @@ class LocalPlayback:
 
     def serve(self, stop):
         uri = self.client.origin.replace("http", "ws", 1) + "/api/v1/playback"
+        retry_seconds = PLAYBACK_RETRY_MIN_SECONDS
         while not stop.is_set():
+            connected_at = None
             try:
                 self.client.check_compatibility()
                 self.compatibility_problem = None
                 with connect(uri, additional_headers={"Authorization": "Bearer " + self.client.token,
                                                       "X-CueToCut-Cover-Frames": "1"},
                              open_timeout=8, close_timeout=1, max_size=4096, compression=None) as socket:
+                    connected_at = time.monotonic()
                     self.online.set()
                     while not stop.is_set():
                         try:
@@ -705,8 +710,6 @@ class LocalPlayback:
             except CloudCompatibilityError as error:
                 self.compatibility_problem = str(error)
             except InvalidStatus as error:
-                if error.response.status_code == 404:
-                    return
                 if error.response.status_code in (401, 403) and self.confirm_pairing_ended():
                     return
             except ConnectionClosed as error:
@@ -717,7 +720,12 @@ class LocalPlayback:
                 pass
             finally:
                 self.online.clear()
-            stop.wait(10 if self.compatibility_problem else 2)
+            if connected_at is not None and time.monotonic() - connected_at >= PLAYBACK_RETRY_MAX_SECONDS:
+                retry_seconds = PLAYBACK_RETRY_MIN_SECONDS
+            if stop.wait(10 if self.compatibility_problem else retry_seconds):
+                return
+            if not self.compatibility_problem:
+                retry_seconds = min(PLAYBACK_RETRY_MAX_SECONDS, retry_seconds * 2)
 
 
 def read_json(path):

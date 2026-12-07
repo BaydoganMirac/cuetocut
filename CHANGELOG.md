@@ -12,6 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Cloud bağlantısı geri geldiğinde kliplerini yeniden aç.** CueToCut, oynatma bağlantısı geçici olarak kapanırsa ilk denemeyi iki saniye sonra yapar. Kesinti uzadığında denemeleri seyrekleştirir ve Cloud döndüğünde kayıtlı cihazıyla yeniden bağlanır.
 - **Yayın görünümüne altyazı ölçümünü ekle.** Windows, Reels ve TikTok için en düşük kontrast ölçümünü zamanıyla birlikte kaydeder. Güncel Cloud panelinde bu ölçümün yapıldığı anı açabilirsin.
 
 Son yenilikler [Windows 0.2.70 önizlemesinde](#7-aralık-2026--windows-0270-önizlemesi).

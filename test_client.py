@@ -1265,6 +1265,40 @@ class CloudCompatibilityTests(unittest.TestCase):
         self.assertEqual(tracked, [True])
         self.assertFalse(playback.pairing_required)
 
+    def test_playback_retries_while_cloud_routes_recover_and_resets_after_a_stable_connection(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765", "existing-device-token")
+        playback = LocalPlayback(client, root / "library.json")
+        stop = threading.Event()
+        now = 0
+        waits = []
+
+        def wait(seconds):
+            nonlocal now
+            self.assertFalse(playback.online.is_set())
+            waits.append(seconds)
+            now += seconds
+            return len(waits) == 7
+
+        def receive(*, timeout):
+            nonlocal now
+            self.assertTrue(playback.online.is_set())
+            now += 30
+            raise OSError("Recovered connection dropped")
+
+        failures = [desktop.InvalidStatus(Mock(status_code=404))] + [OSError("Cloud offline")] * 5
+        with (patch.object(client, "check_compatibility") as compatibility,
+              patch.object(desktop.time, "monotonic", side_effect=lambda: now),
+              patch.object(stop, "wait", side_effect=wait),
+              patch.object(desktop, "connect") as connect):
+            connect.return_value.__enter__.return_value.recv.side_effect = receive
+            connect.side_effect = [*failures, connect.return_value]
+            playback.serve(stop)
+
+        self.assertEqual(waits, [2, 4, 8, 16, 20, 20, 2])
+        self.assertEqual(compatibility.call_count, len(waits))
+        self.assertFalse(playback.pairing_required)
+
     def test_saved_pairing_and_local_files_survive_incompatible_cloud_and_reconnect(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         client = Client("http://127.0.0.1:8765", "existing-device-token")
