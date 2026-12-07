@@ -16,6 +16,7 @@ Windows paketi bekleyen doğrulanmış bir değişiklik bulunmuyor.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Otomatik üretim durduğunda iki nedeni de gör.** Arka arkaya iki otomatik iş durursa **Bildirimler → Durma raporunu aç** üzerinden her iki çalışmanın takıldığı aşamayı ve gerekçesini incele. Kanalı **Otomatik üretim → Otomatik üretimi yeniden başlat** ile açabilirsin. Rapor yeniden başlattıktan sonra da kayıtlı kalır.
 - **Projelerden hangi sürümün paylaşıldığını gör.** Instagram ve TikTok sütunları kayıtlı paylaşımın ve devam eden yayın işleminin sürümünü ayrı gösterir. Yayın için seçtiğin sürümü aynı satırdan açabilir, **Önceki sürümü paylaşıldı** filtresiyle son sürümü henüz paylaşılmamış projeleri bulabilirsin. Kullanıcının iptal ettiği işler **İptal edildi** olarak görünür.
 - **Marka ve model adlarının okunuşunu belirle.** **Kanallarım → Düzenle → Telaffuz** bölümünde yazılışı, okunuşu ve dili kaydet. Başlayan iş kendi okunuşlarını saklar. Atanan bilgisayarda güncelleme gerekiyorsa proje bunu gösterir.
 - **Yenilikleri Cloud panelinde oku.** Giriş ekranındaki **Yenilikler** bağlantısı ve **Hesap → CueToCut’ta yenilikler**, paneldeki değişikliklere, yayımlanmış Windows sürümlerine ve sıradaki geliştirmelerin ayrıntılarına ulaşmanı sağlar.
