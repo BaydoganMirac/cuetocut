@@ -53,7 +53,7 @@ RELEASES_PAGE = "https://github.com/BaydoganMirac/cuetocut/releases"
 CHANGELOG_PAGE = "https://github.com/BaydoganMirac/cuetocut/blob/main/CHANGELOG.md"
 JOB_HEADERS = {"X-CueToCut-Related-Ideas": "1", "X-CueToCut-Script-Input": "1", "X-CueToCut-Draft-Media": "1",
                "X-CueToCut-Continue-Job": "1", "X-CueToCut-Idea-Performance": "1",
-               "X-CueToCut-Post-Example-Guidance": "1", "Content-Type": "application/json"}
+               "X-CueToCut-Post-Example-Guidance": "1", "X-CueToCut-Pronunciations": "1", "Content-Type": "application/json"}
 PRODUCTION_LANGUAGE_HEADER = "X-CueToCut-Production-Languages"
 LOCAL_MEDIA = {".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "image", ".mp4": "video",
                ".wav": "audio", ".mp3": "audio", ".m4a": "audio"}
@@ -1292,6 +1292,8 @@ class JobAgent:
                            "style": channel_style(profile)}}
         if script:
             job["options"]["script"] = script
+        if pronunciations := [rule for rule in profile.get("pronunciations", ()) if rule["language"] == job["language"]]:
+            job["pronunciations"] = pronunciations
         sources = (source,) if isinstance(source, (str, os.PathLike)) else source or ()
         project = self.workspace / "projects" / disk_key(jid)
         manifest = project / "inputs.json"

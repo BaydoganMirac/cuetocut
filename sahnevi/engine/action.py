@@ -621,14 +621,14 @@ def inspect_action(provider, video, cue, narration, cache, motion="", check_arti
     return observation
 
 
-def spoken_anchor(observation, recorded_cues, origin, speech_files=None):
+def spoken_anchor(observation, recorded_cues, origin, speech_files=None, pronunciations=None):
     if not observation or observation["state"] != "visible" or observation.get("source_seconds") is None:
         return None
-    stamp = spoken_time(observation["cue"], recorded_cues, origin, speech_files)
+    stamp = spoken_time(observation["cue"], recorded_cues, origin, speech_files, pronunciations)
     return (observation["source_seconds"], stamp) if stamp is not None else None
 
 
-def spoken_time(cue, recorded_cues, origin, speech_files=None):
+def spoken_time(cue, recorded_cues, origin, speech_files=None, pronunciations=None):
     """Locate a unique phrase within the scene at a measured sentence or EMA word boundary."""
     def folded(word):
         if speech_files:
@@ -651,7 +651,9 @@ def spoken_time(cue, recorded_cues, origin, speech_files=None):
     offset = 0
     if position:
         wav = (speech_files or {}).get(start)
-        times = caption_starts(wav, [line[:position], line[position:]]) if wav else None
+        if pronunciations and pronunciations.splits_term(line, position):
+            return None
+        times = caption_starts(wav, [line[:position], line[position:]], pronunciations) if wav else None
         if not times or not 0 <= times[1] < (end - start) / FPS:
             return None
         offset = times[1]

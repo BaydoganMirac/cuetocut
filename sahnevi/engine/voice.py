@@ -64,6 +64,29 @@ def keep_measurements_together(text):
     return MEASUREMENT.sub(lambda match: re.sub(r"\s", "\u00a0", match[0]), text)
 
 
+class Pronunciations:
+    def __init__(self, entries, language):
+        terms = sorted(((entry["written"], entry["spoken"]) for entry in entries if entry["language"] == language),
+                       key=lambda term: len(term[0]), reverse=True)
+        patterns = [r"(" + r"\s+".join(re.escape(word) for word in written.split()) + r")" for written, _ in terms]
+        self.pattern = re.compile(r"(?<!\w)(?:" + "|".join(patterns) + r")(?!\w)", re.IGNORECASE) if patterns else None
+        self.replacements = tuple(spoken for _, spoken in terms)
+        self.language = language
+
+    def reading(self, text):
+        if self.pattern:
+            text = self.pattern.sub(lambda match: self.replacements[match.lastindex - 1], text)
+        return spoken_measurements(text, self.language)
+
+    def keep_together(self, text):
+        if self.pattern:
+            text = self.pattern.sub(lambda match: re.sub(r"\s", "\u00a0", match[0]), text)
+        return keep_measurements_together(text)
+
+    def splits_term(self, text, position):
+        return self.pattern is not None and any(m.start() < position < m.end() for m in self.pattern.finditer(text))
+
+
 def windows_speech(payload, timeout):
     adapter = Path(__file__).with_name("voice.ps1").read_text(encoding="utf-8")
     try:
@@ -103,7 +126,7 @@ def ema_voice():
     return EMA(device="cpu")
 
 
-def caption_starts(wav, groups):
+def caption_starts(wav, groups, pronunciations=None):
     """Return spoken starts for the printed cards only when all words align to the same recording."""
     receipt = wav.with_suffix(".words.json")
     if len(groups) < 2 or not receipt.is_file():
@@ -124,7 +147,8 @@ def caption_starts(wav, groups):
         offset = 0
         starts = []
         for group in groups:
-            reading = normalizer.normalize(spoken_measurements(group, "tr"), ambiguity_policy="fallback").normalized_text
+            text = pronunciations.reading(group) if pronunciations else spoken_measurements(group, "tr")
+            reading = normalizer.normalize(text, ambiguity_policy="fallback").normalized_text
             terms = [word for piece in reading.split() if (word := token(piece))]
             segment = spoken[offset:offset + len(terms)]
             if not terms or [word for word, _ in segment] != terms:
@@ -140,8 +164,9 @@ def caption_starts(wav, groups):
 
 
 class Voice:
-    def __init__(self, language, cache, narrator=None):
+    def __init__(self, language, cache, narrator=None, pronunciations=()):
         self.language = language
+        self.pronunciations = Pronunciations(pronunciations, language)
         self.narrator = (narrator or turkish_narrator()) if language == "tr" else None
         self.cache = cache / "voice"
         self.cache.mkdir(exist_ok=True)
@@ -149,7 +174,7 @@ class Voice:
         self.english_voice = None
 
     def speak(self, text, pace=1.0):
-        text = spoken_measurements(text, self.language)
+        text = self.pronunciations.reading(text)
         voice_id = "ema-lightning-1.1.2-s0" if self.narrator == "ema" else "sakin-v2"
         if self.language == "en" and os.name == "nt":
             self.english_voice = windows_english_voice()

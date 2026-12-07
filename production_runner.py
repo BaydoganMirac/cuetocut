@@ -423,6 +423,8 @@ class LocalProduction:
         }
         if self.job.get("source_links"):
             project["source_links"] = self.job["source_links"]
+        if self.job.get("pronunciations"):
+            project["pronunciations"] = self.job["pronunciations"]
         script = project.pop("script", None)
         if script and not any(note["channel"] == "narration" for note in notes):
             project["provided_narration"] = ([shot["narration"] for shot in previous["story"]["shots"]] if previous

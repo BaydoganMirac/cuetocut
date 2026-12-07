@@ -141,9 +141,11 @@ def format_time(frame: int) -> str:
     return f"{hours:02}:{minutes:02}:{seconds:02},{milliseconds:03}"
 
 
-def spoken_lines(narration: str) -> list[str]:
+def spoken_lines(narration: str, keep_together=None) -> list[str]:
     text = " ".join(narration.split())
-    return re.split(r"(?<=[.!?…])\s+(?=[A-ZÇĞİÖŞÜ])", text)
+    if keep_together:
+        text = keep_together(text)
+    return [line.replace("\u00a0", " ") for line in re.split(r"(?<=[.!?…]) +(?=[A-ZÇĞİÖŞÜ])", text)]
 
 
 def speech_cues(narration: str, index: int, directory: Path, tts, save_wav, voice: str) -> tuple[Path, list[tuple[int, int, str]]]:

@@ -1196,7 +1196,9 @@ class LocalPlaybackTests(unittest.TestCase):
         client = Client("http://127.0.0.1:8765")
         channel = {"id": str(uuid4()), "name": "Atölye", "concept": "Gündelik aletler\nHedef kitle: Yeni başlayanlar",
                    "language": "en", "default_style": "ink", "default_seconds": 15,
-                   "preferences": [{"rule_id": str(uuid4()), "kind": "channel_rule", "note": "Use a calm narration."}]}
+                   "preferences": [{"rule_id": str(uuid4()), "kind": "channel_rule", "note": "Use a calm narration."}],
+                   "pronunciations": [{"language": "en", "written": "V2 S", "spoken": "vee two ess"},
+                                      {"language": "tr", "written": "V2 S", "spoken": "vi iki es"}]}
         agent = JobAgent(LocalPlayback(client, root / "index.json"), threading.Event())
         with patch.object(client, "request", return_value={"channels": [channel]}):
             agent.refresh_channels()
@@ -1207,12 +1209,19 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertEqual(saved["concept"], channel["concept"])
         self.assertEqual(saved["preferences"], channel["preferences"])
         self.assertEqual(saved["options"], {"language": "en", "target_seconds": 30, "genre": "fiction", "style": "ink"})
-        self.assertEqual(json.loads(offline.outbox(saved).read_text(encoding="utf-8"))["options"], saved["options"])
+        durable_job = json.loads(offline.outbox(saved).read_text(encoding="utf-8"))
+        self.assertEqual(durable_job["options"], saved["options"])
+        expected_reading = channel["pronunciations"][:1]
+        self.assertEqual(durable_job["pronunciations"], expected_reading)
+        self.assertEqual(production_runner.LocalProduction(durable_job, root, root / "status.json").inputs()[0]["pronunciations"],
+                         expected_reading)
         offline.channels[0].pop("default_style")
         offline.channels[0].pop("preferences")
+        offline.channels[0].pop("pronunciations")
         legacy = offline.create_local_job(channel["id"], "A legacy channel", 15)
         self.assertEqual(legacy["options"]["style"], "auto")
         self.assertEqual(legacy["preferences"], [])
+        self.assertNotIn("pronunciations", legacy)
         offline.local.online.set()
         latest_rule = {**channel["preferences"][0], "note": "Pause after important details."}
         with patch.object(client, "request", return_value={"channels": [{**channel, "preferences": [latest_rule]}]}):

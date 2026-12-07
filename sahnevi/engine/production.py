@@ -553,6 +553,7 @@ def produce(job, local=None):
         prior_sheet = None
     notify("Kaynaklar ve yayın profili", 6)
     audio = next((base / a["relpath"] for a in assets if a["kind"] == "audio"), None)
+    pronunciations = [rule for rule in p.get("pronunciations", ()) if rule["language"] == p["language"]] if not audio else []
     narrator = turkish_narrator(original_story) if p["language"] == "tr" and not audio else None
     if p["language"] == "en" and not audio and os.name == "nt":
         windows_english_voice()
@@ -653,6 +654,8 @@ def produce(job, local=None):
         {key: p.get(key) for key in ("title", "brief", "language", "genre", "style", "motion", "current_version")},
         profile, preferences, sources, notes, [(a["id"], a["fingerprint"]) for a in assets],
     ]
+    if pronunciations:
+        plan_inputs.append(pronunciations)
     if p.get("source_links"):
         plan_inputs.append([(a["source"], a["download"], a["license"])
                             for a in p.get("linked_assets", [])])
@@ -753,6 +756,10 @@ def produce(job, local=None):
             story["check_caption_speed"] = original_story.get("check_caption_speed", False) if original_story else True
             if narrator:
                 story["narrator"] = narrator
+            if pronunciations:
+                story["pronunciations"] = pronunciations
+            else:
+                story.pop("pronunciations", None)
             motion_changed = job["kind"] == "produce" and editorial.complete_scene_motion(job["provider"], story, p)
             if editorial.repair_shot_directions(job["provider"], story, p, original_story) or motion_changed:
                 phase = "review_plan"

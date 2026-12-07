@@ -42,7 +42,7 @@ def seconds_wav(path):
 
 
 def spoken_audio(voice, shot):
-    for line in spoken_lines(shot["narration"]):
+    for line in spoken_lines(shot["narration"], voice.pronunciations.keep_together):
         yield line, voice.speak(line, shot.get("pace", 1))
 
 
@@ -68,7 +68,7 @@ def narration_order_options(story, media, cache, language, brief):
     """Measure whether two existing lines can put their spoken cue on the observed movement."""
     if not media or language != "tr" or story.get("narrator") != "ema":
         return {}
-    voice = Voice(language, cache, "ema")
+    voice = Voice(language, cache, "ema", story.get("pronunciations", ()))
     creator_text = " ".join(brief.split()).casefold()
     options = {}
     for number, (shot, source) in enumerate(zip(story["shots"], media, strict=True), 1):
@@ -76,7 +76,7 @@ def narration_order_options(story, media, cache, language, brief):
         if (observed.get("state") != "visible" or not observed.get("cue") or not source.get("fit_short_clip")
                 or source.get("source_method") not in {"generated_video", "cleaned_video", "water_impact", "layers"}):
             continue
-        sentences = spoken_lines(shot["narration"])
+        sentences = spoken_lines(shot["narration"], voice.pronunciations.keep_together)
         if len(sentences) != 2 or any(line.casefold() in creator_text for line in sentences):
             continue
         length = float(probe(source["path"])["format"]["duration"])
@@ -87,7 +87,7 @@ def narration_order_options(story, media, cache, language, brief):
         for order in (lines, lines[::-1]):
             cues, files, seconds = speech_timeline(order)
             frames = max(narration_frames(seconds), math.ceil(length * FPS / 1.35))
-            anchor = spoken_anchor(observed, cues, 0, files)
+            anchor = spoken_anchor(observed, cues, 0, files, voice.pronunciations)
             mapping = action_timing(length, frames / FPS, anchor, True)
             if not mapping:
                 break
@@ -110,14 +110,14 @@ def opening_duration(story, cache, language, recorded=None, shot_count=1):
         for index in range(shot_count):
             frames += recorded_frames(recorded, index, frames)
         return frames / FPS
-    voice = Voice(language, cache, story.get("narrator"))
+    voice = Voice(language, cache, story.get("narrator"), story.get("pronunciations", ()))
     for shot in story["shots"][:shot_count]:
         seconds = sum(seconds_wav(wav) for _, wav in spoken_audio(voice, shot))
         frames += narration_frames(seconds)
     return frames / FPS
 
 
-def readable_cues(cues, phrases=(), speech_files=None):
+def readable_cues(cues, phrases=(), speech_files=None, pronunciations=None):
     result = []
     breaks = set()
     total_words = 0
@@ -126,12 +126,13 @@ def readable_cues(cues, phrases=(), speech_files=None):
         breaks.add(total_words)
     word_cursor = 0
     wrapper = textwrap.TextWrapper(width=24, break_long_words=False, break_on_hyphens=False)
+    keep_together = pronunciations.keep_together if pronunciations else keep_measurements_together
     for start, end, text in cues:
         groups = []
         words = text.split()
         if phrases:
             boundary = word_cursor
-            for atom in keep_measurements_together(" ".join(words)).split(" "):
+            for atom in keep_together(" ".join(words)).split(" "):
                 following = boundary + atom.count("\u00a0") + 1
                 breaks.difference_update(range(boundary + 1, following))
                 boundary = following
@@ -140,14 +141,17 @@ def readable_cues(cues, phrases=(), speech_files=None):
             if word_cursor + index not in breaks and index < len(words):
                 continue
             passage = words[first:index]
-            lines = wrapper.wrap(keep_measurements_together(" ".join(passage)))
-            cards = [" ".join(lines[i : i + 2]).replace("\u00a0", " ") for i in range(0, len(lines), 2)]
+            lines = wrapper.wrap(keep_together(" ".join(passage)))
+            cards = [" ".join(lines[i : i + 2]) for i in range(0, len(lines), 2)]
             if not phrases and len(cards) == 2:
                 # Prefer a spoken clause boundary when both sides still fit on a two-line card.
                 choices = []
                 for split in range(2, len(passage) - 1):
                     if passage[split - 1].endswith((",", ";", ":")):
-                        pair = (" ".join(passage[:split]), " ".join(passage[split:]))
+                        left, right = " ".join(passage[:split]), " ".join(passage[split:])
+                        if pronunciations and pronunciations.splits_term(" ".join(passage), len(left)):
+                            continue
+                        pair = (keep_together(left), keep_together(right))
                         if all(len(wrapper.wrap(part)) <= 2 for part in pair):
                             choices.append(pair)
                 if choices:
@@ -156,12 +160,13 @@ def readable_cues(cues, phrases=(), speech_files=None):
             first = index
         word_cursor += len(words)
         if not phrases and len(groups) > 1 and len(groups[-1].split()) == 1:
-            preceding = groups[-2].split()
+            preceding = groups[-2].split(" ")
             if len(preceding) >= 3:
                 groups[-1] = " ".join([*preceding[-2:], groups[-1]])
                 groups[-2] = " ".join(preceding[:-2])
+        groups = [group.replace("\u00a0", " ") for group in groups]
         if speech_files and start in speech_files:
-            times = caption_starts(speech_files[start], groups)
+            times = caption_starts(speech_files[start], groups, pronunciations)
             if times:
                 bounds = [start, *(start + round(t * FPS) for t in times[1:]), end]
                 if all(a < b for a, b in zip(bounds, bounds[1:])):
@@ -186,7 +191,8 @@ def captioned_narration(voice, shot, cursor, min_frames, scene, check_speed, not
             notify(f"Sahne {scene} · Altyazı için anlatım yavaşlatılıyor")
         spoken, files, seconds = speech_timeline(spoken_audio(voice, {**shot, "pace": speed}), cursor)
         frames = max(min_frames, narration_frames(seconds))
-        captions = readable_cues(spoken, shot.get("caption_phrases", []), files if voice.narrator == "ema" else None)
+        captions = readable_cues(spoken, shot.get("caption_phrases", []),
+                                 files if voice.narrator == "ema" else None, voice.pronunciations)
         if check_speed:
             try:
                 captions = fit_caption_cues(captions, cursor + frames, scene, FPS)
@@ -237,7 +243,7 @@ def reframe_video(source, destination, dx, dy):
 def assemble(story, media, output, cache, language, narration_audio, notify, recorded=None, *,
              platform_exports=False, inspect_motion=None):
     output.mkdir(parents=True, exist_ok=True)
-    voice = Voice(language, cache, story.get("narrator"))
+    voice = Voice(language, cache, story.get("narrator"), story.get("pronunciations", ()))
     subtitles = []
     caption_styles = []
     scene_map = []
@@ -306,11 +312,11 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                 )
                 audios.append(audio)
             subtitles.extend(captions)
-            anchor = spoken_anchor(source.get("action"), spoken_cues, cursor, speech_files)
+            anchor = spoken_anchor(source.get("action"), spoken_cues, cursor, speech_files, voice.pronunciations)
             clock_onset = None
             if shot.get("sound") == "clock_start" and speech_files:
                 clock_onset = anchor[1] if anchor else spoken_time(
-                    shot.get("action_cue", ""), spoken_cues, cursor, speech_files)
+                    shot.get("action_cue", ""), spoken_cues, cursor, speech_files, voice.pronunciations)
             tracks = [
                 {"kind": kind, "start": cues[0][0] / FPS, "end": cues[-1][1] / FPS}
                 for kind, cues in (("narration", spoken_cues), ("captions", captions)) if cues

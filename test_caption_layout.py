@@ -12,8 +12,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from sahnevi.engine.captions import CaptionTimingError, fast_caption_starts, fit_caption_cues
-from sahnevi.engine.cut import readable_cues
-from sahnevi.engine.voice import Voice, caption_starts, spoken_measurements
+from sahnevi.engine.action import spoken_time
+from sahnevi.engine.cut import readable_cues, spoken_audio
+from sahnevi.engine.voice import Pronunciations, Voice, caption_starts, spoken_measurements
 
 
 def write_style(work, *, social, band, title="", narration="Yağmur bahçeye ulaştı ve yaprakları ıslattı."):
@@ -76,6 +77,37 @@ class CaptionLayoutTests(unittest.TestCase):
         module = SimpleNamespace(Normalizer=lambda: normalizer, NormalizationError=ValueError)
         with patch.dict(sys.modules, {"normalizer_tr": module}):
             self.assertEqual(caption_starts(wav, ["Motor 200 N · m tork üretir.", "Ardından durur."]), [0.0, 1.7])
+
+    def test_channel_pronunciations_apply_to_complete_terms_in_the_selected_language(self):
+        entries = [
+            {"language": "tr", "written": "V2", "spoken": "ve iki"},
+            {"language": "tr", "written": "V2 S", "spoken": "vi iki es"},
+            {"language": "en", "written": "V2 S", "spoken": "vee two ess"},
+            {"language": "tr", "written": "Dr. Ada", "spoken": "Doktor Ada"},
+        ]
+        self.assertEqual(Pronunciations(entries, "en").reading("V2 S and 2 kW."), "vee two ess and 2 kilowatts.")
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        voice = Voice("tr", work, "ema", entries)
+        with patch.object(voice, "_synthesize") as backend:
+            lines = [line for line, _ in spoken_audio(voice, {"narration": "Dr. Ada v2 S dedi. XV2 farklı."})]
+            self.assertEqual(lines, ["Dr. Ada v2 S dedi.", "XV2 farklı."])
+            self.assertEqual([call.args[0] for call in backend.call_args_list], ["Doktor Ada vi iki es dedi.", "XV2 farklı."])
+
+    def test_channel_pronunciations_keep_the_written_term_and_cue_timing(self):
+        pronunciation = Pronunciations([{"language": "tr", "written": "V2 S", "spoken": "vi iki es"}], "tr")
+        written = "Yeni model V2 S. Hızlanıyor."
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        wav = work / "speech.wav"
+        marks = [("Yeni", 0.0), ("model", .25), ("vi", .55), ("iki", .65), ("es", .75), ("Hızlanıyor", 1.2)]
+        wav.with_suffix(".words.json").write_text(json.dumps(marks), encoding="utf-8")
+        normalizer = SimpleNamespace(normalize=lambda text, **_: SimpleNamespace(normalized_text=text))
+        module = SimpleNamespace(Normalizer=lambda: normalizer, NormalizationError=ValueError)
+        speech = [(0, 60, written)]
+        with patch.dict(sys.modules, {"normalizer_tr": module}):
+            cards = readable_cues(speech, ["Yeni model V2", "S.", "Hızlanıyor."], {0: wav}, pronunciation)
+            self.assertEqual(cards, [(0, 29, "Yeni model V2 S."), (29, 60, "Hızlanıyor.")])
+            self.assertAlmostEqual(spoken_time("Hızlanıyor", speech, 0, {0: wav}, pronunciation), 1.2)
+            self.assertIsNone(spoken_time("S", speech, 0, {0: wav}, pronunciation))
 
     def test_short_cue_uses_the_gap_and_preserves_the_spoken_text(self):
         cues = [(10, 19, "Yağmur yine başladı."), (30, 59, "Gökyüzü açıldı.")]

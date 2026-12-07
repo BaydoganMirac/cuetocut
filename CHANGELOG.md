@@ -12,11 +12,13 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Kanalın seçtiği okunuşu yerel anlatımda kullan.** Cloud’daki okunuşlar, işin diline göre Türkçe veya İngilizce anlatıma uygulanır. Windows, daha önce eşitlediği kanal ayarını çevrimdışıyken de kullanabilir. Senaryo, altyazı ve kullanıcı ses kaydı korunur. Kanal ayarının açılması için Cloud dağıtımı gerekir.
 - **Windows sürüm notlarını uygulamada oku.** **Sürüm ve güncelleme → Güncellemeyi denetle**, bilgisayarına uygun önizlemede nelerin değiştiğini gösterir. **Tüm yenilikleri gör** bağlantısı ayrıntılı günlüğü açar.
 - **Teknik birimleri anlatımda açık oku.** Türkçe ve İngilizce seslendirme, sayıya bağlı `N·m`, `rpm`, `hp`, `kW`, `kWh`, `km/h`, `°C` ve `°F` birimlerini diline uygun biçimde okur. Altyazı özgün gösterimi kullanır ve sayıyı birimiyle aynı kartta tutar.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Marka ve model adlarının okunuşunu belirle.** **Kanallarım → Düzenle → Telaffuz** bölümünde yazılışı, okunuşu ve dili kaydet. Başlayan iş kendi okunuşlarını saklar. Atanan bilgisayarda güncelleme gerekiyorsa proje bunu gösterir.
 - **Yenilikleri Cloud panelinde oku.** Giriş ekranındaki **Yenilikler** bağlantısı ve **Hesap → CueToCut’ta yenilikler**, paneldeki değişikliklere, yayımlanmış Windows sürümlerine ve sıradaki geliştirmelerin ayrıntılarına ulaşmanı sağlar.
 - **Revizyon geldiğinde incelemeye kaldığın yerden devam et.** Yeni sürüm hazırsa panel haber verir. **Yeni sürümü aç** ile istediğin zaman geçebilirsin. Aynı sekmede önceki sürüme döndüğünde yazdığın yorumun metni, türü ve zaman aralığı geri gelir.
 - **Son fikir isteğine başka bir tarayıcıdan dön.** Aynı hesapla **Yeni video** ekranını açıp kanalı seç. **Fikir bul**, kanalın son isteğindeki konuları, varsa ortak fikri ve tamamlanamayan önerilerin nedenini gösterir. Buradan önerileri panoya kaydedip üretim sırasına alabilirsin. Yeni istekler Cloud güncellemesiyle hatırlanır.
