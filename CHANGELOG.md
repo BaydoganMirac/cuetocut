@@ -16,6 +16,7 @@ Windows paketi bekleyen doğrulanmış bir değişiklik bulunmuyor.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Yorumun hangi revizyonda olduğunu gör.** Kaynak sürümdeki yorumlar, revizyonun sırada olduğunu, başladığını veya neden durduğunu gösterir. Yeni sürüm hazır olduğunda yorumdan ilgili sonuca git. Değişiklikle eşleşmeyen yorum açık kalır ve iş sonradan başlatılsa da açık inceleme ekranı güncellenir.
 - **Üretim sırasındaki işi neyin beklettiğini gör.** Kuyruk ve proje ekranı, atanan bilgisayarın bağlantısını, seçilen anlatım dilini ve eksik hazırlığı gösterir. Hazır anlatım kaydı olan işin durumu bu kaydı dikkate alır. **Bilgisayarı değiştir** penceresi seçtiğin cihaz hazır olduğunda güncellenir. Fikir üretimi ve video hazırlığı kendi durumlarıyla görünür.
 - **Bölümlerini ve sosyal yayınlarını aynı takvimde gör.** **Takvim → Haftalık plan** bölümünde tarihli taslakları, planlanan Reels yayınlarını, TikTok teslimlerini ve paylaşım kayıtlarını takip et. Haftayı veya kanalı seç ve yayın satırından ilgili sürümü aç. Bölüm tarihlerini **Seriler** görünümünden yönetebilirsin.
 - **Güncel Windows paketine panelden ulaş.** Giriş ekranı, ilk kullanım rehberi ve **Yenilikler**, yayımlanan son önizlemenin kurulum ve taşınabilir dosyalarını açar. İki paket de hazır olduğunda indirme bağlantıları kendiliğinden güncellenir.
