@@ -4,16 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.65 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0265-önizlemesi) |
+| Windows | 0.2.66 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0266-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.65’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.65-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.66’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.66-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Windows · Sıradaki yenilikler
 
-- **Yeniden bağlandığında önceki yerel sırana dön.** **Yeniden bağla** ile aynı hesabın yeni kodunu girdiğinde ve önceki bağlantı kaydı bu bilgisayardaysa kliplerin ve yerel işlerin tekrar açılır. Bu akış güncel Cloud sürümünü gerektirir.
-- **Bir klibin Cloud’a neden ulaşmadığını gör.** **Yerel stüdyo** listesinde klibi seçtiğinde ona ait eşitleme açıklaması görünür. Başka bir iş eşitlense veya CueToCut’u yeniden açsan da açıklama korunur. Klip bilgisayarından izlenebilir. Cloud aynı kaydı kabul ettiğinde uyarı kalkar.
+Son yenilikler [Windows 0.2.66 önizlemesinde](#7-aralık-2026--windows-0266-önizlemesi).
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
@@ -125,6 +124,13 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## 7 Aralık 2026 · Windows 0.2.66 önizlemesi
+
+- **Bir klibin Cloud’a neden ulaşmadığını gör.** **Yerel stüdyo** listesinde klibi seçtiğinde ona ait eşitleme açıklaması görünür. Başka bir iş eşitlense veya CueToCut’u yeniden açsan da açıklama korunur. Klip bilgisayarından izlenebilir. Cloud aynı kaydı kabul ettiğinde uyarı kalkar.
+- **Yeniden bağlandığında önceki yerel sırana dön.** **Yeniden bağla** ile aynı hesabın yeni kodunu girdiğinde ve önceki eşleme kaydı bu bilgisayardaysa kliplerin ve yerel işlerin tekrar açılır. Bu akış cihaz yenilemeyi destekleyen Cloud sürümünü gerektirir. Canlı Cloud dağıtımı bekliyor.
+
+Temiz kurulum, 0.2.65’ten yükseltme, geri dönüş ve taşınabilir açılış sınandı. Yayımlanan EXE ve ZIP’in SHA-256 değerleri doğrulandı. İndirilen taşınabilir paket ayrı bir çalışma klasöründe bağımsız açılış sınamasını geçti. Kurulum dosyası imzasızdır. [0.2.66 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.66-preview) · [Paket sınaması](https://github.com/BaydoganMirac/cuetocut/actions/runs/47821530112)
 
 ## 7 Aralık 2026 · Windows 0.2.65 önizlemesi
 
