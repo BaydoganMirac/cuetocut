@@ -16,6 +16,7 @@ Son yenilikler [Windows 0.2.67 önizlemesinde](#7-aralık-2026--windows-0267-ön
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Projeni yeniden adlandır.** Proje başlığının altındaki **Adı değiştir** düğmesini kullan. Yeni ad proje listesinde ve üretim sırasında görünür. İki sekmede düzenleme yaparsan CueToCut güncel adı gösterir ve yazdığın adı saklar.
 - **TikTok ölçümleri kendiliğinden güncellenir.** Ölçüm izni verdiğinde CueToCut, doğrulanmış herkese açık gönderilerin ölçümlerini yeniler. Son ölçümü **Yayın paketi → TikTok taslağı** ve kanal değerlendirmesinde görebilirsin. TikTok geçici olarak yanıt veremezse son başarılı ölçüm ekranda kalır.
 - **Fikir isteğine hangi yayın ölçümlerinin eklendiğini gör.** Fikir sonuçlarında **Fikir isteğine eklenen yayın ölçümleri** bölümünden platformu, ölçüm türünü ve tarihini gör ve kaynak video sürümünü aç. Güncel Windows istemcisi, Instagram ile TikTok ölçümlerini kendi platformlarında karşılaştırır. Karşılaştırmaya yetecek ölçüm yoksa aynı bölümde görünür. İlgili platformun ölçüm izni gerekir.
 - **İlk videonun sıradaki adımına dön.** İlk kullanım kartı devam eden işe, sakladığın taslağa veya duran işin nedenine götürür. Seçili bilgisayar çevrimdışıyken taslağı düzenleyebilirsin. Bilgisayar hazırlanırken **Taslak hazırla** ile konunu kaydedebilirsin.
