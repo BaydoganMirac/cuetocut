@@ -16,6 +16,7 @@ Son yenilikler [Windows 0.2.67 önizlemesinde](#7-aralık-2026--windows-0267-ön
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Cloud işletiminde saatlik geçmişi incele.** Yetkili hesaplar son 24 saatlik görünümde üretim sırasının en kalabalık anını, en uzun beklemeyi, yarıda kesilen aktarımları ve iletilen veri miktarını görebilir. Cloud yeniden başlasa da kaydedilen ölçümler açılır.
 - **Taslağın üretim saatini seç.** Taslağın son adımında **Üretim başlangıcını planla** bölümünden bir gün ve saat seç. Vakti geldiğinde iş otomatik olarak üretim sırasına girer. Bilgisayar kapalıysa hazır olana kadar sırada bekler. Planı taslaktan değiştirebilir veya kaldırabilirsin.
 - **Tarih değişse de bölüm numarası sabit kalır.** Bölümü takvimde başka bir güne taşıdığında seri numarası korunur. Numarayı haftalık planda, seri listesinde, taslakta ve proje ekranında görebilirsin.
 - **Projeni yeniden adlandır.** Proje başlığının altındaki **Adı değiştir** düğmesini kullan. Yeni ad proje listesinde ve üretim sırasında görünür. İki sekmede düzenleme yaparsan CueToCut güncel adı gösterir ve yazdığın adı saklar.
