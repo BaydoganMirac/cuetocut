@@ -8,9 +8,11 @@ from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 if __package__:
-    from .setup_download import DownloadError, check_stopped, download_checked
+    from .local_storage import DeviceBusy, device_slot
+    from .setup_download import DownloadError, check_stopped, download_checked, partial_download_size
 else:
-    from setup_download import DownloadError, check_stopped, download_checked
+    from local_storage import DeviceBusy, device_slot
+    from setup_download import DownloadError, check_stopped, download_checked, partial_download_size
 
 
 BUILD = "ffmpeg-9.1-full_build-shared"
@@ -43,31 +45,41 @@ def install_video_tools(profile, progress, stopped):
 
     try:
         check_stopped(stopped)
-        if os.path.lexists(installed):
-            if tools := installed_video_tools(profile):
-                return tools
-            raise VideoToolsError("CueToCut’un video araçları klasörü eksik. Video araçlarının başka bir klasörünü seç.")
+        if tools := installed_video_tools(profile):
+            return tools
         root.mkdir(parents=True, exist_ok=True)
-        minimum_space = DOWNLOAD_BYTES + INSTALL_BYTES
-        if shutil.disk_usage(root).free < minimum_space:
-            raise VideoToolsError(f"Video araçlarını kurmak için bu diskte en az {minimum_space / 10**6:.0f} MB boş yer aç.")
-
-        with tempfile.TemporaryDirectory(prefix="install-", dir=root) as scratch:
-            archive_path = Path(scratch) / "tools.zip"
-            pending = archive_path.parent / BUILD
-            (pending / "bin").mkdir(parents=True)
-            download_checked(archive_path, DOWNLOAD_URL, DOWNLOAD_BYTES, DOWNLOAD_SHA256, progress, stopped)
-            with ZipFile(archive_path) as archive:
-                for name in FILES:
-                    check_stopped(stopped)
-                    with archive.open(f"{BUILD}/{name}") as source, (pending / name).open("xb") as dest:
-                        shutil.copyfileobj(source, dest)
-            check_stopped(stopped)
-            pending.rename(installed)
+        if root.is_symlink() or root.is_junction():
+            raise VideoToolsError("Video araçları klasörü başka bir konuma yönlendiriliyor. Üretim diski seçimini kontrol et.")
+        with device_slot(root):
+            if os.path.lexists(installed):
+                if tools := installed_video_tools(profile):
+                    return tools
+                raise VideoToolsError("CueToCut’un video araçları klasörü eksik. Video araçlarının başka bir klasörünü seç.")
+            archive_path = root / f".{BUILD}-{DOWNLOAD_SHA256[:12]}.part"
+            remaining = DOWNLOAD_BYTES - partial_download_size(archive_path, DOWNLOAD_BYTES)
+            minimum_space = remaining + INSTALL_BYTES
+            if shutil.disk_usage(root).free < minimum_space:
+                raise VideoToolsError(f"Video araçlarını kurmak için bu diskte en az {minimum_space / 10**6:.0f} MB boş yer aç.")
+            download_checked(archive_path, DOWNLOAD_URL, DOWNLOAD_BYTES, DOWNLOAD_SHA256, progress, stopped, resume=True)
+            with tempfile.TemporaryDirectory(prefix="install-", dir=root) as scratch:
+                pending = Path(scratch) / BUILD
+                (pending / "bin").mkdir(parents=True)
+                try:
+                    with ZipFile(archive_path) as archive:
+                        for name in FILES:
+                            check_stopped(stopped)
+                            with archive.open(f"{BUILD}/{name}") as source, (pending / name).open("xb") as dest:
+                                shutil.copyfileobj(source, dest)
+                except (BadZipFile, KeyError) as error:
+                    archive_path.unlink()
+                    raise VideoToolsError("Video araçları paketi açılamadı. Tekrar dene.") from error
+                check_stopped(stopped)
+                archive_path.unlink()
+                pending.rename(installed)
     except DownloadError as error:
         raise VideoToolsError(str(error)) from error
-    except (BadZipFile, KeyError) as error:
-        raise VideoToolsError("Video araçları paketi açılamadı. Tekrar dene.") from error
+    except DeviceBusy as error:
+        raise VideoToolsError("Bu diskte video araçları hazırlanıyor. Kurulum tamamlanınca yeniden denetle.") from error
     except (OSError, HTTPException) as error:
         raise VideoToolsError("Video araçları kurulamadı. İnternet bağlantısını ve boş disk alanını kontrol et.") from error
     return installed / "bin"

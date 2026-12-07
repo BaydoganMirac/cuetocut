@@ -12,6 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Video araçları indirmesine kaldığın yerden devam et.** İnternet kesilirse veya indirmeyi durdurursan aynı üretim diskinde **Video araçlarını kur** seçeneğini yeniden aç. CueToCut kalan alanı kontrol eder ve tamamlanan paketi doğruladıktan sonra kurar.
 - **Kayıtlı anlatımı kesintiden sonra yeniden dene.** CueToCut model indirmeden önce hedef diskte yer kontrolü yapar ve indirilen dosyayı doğrular. Konuşma çözümlemesi yarıda kalırsa sonraki deneme altyazı zamanlarını yeniden çıkarır.
 - **Kendi anlatım kaydınla üretime başla.** **Taslak dosyaları → Anlatım kaydını hazırla** adımından sonra, hazır üretim araçları kayıtlı sesle çalışabilir. Otomatik ses kullanan projeler seçili anlatım dilinin kurulmasını bekler.
 - **Cihazdan aktarımda değişen videoları durdur.** CueToCut, bir sürümü kaydettikten sonra dosya içeriği değişirse oynatma, kapak karesi ve yayın için cihazdan okumayı durdurur. Üretim klasörü taşındığında doğrulanan kopya aynı sürümden açılmaya devam eder.
