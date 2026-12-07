@@ -4,16 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.54 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0254-önizlemesi) · [Sıradaki Windows yenilikleri](#windows--sıradaki-yenilikler) |
+| Windows | 0.2.55 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0255-önizlemesi) · [Sıradaki Windows yenilikleri](#windows--sıradaki-yenilikler) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.54’ü indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.54-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.55’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.55-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Windows · Sıradaki yenilikler
 
-- **Drive’dan geri yüklerken önceki yerel dosyalar korunur.** Yarım kalan bir yer açma işleminden dosya kalmışsa Windows doğrulanmış yedeği projeye geri yükler ve önceki dosyaları ayrı tutar. **Proje arşivi → Yerel dosyaları aç** ile bu dosyalara ulaş.
-- **Üretim dosyalarının konumunu ilk kurulumda seç.** **Bilgisayarını bağla → Üretim diski seç** ile projelerin ve üretim kuyruğun için bir klasör seç. Eşlemeden sonra **Depolama**, bu klasörün yolunu ve diskin boş alanını gösterir. Disk çıkarılırsa üretim bekler ve disk geri geldiğinde sıra yeniden kontrol edilir. Başka bir diskteki hazır klipler oynatılmaya devam eder. Mevcut üretim klasörleri bulundukları yerde kalır.
+Windows paketi bekleyen doğrulanmış bir değişiklik bulunmuyor.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
@@ -98,6 +97,13 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## 7 Aralık 2026 · Windows 0.2.55 önizlemesi
+
+- **Drive’dan geri yüklerken önceki yerel dosyalar korunur.** Yarım kalan bir yer açma işleminden dosya kalmışsa Windows doğrulanmış yedeği projeye geri yükler ve önceki dosyaları ayrı tutar. **Proje arşivi → Yerel dosyaları aç** ile bu dosyalara ulaş.
+- **Üretim dosyalarının konumunu ilk kurulumda seç.** **Bilgisayarını bağla → Üretim diski seç** ile projelerin ve üretim kuyruğun için bir klasör seç. Eşlemeden sonra **Depolama**, bu klasörün yolunu ve diskin boş alanını gösterir. Disk çıkarılırsa üretim bekler ve disk geri geldiğinde sıra yeniden kontrol edilir. Başka bir diskteki hazır klipler oynatılmaya devam eder. Mevcut üretim klasörleri bulundukları yerde kalır.
+
+Kurulum EXE’si ve taşınabilir ZIP yayımlandı. İki paketin SHA-256 değerleri oturum açmadan doğrulandı. Kurulum dosyası imzasızdır. [0.2.55 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.55-preview)
 
 ## 7 Aralık 2026 · Windows 0.2.54 önizlemesi
 
