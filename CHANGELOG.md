@@ -16,6 +16,7 @@ Son doğrulanan yenilikler [Windows 0.2.65 önizlemesinde](#7-aralık-2026--wind
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Üretim sırası değiştiğinde güncel durumu gör.** İş başka bir sekmede bekletilir, başka bilgisayara taşınır veya Windows işi alırsa eski komut durur. Panel sırayı yeniler ve nedenini ilgili işin altında gösterir. Güncel durum için uygun olan işlemi oradan seçebilirsin.
 - **Eksik düzeltmeyi yeni sürümden sürdür.** **Ayrıntılar → Sürüm farkları** bölümünde açık kalan yorum için **Bu sürümde yeniden yorumla** seçeneğini kullan. Yorumun metni ve türü yeni sürümde taslak olarak açılır. Uygun sahne veya zaman aralığı korunur. Taslağı düzenleyip ekledikten sonra **Yorumları uygula** ile yeni sürümden devam edebilirsin.
 - **Büyük hesaplarda veri indirme.** **Hesap → Hesap verilerini indir (JSON)** seçeneği, kayıtlar hazırlanırken dosyayı indirmeye başlar. Mevcut JSON dosya biçimi korunur.
 - **Bekletilen iş otomatik üretim sırasını kilitlemez.** Sırada duraklatılan iş beklerken hazır bilgisayar yeni otomatik işi alabilir. Çalışan bir iş duraklatılırsa **Otomatik üretim** paneli bunu gösterir. İzleme modu ve hazırlık gibi durumlarda Windows’un bildirdiği gerçek nedeni aynı yerde görebilirsin.
