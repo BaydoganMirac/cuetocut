@@ -11,6 +11,7 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import dataclass
 from itertools import chain
 from pathlib import Path
 from unicodedata import normalize
@@ -184,6 +185,17 @@ class CloudCompatibilityError(CloudError):
     pass
 
 
+@dataclass(frozen=True)
+class WindowsRelease:
+    version: str
+    page: str
+    notes: str
+    download: str
+    filename: str
+    size: int | None
+    sha256: str | None
+
+
 def latest_windows_release(*, portable):
     connection = http.client.HTTPSConnection("api.github.com", timeout=6)
     try:
@@ -212,14 +224,36 @@ def latest_windows_release(*, portable):
             continue
         version = match[1]
         package = f"CueToCut-Portable-{version}-x64.zip" if portable else f"CueToCut-Setup-{version}-x64.exe"
-        names = {asset["name"] for asset in assets if isinstance(asset, dict) and asset.get("state") == "uploaded"
-                 and isinstance(asset.get("name"), str)}
-        if package in names and package + ".sha256" in names:
-            candidates.append((tuple(map(int, version.split("."))), version, tag, release.get("body_text")))
+        uploaded = {asset["name"]: asset for asset in assets if isinstance(asset, dict) and asset.get("state") == "uploaded"
+                    and isinstance(asset.get("name"), str)}
+        if package not in uploaded or package + ".sha256" not in uploaded:
+            continue
+        asset = uploaded[package]
+        size, digest = asset.get("size"), asset.get("digest")
+        checksum = re.fullmatch(r"sha256:([0-9a-fA-F]{64})", digest) if isinstance(digest, str) else None
+        notes = release.get("body_text")
+        candidates.append(WindowsRelease(
+            version, f"{RELEASES_PAGE}/tag/{tag}", notes.strip() if isinstance(notes, str) else "",
+            f"{RELEASES_PAGE}/download/{tag}/{package}", package,
+            size if type(size) is int and size > 0 else None, checksum[1].lower() if checksum else None,
+        ))
     if not candidates:
         raise CloudError("Şu anda uygun bir Windows önizlemesi bulunamadı.")
-    _, version, tag, notes = max(candidates, key=lambda candidate: candidate[0])
-    return version, f"{RELEASES_PAGE}/tag/{tag}", notes.strip() if isinstance(notes, str) else ""
+    return max(candidates, key=lambda candidate: tuple(map(int, candidate.version.split("."))))
+
+
+def verify_windows_package(path, release):
+    if release.size is None or release.sha256 is None:
+        raise CloudError("Bu paket için doğrulama bilgisi bulunamadı.")
+    try:
+        with path.open("rb") as stream:
+            if os.fstat(stream.fileno()).st_size != release.size:
+                raise CloudError("Dosyanın boyutu yayımlanan paketle eşleşmiyor. İndirmeyi kontrol et veya dosyayı yeniden indir.")
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    except OSError:
+        raise CloudError("Dosya okunamadı. İndirilen paketi yeniden seç.") from None
+    if digest != release.sha256:
+        raise CloudError("Dosyanın içeriği yayımlanan paketle eşleşmiyor. Paketi yeniden indir.")
 
 
 def cloud_origin(value):
@@ -2300,14 +2334,15 @@ def run(*, sign_in=False):
     update_summary.pack(fill="x", pady=(6, 12))
     update_actions = tk.Frame(updates, bg=surface)
     update_actions.pack(fill="x")
+    update_files = tk.Frame(updates, bg=surface)
     release_notes = tk.Frame(updates, bg=surface)
     release_notes_title = label(release_notes, weight="bold")
     release_notes_title.pack(fill="x", pady=(0, 5))
-    release_notes_text = ScrolledText(release_notes, width=1, height=7, wrap="word", bg=field, fg=text,
+    release_notes_text = ScrolledText(release_notes, width=1, height=4, wrap="word", bg=field, fg=text,
                                       relief="flat", padx=8, pady=6, takefocus=True, state="disabled",
                                       highlightthickness=1, highlightbackground=border, highlightcolor=accent)
     release_notes_text.pack(fill="x")
-    release_page = RELEASES_PAGE
+    windows_release = None
 
     def update_controls(*_):
         ready = bool(origin.get().strip()) and not busy
@@ -2328,6 +2363,9 @@ def run(*, sign_in=False):
         enabled(version_button, not busy)
         enabled(update_check, not busy)
         enabled(update_back, not busy)
+        enabled(update_download, not busy and windows_release is not None)
+        enabled(update_verify, not busy and windows_release is not None and
+                windows_release.size is not None and windows_release.sha256 is not None)
         enabled(source_button, not busy)
         if studio.winfo_manager():
             render_studio()
@@ -2499,10 +2537,11 @@ def run(*, sign_in=False):
         message(f"{VISUAL_SOURCES[provider][0]} için kayıtlı anahtar kaldırıldı.", success)
 
     def check_for_update():
-        nonlocal release_page
-        release_page = RELEASES_PAGE
+        nonlocal windows_release
+        windows_release = None
+        update_files.pack_forget()
         release_notes.pack_forget()
-        update_summary.configure(text="Windows önizlemeleri denetleniyor…")
+        update_summary.configure(text="Windows önizlemeleri denetleniyor…", fg=muted)
 
         def lookup():
             try:
@@ -2511,30 +2550,54 @@ def run(*, sign_in=False):
                 return None, str(error)
 
         def display(result):
-            nonlocal release_page
+            nonlocal windows_release
             release, problem = result
             if problem:
                 update_summary.configure(text=problem)
                 return message()
-            version, release_page, notes = release
+            windows_release = release
+            version = release.version
             release_notes_title.configure(text=f"Windows {version} önizlemesinde neler değişti?")
             release_notes_text.configure(state="normal")
             release_notes_text.delete("1.0", "end")
-            release_notes_text.insert("1.0", notes or "Bu önizleme için sürüm notu eklenmemiş.")
+            release_notes_text.insert("1.0", release.notes or "Bu önizleme için sürüm notu eklenmemiş.")
             release_notes_text.configure(state="disabled")
             release_notes_text.yview_moveto(0)
+            update_files.pack(fill="x", pady=(10, 0), before=changes_button)
             release_notes.pack(fill="x", pady=(15, 0), before=changes_button)
             if re.fullmatch(WINDOWS_VERSION, current_version):
                 if tuple(map(int, current_version.split("."))) >= tuple(map(int, version.split("."))):
-                    update_summary.configure(text="Bu bilgisayar için daha yeni bir önizleme bulunamadı.")
+                    update_summary.configure(text=f"Daha yeni bir önizleme yok. Yayımlanan son paket Windows {version}.")
                 else:
-                    update_summary.configure(text=f"{version} önizlemesi hazır. Sürüm sayfasından paketini seç. "
-                                                  "Kurulumdan önce çalışan işin tamamlanmasını bekle ve CueToCut’u kapat.")
+                    update_summary.configure(text=f"Windows {version} önizlemesi hazır. Kurulumdan önce çalışan işin tamamlanmasını bekle.")
             else:
                 update_summary.configure(text=f"GitHub’daki güncel Windows önizlemesi {version}.")
             message()
 
         start(lookup, display, "")
+
+    def verify_update():
+        release = windows_release
+        if release is None or busy:
+            return
+        suffix = Path(release.filename).suffix
+        picked = filedialog.askopenfilename(parent=window, title=f"İndirdiğin Windows {release.version} paketini seç",
+                                             initialfile=release.filename, filetypes=[("CueToCut paketi", "*" + suffix)])
+        if not picked:
+            return
+
+        def verify():
+            try:
+                verify_windows_package(Path(picked), release)
+            except CloudError as error:
+                return str(error)
+
+        def display(problem):
+            update_summary.configure(text=problem or f"Dosya, yayımlanan Windows {release.version} paketiyle aynı.",
+                                     fg=error_color if problem else success)
+
+        update_summary.configure(text="İndirilen dosya denetleniyor…", fg=muted)
+        start(verify, display, "")
 
     def panel(value):
         try:
@@ -3458,9 +3521,14 @@ def run(*, sign_in=False):
     version_button.pack(in_=footer, side="right", pady=(4, 0))
     update_back = button(update_actions, "Geri dön", lambda: show("library" if connection else "setup"))
     update_back.pack(side="left")
-    button(update_actions, "Sürüm sayfasını aç", lambda: webbrowser.open(release_page)).pack(side="left", padx=6)
+    button(update_actions, "Sürüm sayfasını aç",
+           lambda: webbrowser.open(windows_release.page if windows_release else RELEASES_PAGE)).pack(side="left", padx=6)
     update_check = button(update_actions, "Güncellemeyi denetle", check_for_update, primary=True)
     update_check.pack(side="right")
+    update_download = button(update_files, "Paketi indir", lambda: webbrowser.open(windows_release.download))
+    update_download.pack(side="left")
+    update_verify = button(update_files, "İndirilen dosyayı doğrula", verify_update)
+    update_verify.pack(side="left", padx=(8, 0))
     changes_button = button(updates, "Tüm yenilikleri gör", lambda: webbrowser.open(CHANGELOG_PAGE))
     changes_button.pack(anchor="w", pady=(10, 0))
     pair_button = button(setup_actions, "Cihazı bağla", pair, primary=True)

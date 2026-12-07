@@ -12,7 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
-Windows paketi bekleyen doğrulanmış bir değişiklik bulunmuyor.
+- **İndirdiğin Windows paketini doğrula.** **Sürüm ve güncelleme → Güncellemeyi denetle → Paketi indir**, kurulum veya taşınabilir sürümüne uygun dosyayı açar. İndirme bitince **İndirilen dosyayı doğrula** ile dosyanın yayımlanan paketle aynı olduğunu gör. Eksik veya değişmiş dosyayı yeniden indirebilirsin.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 

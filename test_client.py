@@ -234,7 +234,9 @@ class WindowsReleaseTests(unittest.TestCase):
             for edition in editions:
                 filename = (f"CueToCut-Setup-{version}-x64.exe" if edition == "setup"
                             else f"CueToCut-Portable-{version}-x64.zip")
-                assets.extend({"name": name, "state": "uploaded"} for name in (filename, filename + ".sha256"))
+                assets.append({"name": filename, "state": "uploaded", "size": 50, "digest": "sha256:" + "A" * 64,
+                               "browser_download_url": "https://example.org/untrusted"})
+                assets.append({"name": filename + ".sha256", "state": "uploaded"})
             return {"tag_name": f"v{version}-preview", "draft": False, "prerelease": True,
                     "html_url": "https://example.org/untrusted", "assets": assets, **fields}
 
@@ -249,15 +251,41 @@ class WindowsReleaseTests(unittest.TestCase):
             response = connection.getresponse.return_value
             response.status = 200
             response.read.return_value = json.dumps(fixtures).encode()
-            self.assertEqual(desktop.latest_windows_release(portable=False),
+            setup = desktop.latest_windows_release(portable=False)
+            self.assertEqual((setup.version, setup.page, setup.notes),
                              ("0.2.39", desktop.RELEASES_PAGE + "/tag/v0.2.39-preview", "Arşiv onayı korunur."))
-            self.assertEqual(desktop.latest_windows_release(portable=True),
+            self.assertEqual(setup.filename, "CueToCut-Setup-0.2.39-x64.exe")
+            self.assertEqual(setup.download, desktop.RELEASES_PAGE + "/download/v0.2.39-preview/" + setup.filename)
+            self.assertEqual((setup.size, setup.sha256), (50, "a" * 64))
+            portable = desktop.latest_windows_release(portable=True)
+            self.assertEqual((portable.version, portable.page, portable.notes),
                              ("0.2.38", desktop.RELEASES_PAGE + "/tag/v0.2.38-preview", ""))
+            self.assertEqual(portable.filename, "CueToCut-Portable-0.2.38-x64.zip")
             request = connection.request.call_args
             self.assertTrue(request.args[1].startswith("/repos/BaydoganMirac/cuetocut/releases?"))
             self.assertEqual(request.kwargs["headers"]["Accept"], "application/vnd.github.text+json")
             self.assertNotIn("Authorization", request.kwargs["headers"])
             self.assertEqual(connection.close.call_count, 2)
+
+    def test_checks_a_local_package_against_published_bytes(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        package = folder / "CueToCut-Portable.zip"
+        payload = b"Windows release fixture"
+        release = desktop.WindowsRelease("0.2.53", "", "", "", package.name, len(payload),
+                                         hashlib.sha256(payload).hexdigest())
+        package.write_bytes(payload)
+        desktop.verify_windows_package(package, release)
+        package.write_bytes(payload[:-1])
+        with self.assertRaisesRegex(CloudError, "boyutu yayımlanan paketle eşleşmiyor"):
+            desktop.verify_windows_package(package, release)
+        package.write_bytes(payload.swapcase())
+        with self.assertRaisesRegex(CloudError, "içeriği yayımlanan paketle eşleşmiyor"):
+            desktop.verify_windows_package(package, release)
+        with self.assertRaisesRegex(CloudError, "Dosya okunamadı"):
+            desktop.verify_windows_package(folder / "missing.zip", release)
+        unknown = desktop.WindowsRelease("0.2.53", "", "", "", package.name, None, None)
+        with self.assertRaisesRegex(CloudError, "doğrulama bilgisi bulunamadı"):
+            desktop.verify_windows_package(package, unknown)
 
     def test_release_lookup_reports_network_and_incomplete_response(self):
         with patch.object(desktop.http.client, "HTTPSConnection") as connect:
