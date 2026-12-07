@@ -12,10 +12,12 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Arşivden dönen dosyalar yeniden doğrulanır.** Geri yükleme onayı kesilirse CueToCut bir sonraki denemede bilgisayardaki dosyaların içeriğini kontrol eder. Arşivle eşleşmeyen dosyalar korunur.
 - **Üretim hazırlığında ekran kartını doğrula.** CueToCut, görsel üretim aracının kullandığı ekran kartını doğrulayamazsa **Üretim hazırlığı** ekranında yeniden denetleme adımını gösterir. Model indirme adımı ve sıradaki video işleri doğrulamadan sonra açılır. Hazır klipleri izlemeye devam edebilirsin.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Arşiv geri yükleme durduğunda nedeni gör.** Hedef bilgisayardaki dosyalar arşivle eşleşmezse panel dosyaların korunduğunu bildirir. Bağlı başka bir bilgisayarı seçip yeniden deneyebilirsin.
 - **Revizyona alacağın yorumların kapsamını gör.** **Yorumları uygula** sıraya alınacak açık yorum sayısını gösterir. Bu yorumlar gönderim sırasında değişirse CueToCut güncel listeyi açar ve yorumları yeniden inceleyebilirsin.
 - **Revizyon gönderimi kesilirse aynı isteğe dön.** Bağlantı koptuğunda kaynak sürümde **Aynı isteği yeniden gönder** görünür. Sayfayı yenilesen de CueToCut bu isteği korur ve Cloud daha önceki iş kaydını kullanır.
 - **Hesabını silmeden önce verilerini incele.** **Hesap → Hesabı sil**, Cloud’da hangi kayıtların silineceğini ve Windows dosyalarıyla Drive arşivine nasıl erişebileceğini gösterir. Hesap verilerini aynı ekrandan indirebilirsin. Silme tamamlandığında açık oturumlar, cihaz bağlantıları ve inceleme bağlantıları kapanır.

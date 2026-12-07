@@ -817,6 +817,16 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual((entry / "work" / "changed.txt").read_bytes(), b"yerelde kalan degisiklik")
         self.assertFalse(staged.exists())
 
+        video = base / "versions" / disk_key(version) / "video.mp4"
+        metadata = video.stat()
+        video.write_bytes(b"other")
+        os.utime(video, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+        with self.assertRaises(archives.ArchiveError) as failure:
+            archives.restore_project(root, workspace, receipt)
+        self.assertEqual(failure.exception.code, "existing")
+        self.assertEqual(video.read_bytes(), b"other")
+        self.assertEqual((entry / "work" / "changed.txt").read_bytes(), b"yerelde kalan degisiklik")
+
 
 class LocalStorageTests(unittest.TestCase):
     def setUp(self):

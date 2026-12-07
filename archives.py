@@ -27,9 +27,9 @@ if not __package__ and not getattr(sys, "frozen", False):
 from sahnevi import archive_stream
 
 if __package__:
-    from .local_storage import device_path, device_slot, directories, disk_key, file_stat, protect, write_local
+    from .local_storage import device_path, device_slot, directories, disk_key, file_identity, file_stat, protect, verify_file_digest, write_local
 else:
-    from local_storage import device_path, device_slot, directories, disk_key, file_stat, protect, write_local
+    from local_storage import device_path, device_slot, directories, disk_key, file_identity, file_stat, protect, verify_file_digest, write_local
 
 
 RECORD_LIMIT = 32 * 1024**2
@@ -593,12 +593,17 @@ def finish_scheduled_cleanup(root, workspace, receipt, target, confirm):
             raise ArchiveError("Yer açma tamamlanamadı. Dosyaları korumak için projeyi geri yükle.", code="cleanup") from error
 
 
+def restored_content_digest(hashes):
+    return hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest()
+
+
 def restore_files(archive, directory, identifier):
     info = archive.getinfo("studio-records.json")
     if info.file_size > RECORD_LIMIT:
         raise ArchiveError("Arşivdeki proje kayıtları okunamadı.")
     items = sorted(archive.infolist(), key=lambda item: item.header_offset)
     snapshot = None
+    hashes = {}
     for item in items:
         if item is info:
             snapshot = json.loads(archive.read(info))
@@ -612,9 +617,11 @@ def restore_files(archive, directory, identifier):
             destination = directory.joinpath(*parts[1:])
             destination.parent.mkdir(parents=True, exist_ok=True)
             with archive.open(item) as source, destination.open("xb") as output:
-                shutil.copyfileobj(source, output)
+                stream = archive_stream.ArchiveStream(output)
+                shutil.copyfileobj(source, stream)
+                hashes[destination.relative_to(directory).as_posix()] = stream.hash.hexdigest()
     check_versions(directory, snapshot)
-    return snapshot
+    return snapshot, restored_content_digest(hashes)
 
 
 def verified_local_receipt(base, receipt):
@@ -625,23 +632,42 @@ def verified_local_receipt(base, receipt):
     recovered = json.loads(marker.read_bytes())
     if recovered["sha256"] != receipt["sha256"] or recovered["snapshot"]["project"]["id"] != receipt["project"]:
         raise ArchiveError("Bu bilgisayarda projenin başka bir kopyası var.", code="existing")
+    try:
+        if recovered.get("staged"):
+            records = json.dumps(recovered["snapshot"], ensure_ascii=False, sort_keys=True).encode()
+            unchanged = archive_stream.write_bundle(base, archive_stream.media_files(base, complete=True), records) == (
+                receipt["sha256"], receipt["size"],
+            )
+        elif "content_sha256" in recovered:
+            hashes = {}
+            for path in archive_stream.media_files(base, complete=True):
+                info = file_stat(path)
+                if not info or not stat.S_ISREG(info.st_mode):
+                    raise OSError("Restored file is no longer readable")
+                hashes[path.relative_to(base).as_posix()] = verify_file_digest(path, file_identity(info), info.st_ctime_ns)
+            unchanged = restored_content_digest(hashes) == recovered["content_sha256"]
+        else:
+            # Older restore records contain only the source archive digest.
+            unchanged = True
+    except (OSError, ValueError):
+        unchanged = False
+    if not unchanged:
+        raise ArchiveError("Bu bilgisayardaki proje dosyaları arşivle eşleşmiyor. Mevcut dosyalar korundu.", code="existing")
     return recovered
 
 
 def restore_staged_copy(base, receipt):
-    digest, size = receipt["sha256"], receipt["size"]
     if receipt.get("full_project") is not True:
         return None
-    local_copy = reclaim_path(base, digest)
+    local_copy = reclaim_path(base, receipt["sha256"])
     if not local_copy.is_dir():
         return None
     try:
-        snapshot = verified_local_receipt(local_copy, receipt)["snapshot"]
-        records = json.dumps(snapshot, ensure_ascii=False, sort_keys=True).encode()
-        if archive_stream.write_bundle(local_copy, archive_stream.media_files(local_copy, complete=True), records) != (digest, size):
+        recovered = verified_local_receipt(local_copy, receipt)
+        if not recovered.get("staged"):
             return None
         local_copy.rename(base)
-        return snapshot
+        return recovered["snapshot"]
     except (ArchiveError, OSError, KeyError, ValueError, TypeError):
         return None
 
@@ -655,10 +681,6 @@ def restore_project(root, workspace, receipt, target=None):
     with device_slot(root):
         if base.exists():
             recovered = verified_local_receipt(base, receipt)
-            if recovered.get("staged"):
-                records = json.dumps(recovered["snapshot"], ensure_ascii=False, sort_keys=True).encode()
-                if archive_stream.write_bundle(base, archive_stream.media_files(base, complete=True), records) != (digest, size):
-                    raise ArchiveError("Bu bilgisayardaki proje dosyaları değiştirilmiş. Mevcut dosyalar korundu.", code="existing")
             check_versions(base, recovered["snapshot"], problem="existing")
             preserve_staged_copy(base, receipt)
             return recovered["snapshot"]
@@ -682,10 +704,11 @@ def restore_project(root, workspace, receipt, target=None):
                         raise ArchiveError("Proje dosyalarını açmak için diskte yer aç.", code="space")
                     with target.download(key, size) as stream:
                         bundle.stream = stream
-                        snapshot = restore_files(archive, directory, identifier)
+                        snapshot, content_sha256 = restore_files(archive, directory, identifier)
                         bundle.verify(digest)
                 write_local(directory / ".restore-verified",
-                            json.dumps({"sha256": digest, "snapshot": snapshot}, ensure_ascii=False).encode())
+                            json.dumps({"sha256": digest, "content_sha256": content_sha256, "snapshot": snapshot},
+                                       ensure_ascii=False).encode())
             except (zipfile.BadZipFile, KeyError, ValueError, TypeError, AttributeError, NotImplementedError) as error:
                 raise ArchiveError("Arşivdeki proje dosyaları okunamadı.", code="integrity") from error
             except OSError as error:
