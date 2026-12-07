@@ -1,2 +1,4 @@
 pyinstaller==6.22.3
 websockets==17.3
+# Engine source tests import the PostgreSQL helpers.
+psycopg[binary]==3.3.9

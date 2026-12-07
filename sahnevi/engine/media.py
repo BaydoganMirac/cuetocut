@@ -111,6 +111,13 @@ def reference_frame(source, moment, cache):
     return reference
 
 
+def frame_fingerprint(path):
+    lines = ff("-abort_on", "empty_output", "-i", path, "-map", "0:v:0", "-frames:v", 1,
+               "-c:v", "rawvideo", "-pix_fmt", "rgb24", "-f", "framehash", "-").splitlines()
+    dimensions = next(line for line in lines if line.startswith(b"#dimensions"))
+    return dimensions, lines[-1].rsplit(b",", 1)[-1].strip()
+
+
 def full_exit_framing(shot):
     """Describe the starting silhouette needed for a rigid prop to leave horizontally."""
     move = shot.get('cutout') or {}

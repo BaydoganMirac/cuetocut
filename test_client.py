@@ -1641,6 +1641,17 @@ class LocalPlaybackTests(unittest.TestCase):
         agent.music_track = True
         self.assertEqual(agent.job_update(update)[0]["video"]["scenes"][0]["tracks"], [narration, music])
 
+    def test_revision_keeps_its_explanation_locally_when_old_cloud_cannot_read_it(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        agent = JobAgent(Mock(path=root / "index.json"), threading.Event())
+        change = {"number": 2, "aspects": ["visual"], "requested": False}
+        explained = {**change, "reference_scene": 1}
+        update = {"video": {"changes": [explained]}}
+        self.assertEqual(agent.job_update(update)[0]["video"]["changes"], [change])
+        self.assertEqual(update["video"]["changes"], [explained])
+        agent.revision_references = True
+        self.assertEqual(agent.job_update(update)[0]["video"]["changes"], [explained])
+
     def test_publication_assets_only_use_negotiated_metadata_fields(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         client = Mock()

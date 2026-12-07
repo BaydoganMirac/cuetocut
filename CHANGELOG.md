@@ -12,10 +12,11 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
-Sıradaki doğrulanmış Windows değişiklikleri burada yer alır.
+- **Bağlı sahneler güncel görüntüyle hazırlanır.** Revizyonda bir illüstrasyonun dayandığı kare değişirse bağlı illüstrasyon yeniden hazırlanır. Aynı görüntüyü kullanan sahneler korunur.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Bağlı sahnenin neden yenilendiğini gör.** **Ayrıntılar → Sürüm farkları**, görseli başka bir sahnenin güncel karesine göre hazırlanan sahneyi ve kaynak sahnenin numarasını gösterir.
 - **Eski bildirimlere dön.** **Bildirimler** panelinde yeni ve eski sayfalar arasında gezebilir, her sayfayı ayrı ayrı okundu işaretleyebilirsin. Okunmamış sayısı, seçili kanal ve sıklık tercihine uyan eski kayıtları da kapsar. Yeni bildirimler sayaca eklenirken açık sayfa yerinde kalır.
 - **Hesap kurtarmayı ilk kullanımda ayarla.** İlk kullanım kartından kurtarma kodu oluşturup kopyalayabilirsin. **Hesap → Kurtarma kodu** geçerli bir kodun olup olmadığını gösterir. Kodu kullandıktan veya parolanı değiştirdikten sonra yenisini oluşturabilirsin.
 - **Müziğin hangi sahnede çaldığını gör.** İnceleme ekranında **Kurgu izleri → Müzik**, Windows 0.2.61 veya sonraki sürümlerle hazırlanan videonun müzik aralıklarını açar. Bir aralığı seçince oynatıcı o ana gider. Parça ve lisans bilgisi **Ayrıntılar → Kaynaklar** bölümünde görünür.

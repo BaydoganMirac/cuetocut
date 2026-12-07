@@ -20,7 +20,7 @@ from .framing import (
     portrait_reference,
     remove_printed_border,
 )
-from .media import MATERIAL_STYLES, Graphics, digest, extract_frame, probe, reference_frame
+from .media import MATERIAL_STYLES, Graphics, digest, extract_frame, frame_fingerprint, probe, reference_frame
 from .providers import INT, STRING, generate, obj
 from .quality import (
     MotionRetake,
@@ -257,6 +257,8 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
         retouched = None
         portrait = None
         continuity_frame = None
+        reference_input = None
+        changed_reference = None
         layers = {}
         excerpt = None
         if (visual_notes and previous and project_info["genre"] == "fiction"
@@ -295,6 +297,27 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                 candidate = base / "versions" / project_info["current_version"] / src
                 if candidate.is_file():
                     prior = candidate
+        reference_number = s.get("reference_shot")
+        if (prior and not retouched and reference_number and s["kind"] == "illustration"
+                and not s.get("asset_number") and not s.get("cutout") and not s.get("piston_view")):
+            referenced = media[reference_number - 1]
+            if not referenced["reused_source"]:
+                moment = s.get("reference_moment")
+                reference_input = reference_frame(referenced, moment, cache)
+                before = previous["scenes"][reference_number - 1]
+                old_path = prior_folder / (before.get("source_file") or "")
+                unchanged = False
+                if old_path.is_file():
+                    try:
+                        old_frame = reference_frame({"path": old_path, "video": before.get("animated", False)}, moment, cache)
+                        unchanged = (digest(old_frame) == digest(reference_input)
+                                     or frame_fingerprint(old_frame) == frame_fingerprint(reference_input))
+                    except (OSError, RuntimeError, ValueError):
+                        pass
+                if not unchanged:
+                    prior = None
+                    changed_reference = reference_number
+                    notify(f"Sahne {i + 1} · Bağlı görsel güncelleniyor", 25 + int(28 * i / len(story["shots"])))
         if retouched:
             path = retouched
             source_method = "retouched"
@@ -353,12 +376,12 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
         else:
             source_method = "illustration"
             ref = base / refs[0]["relpath"] if refs and s.get("show_character", True) else None
-            if s.get("reference_shot"):
-                ref = reference_frame(media[s["reference_shot"] - 1], s.get("reference_moment"), cache)
+            if reference_number:
+                ref = reference_input or reference_frame(media[reference_number - 1], s.get("reference_moment"), cache)
                 if s.get("reference_moment") == "portrait":
                     portrait = portrait_reference(job["provider"], ref, s, cache)
                     ref = portrait
-                elif project_info["genre"] == "fiction" and job["kind"] == "produce":
+                elif project_info["genre"] == "fiction" and (job["kind"] == "produce" or changed_reference):
                     continuity_frame = ref
             take = None
             if s.get("cutout") and i in animated:
@@ -410,6 +433,8 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
         source = {"path": path, "video": is_video, "documentary": s["kind"] == "documentary",
                   "source_method": source_method, "reused_source": bool(prior),
                   "can_retake_motion": generated_motion and not water_take}
+        if changed_reference:
+            source["reference_scene"] = changed_reference
         if excerpt:
             source.update(excerpt=excerpt, fit_short_clip=True)
         if is_video and (
@@ -939,6 +964,8 @@ def produce(job, local=None):
                         shutil.copyfile(source["path"], dest)
                     scene["source_file"] = name
                     scene["source_sha256"] = digest(dest)
+                    if source.get("reference_scene"):
+                        scene["reference_scene"] = source["reference_scene"]
                 notify("Yayın paketi hazırlanıyor", 95)
                 if narrator:
                     credits.append({**TURKISH_VOICES[narrator], "role": "narrator"})

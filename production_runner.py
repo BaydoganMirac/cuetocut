@@ -102,7 +102,10 @@ def revision_changes(manifest, previous, notes):
             if not aspects and old_cut and new_cut and old_cut != new_cut:
                 aspects.append("edit")
         if aspects:
-            changes.append({"number": number, "aspects": aspects, "requested": number in targets})
+            change = {"number": number, "aspects": aspects, "requested": number in targets}
+            if fields.get("different_footage") and number in current and current[number].get("reference_scene"):
+                change["reference_scene"] = current[number]["reference_scene"]
+            changes.append(change)
     return changes
 
 
@@ -380,7 +383,7 @@ def portable_production_record(job, manifest):
         models["narrator_model"] = voice
     scenes = []
     for scene, shot in zip(manifest["scenes"], story["shots"]):
-        scenes.append({**{key: scene[key] for key in ("number", "start", "end", "source_method") if key in scene},
+        scenes.append({**{key: scene[key] for key in ("number", "start", "end", "source_method", "reference_scene") if key in scene},
                        **{key: shot[key] for key in ("narration", "visual", "motion", "kind", "transition", "sound", "music",
                                                     "caption_position", "caption_size", "reference_shot") if key in shot}})
     sources = []
