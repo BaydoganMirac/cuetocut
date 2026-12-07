@@ -368,7 +368,7 @@ def read_srt(path):
     return cues
 
 
-def package(folder, story, credits, *, expect_platforms=False, caption_checks=None):
+def package(folder, story, credits, *, expect_platforms=False, caption_checks=None, caption_report=None):
     tags = " ".join("#" + t.strip("# ").replace(" ", "") for t in story.get("tags", []) if t.strip())
     attributions = [
         " · ".join(
@@ -407,11 +407,11 @@ def package(folder, story, credits, *, expect_platforms=False, caption_checks=No
         ]:
             z.write(folder / name, name)
     if (folder / "platform-render").is_dir():
-        return platform_exports(folder, caption_checks=caption_checks)
+        return platform_exports(folder, caption_checks=caption_checks, caption_report=caption_report)
     return "preparation" if expect_platforms else None
 
 
-def platform_exports(folder, *, caption_checks=None):
+def platform_exports(folder, *, caption_checks=None, caption_report=None):
     work = folder / "platform-render"
     source = folder / "video.mp4"
     video = work / "tiktok-video.mp4"
@@ -439,6 +439,8 @@ def platform_exports(folder, *, caption_checks=None):
             cues = [(round(cue["start"] * FPS), round(cue["end"] * FPS)) for cue in read_srt(folder / "captions.srt")]
             contrast = caption_contrast(video, work / "tiktok.ass", cues, name="TikTok altyazı kontrastı")
             if not contrast["passed"]:
+                if caption_report is not None and "measurement" in contrast:
+                    caption_report["tiktok"] = contrast["measurement"]
                 raise ValueError(contrast["detail"])
         problem = "covers"
         extract_frame(video, cover, min(1, elapsed / 2))
@@ -452,6 +454,8 @@ def platform_exports(folder, *, caption_checks=None):
             asset.replace(folder / asset.name)
         if contrast:
             caption_checks.append(contrast)
+            if caption_report is not None and "measurement" in contrast:
+                caption_report["tiktok"] = contrast["measurement"]
     except (OSError, ValueError, RuntimeError, KeyError, IndexError, TypeError, subprocess.SubprocessError) as error:
         logging.getLogger(__name__).warning("Platform dosyaları hazırlanamadı: %s", error)
         return problem

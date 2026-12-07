@@ -972,9 +972,12 @@ def produce(job, local=None):
                 if any(shot.get("sound") == "shore" for shot in story["shots"]):
                     credits.append({**SHORE_CREDIT, "role": "sound"})
                 credits.extend(music_credits(story))
+                caption_report = {}
+                if caption_checks and (measurement := caption_checks[0].get("measurement")):
+                    caption_report["instagram"] = measurement
                 platform_issue = package(out, story, sources + credits,
                                          expect_platforms=bool(local and story.get("social_caption_layout")),
-                                         caption_checks=checks)
+                                         caption_checks=checks, caption_report=caption_report)
                 manifest = {
                     "scenes": scenes,
                     "story": story,
@@ -984,6 +987,8 @@ def produce(job, local=None):
                 }
                 if review.get("preference_checks"):
                     manifest["preference_checks"] = review["preference_checks"]
+                if caption_report:
+                    manifest["caption_contrast"] = caption_report
                 if platform_issue:
                     manifest["platform_issue"] = platform_issue
                 final = base / "versions" / vid

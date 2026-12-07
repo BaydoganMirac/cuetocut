@@ -117,8 +117,10 @@ def caption_contrast(video, script, cues, *, name="Altyazı kontrastı"):
                 contrast = measured_contrast(pair)
             except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
                 return {"name": name, "passed": False,
+                        "measurement": {"at_ms": round(timestamp * 1000), "ratio": None},
                         "detail": f"{timestamp:.2f}. saniyedeki altyazı ölçülemedi."}
             if contrast < lowest:
                 lowest, moment = contrast, timestamp
     return {"name": name, "passed": lowest >= CAPTION_CONTRAST,
+            "measurement": {"at_ms": round(moment * 1000), "ratio": lowest},
             "detail": f"{count} örnek ölçüldü. En düşük kontrast {moment:.2f}. saniyede {lowest:.2f}:1."}

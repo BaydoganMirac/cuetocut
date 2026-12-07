@@ -165,6 +165,8 @@ class CaptionLayoutTests(unittest.TestCase):
                 readable = frame(f"caption-{profile}", script.name)
                 passed = caption_contrast(readable, script, [(0, 1)])
                 self.assertTrue(passed["passed"], passed)
+                self.assertEqual(passed["measurement"]["at_ms"], 0)
+                self.assertGreaterEqual(passed["measurement"]["ratio"], 4.5)
                 self.assertFalse(caption_contrast(blank, script, [(0, 1)])["passed"])
         css = script.read_text(encoding="utf-8")
         dim = work / "dim.ass"
@@ -172,6 +174,7 @@ class CaptionLayoutTests(unittest.TestCase):
         darkened = frame("dim-caption", dim.name)
         failed = caption_contrast(darkened, dim, [(0, 1)])
         self.assertFalse(failed["passed"])
+        self.assertLess(failed["measurement"]["ratio"], 4.5)
         self.assertRegex(failed["detail"], r"En düşük kontrast .* [12]\.\d{2}:1")
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg with libass is not available")

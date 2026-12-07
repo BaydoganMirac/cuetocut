@@ -12,10 +12,13 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Yayın görünümüne altyazı ölçümünü ekle.** Windows, Reels ve TikTok için en düşük kontrast ölçümünü zamanıyla birlikte kaydeder. Güncel Cloud panelinde bu ölçümün yapıldığı anı açabilirsin.
+
 Son yenilikler [Windows 0.2.70 önizlemesinde](#7-aralık-2026--windows-0270-önizlemesi).
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Altyazı kontrastının ölçüldüğü ana git.** **Yayın görünümü** altında Reels veya TikTok’u seç. Panel en düşük örneği, ölçümün okunabilirlik eşiğini geçip geçmediğini ve ilgili saniyeyi gösterir. Altyazı nedeniyle TikTok çıktısı pakete alınmadığında aynı anı ana videoda açabilirsin. Güncel Windows istemcisi gerekir.
 - **Revizyonu geri yüklediğin bilgisayarda yeniden dene.** Projeyi başka bir bilgisayara geri yüklediğinde CueToCut önceki denemenin yorumlarını o bilgisayarda sıraya alır. Panel hangi bilgisayarın işi alacağını gösterir. Sonradan eklediğin yorumlar açık kalır.
 - **İki sürümü karşılaştırırken kaldığın yerden devam et.** Karşılaştırılan video kesilirse iki oynatıcı da durur. Bilgisayar yeniden bağlandığında **Karşılaştırmaya devam et** aynı zamanı ve seçtiğin ses kaynağını kullanır.
 - **Görüntü aramasının neden durduğunu gör.** Kaynak raporu arama sınırını, anahtar veya izin sorununu ve geçici erişim sorununu ayrı gösterir. Sorunu çözdüğünde **Kaynakları yeniden ara** aynı işi ve varsa önceki yorumlarını kullanır.

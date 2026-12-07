@@ -1832,6 +1832,7 @@ class LocalPlaybackTests(unittest.TestCase):
         video = b"\x00\x00\x00\x18ftypisom" + bytes(24)
         (stage / "video.mp4").write_bytes(video)
         manifest = {"credits": [], "story": {"shots": [{"narration": "İlk çekim."}, {"narration": "İkinci çekim."}]},
+                    "caption_contrast": {"instagram": {"at_ms": 220, "ratio": 8.6}},
                     "scenes": [
                         {"number": 1, "start": 0, "end": 4 / 24, "narration": "İlk çekim.", "image": "scene1.png",
                          "tracks": [{"kind": "narration", "start": 0.02, "end": 0.15}]},
@@ -1846,6 +1847,7 @@ class LocalPlaybackTests(unittest.TestCase):
         receipt = json.loads((final / "receipt.json").read_text(encoding="utf-8"))
         self.assertEqual(receipt["video_sha256"], hashlib.sha256(video).hexdigest())
         self.assertEqual(receipt["summary"]["quality_checks"], [{"name": "Altyazı zamanlaması", "detail": "2 parça"}])
+        self.assertEqual(receipt["summary"]["caption_contrast"], manifest["caption_contrast"])
         self.assertEqual(receipt["summary"]["scenes"], [
             {"number": 1, "start_ms": 0, "end_ms": 167, "narration": "İlk çekim.",
              "tracks": [{"kind": "narration", "start_ms": 20, "end_ms": 150}]},
@@ -1984,22 +1986,26 @@ class LocalPlaybackTests(unittest.TestCase):
         agent = JobAgent(Mock(client=client, path=root / "videos.json"), threading.Event())
         video = {"size": 2000, "duration_ms": 15000, "quality_passed": True, "package_size": 3000, "production_size": 250,
                  "quality_checks": [{"name": "Ses düzeyi", "detail": "-18.0 LUFS"}],
+                 "caption_contrast": {"instagram": {"at_ms": 1250, "ratio": 8.6}},
                  "source_records": [{"title": "Atölye", "kind": "media", "scenes": [1]}],
                  "platform_assets": {"reels_cover": 80, "tiktok_video": 1600, "tiktok_cover": 100},
                  "captions_size": 75, "publication_copy": {"instagram": "Metin #Kare\nAtıf\n", "tiktok": "Diğer metin\n"}}
         update = {"state": "done", "stage": "İncelemeye hazır", "progress": 100, "video": video}
         agent.send("PUT", "job", update)
         old_body = json.loads(client.request.call_args.args[2])
-        optional = {"captions_size", "publication_copy", "production_size", "source_records", "platform_assets", "quality_checks"}
+        optional = {"captions_size", "publication_copy", "production_size", "source_records", "platform_assets",
+                    "quality_checks", "caption_contrast"}
         self.assertEqual(old_body["video"], {k: v for k, v in video.items() if k not in optional})
         agent.publication_assets = True
         agent.send("PUT", "job", update)
         self.assertEqual(json.loads(client.request.call_args.args[2])["video"],
-                         {k: v for k, v in video.items() if k not in {"production_size", "source_records", "platform_assets", "quality_checks"}})
+                         {k: v for k, v in video.items() if k not in optional - {"captions_size", "publication_copy"}})
         agent.project_export = True
         agent.source_records = True
         agent.platform_assets = True
         agent.quality_checks = True
+        self.assertNotIn("caption_contrast", agent.job_update(update)[0]["video"])
+        agent.caption_contrast = True
         agent.send("PUT", "job", update)
         self.assertEqual(json.loads(client.request.call_args.args[2]), update)
         failed_platform = {key: value for key, value in video.items() if key != "platform_assets"}

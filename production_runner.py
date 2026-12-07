@@ -550,6 +550,8 @@ class LocalProduction:
                     for check in checks if check.get("detail", "").strip()]
         if measured:
             summary["quality_checks"] = measured[:16]
+        if caption_report := manifest.get("caption_contrast"):
+            summary["caption_contrast"] = caption_report
         if preference_checks := manifest.get("preference_checks"):
             summary["preference_checks"] = preference_checks
         if previous is not None:

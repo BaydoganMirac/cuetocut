@@ -908,6 +908,7 @@ class JobAgent:
         self.platform_assets = False
         self.platform_diagnostics = False
         self.quality_checks = False
+        self.caption_contrast = False
         self.music_track = False
         self.revision_references = False
         self.preference_checks = False
@@ -1222,6 +1223,8 @@ class JobAgent:
                 video.pop("platform_issue", None)
             if not self.quality_checks:
                 video.pop("quality_checks", None)
+            if not self.caption_contrast:
+                video.pop("caption_contrast", None)
             if not self.preference_checks:
                 video.pop("preference_checks", None)
             if not self.music_track and video.get("scenes"):
@@ -1896,6 +1899,7 @@ class JobAgent:
                 self.platform_assets = False
                 self.platform_diagnostics = False
                 self.quality_checks = False
+                self.caption_contrast = False
                 self.music_track = False
                 self.revision_references = False
                 self.preference_checks = False
@@ -1952,6 +1956,7 @@ class JobAgent:
                     self.platform_assets = status.get("platform_assets") is True
                     self.platform_diagnostics = status.get("platform_diagnostics") is True
                     self.quality_checks = status.get("quality_checks") is True
+                    self.caption_contrast = status.get("caption_contrast") is True
                     self.music_track = status.get("music_track") is True
                     self.revision_references = status.get("revision_references") is True
                     self.preference_checks = status.get("preference_checks") is True

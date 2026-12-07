@@ -69,19 +69,22 @@ class PlatformQualityTests(unittest.TestCase):
         for name in ("video.mp4", "cover.jpg"):
             (self.folder / name).write_text("fixture", encoding="utf-8")
         checks = []
+        report = {"instagram": {"at_ms": 800, "ratio": 7.3}}
         with (patch("sahnevi.engine.quality.probe", side_effect=self.probe),
               patch("sahnevi.engine.quality.ff"),
               patch("sahnevi.engine.quality.caption_contrast",
-                    return_value={"passed": False, "detail": "Altyazı okunamıyor."}) as contrast,
+                    return_value={"passed": False, "detail": "Altyazı okunamıyor.",
+                                  "measurement": {"at_ms": 500, "ratio": 1.8}}) as contrast,
               patch("sahnevi.engine.quality.extract_frame") as cover,
               self.assertLogs("sahnevi.engine.quality", level="WARNING")):
             result = package(self.folder, {"instagram": "Metin", "tiktok": "Metin"}, [],
-                             expect_platforms=True, caption_checks=checks)
+                             expect_platforms=True, caption_checks=checks, caption_report=report)
         self.assertEqual(result, "media")
         contrast.assert_called_once_with(self.work / self.assets[0], self.work / "tiktok.ass", [(0, 24)],
                                          name="TikTok altyazı kontrastı")
         cover.assert_not_called()
         self.assertEqual(checks, [])
+        self.assertEqual(report["tiktok"], {"at_ms": 500, "ratio": 1.8})
         self.assertTrue((self.folder / "publish.zip").is_file())
         self.assertFalse(any((self.folder / name).exists() for name in self.assets))
         self.assertFalse(self.work.exists())
