@@ -4,11 +4,11 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.51 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0251-önizlemesi) |
+| Windows | 0.2.52 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0252-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.51’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.51-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.52’yi indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.52-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
@@ -26,7 +26,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Videodan Reels veya TikTok kapağını seç.** **Yayın görünümü** ekranında bir kareye gidip **Bu kareyi kapak yap** düğmesine bas. Kapak o platformun önizlemesine ve ZIP dosyasına girer. İki platformun kapağı ayrı seçilir ve önerilen kapağa dönülebilir. Windows 0.2.48 gerekir.
 - **Yayın görünümünde platform çıktısını izle.** TikTok’u seçtiğinde varsa paketteki video ve kapak açılır. Reels görünümü profil kapağını gösterir. Geçiş sırasında izlediğin saniye korunur. TikTok dosyası olmayan sürümlerde panel kılavuzun ana videoda gösterildiğini belirtir.
 - **Reels ve TikTok paylaşım metnini düzenle.** **Yayın paketi** ekranında istediğin platformun metnini seçip **Düzenle**. Kaydettiğin metin o sürümün platform ZIP’ine ve proje dışa aktarımına eklenir. Kaynak atıfları korunur. **Önerilen metne dön** ile CueToCut’un hazırladığı metni geri alabilirsin.
-- **Windows 0.2.51’i Cloud ekranlarından indir.** Giriş ve ilk kurulum ekranlarındaki bağlantılar güncel kurulum dosyasını ve taşınabilir ZIP’i açar.
+- **Windows 0.2.52’yi Cloud ekranlarından indir.** Giriş ve ilk kurulum ekranlarındaki bağlantılar güncel kurulum dosyasını ve taşınabilir ZIP’i açar.
 - **Klip bağlantısını açık Cloud sekmesinde aç.** Windows’tan kopyaladığın bağlantı ilgili proje ve sürüme gider. Tarayıcıda geri ve ileri giderek açtığın bağlantılara dönebilirsin. Sürüm bulunamazsa panel bunu gösterir.
 - **Paylaşılan videoya zaman damgalı yorum al.** **İncelemeye aç** ekranında bağlantıya izleme ve yorum izni ver. Misafir videonun bir anına yorum bırakabilir. Yorumu seçili sürümde **Dış inceleme** etiketiyle gör ve istersen **Revizyona ekle**. Bekleyen yorumlar Cloud güncellemesi ve yedekten geri yükleme sırasında korunur. Bağlantının yorum iznini sonradan değiştirebilir veya bağlantıyı iptal edebilirsin.
 - **Kanal tercihlerinin sürümde nasıl göründüğünü incele.** Videonun **Ayrıntılar → Kanal tercihlerinin incelemesi** bölümünde üretim sırasında geçerli olan tercihi, ilgili sahneyi ve inceleme notunu gör. Tercih sonradan değişse veya silinse de sürümün kaydı korunur. Yeni Windows paketi inceleme sonucunu Cloud’a iletir.
@@ -83,6 +83,12 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## 7 Aralık 2026 · Windows 0.2.52 önizlemesi
+
+- **Arşiv onayı kesilirse yerel kopyayı koru.** **Arşivle ve yer aç** sırasında Cloud onayı gelmezse CueToCut doğrulanmış yerel kopyayı korur. Uygulamayı yeniden açtığında ve bağlantı kurulduğunda Cloud’daki proje durumu eşitlenir. Mevcut klibi bilgisayarından izlemeye devam edebilirsin.
+
+Taşınabilir paket, arşiv onayı sırasında kapanma ve Drive hedefi erişilemezken mevcut klibi yeniden açma sınamasından geçti. Kurulum dosyası imzasızdır. [0.2.52 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.52-preview)
 
 ## 7 Aralık 2026 · Windows 0.2.51 önizlemesi
 
