@@ -12,7 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
-Sıradaki doğrulanmış Windows değişiklikleri burada yer alır.
+- **Windows paketini uygulama içinden indir ve doğrula.** **Sürüm ve güncelleme → İndir ve doğrula** ile paketi seçtiğin klasöre kaydet. CueToCut dosyayı yayımlanan paketle karşılaştırır. **Önceki sürümü bul** geri dönüş için önceki önizlemeyi gösterir.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 

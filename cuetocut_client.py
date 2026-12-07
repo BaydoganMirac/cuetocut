@@ -9,6 +9,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from dataclasses import dataclass
@@ -34,6 +35,7 @@ if __package__:
                                 estimated_archive_space, file_digest, file_identity, job_titles, physical_memory, production_available,
                                 production_location, protect, select_production_location, storage_report, windows_idle_seconds, write_local)
     from .python_runtime import DOWNLOAD_BYTES as PYTHON_DOWNLOAD_BYTES, PythonRuntimeError, install_python, installed_python
+    from .setup_download import DownloadError, check_stopped, download_checked
 else:
     import archives
     from comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
@@ -42,6 +44,7 @@ else:
                                estimated_archive_space, file_digest, file_identity, job_titles, physical_memory, production_available,
                                production_location, protect, select_production_location, storage_report, windows_idle_seconds, write_local)
     from python_runtime import DOWNLOAD_BYTES as PYTHON_DOWNLOAD_BYTES, PythonRuntimeError, install_python, installed_python
+    from setup_download import DownloadError, check_stopped, download_checked
 
 
 BLOCK = 512 * 1024
@@ -269,6 +272,39 @@ def verify_windows_package(path, release):
         raise CloudError("Dosya okunamadı. İndirilen paketi yeniden seç.") from None
     if digest != release.sha256:
         raise CloudError("Dosyanın içeriği yayımlanan paketle eşleşmiyor. Paketi yeniden indir.")
+
+
+def download_windows_package(folder, release, progress, stopped):
+    if release.size is None or release.sha256 is None:
+        raise CloudError("Bu paket için doğrulama bilgisi bulunamadı. Sürüm sayfasını aç.")
+    destination = folder / release.filename
+    try:
+        if destination.exists():
+            raise FileExistsError(destination)
+        if shutil.disk_usage(folder).free < release.size:
+            raise CloudError("Bu diskte paket için yeterli boş alan yok. Başka bir klasör seç.")
+        with tempfile.TemporaryDirectory(prefix=".cuetocut-", dir=folder) as temporary:
+            staging = Path(temporary) / "package.part"
+            download_checked(staging, release.download, release.size, release.sha256, progress, stopped)
+            if os.name == "nt":
+                try:
+                    Path(str(staging) + ":Zone.Identifier").write_bytes(
+                        f"[ZoneTransfer]\r\nZoneId=3\r\nHostUrl={release.download}\r\n".encode("ascii")
+                    )
+                except OSError:
+                    raise CloudError("Windows güvenlik bilgisini bu klasöre yazamadı. Başka bir klasör seç veya sürüm sayfasını aç.") from None
+            check_stopped(stopped)
+            if os.name == "nt":
+                staging.rename(destination)
+            else:
+                os.link(staging, destination)
+    except FileExistsError:
+        raise CloudError("Bu klasörde aynı adlı bir paket var. Dosyayı doğrula veya başka bir klasör seç.") from None
+    except DownloadError as error:
+        raise CloudError(str(error)) from None
+    except (OSError, http.client.HTTPException):
+        raise CloudError("Paket kaydedilemedi. İnternet bağlantısını ve seçtiğin klasörü kontrol et.") from None
+    return destination
 
 
 def comfy_desktop_port():
@@ -2621,7 +2657,10 @@ def run(*, sign_in=False):
                                       relief="flat", padx=8, pady=6, takefocus=True, state="disabled",
                                       highlightthickness=1, highlightbackground=border, highlightcolor=accent)
     release_notes_text.pack(fill="x")
+    update_links = tk.Frame(updates, bg=surface)
+    update_links.pack(fill="x", pady=(10, 0))
     windows_release = None
+    update_downloading = False
 
     def update_controls(*_):
         ready = bool(origin.get().strip()) and not busy
@@ -2643,9 +2682,10 @@ def run(*, sign_in=False):
         enabled(version_button, not busy)
         enabled(update_check, not busy)
         enabled(update_back, not busy)
-        enabled(update_download, not busy and windows_release is not None)
-        enabled(update_verify, not busy and windows_release is not None and
-                windows_release.size is not None and windows_release.sha256 is not None)
+        enabled(update_previous, not busy and bool(re.fullmatch(WINDOWS_VERSION, current_version)))
+        verifiable = (windows_release is not None and windows_release.size is not None and windows_release.sha256 is not None)
+        enabled(update_download, not stop_download.is_set() if update_downloading else not busy and verifiable)
+        enabled(update_verify, not busy and verifiable)
         enabled(source_button, not busy)
         if studio.winfo_manager():
             render_studio()
@@ -2828,16 +2868,17 @@ def run(*, sign_in=False):
         select_source()
         message(f"{VISUAL_SOURCES[provider][0]} için kayıtlı anahtar kaldırıldı.", success)
 
-    def check_for_update():
+    def check_for_update(*, previous=False):
         nonlocal windows_release
         windows_release = None
         update_files.pack_forget()
         release_notes.pack_forget()
-        update_summary.configure(text="Windows önizlemeleri denetleniyor…", fg=muted)
+        update_summary.configure(text="Önceki önizlemeler aranıyor…" if previous else "Windows önizlemeleri denetleniyor…", fg=muted)
 
         def lookup():
             try:
-                return latest_windows_release(portable=installed_executable() is None), None
+                return latest_windows_release(portable=installed_executable() is None,
+                                              before=current_version if previous else None), None
             except CloudError as error:
                 return None, str(error)
 
@@ -2855,9 +2896,13 @@ def run(*, sign_in=False):
             release_notes_text.insert("1.0", release.notes or "Bu önizleme için sürüm notu eklenmemiş.")
             release_notes_text.configure(state="disabled")
             release_notes_text.yview_moveto(0)
-            update_files.pack(fill="x", pady=(10, 0), before=changes_button)
-            release_notes.pack(fill="x", pady=(15, 0), before=changes_button)
-            if re.fullmatch(WINDOWS_VERSION, current_version):
+            update_files.pack(fill="x", pady=(10, 0), before=update_links)
+            release_notes.pack(fill="x", pady=(15, 0), before=update_links)
+            if release.size is None or release.sha256 is None:
+                update_summary.configure(text="Paketin doğrulama bilgisi bulunamadı. Ayrıntılar için sürüm sayfasını aç.")
+            elif previous:
+                update_summary.configure(text=f"Geri dönmek için Windows {version} önizlemesini indirebilirsin.")
+            elif re.fullmatch(WINDOWS_VERSION, current_version):
                 if tuple(map(int, current_version.split("."))) >= tuple(map(int, version.split("."))):
                     update_summary.configure(text=f"Daha yeni bir önizleme yok. Yayımlanan son paket Windows {version}.")
                 else:
@@ -2867,6 +2912,58 @@ def run(*, sign_in=False):
             message()
 
         start(lookup, display, "")
+
+    def save_update():
+        nonlocal update_downloading, download_thread
+        if update_downloading:
+            stop_download.set()
+            update_controls()
+            return
+        release = windows_release
+        if release is None or release.size is None or release.sha256 is None or busy:
+            return
+        folder = filedialog.askdirectory(parent=window, title=f"Windows {release.version} paketini kaydedeceğin klasör",
+                                        mustexist=True)
+        if not folder:
+            return
+        stop_download.clear()
+        update_downloading = True
+        update_download.configure(text="İndirmeyi durdur")
+        progress = (0, release.size, False)
+
+        def record(done, size, verified):
+            nonlocal progress
+            progress = done, size, verified
+
+        def download():
+            try:
+                download_windows_package(Path(folder), release, record, stop_download.is_set)
+            except CloudError as error:
+                return str(error)
+
+        def display(problem):
+            nonlocal update_downloading
+            update_downloading = False
+            update_download.configure(text="İndir ve doğrula")
+            update_summary.configure(
+                text=problem or f"Windows {release.version} paketi doğrulandı ve seçtiğin klasöre kaydedildi. "
+                                "Paketi açmadan önce çalışan işin bitmesini bekle ve CueToCut’u kapat.",
+                fg=error_color if problem else success,
+            )
+
+        def show_progress():
+            if not update_downloading or download_thread is not thread:
+                return
+            done, size, verified = progress
+            status = "İndirme durduruluyor…" if stop_download.is_set() else (
+                "Doğrulanan paket kaydediliyor…" if verified else f"İndiriliyor · {size_label(done)} / {size_label(size)}"
+            )
+            update_summary.configure(text=status, fg=muted)
+            window.after(150, show_progress)
+
+        thread = start(download, display, "")
+        download_thread = thread
+        show_progress()
 
     def verify_update():
         release = windows_release
@@ -3961,12 +4058,14 @@ def run(*, sign_in=False):
            lambda: webbrowser.open(windows_release.page if windows_release else RELEASES_PAGE)).pack(side="left", padx=6)
     update_check = button(update_actions, "Güncellemeyi denetle", check_for_update, primary=True)
     update_check.pack(side="right")
-    update_download = button(update_files, "Paketi indir", lambda: webbrowser.open(windows_release.download))
+    update_download = button(update_files, "İndir ve doğrula", save_update)
     update_download.pack(side="left")
     update_verify = button(update_files, "İndirilen dosyayı doğrula", verify_update)
     update_verify.pack(side="left", padx=(8, 0))
-    changes_button = button(updates, "Tüm yenilikleri gör", lambda: webbrowser.open(CHANGELOG_PAGE))
-    changes_button.pack(anchor="w", pady=(10, 0))
+    changes_button = button(update_links, "Tüm yenilikleri gör", lambda: webbrowser.open(CHANGELOG_PAGE))
+    changes_button.pack(side="left")
+    update_previous = button(update_links, "Önceki sürümü bul", lambda: check_for_update(previous=True))
+    update_previous.pack(side="right")
     pair_button = button(setup_actions, "Cihazı bağla", pair, primary=True)
     pair_button.pack(side="right")
     back_button = button(setup_actions, "Vazgeç", lambda: show("library"))

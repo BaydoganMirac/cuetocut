@@ -304,6 +304,74 @@ class WindowsReleaseTests(unittest.TestCase):
                 desktop.latest_windows_release(portable=True)
             self.assertEqual(connection.close.call_count, 2)
 
+    def test_downloads_verified_package_and_keeps_windows_download_origin(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        payload = b"Windows release fixture"
+        name = "CueToCut-Setup-0.2.61-x64.exe"
+        url = desktop.RELEASES_PAGE + "/download/v0.2.61-preview/" + name
+        release = desktop.WindowsRelease("0.2.61", "", "", url, name, len(payload), hashlib.sha256(payload).hexdigest())
+        downloader = sys.modules[desktop.download_checked.__module__]
+        progress = Mock()
+        with patch.object(downloader, "urlopen", return_value=io.BytesIO(payload)) as fetch:
+            saved = desktop.download_windows_package(folder, release, progress, lambda: False)
+        fetch.assert_called_once_with(url, timeout=25)
+        self.assertEqual(saved, folder / name)
+        desktop.verify_windows_package(saved, release)
+        progress.assert_called_with(len(payload), len(payload), True)
+        self.assertEqual(list(folder.iterdir()), [saved])
+        if os.name == "nt":
+            marker = Path(str(saved) + ":Zone.Identifier").read_text(encoding="ascii")
+            self.assertIn("ZoneId=3\n", marker)
+            self.assertIn("HostUrl=" + url, marker)
+
+    def test_interrupted_or_unverified_download_leaves_no_visible_package(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        payload = b"Windows release fixture"
+        name = "CueToCut-Portable-0.2.61-x64.zip"
+        release = desktop.WindowsRelease("0.2.61", "", "", "https://github.com", name, len(payload),
+                                         hashlib.sha256(payload).hexdigest())
+        downloader = sys.modules[desktop.download_checked.__module__]
+        for returned, reason in ((payload[:-1], "yarım kaldı"), (payload.swapcase(), "doğrulanamadı"),
+                                 (payload + b"extra", "doğrulanamadı")):
+            with self.subTest(reason=reason), patch.object(downloader, "urlopen", return_value=io.BytesIO(returned)):
+                with self.assertRaisesRegex(CloudError, reason):
+                    desktop.download_windows_package(folder, release, Mock(), lambda: False)
+            self.assertEqual(list(folder.iterdir()), [])
+        stop = threading.Event()
+
+        def interrupt(done, _size, _verified):
+            if done:
+                stop.set()
+
+        with patch.object(downloader, "urlopen", return_value=io.BytesIO(payload)):
+            with self.assertRaisesRegex(CloudError, "İndirme durduruldu"):
+                desktop.download_windows_package(folder, release, interrupt, stop.is_set)
+        self.assertEqual(list(folder.iterdir()), [])
+
+    def test_download_refuses_low_space_and_preserves_a_concurrently_created_file(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        payload = b"Windows release fixture"
+        name = "CueToCut-Setup-0.2.61-x64.exe"
+        release = desktop.WindowsRelease("0.2.61", "", "", "https://github.com", name, len(payload),
+                                         hashlib.sha256(payload).hexdigest())
+        downloader = sys.modules[desktop.download_checked.__module__]
+        with patch.object(desktop.shutil, "disk_usage", return_value=Mock(free=len(payload) - 1)), \
+                patch.object(downloader, "urlopen") as fetch:
+            with self.assertRaisesRegex(CloudError, "yeterli boş alan yok"):
+                desktop.download_windows_package(folder, release, Mock(), lambda: False)
+            fetch.assert_not_called()
+        destination = folder / name
+
+        def create_other_file(_done, _size, verified):
+            if verified:
+                destination.write_bytes(b"existing user data")
+
+        with patch.object(downloader, "urlopen", return_value=io.BytesIO(payload)):
+            with self.assertRaisesRegex(CloudError, "aynı adlı bir paket var"):
+                desktop.download_windows_package(folder, release, create_other_file, lambda: False)
+        self.assertEqual(destination.read_bytes(), b"existing user data")
+        self.assertEqual(list(folder.iterdir()), [destination])
+
 
 class ArchiveTests(unittest.TestCase):
     def test_restore_uses_the_receipt_for_the_requested_digest(self):
