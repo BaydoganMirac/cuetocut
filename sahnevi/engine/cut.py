@@ -10,7 +10,7 @@ import textwrap
 import wave
 
 from .action import spoken_anchor, spoken_time
-from .captions import CaptionTimingError, fit_caption_cues
+from .captions import CaptionTimingError, caption_contrast, fit_caption_cues
 from .media import (
     media_scratch,
     FPS,
@@ -241,7 +241,7 @@ def reframe_video(source, destination, dx, dy):
 
 
 def assemble(story, media, output, cache, language, narration_audio, notify, recorded=None, *,
-             platform_exports=False, inspect_motion=None):
+             platform_exports=False, inspect_motion=None, caption_checks=None):
     output.mkdir(parents=True, exist_ok=True)
     voice = Voice(language, cache, story.get("narrator"), story.get("pronunciations", ()))
     subtitles = []
@@ -498,6 +498,8 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             cwd=work,
         )
         shutil.copyfile(work / "masal.srt", output / "captions.srt")
+        if caption_checks is not None and story.get("social_caption_layout"):
+            caption_checks.append(caption_contrast(output / "video.mp4", work / "baslik-ve-altyazi.ass", subtitles))
         if platform_exports and story.get("social_caption_layout"):
             variants = output / "platform-render"
             variants.mkdir()

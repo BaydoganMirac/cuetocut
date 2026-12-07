@@ -835,8 +835,10 @@ def produce(job, local=None):
             vid = jid if local else uid()
             with tempfile.TemporaryDirectory(dir=staging) as t:
                 out = Path(t) / "revision"
+                caption_checks = []
                 scenes = assemble(story, media, out, cache, p["language"], audio, notify, recorded,
-                                  platform_exports=bool(local), inspect_motion=check_edited_motion)
+                                  platform_exports=bool(local), inspect_motion=check_edited_motion,
+                                  caption_checks=caption_checks)
                 cut_key = rejected_cut_key(out / "video.mp4", story)
                 if cut_key == last_rejected_cut.get("key") and last_rejected_cut.get("issues"):
                     notify("Kurgu aynı kaldı · önceki bulgu yeniden çekime gönderiliyor", 85)
@@ -855,6 +857,9 @@ def produce(job, local=None):
                 if not all(c["passed"] for c in checks):
                     raise QualityFailure(" · ".join(f"{c['name']}: {c['detail']}" for c in checks if not c["passed"]),
                                          category="technical")
+                if not all(check["passed"] for check in caption_checks):
+                    raise QualityFailure(caption_checks[0]["detail"], category="captions")
+                checks.extend(caption_checks)
                 sheet = review_sheet(out, scenes)
                 positions = motion_positions(sheet, scenes)
                 for scene in scenes:
@@ -937,7 +942,8 @@ def produce(job, local=None):
                 if any(shot.get("sound") == "shore" for shot in story["shots"]):
                     credits.append({**SHORE_CREDIT, "role": "sound"})
                 platform_issue = package(out, story, sources + credits,
-                                         expect_platforms=bool(local and story.get("social_caption_layout")))
+                                         expect_platforms=bool(local and story.get("social_caption_layout")),
+                                         caption_checks=checks)
                 manifest = {
                     "scenes": scenes,
                     "story": story,

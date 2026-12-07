@@ -10,7 +10,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from .captions import fast_caption_starts
+from .captions import caption_contrast, fast_caption_starts
 from .media import FPS, digest, extract_frame, ff, probe
 
 
@@ -357,7 +357,7 @@ def read_srt(path):
     return cues
 
 
-def package(folder, story, credits, *, expect_platforms=False):
+def package(folder, story, credits, *, expect_platforms=False, caption_checks=None):
     tags = " ".join("#" + t.strip("# ").replace(" ", "") for t in story.get("tags", []) if t.strip())
     attributions = [
         " · ".join(
@@ -396,17 +396,18 @@ def package(folder, story, credits, *, expect_platforms=False):
         ]:
             z.write(folder / name, name)
     if (folder / "platform-render").is_dir():
-        return platform_exports(folder)
+        return platform_exports(folder, caption_checks=caption_checks)
     return "preparation" if expect_platforms else None
 
 
-def platform_exports(folder):
+def platform_exports(folder, *, caption_checks=None):
     work = folder / "platform-render"
     source = folder / "video.mp4"
     video = work / "tiktok-video.mp4"
     cover = work / "tiktok-cover.jpg"
     profile_cover = work / "reels-cover.jpg"
     problem = "render"
+    contrast = None
     try:
         ff("-i", "picture.mp4", "-i", source, "-map", "0:v:0", "-map", "1:a:0", "-vf", "ass=tiktok.ass",
            "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p", "-c:a", "copy",
@@ -423,6 +424,11 @@ def platform_exports(folder):
                 or abs(elapsed - original) > 2 / FPS):
             raise ValueError("TikTok çıktısının görüntü, ses veya süre denetimi başarısız.")
         ff("-xerror", "-abort_on", "empty_output_stream", "-i", video, "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-")
+        if caption_checks is not None:
+            cues = [(round(cue["start"] * FPS), round(cue["end"] * FPS)) for cue in read_srt(folder / "captions.srt")]
+            contrast = caption_contrast(video, work / "tiktok.ass", cues, name="TikTok altyazı kontrastı")
+            if not contrast["passed"]:
+                raise ValueError(contrast["detail"])
         problem = "covers"
         extract_frame(video, cover, min(1, elapsed / 2))
         ff("-i", folder / "cover.jpg", "-vf", "crop=iw:iw*4/3", "-frames:v", "1", profile_cover)
@@ -433,6 +439,8 @@ def platform_exports(folder):
                 raise ValueError("Yayın kapağının ölçüleri doğrulanamadı.")
         for asset in (video, cover, profile_cover):
             asset.replace(folder / asset.name)
+        if contrast:
+            caption_checks.append(contrast)
     except (OSError, ValueError, RuntimeError, KeyError, IndexError, TypeError, subprocess.SubprocessError) as error:
         logging.getLogger(__name__).warning("Platform dosyaları hazırlanamadı: %s", error)
         return problem

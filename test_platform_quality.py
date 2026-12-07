@@ -61,3 +61,27 @@ class PlatformQualityTests(unittest.TestCase):
         self.assertEqual(package(self.folder, {"instagram": "Metin", "tiktok": "Metin"}, [], expect_platforms=True),
                          "preparation")
         self.assertTrue((self.folder / "publish.zip").is_file())
+
+    def test_failed_tiktok_caption_contrast_keeps_the_main_package(self):
+        (self.folder / "captions.srt").write_text(
+            "1\n00:00:00,000 --> 00:00:01,000\nBir altyazı.\n", encoding="utf-8",
+        )
+        for name in ("video.mp4", "cover.jpg"):
+            (self.folder / name).write_text("fixture", encoding="utf-8")
+        checks = []
+        with (patch("sahnevi.engine.quality.probe", side_effect=self.probe),
+              patch("sahnevi.engine.quality.ff"),
+              patch("sahnevi.engine.quality.caption_contrast",
+                    return_value={"passed": False, "detail": "Altyazı okunamıyor."}) as contrast,
+              patch("sahnevi.engine.quality.extract_frame") as cover,
+              self.assertLogs("sahnevi.engine.quality", level="WARNING")):
+            result = package(self.folder, {"instagram": "Metin", "tiktok": "Metin"}, [],
+                             expect_platforms=True, caption_checks=checks)
+        self.assertEqual(result, "media")
+        contrast.assert_called_once_with(self.work / self.assets[0], self.work / "tiktok.ass", [(0, 24)],
+                                         name="TikTok altyazı kontrastı")
+        cover.assert_not_called()
+        self.assertEqual(checks, [])
+        self.assertTrue((self.folder / "publish.zip").is_file())
+        self.assertFalse(any((self.folder / name).exists() for name in self.assets))
+        self.assertFalse(self.work.exists())

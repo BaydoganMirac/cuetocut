@@ -11,7 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from sahnevi.engine.captions import CaptionTimingError, fast_caption_starts, fit_caption_cues
+from sahnevi.engine.captions import CaptionTimingError, caption_contrast, fast_caption_starts, fit_caption_cues
 from sahnevi.engine.action import spoken_time
 from sahnevi.engine.cut import readable_cues, spoken_audio
 from sahnevi.engine.voice import Pronunciations, Voice, caption_starts, spoken_measurements
@@ -143,6 +143,36 @@ class CaptionLayoutTests(unittest.TestCase):
         self.assertIn("3,4,0,2,64,136,418,1", tiktok)
         self.assertIn(r"\pos(324,333)", tiktok)
         self.assertEqual((work / "masal.srt").read_bytes(), previous_srt)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg with libass is not available")
+    def test_rendered_caption_contrast_checks_expected_letters_and_background(self):
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        script = work / "baslik-ve-altyazi.ass"
+
+        def frame(name, filter_name=None):
+            destination = work / f"{name}.png"
+            filters = ["-vf", f"ass={filter_name}"] if filter_name else []
+            subprocess.run([
+                "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=white:s=720x1280",
+                *filters, "-frames:v", "1", "-threads", "1", destination.name,
+            ], cwd=work, timeout=20, check=True)
+            return destination
+
+        blank = frame("blank")
+        for profile in (True, "tiktok"):
+            with self.subTest(profile=profile):
+                write_style(work, social=profile, band="lower", title="Atölye")
+                readable = frame(f"caption-{profile}", script.name)
+                passed = caption_contrast(readable, script, [(0, 1)])
+                self.assertTrue(passed["passed"], passed)
+                self.assertFalse(caption_contrast(blank, script, [(0, 1)])["passed"])
+        css = script.read_text(encoding="utf-8")
+        dim = work / "dim.ass"
+        dim.write_text(css.replace("&H00F7FCFF", "&H00909090").replace("&H00251D19", "&H006A6A6A"), encoding="utf-8")
+        darkened = frame("dim-caption", dim.name)
+        failed = caption_contrast(darkened, dim, [(0, 1)])
+        self.assertFalse(failed["passed"])
+        self.assertRegex(failed["detail"], r"En düşük kontrast .* [12]\.\d{2}:1")
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg with libass is not available")
     def test_caption_pixels_fit_both_guides(self):

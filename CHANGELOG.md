@@ -12,6 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Altyazı kontrastı video üzerinde ölçülür.** CueToCut yeni videolarda altyazının harf ve zemin renklerini seçili karelerden kontrol eder. Hazır sürümde ölçümü **Ayrıntılar → Kalite raporu** bölümünde gör. Ana video denetimden geçmezse düşük kontrastın görüldüğü zaman üretim kaydına girer. Sorun TikTok çıktısındaysa ana video korunur ve TikTok dosyası yayın paketine alınmaz.
 - **Cloud’a eşitlenen video kalite kaydıyla karşılaştırılır.** Yeni üretimin ana videosunun dosya özeti kalite kontrolünden sonra kaydedilir. Dosya değişmişse veya artık okunamıyorsa Cloud, **Video doğrulanamadı** durumunu ve gerekçesini gösterir. Üretim dosyaları bilgisayarda saklanır.
 
 ## Cloud · Dağıtım bekleyen yenilikler
