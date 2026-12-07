@@ -12,11 +12,13 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Kendi anlatım kaydınla üretime başla.** **Taslak dosyaları → Anlatım kaydını hazırla** adımından sonra, hazır üretim araçları kayıtlı sesle çalışabilir. Otomatik ses kullanan projeler seçili anlatım dilinin kurulmasını bekler.
 - **Cihazdan aktarımda değişen videoları durdur.** CueToCut, bir sürümü kaydettikten sonra dosya içeriği değişirse oynatma, kapak karesi ve yayın için cihazdan okumayı durdurur. Üretim klasörü taşındığında doğrulanan kopya aynı sürümden açılmaya devam eder.
 - **Yayın dosyalarını teslimden önce yeniden doğrula.** CueToCut yeni sürümün videosunu, altyazısını, kapaklarını ve varsa platform paketlerini doğrular. Kalite kontrolünden sonra değişen veya eksilen bir dosya varsa sürüm hazır durumuna geçmez. Windows dosyaları saklar ve panelde durma nedenini gösterir.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Anlatım kayıtlarının neyi beklediğini gör.** Üretim sırası ve bildirimler kayıtlı sesi işleyebilen bilgisayarı tanır. Hazırlık eksikse panel Windows’ta açman gereken seçeneği gösterir. Güncel Windows istemcisi gerekir.
 - **Proje ekranında videoya ve yorumlara daha hızlı ulaş.** Sürüm seçimi, karşılaştırma ve yayın paketi oynatıcının üstünde. Zaman çizelgesindeki **Yorum yaz** düğmesi bulunduğun saniyede yorum alanını açar ve yazmaya başladığın taslağı korur. Proje adı, ekip ve arşiv ayarları **Proje seçenekleri** altında.
 - **Paylaşımın neden durduğunu gör.** Bir sürümün video dosyası değişirse veya Windows bilgisayarında erişilemezse Instagram ve TikTok sırasında bu durum görünür. Aynı bilgi cihazdan oynatma ve yayın paketi indirme sırasında da gösterilir.
 - **Bağlantı kesilirse aynı projeye dön.** CueToCut, videoyu sıraya almadan önce taslağı kaydeder. Gönderim onayı ulaşmazsa tekrar deneyebilir veya sayfayı yenileyip aynı projeyi açabilirsin. İkinci bir üretim işi açılmaz.

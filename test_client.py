@@ -1625,32 +1625,37 @@ class LocalPlaybackTests(unittest.TestCase):
                 else:
                     run.assert_not_called()
 
-    def test_english_only_windows_uses_language_aware_queue_when_cloud_supports_it(self):
-        for supported in (True, False):
-            with self.subTest(supported=supported), tempfile.TemporaryDirectory() as folder:
+    def test_english_or_recorded_voice_only_uses_language_aware_queue(self):
+        for languages, supported in ((["en"], True), (["en"], False), ([], True), ([], False)):
+            with self.subTest(languages=languages, supported=supported), tempfile.TemporaryDirectory() as folder:
                 client = Client("http://127.0.0.1:8765")
                 playback = LocalPlayback(client, Path(folder) / "index.json")
                 playback.online.set()
                 stop = threading.Event()
                 worker = JobAgent(playback, stop)
-                worker.readiness = {"ready": True, "message": "İngilizce üretime hazır", "production_languages": ["en"]}
+                worker.readiness = {"ready": bool(languages), "production_languages": languages,
+                                    "recorded_voice_ready": not languages}
                 english = {"id": str(uuid4()), "kind": "produce", "title": "A workshop", "options": {"language": "en"}}
+                if not languages:
+                    english["media"] = {"items": [{"kind": "audio"}]}
 
                 def request(_method, path, payload=None, headers=None):
                     if path == "/api/v1/device/status":
                         self.assertFalse(json.loads(payload)["ready"])
-                        self.assertEqual(headers[desktop.PRODUCTION_LANGUAGE_HEADER], "en")
+                        self.assertEqual(headers[desktop.PRODUCTION_LANGUAGE_HEADER], "en" if languages else "none")
+                        self.assertEqual(headers[desktop.RECORDED_VOICE_HEADER], "0" if languages else "1")
                         return {"ok": True, "production_language_queue": supported}
                     if path == "/api/v1/channels":
                         return {"channels": []}
                     self.assertTrue(supported)
                     self.assertEqual(path, "/api/v1/jobs/claim")
-                    self.assertEqual(headers[desktop.PRODUCTION_LANGUAGE_HEADER], "en")
+                    self.assertEqual(headers[desktop.PRODUCTION_LANGUAGE_HEADER], "en" if languages else "none")
+                    self.assertEqual(headers[desktop.RECORDED_VOICE_HEADER], "0" if languages else "1")
                     return {"job": english}
 
                 with (patch.object(client, "request", side_effect=request),
                       patch.object(worker, "work_hold", return_value=None),
-                      patch.object(worker, "check_runtime", return_value=(True, "İngilizce üretime hazır")),
+                      patch.object(worker, "check_runtime", return_value=(bool(languages), "Ready")),
                       patch.object(worker, "run_ready") as run, patch.object(stop, "wait", side_effect=lambda _: stop.set())):
                     worker.serve()
                 if supported:
@@ -1671,6 +1676,10 @@ class LocalPlaybackTests(unittest.TestCase):
             recorded = {**job, "media": {"items": [{"kind": "audio"}]}}
             worker.run_ready(recorded)
             execute.assert_called_once_with(recorded, local_job=False)
+            worker.readiness["recorded_voice_ready"] = False
+            recorded["options"] = {"language": "tr"}
+            self.assertEqual(worker.language_wait(recorded), "Anlatım kaydı hazırlığı bekleniyor.")
+            self.assertIsNone(worker.language_wait({**job, "options": {"language": "tr"}}))
 
     def test_local_writer_probe_works_when_graphics_has_a_nonlocal_address(self):
         from sahnevi import readiness
@@ -2828,6 +2837,7 @@ class PreparationTests(unittest.TestCase):
                                                                    Mock(stdout=b'{"ok":true}')]) as run):
             agent.check_runtime()
             agent.prepare_draft_audio()
+            self.assertTrue(agent.recheck.is_set())
             self.assertEqual(os.environ["PATH"], original)
             for invocation, mode in zip(run.call_args_list, ("--check", "--prepare-draft-audio"), strict=True):
                 self.assertEqual(invocation.args[0][-1], mode)
@@ -3196,6 +3206,17 @@ class PreparationTests(unittest.TestCase):
         self.assertTrue(report["ready"])
         self.assertEqual(report["production_languages"], ["en"])
         self.assertEqual(report["checks"]["voice"]["action"], "pull-voice")
+        model = root / "recording.bin"
+        with (patch("sahnevi.engine.transcription.model_path", return_value=model),
+              patch.object(production_runner, "transcription_tool_available", return_value=True) as tool):
+            report = production_runner.check_setup()
+            self.assertFalse(report["recorded_voice_ready"])
+            tool.assert_not_called()
+            model.touch()
+            report = production_runner.check_setup()
+            self.assertTrue(report["recorded_voice_ready"])
+            tool.return_value = False
+            self.assertFalse(production_runner.check_setup()["recorded_voice_ready"])
         voice.return_value = True
         report = production_runner.check_setup()
         self.assertTrue(report["ready"])

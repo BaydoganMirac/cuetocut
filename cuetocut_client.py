@@ -82,6 +82,7 @@ JOB_HEADERS = {"X-CueToCut-Related-Ideas": "1", "X-CueToCut-Script-Input": "1", 
                "X-CueToCut-Post-Example-Guidance": "1", "X-CueToCut-Pronunciations": "1",
                "X-CueToCut-Channel-Boundaries": "1", "Content-Type": "application/json"}
 PRODUCTION_LANGUAGE_HEADER = "X-CueToCut-Production-Languages"
+RECORDED_VOICE_HEADER = "X-CueToCut-Recorded-Voice-Ready"
 LOCAL_MEDIA = {".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "image", ".mp4": "video",
                ".wav": "audio", ".mp3": "audio", ".m4a": "audio"}
 MEDIA_FILE_TYPES = [("Görsel, ses veya video", " ".join("*" + suffix for suffix in LOCAL_MEDIA))]
@@ -1220,6 +1221,7 @@ class JobAgent:
             raise CloudError("Anlatım kaydı hazırlığı tamamlanamadı. İnternet bağlantısını ve disk alanını kontrol et.") from error
         if not response.get("ok"):
             raise CloudError(response.get("error") or "Anlatım kaydı hazırlığı tamamlanamadı.")
+        self.recheck.set()
 
     def interrupt_writer_download(self):
         if active := self.writer_download_socket:
@@ -1275,6 +1277,8 @@ class JobAgent:
         headers = JOB_HEADERS if endpoint == "claim" else {"Content-Type": "application/json"}
         if endpoint == "claim" and self.production_languages is not None:
             headers = {**headers, PRODUCTION_LANGUAGE_HEADER: ",".join(self.production_languages) or "none"}
+            if self.recorded_voice_ready is not None:
+                headers[RECORDED_VOICE_HEADER] = "1" if self.recorded_voice_ready else "0"
         if ideas_only:
             headers = {**headers, "X-CueToCut-Ideas-Only": "1"}
         if method == "PUT":
@@ -2011,13 +2015,14 @@ class JobAgent:
                 last_check = time.monotonic()
                 hold = self.work_hold()
             can_start = not hold and ready
+            recorded_voice = self.recorded_voice_ready if not hold else None
             can_write = not hold and self.ideas_ready
             self.message = hold or runtime_message
             languages = self.production_languages
             available = () if hold and languages is not None else languages
             cloud_ready = can_start and (language_queue or languages is None or "tr" in languages)
             graphics_free = (self.readiness or {}).get("graphics_free_mib") if cloud_ready else None
-            device_status = cloud_ready, self.message, can_write, available, graphics_free
+            device_status = cloud_ready, self.message, can_write, available, graphics_free, recorded_voice
             now = time.monotonic()
             if online and now >= next_report and (device_status != reported or now - last_report >= 45):
                 body = json.dumps({"ready": cloud_ready, "message": self.message}, ensure_ascii=False).encode()
@@ -2034,6 +2039,8 @@ class JobAgent:
                                "X-CueToCut-Archive-Drive": "1" if not disk_problem and archives.drive_connected(self.workspace) else "0"}
                     if available is not None:
                         headers[PRODUCTION_LANGUAGE_HEADER] = ",".join(available) or "none"
+                        if recorded_voice is not None:
+                            headers[RECORDED_VOICE_HEADER] = "1" if recorded_voice else "0"
                     if type(graphics_free) is int and 0 <= graphics_free <= 1024**2:
                         headers[GRAPHICS_MEMORY_HEADER] = str(graphics_free)
                     status = self.local.client.request("PUT", "/api/v1/device/status", body, headers)
@@ -2068,7 +2075,7 @@ class JobAgent:
             if disk_problem:
                 self.stop.wait(3)
                 continue
-            can_claim = can_start and (cloud_ready or language_queue)
+            can_claim = cloud_ready or (language_queue and (can_start or recorded_voice is True))
             ideas_only = not can_claim and can_write and idea_queue
             try:
                 first_local = None
@@ -2097,13 +2104,13 @@ class JobAgent:
                                 continue  # The Cloud paused or removed the queued record.
                     elif first_local is None and not self.language_wait(job):
                         first_local = job
-                if can_start and first_local and not self.work_hold():
+                if (can_start or recorded_voice is True) and first_local and not self.work_hold():
                     if self.start_local_job(first_local, queue_revision=queue_revision):
                         self.stop.wait(1)
                         continue
                     if queue_revision != self.local_queue_revision:
                         continue
-                if (online and (not can_claim or (languages is not None and len(languages) < 2))
+                if (online and (not can_claim or recorded_voice is False or (languages is not None and len(languages) < 2))
                         and time.monotonic() >= next_result_check
                         and ((self.workspace / "jobs").is_dir() or any((self.workspace / "outbox").glob("*.cancelled")))):
                     next_result_check = time.monotonic() + 15
@@ -2158,12 +2165,17 @@ class JobAgent:
         languages = (self.readiness or {}).get("production_languages")
         return tuple(languages) if languages is not None else None
 
+    @property
+    def recorded_voice_ready(self):
+        return (self.readiness or {}).get("recorded_voice_ready")
+
     def language_wait(self, job):
         languages = self.production_languages
         if languages is None or job.get("kind") == "ideas":
             return None
         language = job.get("options", {}).get("language", job.get("language", "tr"))
-        if language in languages:
+        recorded_voice = self.recorded_voice_ready
+        if language in languages and recorded_voice is not False:
             return None
         items = (job.get("media") or {}).get("items", [])
         if not items and job.get("project"):
@@ -2173,6 +2185,8 @@ class JobAgent:
             except (OSError, ValueError):
                 items = []
         if any(isinstance(item, dict) and item.get("kind") == "audio" for item in items):
+            return "Anlatım kaydı hazırlığı bekleniyor." if recorded_voice is False else None
+        if language in languages:
             return None
         return "İngilizce anlatım hazırlığı bekleniyor." if language == "en" else "Türkçe anlatım hazırlığı bekleniyor."
 
@@ -2205,16 +2219,20 @@ class JobAgent:
             data = json.loads(result.stdout)
             ready, message, checks = data["ready"], data["message"], data["checks"]
             languages = data.get("production_languages")
+            recorded = data.get("recorded_voice_ready")
+            invalid_languages = languages is not None and (
+                languages not in ([], ["tr"], ["en"], ["tr", "en"]) or bool(languages) != ready)
+            invalid_recording = recorded is not None and (type(recorded) is not bool or languages is None)
             if not isinstance(ready, bool) or not isinstance(message, str) or not isinstance(checks, dict) or any(
                 name not in SETUP_NAMES or not isinstance(check["ready"], bool)
                 or not isinstance(check["detail"], str)
                 or (check.get("action") is not None and not isinstance(check["action"], str))
                 for name, check in checks.items()
-            ) or (languages is not None and (languages not in ([], ["tr"], ["en"], ["tr", "en"]) or bool(languages) != ready)):
+            ) or invalid_languages or invalid_recording:
                 raise ValueError("Invalid readiness response")
         except (KeyError, ValueError, TypeError):
             return self.setup_problem("probe_response")
-        if not ready:
+        if not ready and recorded is not True:
             message = preparation_message(checks, message)
             data["message"] = message
         self.readiness = data

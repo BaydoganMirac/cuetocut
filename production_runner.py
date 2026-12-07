@@ -271,18 +271,28 @@ def check_setup():
 
     languages = [lang for lang, key in (("tr", "voice"), ("en", "voice_en")) if common_ready and checks[key]["ready"]]
     ready = bool(languages)
+    recorded_voice_ready = None
+    if common_ready:
+        from sahnevi.engine.transcription import model_path
+
+        recorded_voice_ready = model_path().is_file() and transcription_tool_available()
     message = ({"tr": "Türkçe üretime hazır", "en": "İngilizce üretime hazır", "tr,en": "Türkçe ve İngilizce üretime hazır"}
                .get(",".join(languages), "Video için hazırlık gerekiyor. CueToCut’ta Üretim hazırlığına bak."))
-    if checks["graphics"].get("problem") in ("cpu_mode", "device_unverified"):
+    if not ready and recorded_voice_ready:
+        message = "Kayıtlı anlatımla üretime hazır."
+    elif checks["graphics"].get("problem") in ("cpu_mode", "device_unverified"):
         message = "Video için ComfyUI’ı ekran kartıyla aç."
     elif checks["graphics"].get("problem"):
         message = "ComfyUI görsel ve hareket iş akışı hazır değil. Windows’ta Üretim hazırlığına bak."
-    if not ready and writer["ready"]:
+    if not ready and writer["ready"] and not recorded_voice_ready:
         message = "Fikirler için hazır. " + message
     graphics_free = device.get("vram_free") if device and device["type"] != "cpu" else None
-    return {"ready": ready, "message": message,
-            "production_languages": languages, "checks": checks, "hardware": computer_resources(),
-            "graphics_free_mib": graphics_free // 1024**2 if graphics_free is not None else None}
+    result = {"ready": ready, "message": message,
+              "production_languages": languages, "checks": checks, "hardware": computer_resources(),
+              "graphics_free_mib": graphics_free // 1024**2 if graphics_free is not None else None}
+    if recorded_voice_ready is not None:
+        result["recorded_voice_ready"] = recorded_voice_ready
+    return result
 
 
 def script_passages(script, seconds):
@@ -736,13 +746,22 @@ def run(path):
         save(status, failure)
 
 
+def transcription_tool_available():
+    if shutil.which("whisper-cli"):
+        return True
+    try:
+        result = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, timeout=5,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0 and bool(re.search(rb"\bwhisper\b", result.stdout))
+
+
 def prepare_draft_audio():
     from sahnevi.engine.transcription import install_model
 
-    if shutil.which("whisper-cli") is None:
-        result = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, timeout=12)
-        if result.returncode or not re.search(rb"\bwhisper\b", result.stdout):
-            raise ValueError("Anlatım kaydı için whisper-cli veya Whisper destekli FFmpeg kur.")
+    if not transcription_tool_available():
+        raise ValueError("Anlatım kaydını kullanmak için Üretim hazırlığı bölümünden video araçlarını kur.")
     install_model()
 
 
@@ -756,7 +775,7 @@ if __name__ == "__main__":
             prepare_draft_audio()
             print(json.dumps({"ok": True}))
         except FileNotFoundError:
-            print(json.dumps({"error": "Anlatım kaydı için whisper-cli veya Whisper destekli FFmpeg kur."}))
+            print(json.dumps({"error": "Anlatım kaydını kullanmak için Üretim hazırlığı bölümünden video araçlarını kur."}))
         except ValueError as error:
             print(json.dumps({"error": str(error)}))
     elif len(sys.argv) == 3 and sys.argv[1] == "--cleanup":
