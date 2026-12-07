@@ -30,7 +30,7 @@ from sahnevi.engine import source_api
 if __package__:
     from . import archives
     from .comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
-    from .ffmpeg_tools import WINDOWS_VIDEO_TOOLS, VideoToolsError, install_video_tools
+    from .ffmpeg_tools import WINDOWS_VIDEO_TOOLS, VideoToolsError, install_video_tools, installed_video_tools
     from .local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
                                 estimated_archive_space, file_digest, file_identity, job_titles, physical_memory, production_available,
                                 production_location, protect, select_production_location, storage_report, windows_idle_seconds, write_local)
@@ -39,7 +39,7 @@ if __package__:
 else:
     import archives
     from comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
-    from ffmpeg_tools import WINDOWS_VIDEO_TOOLS, VideoToolsError, install_video_tools
+    from ffmpeg_tools import WINDOWS_VIDEO_TOOLS, VideoToolsError, install_video_tools, installed_video_tools
     from local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
                                estimated_archive_space, file_digest, file_identity, job_titles, physical_memory, production_available,
                                production_location, protect, select_production_location, storage_report, windows_idle_seconds, write_local)
@@ -895,7 +895,10 @@ class JobAgent:
         self.readiness = None
         self.setup_progress = None
         self.writer_download_socket = None
+        self.tools_root = self.data / "tools" if self.storage_marker else local.path.parent
         self.python_env = local.path.parent / "engine-runtime"
+        if self.storage_marker and not self.prepared_python():
+            self.python_env = self.tools_root / "engine-runtime"
         self.video_tools_file = local.path.parent / "video-tools.json"
         self.model_directory_file = local.path.parent / "model-directory.json"
         self.visual_sources = local.path.parent / "visual-sources"
@@ -927,13 +930,21 @@ class JobAgent:
     def base_python(self):
         if self.bootstrap_python or not self.packaged or os.name != "nt":
             return self.bootstrap_python
-        if managed := installed_python(self.python_env.parent):
+        if managed := self.managed_python():
             return str(managed)
         if not self.detected_python or not Path(self.detected_python).is_file():
             self.detected_python = find_windows_python()
         return self.detected_python
 
+    def managed_python(self):
+        legacy = installed_python(self.local.path.parent)
+        if legacy or not self.storage_marker or self.storage_problem():
+            return legacy
+        return installed_python(self.tools_root)
+
     def prepared_python(self):
+        if self.storage_marker and self.python_env.parent == self.tools_root and self.storage_problem():
+            return None
         virtual = self.python_env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         finished = self.python_env / "setup.ok"
         return str(virtual) if finished.is_file() and virtual.is_file() else None
@@ -943,6 +954,11 @@ class JobAgent:
 
     def video_tools_directory(self):
         return configured_video_tools(self.video_tools_file)
+
+    def tool_install_root(self):
+        if problem := self.storage_problem():
+            raise CloudError(problem)
+        return self.tools_root
 
     def set_video_tools_directory(self, folder):
         root = Path(folder).resolve()
@@ -966,8 +982,12 @@ class JobAgent:
         def progress(done, total, checking):
             self.setup_progress = (done, total, checking)
 
+        root = self.tool_install_root()
+        profile = self.local.path.parent
+        if root != profile and installed_video_tools(profile):
+            root = profile
         try:
-            directory = install_video_tools(self.video_tools_file.parent, progress, stopped)
+            directory = install_video_tools(root, progress, stopped)
         except VideoToolsError as error:
             raise CloudError(str(error)) from error
         if stopped():
@@ -978,8 +998,12 @@ class JobAgent:
         def progress(done, total, checking):
             self.setup_progress = (done, total, checking)
 
+        root = self.tool_install_root()
+        profile = self.local.path.parent
+        if root != profile and installed_python(profile):
+            root = profile
         try:
-            install_python(self.python_env.parent, progress, stopped)
+            install_python(root, progress, stopped)
         except PythonRuntimeError as error:
             raise CloudError(str(error)) from error
 
@@ -1044,6 +1068,7 @@ class JobAgent:
         return environment
 
     def prepare_dependencies(self):
+        self.tool_install_root()
         bootstrap = self.base_python()
         if not bootstrap:
             raise CloudError(PROBE_PROBLEMS["python_missing"])
@@ -1056,14 +1081,17 @@ class JobAgent:
         finished = self.python_env / "setup.ok"
         try:
             finished.unlink(missing_ok=True)
-            with log.open("wb") as diagnostics:
+            with (tempfile.TemporaryDirectory(prefix="install-", dir=log.parent) as temporary,
+                  log.open("wb") as diagnostics):
+                environment = {**os.environ, "TEMP": temporary, "TMP": temporary, "TMPDIR": temporary}
                 subprocess.run([bootstrap, "-I", "-m", "venv", str(self.python_env)], check=True,
-                               stdout=diagnostics, stderr=subprocess.STDOUT, timeout=180, creationflags=launch)
+                               stdout=diagnostics, stderr=subprocess.STDOUT, timeout=180, creationflags=launch, env=environment)
                 pip = [str(virtual), "-I", "-m", "pip", "--disable-pip-version-check"]
                 subprocess.run([*pip, "install", "--no-cache-dir", "-r", str(self.requirements)], check=True,
-                               stdout=diagnostics, stderr=subprocess.STDOUT, timeout=1800, creationflags=launch)
+                               stdout=diagnostics, stderr=subprocess.STDOUT, timeout=1800, creationflags=launch,
+                               env=environment)
                 subprocess.run([*pip, "check"], check=True, stdout=diagnostics, stderr=subprocess.STDOUT,
-                               timeout=60, creationflags=launch)
+                               timeout=60, creationflags=launch, env=environment)
         except (OSError, subprocess.SubprocessError) as error:
             raise CloudError("Bileşen kurulumu tamamlanamadı. Disk alanını ve interneti kontrol edip yeniden dene.") from error
         write_local(finished, b"ok")
@@ -1999,7 +2027,7 @@ class JobAgent:
             return self.setup_problem("python_missing", "python")
         if not self.requirements.is_file():
             return self.setup_problem("package_incomplete", "guide")
-        if Path(python) == installed_python(self.python_env.parent):
+        if Path(python) == self.managed_python():
             return self.setup_problem("engine_missing", "engine")
         if (os.name == "nt" and self.current is None and
                 "STUDIO_COMFY_URL" not in os.environ and "COMFY_PORT" not in os.environ):

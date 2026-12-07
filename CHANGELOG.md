@@ -12,6 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Yeni üretim araçlarını seçtiğin diske kur.** **Üretim diski seç** ile bir disk belirlediğinde, **Üretim hazırlığı** sırasında CueToCut’ın kurduğu Python, video araçları ve üretim bileşenleri o diski kullanır. Çalışan araçlar yeniden indirilmez.
 - **Bağlantısı kaldırılan bilgisayarı yeniden bağla.** Cloud bir bilgisayarın eski bağlantısını kapattığında Windows nedeni gösterir. **Yeniden bağla** ile yeni kodu gireceğin ekrana geçebilirsin. Geçici ağ kesintilerinde CueToCut bağlantıyı kendisi yeniden dener.
 
 ## Cloud · Dağıtım bekleyen yenilikler

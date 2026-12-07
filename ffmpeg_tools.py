@@ -1,4 +1,4 @@
-"""Install the pinned Windows video tools into the CueToCut profile."""
+"""Install the pinned Windows video tools in the selected setup location."""
 
 import os
 import shutil
@@ -30,6 +30,13 @@ class VideoToolsError(Exception):
     pass
 
 
+def installed_video_tools(profile):
+    installed = profile / "video-tools" / BUILD
+    if not installed.is_symlink() and not installed.is_junction() and all((installed / name).is_file() for name in FILES):
+        return installed / "bin"
+    return None
+
+
 def install_video_tools(profile, progress, stopped):
     root = profile / "video-tools"
     installed = root / BUILD
@@ -37,9 +44,9 @@ def install_video_tools(profile, progress, stopped):
     try:
         check_stopped(stopped)
         if os.path.lexists(installed):
-            if installed.is_symlink() or installed.is_junction() or not all((installed / name).is_file() for name in FILES):
-                raise VideoToolsError("CueToCut’un video araçları klasörü eksik. Video araçlarının başka bir klasörünü seç.")
-            return installed / "bin"
+            if tools := installed_video_tools(profile):
+                return tools
+            raise VideoToolsError("CueToCut’un video araçları klasörü eksik. Video araçlarının başka bir klasörünü seç.")
         root.mkdir(parents=True, exist_ok=True)
         minimum_space = DOWNLOAD_BYTES + INSTALL_BYTES
         if shutil.disk_usage(root).free < minimum_space:

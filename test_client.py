@@ -926,6 +926,65 @@ class ProductionLocationTests(unittest.TestCase):
         usage.assert_called_once_with(chosen)
         self.assertFalse((self.profile / "production").exists())
 
+    def test_new_windows_tools_and_setup_temporaries_use_the_selected_disk(self):
+        chosen = select_production_location(self.profile, self.folder)
+        worker = JobAgent(self.playback, self.stop)
+        tools = chosen / "tools"
+        self.assertEqual(worker.python_env, tools / "engine-runtime")
+        worker.requirements = self.root / "requirements-engine.txt"
+        worker.requirements.touch()
+        stopped = Mock(return_value=False)
+        ffmpeg = tools / "video-tools" / "installed" / "bin"
+        seen_temporary = []
+
+        def run(*args, env, **kwargs):
+            temporary = Path(env["TEMP"])
+            self.assertEqual(temporary.parent, tools)
+            self.assertTrue(temporary.is_dir())
+            self.assertEqual(env["TEMP"], env["TMP"])
+            self.assertEqual(env["TEMP"], env["TMPDIR"])
+            seen_temporary.append(temporary)
+
+        with (patch.object(desktop, "install_python") as python,
+              patch.object(desktop, "install_video_tools", return_value=ffmpeg) as video,
+              patch.object(worker, "set_video_tools_directory") as select_video,
+              patch.object(worker, "base_python", return_value=sys.executable),
+              patch.object(desktop.subprocess, "run", side_effect=run)):
+            worker.prepare_python(stopped)
+            worker.prepare_video_tools(stopped)
+            worker.prepare_dependencies()
+
+        self.assertEqual(python.call_args.args[0], tools)
+        self.assertEqual(video.call_args.args[0], tools)
+        select_video.assert_called_once_with(ffmpeg)
+        self.assertEqual(len(seen_temporary), 3)
+        self.assertEqual(len(set(seen_temporary)), 1)
+        self.assertFalse(seen_temporary[0].exists())
+        self.assertFalse((self.profile / "engine-runtime").exists())
+        self.assertTrue((tools / "engine-runtime" / "setup.ok").is_file())
+
+    def test_installers_reuse_existing_tools_from_before_the_disk_setting(self):
+        chosen = select_production_location(self.profile, self.folder)
+        environment = self.profile / "engine-runtime"
+        executable = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        write_local(executable, b"existing Python")
+        write_local(environment / "setup.ok", b"ok")
+        worker = JobAgent(self.playback, self.stop)
+        self.assertEqual(worker.python(), str(executable))
+        stopped = Mock(return_value=False)
+        old_python = self.profile / "python-runtime" / "existing.exe"
+        old_video = self.profile / "video-tools" / "installed" / "bin"
+        with (patch.object(desktop, "installed_python", return_value=old_python),
+              patch.object(desktop, "installed_video_tools", return_value=old_video),
+              patch.object(desktop, "install_python") as python,
+              patch.object(desktop, "install_video_tools", return_value=old_video) as video,
+              patch.object(worker, "set_video_tools_directory")):
+            worker.prepare_python(stopped)
+            worker.prepare_video_tools(stopped)
+        self.assertEqual(python.call_args.args[0], self.profile)
+        self.assertEqual(video.call_args.args[0], self.profile)
+        self.assertFalse((chosen / "tools").exists())
+
     def test_worker_waits_on_a_replaced_drive_and_can_read_an_independent_clip(self):
         chosen = select_production_location(self.profile, self.folder)
         clip = self.root / "independent.mp4"
@@ -951,6 +1010,11 @@ class ProductionLocationTests(unittest.TestCase):
         self.assertFalse((self.profile / "production").exists())
         with self.assertRaisesRegex(CloudError, "yeniden bağla"):
             worker.storage_volume()
+        for prepare in (worker.prepare_python, worker.prepare_video_tools):
+            with self.assertRaisesRegex(CloudError, "yeniden bağla"):
+                prepare(lambda: False)
+        with self.assertRaisesRegex(CloudError, "yeniden bağla"):
+            worker.prepare_dependencies()
         self.assertEqual(self.playback.read({"version": clip_id, "offset": 0, "length": size}), clip_content)
 
         chosen.rmdir()
