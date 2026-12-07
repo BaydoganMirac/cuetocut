@@ -785,10 +785,13 @@ class JobAgent:
             self.detected_python = find_windows_python()
         return self.detected_python
 
-    def python(self):
+    def prepared_python(self):
         virtual = self.python_env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         finished = self.python_env / "setup.ok"
-        return str(virtual) if finished.is_file() and virtual.is_file() else self.base_python()
+        return str(virtual) if finished.is_file() and virtual.is_file() else None
+
+    def python(self):
+        return self.prepared_python() or self.base_python()
 
     def video_tools_directory(self):
         return configured_video_tools(self.video_tools_file)
@@ -847,6 +850,10 @@ class JobAgent:
 
     def engine_environment(self, **options):
         environment = {**os.environ, "SAHNEVI_DATA": str(self.data), **options}
+        if self.prepared_python():
+            for name in ("PYTHONHOME", "PYTHONPATH", "PYTHONUSERBASE", "PYTHONSAFEPATH", "PYTHONPYCACHEPREFIX"):
+                environment.pop(name, None)
+            environment["PYTHONNOUSERSITE"] = "1"
         if directory := self.video_tools_directory():
             existing = environment.get("PATH")
             environment["PATH"] = str(directory) + (os.pathsep + existing if existing else "")
@@ -892,15 +899,20 @@ class JobAgent:
         log = self.python_env.parent / "setup.log"
         log.parent.mkdir(parents=True, exist_ok=True)
         virtual = self.python_env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        finished = self.python_env / "setup.ok"
         try:
+            finished.unlink(missing_ok=True)
             with log.open("wb") as diagnostics:
-                subprocess.run([bootstrap, "-m", "venv", str(self.python_env)], check=True,
+                subprocess.run([bootstrap, "-I", "-m", "venv", str(self.python_env)], check=True,
                                stdout=diagnostics, stderr=subprocess.STDOUT, timeout=180, creationflags=launch)
-                subprocess.run([str(virtual), "-m", "pip", "install", "-r", str(self.requirements)], check=True,
+                pip = [str(virtual), "-I", "-m", "pip", "--disable-pip-version-check"]
+                subprocess.run([*pip, "install", "--no-cache-dir", "-r", str(self.requirements)], check=True,
                                stdout=diagnostics, stderr=subprocess.STDOUT, timeout=1800, creationflags=launch)
+                subprocess.run([*pip, "check"], check=True, stdout=diagnostics, stderr=subprocess.STDOUT,
+                               timeout=60, creationflags=launch)
         except (OSError, subprocess.SubprocessError) as error:
             raise CloudError("Bileşen kurulumu tamamlanamadı. Disk alanını ve interneti kontrol edip yeniden dene.") from error
-        write_local(self.python_env / "setup.ok", b"ok")
+        write_local(finished, b"ok")
         self.recheck.set()
 
     def download_voice(self):

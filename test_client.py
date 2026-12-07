@@ -2029,6 +2029,33 @@ class VisualSourceTests(unittest.TestCase):
 
 
 class PreparationTests(unittest.TestCase):
+    def test_engine_setup_isolates_python_and_checks_dependencies_before_enabling_the_worker(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        local = LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json")
+        worker = JobAgent(local, threading.Event())
+        worker.requirements = root / "requirements-engine.txt"
+        worker.requirements.touch()
+        executable = worker.python_env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        executable.parent.mkdir(parents=True)
+        executable.touch()
+        marker = worker.python_env / "setup.ok"
+        ambient = {"PYTHONPATH": "foreign libs", "PYTHONHOME": "foreign Python", "PYTHONUSERBASE": "foreign user site"}
+        with (patch.dict(os.environ, ambient), patch.object(worker, "base_python", return_value=sys.executable),
+              patch.object(subprocess, "run") as run):
+            worker.prepare_dependencies()
+            args = [call.args[0] for call in run.call_args_list]
+            self.assertEqual([command[1] for command in args], ["-I", "-I", "-I"])
+            self.assertIn("--no-cache-dir", args[1])
+            self.assertEqual(args[2][-1], "check")
+            self.assertEqual(worker.python(), str(executable))
+            env = worker.engine_environment()
+            self.assertTrue(ambient.keys().isdisjoint(env))
+            self.assertEqual(env["PYTHONNOUSERSITE"], "1")
+            run.side_effect = [None, None, subprocess.CalledProcessError(1, args[2])]
+            with self.assertRaisesRegex(CloudError, "Bileşen kurulumu tamamlanamadı"):
+                worker.prepare_dependencies()
+            self.assertFalse(marker.exists())
+
     def test_model_download_folder_is_local_and_reused_after_restart(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         first = root / "Görsel modelleri" / "models"
