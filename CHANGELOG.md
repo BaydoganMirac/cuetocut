@@ -4,16 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.61 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0261-önizlemesi) |
+| Windows | 0.2.62 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0262-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.61’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.61-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.62’yi indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.62-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Windows · Sıradaki yenilikler
 
-- **Cloud geciktiğinde Windows daha hafif çalışır.** CueToCut, durum bildirimini aralıklı yeniden gönderirken normal hazırlık denetimi aralığını korur. Cloud bağlantısı geri geldiğinde veya **Yeniden denetle** seçildiğinde güncel durumu kontrol eder.
-- **Windows paketini uygulama içinden indir ve doğrula.** **Sürüm ve güncelleme → İndir ve doğrula** ile paketi seçtiğin klasöre kaydet. CueToCut dosyayı yayımlanan paketle karşılaştırır. **Önceki sürümü bul** geri dönüş için önceki önizlemeyi gösterir.
+Sıradaki doğrulanmış Windows değişiklikleri burada yer alır.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
@@ -108,6 +107,13 @@ Instagram hesabının canlı bağlantısı kurulum bekliyor. Yayın ve ölçüm 
 - **Yayımlanmış Reels’i projeye bağla.** Instagram’da daha önce yayımladığın gönderiyi ilgili CueToCut sürümüyle eşleştir. Gönderinin durumunu ve ölçümlerini proje içinde takip et.
 - **Instagram sonuçlarını gör.** Instagram’ın paylaştığı izlenme, etkileşim ve izleme süresi ölçümlerini yayınlanan sürümde incele.
 - **Instagram bağlantı ve veri kontrolleri.** Instagram’da CueToCut erişimini kaldırdığında bağlantı kapanır. Instagram üzerinden veri silme başvurusu gönderdiğinde silme durumunu takip edebilirsin. CueToCut projelerin hesabında kalır.
+
+## 7 Aralık 2026 · Windows 0.2.62 önizlemesi
+
+- **Windows paketini uygulama içinden indir ve doğrula.** **Sürüm ve güncelleme → İndir ve doğrula** ile paketi seçtiğin klasöre kaydet. CueToCut dosyayı yayımlanan paketle karşılaştırır. **Önceki sürümü bul** geri dönüş için uygun önizlemeyi gösterir.
+- **Cloud geciktiğinde Windows daha hafif çalışır.** CueToCut, durum bildirimini aralıklı yeniden gönderirken normal hazırlık denetimi aralığını korur. Cloud bağlantısı geri geldiğinde veya **Yeniden denetle** seçildiğinde güncel durumu kontrol eder.
+
+Temiz kurulum, 0.2.61’den yükseltme, önceki sürüme dönüş ve taşınabilir paketin açılışı Windows ortamında sınandı. İki paket de oturum açmadan indirildi ve SHA-256 değerleri doğrulandı. Kurulum dosyası imzasızdır. [0.2.62 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.62-preview) · [Paket sınaması](https://github.com/BaydoganMirac/cuetocut/actions/runs/47781996358)
 
 ## 7 Aralık 2026 · Windows 0.2.61 önizlemesi
 
