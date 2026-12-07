@@ -18,13 +18,14 @@ class PictureMotionTests(unittest.TestCase):
     def setUp(self):
         self.work = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
-    def take(self, name, *, motion_start=None):
+    def take(self, name, *, motion_starts=()):
         width, height = 180, 320
         base = bytes([90]) * (width * height)
         frames = []
         for index in range(96):
             frame = bytearray(base)
-            if motion_start is not None and motion_start <= index < motion_start + 10:
+            motion_start = next((start for start in motion_starts if start <= index < start + 10), None)
+            if motion_start is not None:
                 x = 75 + index - motion_start
                 for y in range(95, 100):
                     offset = y * width + x
@@ -39,14 +40,14 @@ class PictureMotionTests(unittest.TestCase):
         return output
 
     def test_a_small_late_movement_survives_a_long_setup_hold(self):
-        video = self.take("local-change.mp4", motion_start=72)
+        video = self.take("local-change.mp4", motion_starts=(72,))
         measurement = check_edited_motion({"motion_value": 1}, {"video": True}, video, 3, 8, 4)
         self.assertGreater(measurement["changed_frames"], 0)
         self.assertGreaterEqual(measurement["longest_hold"], 2.9)
         self.assertLess(measurement["tail_hold"], 1)
 
     def test_a_brief_moving_opening_does_not_hide_a_long_frozen_tail(self):
-        video = self.take("early-change.mp4", motion_start=3)
+        video = self.take("early-change.mp4", motion_starts=(3,))
         measurement = picture_motion(video, 4)
         self.assertGreater(measurement["changed_frames"], 0)
         self.assertGreater(measurement["tail_hold"], 3)
@@ -56,6 +57,24 @@ class PictureMotionTests(unittest.TestCase):
         self.assertEqual((error.exception.scene, finding["category"], finding["retake_motion"]), (2, "motion", True))
         self.assertIn("son karede sabit kaldı", finding["detail"])
         self.assertIn("–8.0 sn", finding["detail"])
+
+    def test_motion_on_both_sides_does_not_hide_a_long_internal_freeze(self):
+        video = self.take("internal-freeze.mp4", motion_starts=(2, 82))
+        measurement = picture_motion(video, 4)
+        self.assertGreater(measurement["changed_frames"], 1)
+        self.assertGreater(measurement["longest_hold"], 2.6)
+        self.assertLess(measurement["tail_hold"], 1)
+        with self.assertRaises(MotionRetake) as error:
+            check_edited_motion({"motion_value": 2}, {"video": True, "can_retake_motion": True}, video, 3, 8, 4)
+        finding, = json.loads(str(error.exception))
+        self.assertEqual((finding["scene"], finding["category"], finding["retake_motion"]), (3, "motion", True))
+        self.assertIn("8.5–11.4 sn", finding["detail"])
+
+    def test_motion_before_and_after_a_short_pause_is_accepted(self):
+        video = self.take("short-pause.mp4", motion_starts=(2, 53))
+        measurement = check_edited_motion({"motion_value": 2}, {"video": True}, video, 3, 8, 4)
+        self.assertGreater(measurement["changed_frames"], 1)
+        self.assertLess(measurement["longest_hold"], 2.6)
 
     def test_a_camera_take_with_no_motion_is_rejected_before_any_subtitle_overlay(self):
         video = self.take("static.mp4")

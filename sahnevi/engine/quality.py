@@ -172,9 +172,14 @@ def picture_motion(video, duration):
     if not times:
         raise ValueError("Altyazı öncesi görüntüde kare okunamadı.")
     anchors = [0, *times, duration]
-    return {"changed_frames": len(times) - 1,
-            "longest_hold": round(max(end - start for start, end in zip(anchors, anchors[1:])), 2),
-            "tail_hold": round(max(0, duration - times[-1]), 2)}
+    measurement = {"changed_frames": len(times) - 1,
+                   "longest_hold": round(max(end - start for start, end in zip(anchors, anchors[1:])), 2),
+                   "tail_hold": round(max(0, duration - times[-1]), 2)}
+    # A shot can hold before its first action without freezing during the action.
+    hold = max(zip(times[1:], times[2:]), key=lambda span: span[1] - span[0], default=None)
+    if hold:
+        measurement["internal_hold"] = hold
+    return measurement
 
 
 def excessive_hold(seconds, duration):
@@ -188,16 +193,19 @@ def check_edited_motion(shot, source, video, number, start, duration):
         measurement = picture_motion(video, duration)
     except ValueError as exc:
         raise QualityFailure(f"Sahne {number} · {exc}", category="technical") from exc
-    if measurement["changed_frames"] and not excessive_hold(measurement["tail_hold"], duration):
-        return measurement
     end = start + duration
-    if measurement["changed_frames"]:
+    if not measurement["changed_frames"]:
+        detail = (f"{start:.1f}–{end:.1f} sn aralığında hareket bekleniyordu. "
+                  "Altyazı ve geçiş eklenmeden önce sahnenin görüntüsü sabit kaldı.")
+    elif excessive_hold(measurement["tail_hold"], duration):
         freeze_start = end - measurement["tail_hold"]
         detail = (f"{freeze_start:.1f}–{end:.1f} sn aralığında görüntü son karede sabit kaldı. "
                   "Sahnenin büyük bölümünde beklenen hareket görünmüyor.")
+    elif (hold := measurement.get("internal_hold")) and excessive_hold(hold[1] - hold[0], duration):
+        detail = (f"{start + hold[0]:.1f}–{start + hold[1]:.1f} sn aralığında görüntü sabit kaldı. "
+                  "Hareket yeniden başlamadan önce sahnenin büyük bölümü durağan kaldı.")
     else:
-        detail = (f"{start:.1f}–{end:.1f} sn aralığında hareket bekleniyordu. "
-                  "Altyazı ve geçiş eklenmeden önce sahnenin görüntüsü sabit kaldı.")
+        return measurement
     retake = source.get("can_retake_motion", False)
     finding = {"scene": number, "category": "motion", "severity": "blocking", "detail": detail,
                "retake_motion": retake}

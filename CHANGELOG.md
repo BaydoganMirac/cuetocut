@@ -12,6 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Hareketli çekimin ortasındaki donmayı yakala.** CueToCut, hareket durup uzun bir aradan sonra yeniden başladığında ilgili sahneyi ve zaman aralığını kalite raporunda gösterir. Yeniden üretilebilen çekimi aynı planla tekrar dener.
 - **Cihaz bağlantısına aynı kodla devam et.** İnternet, bilgisayarı bağlarken kesilirse CueToCut bağlantıyı tekrar dener. Uygulamayı yeniden açtığında yarım kalan kod ekrana gelir. Kodun süresi dolmadıysa **Cihazı bağla** ile aynı kaydı tamamlayabilirsin. Güncel Cloud gerekir.
 
 ## Cloud · Dağıtım bekleyen yenilikler
