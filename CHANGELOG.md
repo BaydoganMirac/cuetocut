@@ -16,6 +16,7 @@ Sıradaki doğrulanmış Windows değişiklikleri burada yer alır.
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Eski bildirimlere dön.** **Bildirimler** panelinde yeni ve eski sayfalar arasında gezebilir, her sayfayı ayrı ayrı okundu işaretleyebilirsin. Okunmamış sayısı, seçili kanal ve sıklık tercihine uyan eski kayıtları da kapsar. Yeni bildirimler sayaca eklenirken açık sayfa yerinde kalır.
 - **Hesap kurtarmayı ilk kullanımda ayarla.** İlk kullanım kartından kurtarma kodu oluşturup kopyalayabilirsin. **Hesap → Kurtarma kodu** geçerli bir kodun olup olmadığını gösterir. Kodu kullandıktan veya parolanı değiştirdikten sonra yenisini oluşturabilirsin.
 - **Müziğin hangi sahnede çaldığını gör.** İnceleme ekranında **Kurgu izleri → Müzik**, Windows 0.2.61 veya sonraki sürümlerle hazırlanan videonun müzik aralıklarını açar. Bir aralığı seçince oynatıcı o ana gider. Parça ve lisans bilgisi **Ayrıntılar → Kaynaklar** bölümünde görünür.
 - **Yorumları uygulamak için neyi beklediğini gör.** Arşivdeki projede yorumların yanında **Arşiv durumunu gör** düğmesi çıkar. Geri yükleme tamamlanınca **Yorumları uygula** yeniden açılır. Bilgisayar çevrimdışıyken yorumları sıraya alabilirsin. Gönderim hatası aynı düğmenin yanında görünür.
