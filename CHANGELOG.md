@@ -12,6 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Depolamadan doğru projeyi arşive aç.** **Depolama** ekranı, saklanan eski yerel kopyaların alanını **Korunan** sütununda gösterir. Projeyi seçip **Proje arşivi** ile doğrudan ilgili kaydı aç. **Arşivle ve yer aç** ekranında yedek doğrulandığında yaklaşık ne kadar alan açılacağını gör.
 - **Kanal sınırları teslimden önce denetlenir.** Windows, kayıtlı hedef kitleyi ve **Yayın sınırı** olarak işaretlenen tercihleri senaryoda ve bitmiş sahnelerde kontrol eder. Bir sınırın aşıldığı sahne gerekçesiyle birlikte gösterilir. Sınır doğrulanamazsa video hazır sayılmaz. Uygun sürümlerde sonucu **Ayrıntılar → Kalite raporu** içinde okuyabilirsin.
 
 ## Cloud · Dağıtım bekleyen yenilikler

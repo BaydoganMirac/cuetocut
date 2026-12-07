@@ -26,14 +26,14 @@ if __package__:
     from . import archives
     from . import cuetocut_client as desktop
     from .cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, device_path, disk_key, explorer_path, support_report, write_local
-    from .local_storage import (PRODUCTION_LOCATION, PRODUCTION_UNREADABLE, DeviceBusy, clean_staging, device_slot,
+    from .local_storage import (PRODUCTION_LOCATION, PRODUCTION_UNREADABLE, DeviceBusy, clean_staging, device_slot, estimated_archive_space,
                                 production_location, select_production_location, storage_report)
     from . import production_runner
 else:
     import archives
     import cuetocut_client as desktop
     from cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, device_path, disk_key, explorer_path, support_report, write_local
-    from local_storage import (PRODUCTION_LOCATION, PRODUCTION_UNREADABLE, DeviceBusy, clean_staging, device_slot,
+    from local_storage import (PRODUCTION_LOCATION, PRODUCTION_UNREADABLE, DeviceBusy, clean_staging, device_slot, estimated_archive_space,
                                production_location, select_production_location, storage_report)
     import production_runner
 
@@ -706,13 +706,44 @@ class LocalStorageTests(unittest.TestCase):
         write_local(other_space, b"private")
 
         summary = storage_report(self.workspace, self.root, disk_key)
-        self.assertEqual(summary["projects"], [{"name": "Atölye öyküsü", "bytes": 287, "cache": 25, "temporary": 40}])
+        self.assertEqual(summary["projects"], [{"key": self.project.name, "name": "Atölye öyküsü", "bytes": 287,
+                                               "cache": 25, "temporary": 40, "protected": 0}])
         self.assertGreater(summary["free"], 0)
         self.assertEqual(clean_staging(self.root, self.workspace), (40, 0))
         self.assertFalse(abandoned.exists())
         for path in (clip, plan, original, unexpected / "user.mp4", other_space):
             self.assertTrue(path.is_file(), path)
         self.assertEqual(clean_staging(self.root, self.workspace), (0, 0))
+
+    def test_storage_includes_copies_kept_after_interrupted_archive_actions(self):
+        video = self.project / "versions" / "original" / "video.mp4"
+        write_local(video, b"x" * 100)
+        recovery = self.workspace / "recovery" / self.project.name / uuid4().hex
+        write_local(recovery / "captions.srt", b"s" * 15)
+        os.link(video, recovery / "video.mp4")
+        archived_key = disk_key(str(uuid4()))
+        staged = self.workspace / "reclaim" / (archived_key + "-" + "a" * 64)
+        write_local(staged / "video.mp4", b"r" * 300)
+        write_local(self.workspace / "reclaim" / "unrelated" / "file", b"ignored")
+
+        self.assertEqual(storage_report(self.workspace, self.root, disk_key,
+                                        archive_titles={archived_key: "Arşivdeki proje"})["projects"], [
+            {"key": archived_key, "name": "Arşivdeki proje", "bytes": 300, "cache": 0, "temporary": 0, "protected": 300},
+            {"key": self.project.name, "name": "Atölye öyküsü", "bytes": 115, "cache": 0, "temporary": 0, "protected": 115},
+        ])
+        self.assertEqual(clean_staging(self.root, self.workspace), (0, 0))
+        self.assertTrue((staged / "video.mp4").is_file())
+        self.assertTrue((recovery / "video.mp4").is_file())
+
+    def test_archive_estimate_excludes_files_shared_outside_the_project(self):
+        clip = self.project / "versions" / "ready" / "video.mp4"
+        write_local(clip, b"v" * 200)
+        write_local(self.project / "inputs" / "supplied.txt", b"input")
+        os.link(clip, self.project / "versions" / "ready" / "another-name.mp4")
+        self.assertEqual(estimated_archive_space(self.project), 205)
+        os.link(clip, self.root / "keep.mp4")
+        self.assertEqual(estimated_archive_space(self.project), 5)
+        self.assertIsNone(estimated_archive_space(self.root / "missing"))
 
     def test_cleanup_cannot_run_while_production_holds_the_device(self):
         abandoned = self.project / "staging" / "tmpabcdefgh" / "preview.mp4"

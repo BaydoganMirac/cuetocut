@@ -30,13 +30,13 @@ if __package__:
     from . import archives
     from .comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
     from .local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
-                                file_digest, file_identity, job_titles, physical_memory, production_available,
+                                estimated_archive_space, file_digest, file_identity, job_titles, physical_memory, production_available,
                                 production_location, protect, select_production_location, storage_report, write_local)
 else:
     import archives
     from comfy_models import ModelSetupError, download_size, install_models, missing_models, models_directory
     from local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
-                               file_digest, file_identity, job_titles, physical_memory, production_available,
+                               estimated_archive_space, file_digest, file_identity, job_titles, physical_memory, production_available,
                                production_location, protect, select_production_location, storage_report, write_local)
 
 
@@ -2382,13 +2382,13 @@ def run(*, sign_in=False):
     storage_summary.pack(fill="x", pady=(3, 10))
     storage_table = tk.Frame(storage, bg=surface)
     storage_table.pack(fill="x")
-    storage_list = ttk.Treeview(storage_table, columns=("total", "cache", "staging"), selectmode="none", height=5,
+    storage_list = ttk.Treeview(storage_table, columns=("total", "cache", "staging", "protected"), selectmode="browse", height=5,
                                 style="Setup.Treeview")
     storage_list.heading("#0", text="Proje", anchor="w")
-    storage_list.column("#0", width=190, minwidth=115, stretch=True)
-    for key, caption in (("total", "Toplam"), ("cache", "Önbellek"), ("staging", "Geçici")):
+    storage_list.column("#0", width=143, minwidth=115, stretch=True)
+    for key, caption in (("total", "Toplam"), ("cache", "Önbellek"), ("staging", "Geçici"), ("protected", "Korunan")):
         storage_list.heading(key, text=caption, anchor="e")
-        storage_list.column(key, width=76, minwidth=65, stretch=False, anchor="e")
+        storage_list.column(key, width=73, minwidth=65, stretch=False, anchor="e")
     storage_scroll = ttk.Scrollbar(storage_table, orient="vertical", command=storage_list.yview)
     storage_list.configure(yscrollcommand=storage_scroll.set)
     storage_scroll.pack(side="right", fill="y")
@@ -2729,9 +2729,11 @@ def run(*, sign_in=False):
         return f"{size} B"
 
     def read_storage():
-        return storage_report(agent.workspace, agent.storage_volume(), disk_key)
+        receipts = archives.project_receipts(agent.workspace)
+        titles = {disk_key(identifier): receipt["title"] for identifier, receipt in receipts.items()}
+        return storage_report(agent.workspace, agent.storage_volume(), disk_key, archive_titles=titles)
 
-    def render_storage(report):
+    def render_storage(report, selected=()):
         nonlocal storage_temporary
         rows = report["projects"]
         storage_free.configure(text=size_label(report["free"]) + " boş")
@@ -2739,14 +2741,21 @@ def run(*, sign_in=False):
                                         else "Bu hesapta yerel proje dosyası yok."))
         storage_list.delete(*storage_list.get_children())
         for row in rows:
-            storage_list.insert("", "end", text=row["name"],
-                                values=tuple(size_label(row[key]) for key in ("bytes", "cache", "temporary")))
+            storage_list.insert("", "end", iid=row["key"], text=row["name"],
+                                values=tuple(size_label(row[key]) for key in ("bytes", "cache", "temporary", "protected")))
+        if selected and storage_list.exists(selected[0]):
+            storage_list.selection_set(selected[0])
+            storage_list.focus(selected[0])
         storage_temporary = sum(row["temporary"] for row in rows)
-        storage_hint.configure(text=(f"{size_label(storage_temporary)} yarım kalmış render dosyası temizlenebilir."
-                                     if storage_temporary else "Temizlenebilecek geçici render dosyası yok."))
+        help_text = (f"{size_label(storage_temporary)} geçici dosya var. Üretim boşta olduğunda temizlenebilir."
+                     if storage_temporary else "Temizlenebilecek geçici render dosyası yok.")
+        if any(row["protected"] for row in rows):
+            help_text += " Korunan dosyalar, arşiv işlemlerinde saklanan eski yerel kopyalardır."
+        storage_hint.configure(text=help_text)
 
     def refresh_storage():
         nonlocal storage_temporary
+        selected = storage_list.selection()
         storage_temporary = 0
         storage_free.configure(text="Boş alan hesaplanıyor…")
         storage_summary.configure(text="")
@@ -2760,7 +2769,7 @@ def run(*, sign_in=False):
             return
 
         def complete(report):
-            render_storage(report)
+            render_storage(report, selected)
             message()
 
         start(read_storage, complete, "Disk kullanımı hesaplanıyor…")
@@ -2774,6 +2783,7 @@ def run(*, sign_in=False):
         if not messagebox.askokcancel("Geçici dosyaları temizle", parent=window, message=(
                 "Yarım kalmış render dosyaları silinecek. Videolar, proje dosyaları ve kayıtlı üretim planları korunacak.")):
             return
+        selected = storage_list.selection()
 
         def work():
             agent.preparing.set()
@@ -2788,7 +2798,7 @@ def run(*, sign_in=False):
 
         def complete(result):
             (removed, failed), report = result
-            render_storage(report)
+            render_storage(report, selected)
             if failed:
                 message(f"{size_label(removed)} temizlendi. Bazı klasörler açık veya erişilemiyor.", error_color)
             else:
@@ -2816,16 +2826,17 @@ def run(*, sign_in=False):
             path = archives.project_location(agent.data, agent.workspace, identifier)
             receipt = receipts.get(identifier)
             if receipt or (path / "versions").is_dir():
-                entries.append((identifier, name, path.is_dir(), receipt))
+                local = path.is_dir()
+                entries.append((identifier, name, local, receipt, estimated_archive_space(path) if local else None))
         entries.sort(key=lambda row: row[1].casefold())
         return executable, drives, entries
 
-    def render_archives(result, identifier=None):
+    def render_archives(result, identifier=None, *, project_key=None):
         nonlocal archive_executable, archive_entries
         archive_executable, drives, archive_entries = result
         labels = []
         used = set()
-        for _, name, _, _ in archive_entries:
+        for _, name, _, _, _ in archive_entries:
             display = name
             copy = 2
             while display in used:
@@ -2834,8 +2845,12 @@ def run(*, sign_in=False):
             used.add(display)
             labels.append(display)
         archive_project_picker.configure(values=labels)
-        if archive_entries:
-            archive_project_picker.current(next((i for i, row in enumerate(archive_entries) if row[0] == identifier), 0))
+        selected = next((i for i, row in enumerate(archive_entries)
+                         if row[0] == identifier or (project_key and disk_key(row[0]) == project_key)), None)
+        if selected is not None:
+            archive_project_picker.current(selected)
+        elif archive_entries and project_key is None:
+            archive_project_picker.current(0)
         else:
             archive_project_picker.set("")
         existing = archive_drive.get()
@@ -2906,8 +2921,12 @@ def run(*, sign_in=False):
                 state = "Geri yüklemeden önceki yerel dosyaların korundu."
         elif row:
             state = "Cloud’a bağlanınca projeyi arşivleyebilirsin." if not server.online.is_set() else "Proje bu bilgisayarda."
+        elif archive_entries:
+            state = "Arşivlemek veya geri yüklemek için bir proje seç."
         else:
             state = "Bu bilgisayarda arşivlenecek proje yok. Cloud’dan geri yükleyebilirsin."
+        if row and row[4] is not None:
+            state += f" · Arşivden sonra yaklaşık {size_label(row[4])} açılabilir."
         archive_state.configure(text=state, wraplength=275 if preserved is not None else 455)
         if preserved is not None:
             if not archive_recovery.winfo_manager():
@@ -2916,16 +2935,16 @@ def run(*, sign_in=False):
         else:
             archive_recovery.pack_forget()
 
-    def refresh_archives():
+    def refresh_archives(*, project_key=None):
         row = selected_archive()
 
         def complete(result):
-            render_archives(result, row[0] if row else None)
+            render_archives(result, row[0] if row and project_key is None else None, project_key=project_key)
             message()
 
         start(read_archives, complete, "Arşivler kontrol ediliyor…")
 
-    def show_archives():
+    def show_archives(*, project_key=None):
         if problem := agent.storage_problem():
             message(problem, error_color)
             return
@@ -2936,7 +2955,11 @@ def run(*, sign_in=False):
         archive_drive.set(drive)
         archive_folder.set(folder or archives.DEFAULT_FOLDER)
         show("archives")
-        refresh_archives()
+        refresh_archives(project_key=project_key)
+
+    def show_storage_archive():
+        selected = storage_list.selection()
+        show_archives(project_key=selected[0] if selected else None)
 
     def save_archive_location():
         try:
@@ -3003,12 +3026,13 @@ def run(*, sign_in=False):
         row = selected_archive()
         if not row or not archive_executable or (restore and not row[3]):
             return
-        identifier, name, _, receipt = row
+        identifier, name, _, receipt, reclaimable = row
         address = receipt["target"] if restore else archive_drive.get() + ":" + archive_folder.get()
+        estimate = f"Tahmini boşalacak alan {size_label(reclaimable)}.\n\n" if reclaimable is not None else ""
         if free_space and not messagebox.askyesno(
             "Arşivle ve yer aç",
             f"“{name}” projesi Drive’a arşivlenecek ve yedek doğrulanınca bu bilgisayardaki proje dosyaları kaldırılacak.\n\n"
-            "Daha sonra projeyi arşivden geri yükleyebilirsin.",
+            f"{estimate}Daha sonra projeyi arşivden geri yükleyebilirsin.",
             parent=window,
         ):
             return
@@ -3741,7 +3765,7 @@ def run(*, sign_in=False):
     storage_refresh.pack(side="left", padx=6)
     storage_cleanup = button(storage_actions, "Geçici dosyaları temizle", clear_temporary, primary=True)
     storage_cleanup.pack(side="right")
-    storage_archive = button(storage_actions, "Proje arşivi", show_archives)
+    storage_archive = button(storage_actions, "Proje arşivi", show_storage_archive)
     storage_archive.pack(side="left")
     archive_back = button(archive_actions, "Depolama", show_storage)
     archive_back.pack(side="left")

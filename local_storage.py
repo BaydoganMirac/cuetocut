@@ -233,7 +233,7 @@ def directories(parent):
                 yield path
 
 
-def measure(root, seen, *, strict=False):
+def measure(root, seen, *, strict=False, links=None):
     pending = [root]
     size = 0
     while pending:
@@ -251,6 +251,9 @@ def measure(root, seen, *, strict=False):
         elif stat.S_ISREG(info.st_mode):
             if info.st_nlink > 1 and info.st_ino:
                 key = (info.st_dev, info.st_ino)
+                if links is not None:
+                    linked_size, inside, total = links.get(key, (info.st_size, 0, 0))
+                    links[key] = (linked_size, inside + 1, max(total, info.st_nlink))
                 if key in seen:
                     continue
                 seen.add(key)
@@ -258,6 +261,14 @@ def measure(root, seen, *, strict=False):
         elif strict:
             return None
     return size
+
+
+def estimated_archive_space(project):
+    links = {}
+    total_bytes = measure(project, set(), strict=True, links=links)
+    if total_bytes is None:
+        return None
+    return total_bytes - sum(size for size, inside, total in links.values() if inside < total)
 
 
 def temporary_folders(project):
@@ -283,20 +294,36 @@ def job_titles(workspace, project_key):
     return titles
 
 
-def storage_report(workspace, volume, project_key):
+def storage_report(workspace, volume, project_key, *, archive_titles=None):
     projects = []
     if not file_stat(workspace) or not file_stat(workspace.parent):
         return {"free": shutil.disk_usage(volume).free, "projects": projects}
-    titles = job_titles(workspace, project_key)
-    for project in directories(workspace / "projects"):
+    titles = {**(archive_titles or {}), **job_titles(workspace, project_key)}
+    active = {folder.name: folder for folder in directories(workspace / "projects")}
+    retained = {}
+    for directory, pattern in (("recovery", r"([A-Za-z0-9_-]{22})"), ("reclaim", r"([A-Za-z0-9_-]{22})-[a-f0-9]{64}")):
+        for folder in directories(workspace / directory):
+            if match := re.fullmatch(pattern, folder.name):
+                retained.setdefault(match[1], []).append(folder)
+    for key in active.keys() | retained.keys():
         seen = set()
-        versions = measure(project / "versions", seen)
-        cache = measure(project / "work", seen)
-        staging = measure(project / "staging", seen)
-        other = sum(measure(path, seen) for path in project.iterdir() if path.name not in {"work", "staging", "versions"})
-        projects.append({"name": titles.get(project.name, "Yerel proje"), "bytes": versions + cache + staging + other,
-                         "cache": cache, "temporary": sum(size for _, size in temporary_folders(project))})
-    return {"free": shutil.disk_usage(volume).free, "projects": sorted(projects, key=lambda row: -row["bytes"])}
+        active_links = {}
+        size = cache = temporary = 0
+        if project := active.get(key):
+            versions = measure(project / "versions", seen, links=active_links)
+            cache = measure(project / "work", seen, links=active_links)
+            staging = measure(project / "staging", seen, links=active_links)
+            other = sum(measure(path, seen, links=active_links) for path in project.iterdir()
+                        if path.name not in {"work", "staging", "versions"})
+            size = versions + cache + staging + other
+            temporary = sum(amount for _, amount in temporary_folders(project))
+        protected_seen = set()
+        protected = sum(measure(folder, protected_seen) for folder in retained.get(key, ()))
+        shared = sum(active_links[key][0] for key in seen & protected_seen)
+        projects.append({"key": key, "name": titles.get(key, "Yerel proje"), "bytes": size + protected - shared,
+                         "cache": cache, "temporary": temporary, "protected": protected})
+    return {"free": shutil.disk_usage(volume).free,
+            "projects": sorted(projects, key=lambda row: (-row["bytes"], row["name"].casefold(), row["key"]))}
 
 
 def clean_staging(root, workspace):
