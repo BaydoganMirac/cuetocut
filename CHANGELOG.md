@@ -4,13 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.79 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0279-önizlemesi) · [Sıradaki Windows yenilikleri](#windows--sıradaki-yenilikler) |
+| Windows | 0.2.80 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0280-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.79’u indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.79-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.80’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.80-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
-## Windows · Sıradaki yenilikler
+<a name="windows--sıradaki-yenilikler"></a>
+
+## 8 Aralık 2026 · Windows 0.2.80 önizlemesi
 
 - **Taşınan klibin dosyasını yeniden bul.** **Bu bilgisayar → Dosyayı bul** ile sıradaki klibin MP4 dosyasını yeni konumundan seç. CueToCut dosyanın içeriğini doğrulayıp aynı sürümün eşitlemesine devam eder.
 - **Üretim beklenmedik biçimde durduğunda son aşamayı gör.** Windows, kaydedilen ilerlemeyi ve kalite açıklamasını Cloud’a gönderir. Proje ekranında ve **Üretim geçmişi** bölümünde işin nerede durduğunu görebilirsin.
