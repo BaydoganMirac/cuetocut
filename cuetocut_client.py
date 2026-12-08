@@ -1158,6 +1158,8 @@ class JobAgent:
         self.paused = threading.Event()
         self.preparing = threading.Event()
         self.engine_active = threading.Event()
+        self.update_wait = threading.Event()
+        self.update_idle = threading.Event()
         self.local_queue_lock = threading.Lock()
         self.local_queue_revision = 0
         self.starting_local_job = None
@@ -2262,6 +2264,11 @@ class JobAgent:
         idea_queue = False
         language_queue = False
         while not self.stop.is_set():
+            if self.update_wait.is_set():
+                self.update_idle.set()
+                self.stop.wait(0.25)
+                continue
+            self.update_idle.clear()
             online = self.local.online.is_set()
             reconnected = online and not was_online
             was_online = online
@@ -2382,19 +2389,24 @@ class JobAgent:
                 self.stop.wait(3)
                 continue
             try:
+                if self.update_wait.is_set():
+                    continue
                 first_local = None
                 sync_due = online and time.monotonic() >= next_local_sync
                 if sync_due:
                     next_local_sync = time.monotonic() + 15
                     if self.archive_status and not self.preparing.is_set():
                         self.sync_archive_status()
-                    if self.archive_space and not self.preparing.is_set():
+                    if self.archive_space and not self.preparing.is_set() and not self.update_wait.is_set():
                         self.sync_archive_local_copies()
-                    if self.archive_restore and not self.preparing.is_set():
+                    if self.archive_restore and not self.preparing.is_set() and not self.update_wait.is_set():
                         self.sync_archive_restore()
-                    if self.archive_schedule and not self.paused.is_set() and not self.preparing.is_set():
+                    if (self.archive_schedule and not self.paused.is_set() and not self.preparing.is_set()
+                            and not self.update_wait.is_set()):
                         self.sync_archive_schedule()
                 for job in pending:
+                    if self.update_wait.is_set():
+                        break
                     try:
                         result = self.saved_update(job)
                     except (CloudError, OSError, ValueError, KeyError, TypeError):
@@ -2408,13 +2420,16 @@ class JobAgent:
                                 continue  # The Cloud paused or removed the queued record.
                     elif first_local is None and not self.language_wait(job):
                         first_local = job
+                if self.update_wait.is_set():
+                    continue
                 if (can_start or recorded_voice is True) and first_local and not self.work_hold():
                     if self.start_local_job(first_local, queue_revision=queue_revision):
                         self.stop.wait(1)
                         continue
                     if queue_revision != self.local_queue_revision:
                         continue
-                if (online and (not can_claim or recorded_voice is False or (languages is not None and len(languages) < 2))
+                if (not self.update_wait.is_set() and online
+                        and (not can_claim or recorded_voice is False or (languages is not None and len(languages) < 2))
                         and time.monotonic() >= next_result_check
                         and ((self.workspace / "jobs").is_dir() or any((self.workspace / "outbox").glob("*.cancelled")))):
                     next_result_check = time.monotonic() + 15
@@ -2424,7 +2439,7 @@ class JobAgent:
                 if claim_options is not None:
                     self.message = "Fikir isteği bekleniyor." if ideas_only else "Üretim işi bekleniyor."
                     now = time.monotonic()
-                    if now >= next_claim and not self.stop.is_set() and not self.work_hold():
+                    if now >= next_claim and not self.stop.is_set() and not self.update_wait.is_set() and not self.work_hold():
                         next_claim = now + IDLE_JOB_POLL_SECONDS
                         if job := self.send("POST", "claim", {}, ideas_only=ideas_only)["job"]:
                             next_claim = 0.0
@@ -2439,7 +2454,8 @@ class JobAgent:
                 self.message = "Üretim kaydı açılamadı. " + type(error).__name__
             finally:
                 self.current = None
-            self.stop.wait(3)
+            if not self.update_wait.is_set():
+                self.stop.wait(3)
 
     def run_ready(self, job, *, local_job=False):
         if self.is_held_local_job(job):
@@ -3335,6 +3351,7 @@ def run(*, sign_in=False):
     update_actions = tk.Frame(updates, bg=surface)
     update_actions.pack(fill="x")
     update_files = tk.Frame(updates, bg=surface)
+    update_ready = tk.Frame(updates, bg=surface)
     release_notes = tk.Frame(updates, bg=surface)
     release_notes_title = label(release_notes, weight="bold")
     release_notes_title.pack(fill="x", pady=(0, 5))
@@ -3345,6 +3362,8 @@ def run(*, sign_in=False):
     update_links = tk.Frame(updates, bg=surface)
     update_links.pack(fill="x", pady=(10, 0))
     windows_release = None
+    verified_update = None
+    pending_installer = None
     update_downloading = False
 
     def clip_to_locate():
@@ -3397,6 +3416,14 @@ def run(*, sign_in=False):
         verifiable = (windows_release is not None and windows_release.size is not None and windows_release.sha256 is not None)
         enabled(update_download, not stop_download.is_set() if update_downloading else not busy and verifiable)
         enabled(update_verify, not busy and verifiable)
+        if verified_update and os.name == "nt":
+            if not update_ready.winfo_manager():
+                update_ready.pack(fill="x", pady=(7, 0), after=update_files)
+            instruction = "Kurulum için kapat" if verified_update[0].suffix.lower() == ".exe" else "Paketin klasörünü aç"
+            update_open.configure(text="Beklemeyi durdur" if pending_installer is not None else instruction)
+            enabled(update_open, not closing and (pending_installer is not None or not busy))
+        else:
+            update_ready.pack_forget()
         enabled(source_button, not busy)
         if studio.winfo_manager():
             render_studio()
@@ -3541,7 +3568,8 @@ def run(*, sign_in=False):
                         else "İşlem tamamlanamadı. Tekrar dene.", error_color)
             else:
                 complete(result)
-            update_controls()
+            if not closing:
+                update_controls()
 
         thread = threading.Thread(target=task, daemon=True)
         thread.start()
@@ -3595,8 +3623,9 @@ def run(*, sign_in=False):
         message(f"{VISUAL_SOURCES[provider][0]} için kayıtlı anahtar kaldırıldı.", success)
 
     def check_for_update(*, previous=False):
-        nonlocal windows_release
+        nonlocal windows_release, verified_update
         windows_release = None
+        verified_update = None
         update_files.pack_forget()
         release_notes.pack_forget()
         update_summary.configure(text="Önceki önizlemeler aranıyor…" if previous else "Windows önizlemeleri denetleniyor…", fg=muted)
@@ -3639,8 +3668,17 @@ def run(*, sign_in=False):
 
         start(lookup, display, "")
 
+    def show_verified_update(path, release):
+        nonlocal verified_update
+        verified_update = path, release
+        instruction = (
+            "Kurulum için kapat’a basınca CueToCut, sürmekte olan işi bitirip paketin klasörünü açacak."
+            if path.suffix.lower() == ".exe" else "Paketi yeni bir klasöre çıkarıp CueToCut.exe dosyasını açabilirsin."
+        )
+        update_summary.configure(text=f"{path.name} doğrulandı. {instruction}", fg=success)
+
     def save_update():
-        nonlocal update_downloading, download_thread
+        nonlocal update_downloading, download_thread, verified_update
         if update_downloading:
             stop_download.set()
             update_controls()
@@ -3652,6 +3690,7 @@ def run(*, sign_in=False):
                                         mustexist=True)
         if not folder:
             return
+        verified_update = None
         stop_download.clear()
         update_downloading = True
         update_download.configure(text="İndirmeyi durdur")
@@ -3663,19 +3702,19 @@ def run(*, sign_in=False):
 
         def download():
             try:
-                download_windows_package(Path(folder), release, record, stop_download.is_set)
+                return download_windows_package(Path(folder), release, record, stop_download.is_set), None
             except CloudError as error:
-                return str(error)
+                return None, str(error)
 
-        def display(problem):
+        def display(result):
             nonlocal update_downloading
             update_downloading = False
             update_download.configure(text="İndir ve doğrula")
-            update_summary.configure(
-                text=problem or f"Windows {release.version} paketi doğrulandı ve seçtiğin klasöre kaydedildi. "
-                                "Paketi açmadan önce çalışan işin bitmesini bekle ve CueToCut’u kapat.",
-                fg=error_color if problem else success,
-            )
+            path, problem = result
+            if problem:
+                update_summary.configure(text=problem, fg=error_color)
+            else:
+                show_verified_update(path, release)
 
         def show_progress():
             if not update_downloading or download_thread is not thread:
@@ -3692,6 +3731,7 @@ def run(*, sign_in=False):
         show_progress()
 
     def verify_update():
+        nonlocal verified_update
         release = windows_release
         if release is None or busy:
             return
@@ -3700,19 +3740,89 @@ def run(*, sign_in=False):
                                              initialfile=release.filename, filetypes=[("CueToCut paketi", "*" + suffix)])
         if not picked:
             return
+        verified_update = None
+        path = Path(picked)
 
         def verify():
             try:
-                verify_windows_package(Path(picked), release)
+                if path.suffix.lower() != suffix:
+                    raise CloudError(f"{suffix} uzantılı paketi seç.")
+                verify_windows_package(path, release)
             except CloudError as error:
                 return str(error)
 
         def display(problem):
-            update_summary.configure(text=problem or f"Dosya, yayımlanan Windows {release.version} paketiyle aynı.",
-                                     fg=error_color if problem else success)
+            if problem:
+                update_summary.configure(text=problem, fg=error_color)
+            else:
+                show_verified_update(path, release)
 
         update_summary.configure(text="İndirilen dosya denetleniyor…", fg=muted)
         start(verify, display, "")
+
+    def open_update_folder():
+        nonlocal busy, pending_installer, verified_update
+        if pending_installer is not None:
+            pending_installer = None
+            if agent:
+                agent.update_wait.clear()
+            busy = False
+            update_summary.configure(text="Kurulum bekletildi. İstediğinde yeniden hazırlayabilirsin.", fg=muted)
+            update_controls()
+            return
+        if not verified_update or busy:
+            return
+        path, release = verified_update
+        if path.suffix.lower() != ".exe":
+            try:
+                os.startfile(explorer_path(path.parent))
+            except OSError:
+                update_summary.configure(text="Paketin klasörü açılamadı. Klasöre erişimi kontrol et.", fg=error_color)
+            return
+        request = object()
+        pending_installer = request
+        busy = True
+        if agent:
+            agent.update_idle.clear()
+            agent.update_wait.set()
+        update_summary.configure(text=f"Süren işlemler bitince {path.name} dosyasının klasörü açılacak.", fg=muted)
+        update_controls()
+
+        def wait_for_installer():
+            nonlocal pending_installer
+            if closing or pending_installer is not request:
+                return
+            if agent_thread and agent_thread.is_alive() and not agent.update_idle.is_set():
+                window.after(100, wait_for_installer)
+                return
+            pending_installer = None
+
+            def verify_again():
+                try:
+                    verify_windows_package(path, release)
+                except CloudError as error:
+                    return str(error)
+
+            def complete(problem):
+                nonlocal verified_update
+                if problem is not None:
+                    verified_update = None
+                else:
+                    try:
+                        os.startfile(explorer_path(path.parent))
+                    except OSError:
+                        problem = "Paketin klasörü açılamadı. Klasöre erişimi kontrol et."
+                    else:
+                        close_window()
+                        return
+                if agent:
+                    agent.update_wait.clear()
+                update_summary.configure(text=problem, fg=error_color)
+
+            update_summary.configure(text="Kurulum dosyası yeniden doğrulanıyor…", fg=muted)
+            start(verify_again, complete, "")
+
+        wait_for_installer()
 
     def panel(value, fragment=""):
         try:
@@ -5177,6 +5287,8 @@ def run(*, sign_in=False):
     update_download.pack(side="left")
     update_verify = button(update_files, "İndirilen dosyayı doğrula", verify_update)
     update_verify.pack(side="left", padx=(8, 0))
+    update_open = button(update_ready, "Paketin klasörünü aç", open_update_folder, primary=True)
+    update_open.pack(side="left")
     changes_button = button(update_links, "Tüm yenilikleri gör", lambda: webbrowser.open(CHANGELOG_PAGE))
     changes_button.pack(side="left")
     update_previous = button(update_links, "Önceki sürümü bul", lambda: check_for_update(previous=True))

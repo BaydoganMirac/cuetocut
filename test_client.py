@@ -239,6 +239,105 @@ class ProductionCleanupTests(unittest.TestCase):
 
 
 class WindowsReleaseTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows desktop required")
+    def test_install_handoff_can_wait_cancel_and_recheck_the_package(self):
+        import tkinter as tk
+        from tkinter import filedialog, ttk
+
+        try:
+            window = tk.Tk()
+        except tk.TclError:
+            self.skipTest("Tk desktop unavailable")
+        window.withdraw()
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        package = root / "CueToCut-Setup-0.2.88-x64.exe"
+        contents = b"verified test package"
+        package.write_bytes(contents)
+        release = desktop.WindowsRelease("0.2.88", "", "", "", package.name, len(contents),
+                                         hashlib.sha256(contents).hexdigest())
+        connection = {"origin": "http://127.0.0.1:8765", "token": "a" * 43}
+        workers, failures = [], []
+        window.report_callback_exception = lambda _kind, error, _traceback: failures.append(error)
+        finished = threading.Event()
+
+        def serve(worker):
+            workers.append(worker)
+            while not worker.stop.wait(0.02):
+                if worker.update_wait.is_set() and finished.is_set():
+                    worker.update_idle.set()
+                else:
+                    worker.update_idle.clear()
+
+        def widgets(parent):
+            for child in parent.winfo_children():
+                yield child
+                yield from widgets(child)
+
+        def change_package():
+            self.assertTrue(workers[0].update_wait.is_set())
+            self.assertFalse(workers[0].stop.is_set())
+            reveal.assert_not_called()
+            package.write_bytes(b"x" * len(contents))
+            finished.set()
+
+        def expect_problem():
+            return any(isinstance(widget, tk.Label) and "içeriği yayımlanan paketle eşleşmiyor" in widget.cget("text")
+                       for widget in widgets(window))
+
+        def restore_package():
+            self.assertFalse(workers[0].update_wait.is_set())
+            self.assertFalse(workers[0].stop.is_set())
+            reveal.assert_not_called()
+            package.write_bytes(contents)
+
+        actions = [
+            ("Sürüm ve güncelleme", lambda: bool(workers), None),
+            ("Güncellemeyi denetle", lambda: True, None),
+            ("İndirilen dosyayı doğrula", lambda: True, None),
+            ("Kurulum için kapat", lambda: True, None),
+            ("Beklemeyi durdur", lambda: workers[0].update_wait.is_set(), None),
+            ("Kurulum için kapat", lambda: not workers[0].update_wait.is_set(), None),
+            ("Beklemeyi durdur", lambda: True, change_package),
+            ("İndirilen dosyayı doğrula", expect_problem, restore_package),
+            ("İndirilen dosyayı doğrula", lambda: True, None),
+            ("Kurulum için kapat", lambda: True, None),
+        ]
+        deadline = time.monotonic() + 12
+
+        def drive():
+            try:
+                if actions:
+                    caption, ready, callback = actions[0]
+                    button = next((widget for widget in widgets(window) if isinstance(widget, ttk.Button)
+                                   and widget.cget("text") == caption and widget.instate(("!disabled",))), None)
+                    if button is not None and ready():
+                        actions.pop(0)
+                        if callback:
+                            callback()
+                        else:
+                            button.invoke()
+                self.assertLess(time.monotonic(), deadline, actions[0][0] if actions else "closing")
+                window.after(40, drive)
+            except Exception as error:
+                failures.append(error)
+                window.destroy()
+
+        window.after(50, drive)
+        with (patch.dict(os.environ, {"CUETOCUT_CLIENT_DATA": str(root)}),
+              patch.object(tk, "Tk", return_value=window),
+              patch.object(filedialog, "askopenfilename", return_value=str(package)),
+              patch.object(desktop, "load_connection", return_value=connection),
+              patch.object(desktop, "latest_windows_release", return_value=release),
+              patch.object(desktop, "installed_executable", return_value=root / "CueToCut.exe"),
+              patch.object(LocalPlayback, "serve"), patch.object(LocalPlayback, "serve_clip_registrations"),
+              patch.object(JobAgent, "serve", serve), patch.object(os, "startfile") as reveal):
+            desktop.run()
+        if failures:
+            raise failures[0]
+        self.assertFalse(actions)
+        self.assertTrue(workers[0].stop.is_set())
+        reveal.assert_called_once_with(explorer_path(root))
+
     def test_selects_the_newest_published_package_for_each_edition(self):
         def release(version, editions, **fields):
             assets = []
@@ -3215,6 +3314,48 @@ class LocalPlaybackTests(unittest.TestCase):
             agent.execute(job)
         launch.assert_not_called()
         self.assertFalse(agent.engine_active.is_set())
+
+    def test_update_wait_finishes_active_job_and_leaves_next_job_in_queue(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        local = LocalPlayback(client, root / "index.json")
+        local.online.set()
+        agent = JobAgent(local, threading.Event())
+        started, finish, finished = threading.Event(), threading.Event(), threading.Event()
+        job = {"id": str(uuid4()), "kind": "produce", "title": "İlk iş"}
+
+        def run(job):
+            started.set()
+            if finish.wait(7) and not agent.stop.is_set():
+                finished.set()
+
+        with (patch.object(client, "request", return_value={}),
+              patch.object(agent, "check_runtime", return_value=(True, "Hazır")),
+              patch.object(agent, "work_hold", return_value=None),
+              patch.object(agent, "send", return_value={"job": job}) as claim,
+              patch.object(agent, "run_ready", side_effect=run)):
+            thread = threading.Thread(target=agent.serve)
+            thread.start()
+            try:
+                self.assertTrue(started.wait(6))
+                agent.update_wait.set()
+                self.assertFalse(agent.update_idle.is_set())
+                self.assertFalse(agent.paused.is_set())
+                self.assertFalse(agent.stop.is_set())
+                finish.set()
+                self.assertTrue(finished.wait(3))
+                self.assertTrue(agent.update_idle.wait(4))
+                claim.assert_called_once()
+                agent.update_wait.clear()
+                deadline = time.monotonic() + 6
+                while claim.call_count < 2:
+                    self.assertLess(time.monotonic(), deadline, "The worker did not resume after canceling the update.")
+                    agent.stop.wait(0.025)
+            finally:
+                finish.set()
+                agent.stop.set()
+                thread.join(5)
+                self.assertFalse(thread.is_alive())
 
     def test_completed_video_recovers_its_timing_without_starting_production_again(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

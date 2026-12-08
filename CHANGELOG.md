@@ -22,6 +22,8 @@ Bu üç yenilik güncel Cloud dağıtımıyla etkinleşir. 0.2.86’dan yükselt
 
 ## Windows · Sıradaki yenilikler
 
+- **Kuruluma geçerken açık işini tamamla.** **Sürüm ve güncelleme** ekranında kurulum dosyanı doğrula ve **Kurulum için kapat**’ı seç. CueToCut yeni iş almadan süren işlemin bitmesini bekler, paketi tekrar kontrol eder ve klasörünü açar. Beklerken vazgeçebilirsin.
+
 - **Üretim hazırlığını durdur.** **Üretim hazırlığı** ekranında bileşen kurulumunu veya Türkçe ses modeli indirmesini durdurup daha sonra tekrar başlatabilirsin. Hazırlık sırasında uygulamayı kapatırsan CueToCut işlem durana kadar bekler.
 
 ## 8 Aralık 2026 · Windows 0.2.86 önizlemesi
