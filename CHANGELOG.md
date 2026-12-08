@@ -4,13 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.76 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0276-önizlemesi) |
+| Windows | 0.2.77 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0277-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.76’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.76-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.77’yi indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.77-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
-## Windows · Sıradaki yenilikler
+<a name="windows--sıradaki-yenilikler"></a>
+
+## 8 Aralık 2026 · Windows 0.2.77 önizlemesi
 
 - **Revizyonda önceki sahnenin kaynağını koru.** Windows, yeniden kullanacağı sahne dosyasını kontrol eder. Kaynak eksikse veya içeriği değişmişse **Yorumları uygula** akışında hangi sahneyi geri yüklemen gerektiğini görürsün. Önceki video ve açık yorumların korunur.
 - **Yükseltme eski çalışma zamanı dosyalarını temizler.** Kurulum 0.2.75 önizlemesinden kalan dört dosyanın içeriğini doğrular ve yeni paketin ihtiyaç duymadığı kopyaları kaldırır. Aynı adı taşıyan, içeriği farklı dosyalar korunur.
