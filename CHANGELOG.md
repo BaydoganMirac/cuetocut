@@ -4,17 +4,21 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.83 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0283-önizlemesi) · [Sıradaki Windows yenilikleri](#windows--sıradaki-yenilikler) |
+| Windows | 0.2.84 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0284-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.83’ü indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.83-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.84’ü indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.84-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
-## Windows · Sıradaki yenilikler
+<a name="windows--sıradaki-yenilikler"></a>
 
-- **Planlı taslağın hangi dosyaları kullanacağını gör.** **Taslak dosyaları** ekranı dosyaları listeler ve üretim planı varken düzenleme seçeneğini kapatır. Cloud’da **Planı kaldır** düğmesini seçip Windows listesini yenilediğinde dosyaları tekrar düzenleyebilirsin.
+## 8 Aralık 2026 · Windows 0.2.84 önizlemesi
+
+- **Planlı taslağın hangi dosyaları kullanacağını gör.** Güncel Cloud’a bağlandığında **Taslak dosyaları** ekranı dosyaları listeler ve üretim planı varken düzenleme seçeneğini kapatır. Cloud’da **Planı kaldır** düğmesini seçip Windows listesini yenilediğinde dosyaları tekrar düzenleyebilirsin.
 
 - **Gerçek görüntülerde model ve yıl eşleşmesi.** Bir projede veya sahne yorumunda belirli bir modelin gerçek görüntüsünü istediğinde, kaynak bağlantısındaki görüntü de konu ve varyant denetiminden geçer. Farklı bir model yılı elenirse CueToCut diğer açık arşivlerde aramaya devam eder.
+
+0.2.83’ten yükseltme, geri dönüş, temiz kurulum, cihaz eşleme ve tarayıcıda oynatma sınandı. Kurulum dosyası imzasızdır. [Windows 0.2.84 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.84-preview)
 
 ## 8 Aralık 2026 · Windows 0.2.83 önizlemesi
 
