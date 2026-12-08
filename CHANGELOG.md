@@ -107,6 +107,8 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **İlk videodan önce bilgisayarın ne beklediğini gör.** Ana paneldeki **Üretim hazırlığını kontrol et** kartı, bağlı Windows bilgisayarının bildirdiği adımı gösterir. Ses modeli eksikse ya da üretim diskinde yer gerekiyorsa buradan öğrenebilirsin. Bu sırada taslak hazırlayabilir veya Windows’ta mevcut bir klibi ekleyebilirsin.
+
 - **Windows bağlantısının ne zaman hazır olduğunu gör.** Kod ekranı bilgisayarın hangi hesaba bağlanacağını gösterir. Kod kabul edildikten sonra panel Windows uygulamasının çevrimiçi olmasını bekler ve bağlantı kurulduğunda bunu bildirir.
 
 - **Drive yedeğinin proje kayıtlarını kontrol et.** Proje ekranındaki arşiv durumu, yorumlar veya yayın tercihleri değiştiğinde yedeği güncellemen gerektiğini gösterir. Arşivdeki video sürümleri **Geri yükle** ile açılabilir.
