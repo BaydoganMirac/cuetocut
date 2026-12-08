@@ -26,6 +26,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **İndirdiğin Windows paketinin sürüm notlarını aç.** Hesap ekranındaki **Windows x64 önizleme notları** ve **Yenilikler → Windows** bölümündeki bağlantı, kurulum paketi ve taşınabilir ZIP ile aynı yayımlanmış sürümü açar.
 - **İlk videonun neden beklediğini gör.** İlk kullanım kartı, eksik hazırlığı ve Windows’ta yapılacak adımı gösterir. **Sırada göster** düğmesi ilgili işe götürür. İşi beklettiysen kart, nereden devam edebileceğini açıklar.
 - **Instagram bağlantısını kaldırdığında bekleyen Reels yayınları durur.** Cloud gönderime başlamadan bağlantıyı yeniden doğrular. Yayının sonucu belirsizse **Yayın paketi → Instagram** bölümünde hesabındaki gönderileri kontrol etmen istenir.
 - **Tamamlanan sürümün kaydını koru.** Aynı sonuç bağlantı kesintisinden sonra yeniden gelirse Cloud önceki sürümü kullanır. İşin dosya özeti, boyutu veya video süresi kayıtla uyuşmazsa çelişen gönderimi reddeder.
