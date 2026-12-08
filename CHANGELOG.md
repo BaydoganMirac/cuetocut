@@ -115,6 +115,8 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Revizyonun neden beklediğini Yorumlar’da gör.** **Yorumları uygula** ile başlattığın revizyon çevrimdışı bir bilgisayarı veya hazırlığı bekliyorsa neden aynı sekmede görünür. Proje sahibi **Sırada göster** ile ilgili işe gider ve oradan bekletebilir veya devam ettirebilir.
+
 - **İlk videodan önce bilgisayarın ne beklediğini gör.** Ana paneldeki **Üretim hazırlığını kontrol et** kartı, bağlı Windows bilgisayarının bildirdiği adımı gösterir. Ses modeli eksikse ya da üretim diskinde yer gerekiyorsa buradan öğrenebilirsin. Bu sırada taslak hazırlayabilir veya Windows’ta mevcut bir klibi ekleyebilirsin.
 
 - **Windows bağlantısının ne zaman hazır olduğunu gör.** Kod ekranı bilgisayarın hangi hesaba bağlanacağını gösterir. Kod kabul edildikten sonra panel Windows uygulamasının çevrimiçi olmasını bekler ve bağlantı kurulduğunda bunu bildirir.
