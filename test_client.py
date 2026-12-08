@@ -2476,6 +2476,48 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertEqual(completed["timing"], {"elapsed_seconds": 48, "limit_seconds": desktop.JOB_LIMIT})
         self.assertNotIn("local_pause", production_runner.read_json(definition))
 
+    def test_unexpected_worker_exit_preserves_the_last_stage_and_cleans_up(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        playback = LocalPlayback(Client("http://127.0.0.1:8765"), root / "videos.json")
+        agent = JobAgent(playback, threading.Event())
+        agent.root, agent.runner, agent.bootstrap_python = root, "interrupted_production", sys.executable
+        agent.send = Mock()
+        job = {"id": str(uuid4()), "project": str(uuid4()), "kind": "produce"}
+        stage = "Sahne 2 · Hareket"
+        finding = "Hareket kalite eşiğinin altında kaldı."
+        progress = {"state": "running", "stage": stage, "progress": 47, "error": finding,
+                    "quality_findings": ["visual"]}
+        (root / "interrupted_production.py").write_text(
+            "import os\nimport sys\nfrom pathlib import Path\n"
+            "if sys.argv[1] == '--cleanup':\n"
+            "    with Path('cleanup-calls').open('a') as log:\n"
+            "        log.write('cleanup\\n')\n"
+            "else:\n"
+            "    with Path('starts').open('a') as log:\n"
+            "        log.write('start\\n')\n"
+            f"    Path(sys.argv[1]).with_name('status.json').write_text({json.dumps(progress)!r}, encoding='utf-8')\n"
+            "    os._exit(7)\n",
+            encoding="utf-8",
+        )
+
+        run = subprocess.run
+
+        def check_cleanup(command, *args, **kwargs):
+            if "--cleanup" in command:
+                self.assertTrue(agent.engine_active.is_set())
+            return run(command, *args, **kwargs)
+
+        with patch.object(subprocess, "run", side_effect=check_cleanup):
+            agent.execute(job)
+
+        final = agent.send.call_args.args[2]
+        self.assertEqual((final["state"], final["stage"], final["progress"]), ("failed", stage, 47))
+        self.assertIn(finding, final["error"])
+        self.assertEqual(final["quality_findings"], ["visual"])
+        self.assertNotIn("video", final)
+        self.assertEqual((root / "starts").read_text().splitlines(), ["start"])
+        self.assertEqual((root / "cleanup-calls").read_text().splitlines(), ["cleanup"])
+
     @unittest.skipUnless(os.name == "nt", "Windows desktop required")
     def test_window_close_waits_for_active_production_cleanup(self):
         import tkinter as tk

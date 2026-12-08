@@ -2402,6 +2402,18 @@ class JobAgent:
         environment = runtime_environment(STUDIO_JOB_SECONDS=str(budget))
         if performance := job.get("idea_performance"):
             environment["CUETOCUT_IDEA_PERFORMANCE"] = json.dumps(performance, ensure_ascii=False)
+
+        def cleanup_stopped_production():
+            if final:
+                try:
+                    subprocess.run([self.python(), "-m", self.runner, "--cleanup", str(definition)],
+                                   cwd=self.root, env=environment, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, timeout=20,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+
+        terminated = False
         self.engine_active.set()
         try:
             if self.stop.is_set():
@@ -2451,39 +2463,40 @@ class JobAgent:
                     self.stop.wait(2)
             finally:
                 if process.poll() is None:
+                    terminated = True
                     if os.name == "nt":
                         subprocess.run(["taskkill", "/pid", str(process.pid), "/t", "/f"],
                                        capture_output=True, timeout=12, creationflags=subprocess.CREATE_NO_WINDOW)
                     else:
                         process.terminate()
                     process.wait(timeout=12)
-                    if final:
-                        try:
-                            subprocess.run([self.python(), "-m", self.runner, "--cleanup", str(definition)],
-                                           cwd=self.root, env=environment, stdout=subprocess.DEVNULL,
-                                           stderr=subprocess.DEVNULL, timeout=20,
-                                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-                        except (OSError, subprocess.TimeoutExpired):
-                            pass
+                    cleanup_stopped_production()
+            if process.returncode == 75:
+                waiting = read_json(status) or {"state": "running", "progress": 0,
+                                               "stage": "Bilgisayardaki etkin üretim bekleniyor."}
+                self.message = waiting["stage"]
+                if waiting != last:
+                    report({**waiting, "timing": timing(time.time())} if final else waiting)
+                return
+            published = final and (final / "receipt.json").exists()
+            current = read_json(status) or {}
+            ended_at = time.time()
+            if not published and current.get("state") not in ("done", "failed"):
+                stage = current.get("stage")
+                if stage and not terminated:
+                    cleanup_stopped_production()
+                if ended_at < deadline:
+                    error = "Yerel Python, üretim araçları ve model kurulumunu kontrol et."
+                    if stage:
+                        detail = current.get("error") or "Windows’ta Üretim hazırlığını denetle."
+                        error = f"Üretim bu aşamada beklenmedik şekilde durdu. {detail}"
+                    current = {**current, "state": "failed", "stage": stage or "Üretim başlatılamadı",
+                               "progress": current.get("progress", 0), "error": error[:1500]}
+                    write_local(status, json.dumps(current).encode())
+            if published or current.get("state") == "failed":
+                finish_timing(ended_at)
         finally:
             self.engine_active.clear()
-        if process.returncode == 75:
-            waiting = read_json(status) or {"state": "running", "progress": 0,
-                                           "stage": "Bilgisayardaki etkin üretim bekleniyor."}
-            self.message = waiting["stage"]
-            if waiting != last:
-                report({**waiting, "timing": timing(time.time())} if final else waiting)
-            return
-        published = final and (final / "receipt.json").exists()
-        current = read_json(status) or {}
-        if not published and current.get("state") not in ("done", "failed"):
-            if time.time() < deadline:
-                current = {"state": "failed", "stage": "Üretim başlatılamadı", "progress": 0,
-                           "error": "Yerel Python, üretim araçları ve model kurulumunu kontrol et.",
-                           "quality_findings": current.get("quality_findings", [])}
-                write_local(status, json.dumps(current).encode())
-        if published or current.get("state") == "failed":
-            finish_timing(time.time())
         self.execute(job, local_job=local_job)
 
 
