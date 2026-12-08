@@ -30,6 +30,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Ekip izinleri değişince açık proje ekranı da güncellenir.** Proje sahibi erişimini kaldırdığında panel projeyi kapatır, oynatmayı durdurur ve nedenini gösterir. Üreticiden inceleyiciye geçtiğinde üretim düğmeleri kapanır ve yorum düzenlemeye devam edebilirsin.
 - **Açılamayan bildirimi aynı yerden yeniden dene.** **Bildirimler**, proje, sürüm veya durma raporu açılamazsa gerekçeyi ilgili satırda gösterir. Bağlantı açıldığında bildirim okundu olarak kaydedilir.
 - **İndirdiğin Windows paketinin sürüm notlarını aç.** Hesap ekranındaki **Windows x64 önizleme notları** ve **Yenilikler → Windows** bölümündeki bağlantı, kurulum paketi ve taşınabilir ZIP ile aynı yayımlanmış sürümü açar.
 - **İlk videonun neden beklediğini gör.** İlk kullanım kartı, eksik hazırlığı ve Windows’ta yapılacak adımı gösterir. **Sırada göster** düğmesi ilgili işe götürür. İşi beklettiysen kart, nereden devam edebileceğini açıklar.
