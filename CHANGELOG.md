@@ -10,6 +10,10 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.92’ı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.92-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
+## Windows · Sıradaki yenilikler
+
+- **Yerel stüdyoda kaldığın taslağa dön.** Windows’ta konu, kullandığın senaryo, süre, görsel tarz ve seçtiğin dosyalar otomatik kaydedilir. CueToCut’u yeniden açınca **Yerel stüdyo** aynı taslağı gösterir. Kuyruğa ekleme yarıda kesilirse uygulama aynı işin kaydını kontrol eder.
+
 ## 8 Aralık 2026 · Windows 0.2.92 önizlemesi
 
 - **Görsel tarzı örnek karelerden seç.** Windows’ta **Yerel stüdyo → Görsel tarz** ile aynı sahnenin on farklı tarzını karşılaştır. Bu videoya bir tarz seç, **Stüdyo seçsin** ile kararı konuya bırak veya kanalın ayarına dön. Galeri ve seçim çevrimdışı çalışır.

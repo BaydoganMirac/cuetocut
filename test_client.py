@@ -2875,6 +2875,141 @@ class LocalPlaybackTests(unittest.TestCase):
             refreshed = offline.create_local_job(channel["id"], "Use the latest guidance", 15)
         self.assertEqual(production_runner.LocalProduction(refreshed, root, root / "status.json").inputs()[2], [latest_rule])
 
+    def test_submitted_studio_draft_recovers_an_interrupted_media_copy_and_queues_once(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        profile = root / "index.json"
+        worker = JobAgent(LocalPlayback(client, profile), threading.Event())
+        channel = {"id": str(uuid4()), "name": "Atölye", "concept": "Aletler", "language": "tr"}
+        with patch.object(client, "request", return_value={"channels": [channel]}):
+            worker.refresh_channels()
+        identifier = str(uuid4())
+        source = root / "Anahtar.png"
+        source.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(24))
+        draft = {"id": identifier, "channel": channel["id"], "topic": "Anahtar nasıl kullanılır?",
+                 "script": "", "style": "ink", "seconds": 15, "media": [str(source)],
+                 "channel_media": [], "submitting": True}
+        worker.save_studio_draft(draft)
+        partial = worker.workspace / "projects" / disk_key(identifier) / "inputs" / "source-1.png"
+        partial.parent.mkdir(parents=True)
+        partial.write_bytes(b"Unfinished copy")
+
+        reopened = JobAgent(LocalPlayback(client, profile), threading.Event())
+        foreign = JobAgent(LocalPlayback(client, root / "other-account.json"), threading.Event())
+        self.assertEqual(reopened.load_studio_draft(), draft)
+        self.assertIsNone(foreign.load_studio_draft())
+        with patch.object(client, "request", side_effect=AssertionError("Offline draft contacted Cloud")):
+            job = reopened.create_local_job(channel["id"], draft["topic"], 15, source,
+                                            visual_style="ink", draft_id=identifier)
+            retry = reopened.create_local_job(channel["id"], draft["topic"], 15, source,
+                                              visual_style="ink", draft_id=identifier)
+        self.assertEqual([job["id"], retry["id"]], [identifier, identifier])
+        self.assertEqual([queued["id"] for queued in reopened.local_jobs()], [identifier])
+        self.assertEqual(partial.read_bytes(), source.read_bytes())
+        self.assertIsNone(JobAgent(LocalPlayback(client, profile), threading.Event()).load_studio_draft())
+        self.assertFalse(worker.studio_draft_path.exists())
+
+    def test_windows_reopens_offline_draft_and_saves_the_last_edit_when_closing(self):
+        import tkinter as tk
+        from tkinter import ttk
+
+        try:
+            window = tk.Tk()
+        except tk.TclError:
+            self.skipTest("Tk desktop unavailable")
+        window.withdraw()
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        connection = {"origin": "http://127.0.0.1:8765", "token": "a" * 43}
+        channel = {"id": str(uuid4()), "name": "Atölye", "concept": "El aletleri",
+                   "language": "tr", "default_style": "ink", "default_seconds": 30}
+        source = root / "Tezgâh.png"
+        source.touch()
+        draft = {"id": str(uuid4()), "channel": channel["id"], "topic": "Kumpas nasıl okunur?",
+                 "script": "Kumpası kapat ve sıfır çizgisini bul.", "style": "gouache", "seconds": 15,
+                 "media": [str(source)], "channel_media": [], "submitting": False}
+        failures = []
+        complete = []
+
+        def widgets(parent):
+            for widget in parent.winfo_children():
+                yield widget
+                yield from widgets(widget)
+
+        def button(name, parent=window):
+            return next(widget for widget in widgets(parent) if isinstance(widget, ttk.Button) and widget.cget("text") == name)
+
+        def shown(widget):
+            while widget is not window:
+                if not widget.winfo_manager():
+                    return False
+                widget = widget.master
+            return True
+
+        def close():
+            for callback in window.tk.splitlist(window.tk.call("after", "info")):
+                window.after_cancel(callback)
+            window.tk.eval(window.protocol("WM_DELETE_WINDOW"))
+
+        def inspect():
+            fields = [widget for widget in widgets(window) if type(widget) is tk.Text and shown(widget)]
+            if not fields:
+                window.after(40, inspect)
+                return
+            field, = fields
+            self.assertEqual(field.get("1.0", "end-1c"), draft["topic"])
+            self.assertTrue(shown(button("Görsel tarz · Guaj illüstrasyon")))
+            self.assertIn("15 saniye", [w.get() for w in widgets(window) if isinstance(w, ttk.Combobox) and shown(w)])
+            self.assertTrue(any(w.cget("text") == source.name for w in widgets(window) if isinstance(w, tk.Label)))
+            button("Senaryoyu düzenle").invoke()
+            popup, = [widget for widget in window.winfo_children() if isinstance(widget, tk.Toplevel)]
+            script, = [widget for widget in widgets(popup) if type(widget) is tk.Text]
+            self.assertEqual(script.get("1.0", "end-1c"), draft["script"])
+            button("Vazgeç", popup).invoke()
+            field.insert("end", " Ölçümden önce temizle.")
+            window.after(40, lambda: wait_for_save(field))
+
+        def wait_for_save(field):
+            if not worker.load_studio_draft()["topic"].endswith("Ölçümden önce temizle."):
+                window.after(40, lambda: wait_for_save(field))
+                return
+            field.insert("end", " Son düzenleme.")
+            complete.append(True)
+            window.after(30, close)
+
+        def open_studio():
+            window.deiconify()
+            window.geometry("560x570")
+            button("Yerel stüdyo").invoke()
+            window.after(60, inspect)
+
+        def fail(_type, value, trace):
+            failures.append(value.with_traceback(trace))
+            window.destroy()
+
+        window.report_callback_exception = fail
+        window.after(20, open_studio)
+        window.after(5000, close)
+        with patch.dict(os.environ, {"CUETOCUT_CLIENT_DATA": str(root)}):
+            local = LocalPlayback(Client(connection["origin"], connection["token"]))
+            worker = JobAgent(local, threading.Event())
+            with patch.object(local.client, "request", return_value={"channels": [channel]}):
+                worker.refresh_channels()
+            worker.save_studio_draft(draft)
+            with (patch.object(tk, "Tk", return_value=window),
+                  patch.object(desktop, "load_connection", return_value=connection),
+                  patch.object(LocalPlayback, "serve"), patch.object(LocalPlayback, "serve_clip_registrations"),
+                  patch.object(JobAgent, "serve"),
+                  patch.object(Client, "request", side_effect=AssertionError("Offline draft contacted Cloud"))):
+                desktop.run(sign_in=True)
+        if failures:
+            raise failures[0]
+        self.assertEqual(complete, [True])
+        restored = worker.load_studio_draft()
+        expected = {**draft, "topic": draft["topic"] + " Ölçümden önce temizle. Son düzenleme.",
+                    "media": [str(device_path(source))]}
+        self.assertEqual(restored, expected)
+        self.assertEqual(worker.local_jobs(), [])
+
     def test_offline_style_gallery_queues_the_chosen_look_without_changing_channel_defaults(self):
         import tkinter as tk
         from tkinter import ttk

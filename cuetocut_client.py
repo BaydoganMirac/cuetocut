@@ -2080,7 +2080,47 @@ class JobAgent:
             raise CloudError("Dosya listesi kaydedilemedi. Diskin bağlı olduğunu kontrol et.") from error
         return updated
 
-    def create_local_job(self, channel, topic, seconds, source=None, *, script="", visual_style=None):
+    @property
+    def studio_draft_path(self):
+        return self.local.path.with_suffix(".studio-draft.json")
+
+    def has_studio_job(self, identifier):
+        job = {"id": identifier, "project": identifier}
+        with self.local_queue_lock:
+            return (self.outbox(job).is_file() or self.held_local_job(job).is_file()
+                    or self.cancelled_local_job(job).is_file() or self.local_job_started(job))
+
+    def load_studio_draft(self):
+        draft = read_json(self.studio_draft_path)
+        if draft is None:
+            return None
+        if (not isinstance(draft, dict) or not isinstance(draft.get("id"), str) or
+                not isinstance(draft.get("topic"), str) or not isinstance(draft.get("script"), str) or
+                draft.get("seconds") not in (15, 30) or
+                (draft.get("style") is not None and
+                 (not isinstance(draft["style"], str) or draft["style"] not in LOCAL_STYLES))):
+            raise ValueError("Invalid studio draft")
+        UUID(draft["id"])
+        if draft.get("channel") is not None and not isinstance(draft["channel"], str):
+            raise ValueError("Invalid draft channel")
+        for field in ("media", "channel_media"):
+            paths = draft.get(field)
+            if not isinstance(paths, list) or any(not isinstance(path, str) or not Path(path).is_absolute()
+                                                  or Path(path).suffix.lower() not in LOCAL_MEDIA for path in paths):
+                raise ValueError("Invalid draft file selection")
+        if draft.get("submitting") and self.has_studio_job(draft["id"]):
+            with suppress(OSError):
+                self.studio_draft_path.unlink(missing_ok=True)
+            return None
+        return draft
+
+    def save_studio_draft(self, draft):
+        write_local(self.studio_draft_path, json.dumps(draft, ensure_ascii=False).encode("utf-8"))
+
+    def create_local_job(self, channel, topic, seconds, source=None, *, script="", visual_style=None, draft_id=None):
+        jid = str(UUID(draft_id)) if draft_id else str(uuid4())
+        if draft_id and self.has_studio_job(jid):
+            return {"id": jid}
         topic = topic.strip()
         script = script.strip()
         if visual_style is not None and (not isinstance(visual_style, str) or visual_style not in LOCAL_STYLES):
@@ -2099,7 +2139,6 @@ class JobAgent:
         profile = next((item for item in self.channels if item["id"] == channel), None)
         if not profile:
             raise CloudError("Cloud’a bağlanıp bir kanal oluştur veya mevcut kanalını yeniden seç.")
-        jid = str(uuid4())
         job = {"id": jid, "project": jid, "kind": "produce", "title": " ".join(topic.split())[:100].strip(),
                "topic": topic, "channel": channel, "channel_name": profile["name"], "concept": profile["concept"],
                "language": profile["language"], "base": None, "comments": [], "local_created": time.time(),
@@ -2117,6 +2156,15 @@ class JobAgent:
         manifest = project / "inputs.json"
         assets = []
         try:
+            if draft_id and (inputs := project / "inputs").is_dir():
+                resolved_project = project.resolve()
+                if inputs.resolve().parent != resolved_project or not resolved_project.is_relative_to(self.workspace.resolve()):
+                    raise CloudError("Taslak dosyalarının bulunduğu klasörü kontrol et.")
+                # A process exit can leave an incomplete copy before the job is queued.
+                for path in inputs.iterdir():
+                    if re.fullmatch(r"source-[1-6]", path.stem) and path.suffix.lower() in LOCAL_MEDIA and path.is_file():
+                        path.unlink()
+                manifest.unlink(missing_ok=True)
             if sources:
                 assets = stage_project_media(project, manifest, "source-", sources)
             write_local(self.outbox(job), json.dumps(job, ensure_ascii=False).encode())
@@ -3109,6 +3157,12 @@ def run(*, sign_in=False):
     studio_channel_media = (None, ())
     studio_script = ""
     studio_style_override = None
+    studio_draft_loaded = False
+    studio_draft_id = None
+    studio_draft_dirty = False
+    studio_save_timer = None
+    saving_studio_job = False
+    close_after_studio = False
     studio_channels = []
     studio_jobs = []
     studio_refreshed = 0.0
@@ -3131,7 +3185,7 @@ def run(*, sign_in=False):
 
     def start_playback(local, *, paused=False, keep_editor=False):
         nonlocal server, agent, agent_thread, playback_threads, stop_playback, clip_version
-        nonlocal studio_style_override
+        nonlocal studio_style_override, studio_draft_loaded, studio_draft_id, studio_draft_dirty
         stop_playback.set()
         server = local
         if not keep_editor:
@@ -3155,7 +3209,11 @@ def run(*, sign_in=False):
         if paused:
             agent.paused.set()
         if not keep_editor:
+            studio_draft_loaded = False
+            studio_draft_id = None
+            studio_draft_dirty = False
             studio_topic.delete("1.0", "end")
+            studio_topic.edit_modified(False)
             set_studio_script("")
             clear_studio_media()
             studio_style_override = None
@@ -3631,6 +3689,7 @@ def run(*, sign_in=False):
             heading.configure(text="Yerel stüdyo")
             hint.configure(text="Yeni bir video hazırla veya bu bilgisayardaki klipleri izle.")
             studio.pack(fill="x")
+            load_studio_draft()
             studio_topic.focus_set()
         elif target == "draft-files":
             heading.configure(text="Taslak dosyaları")
@@ -4462,6 +4521,8 @@ def run(*, sign_in=False):
         start(work, complete, "Üretim klasörü hazırlanıyor…")
 
     def pair():
+        if studio_draft_dirty and not save_studio_draft():
+            return
         address, entered = origin.get(), code.get()
         name = socket.gethostname()[:64]
         previous_stop = stop_playback
@@ -4649,6 +4710,86 @@ def run(*, sign_in=False):
         studio_channel_media = (None, ())
         render_studio_media()
 
+    def save_studio_draft(*, submitting=False):
+        nonlocal studio_save_timer, studio_draft_id, studio_draft_dirty
+        if studio_save_timer is not None:
+            window.after_cancel(studio_save_timer)
+            studio_save_timer = None
+        if not agent or not studio_draft_loaded:
+            return False
+        topic = studio_topic.get("1.0", "end-1c")
+        index = studio_channel.current()
+        channel = studio_channels[index]["id"] if index >= 0 else None
+        selected_files = studio_channel_media[1] if studio_channel_media[0] == channel else ()
+        try:
+            if not submitting and not (topic.strip() or studio_script or studio_media or selected_files or studio_style_override):
+                if studio_draft_id:
+                    agent.studio_draft_path.unlink(missing_ok=True)
+                    studio_draft_id = None
+                studio_draft_dirty = False
+                return True
+            studio_draft_id = studio_draft_id or str(uuid4())
+            agent.save_studio_draft({
+                "id": studio_draft_id, "channel": channel, "topic": topic, "script": studio_script,
+                "seconds": int(studio_duration.get().split()[0]), "style": studio_style_override,
+                "media": list(map(str, studio_media)), "channel_media": list(map(str, selected_files)),
+                "submitting": submitting,
+            })
+        except OSError:
+            message("Taslak kaydedilemedi. Windows’ta dosya erişimini kontrol edip tekrar dene.", error_color)
+            return False
+        studio_draft_dirty = False
+        return True
+
+    def load_studio_draft():
+        nonlocal studio_draft_loaded, studio_draft_id, studio_media, studio_channel_media, studio_style_override
+        if studio_draft_loaded:
+            return
+        try:
+            draft = agent.load_studio_draft()
+        except (CloudError, OSError, ValueError):
+            message("Yerel taslak açılamadı. Üretim klasörüne erişimi kontrol edip Yerel stüdyo’yu yeniden aç.", error_color)
+            return
+        studio_draft_loaded = True
+        if not draft:
+            return
+        render_studio()
+        index = next((i for i, channel in enumerate(studio_channels) if channel["id"] == draft.get("channel")), None)
+        if index is not None:
+            studio_channel.current(index)
+            studio_channel_media = (draft["channel"], tuple(map(device_path, draft["channel_media"])))
+        studio_media = tuple(map(device_path, draft["media"]))
+        studio_style_override = draft["style"]
+        studio_duration.current(int(draft["seconds"] == 15))
+        set_studio_script(draft["script"])
+        studio_topic.insert("1.0", draft["topic"])
+        studio_topic.edit_modified(False)
+        studio_draft_id = draft["id"]
+        render_studio_channel(False)
+        message("Kaldığın taslak açıldı.", success)
+
+    def remember_studio_draft(_=None):
+        nonlocal studio_save_timer, studio_draft_dirty
+        if not studio_draft_loaded or saving_studio_job:
+            return
+        studio_draft_dirty = True
+        if studio_save_timer is not None:
+            window.after_cancel(studio_save_timer)
+        studio_save_timer = window.after(350, save_studio_draft)
+
+    def studio_topic_changed(_):
+        if studio_topic.edit_modified():
+            studio_topic.edit_modified(False)
+            remember_studio_draft()
+
+    def select_studio_channel(_):
+        render_studio_channel(True)
+        remember_studio_draft()
+
+    def clear_studio_selection():
+        clear_studio_media()
+        remember_studio_draft()
+
     def set_studio_script(script):
         nonlocal studio_script
         studio_script = script
@@ -4691,10 +4832,12 @@ def run(*, sign_in=False):
                 return
             set_studio_script(script)
             studio_duration.set(duration.get())
+            remember_studio_draft()
             close()
 
         def remove_script():
             set_studio_script("")
+            remember_studio_draft()
             close()
 
         button(actions, "Vazgeç", close).pack(side="left")
@@ -4738,6 +4881,7 @@ def run(*, sign_in=False):
         studio_media = tuple(dict.fromkeys((*studio_media, *paths)))
         render_studio_media()
         message()
+        remember_studio_draft()
 
     def show_channel_files(channel, name, apply_files, *, selected=(), replacing=False):
         try:
@@ -4849,6 +4993,7 @@ def run(*, sign_in=False):
             studio_channel_media = (channel["id"], paths)
             render_studio_media()
             message()
+            remember_studio_draft()
 
         selected = studio_channel_media[1] if studio_channel_media[0] == channel["id"] else ()
         show_channel_files(channel["id"], channel["name"], apply_files, selected=selected)
@@ -4976,6 +5121,7 @@ def run(*, sign_in=False):
             if selected >= 0 and studio_channels[selected]["id"] == channel["id"]:
                 studio_style_override = key
                 render_studio_channel(False)
+                remember_studio_draft()
             dismiss()
 
         columns = 4 if window.winfo_screenwidth() >= 720 else 3
@@ -5104,7 +5250,10 @@ def run(*, sign_in=False):
             studio_feedback.pack(fill="x")
         else:
             studio_feedback.pack_forget()
-        enabled(studio_submit, bool(studio_channels) and not busy)
+        studio_topic.configure(state="disabled" if saving_studio_job else "normal")
+        studio_channel.configure(state="disabled" if saving_studio_job else "readonly")
+        studio_duration.configure(state="disabled" if saving_studio_job else "readonly")
+        enabled(studio_submit, bool(studio_channels) and studio_draft_loaded and not busy)
         enabled(studio_style, bool(studio_channels) and not busy)
         enabled(studio_asset, not busy)
         enabled(studio_files, bool(studio_channels) and not busy)
@@ -5113,9 +5262,11 @@ def run(*, sign_in=False):
         enabled(studio_back, not busy)
 
     def queue_studio_job():
+        nonlocal saving_studio_job
         channel_index = studio_channel.current()
-        if channel_index < 0:
+        if channel_index < 0 or busy or not save_studio_draft(submitting=True):
             return
+        worker, identifier = agent, studio_draft_id
         channel = studio_channels[channel_index]["id"]
         topic = studio_topic.get("1.0", "end-1c")
         seconds = int(studio_duration.get().split()[0])
@@ -5124,8 +5275,16 @@ def run(*, sign_in=False):
         visual_style = studio_style_override
 
         def complete(job):
-            nonlocal studio_style_override
+            nonlocal studio_style_override, studio_draft_id
+            try:
+                worker.studio_draft_path.unlink(missing_ok=True)
+            except OSError:
+                # The accepted job identifier lets the next launch discard this draft.
+                pass
+            studio_draft_id = None
+            studio_topic.configure(state="normal")
             studio_topic.delete("1.0", "end")
+            studio_topic.edit_modified(False)
             set_studio_script("")
             clear_studio_media()
             studio_style_override = None
@@ -5135,8 +5294,20 @@ def run(*, sign_in=False):
                 studio_list.selection_set(job["id"])
             message("İş bu bilgisayarın sırasına eklendi.", success)
 
-        start(lambda: agent.create_local_job(channel, topic, seconds, media, script=script, visual_style=visual_style),
-              complete, "Yerel proje kaydediliyor…")
+        def finished(error):
+            nonlocal saving_studio_job, close_after_studio
+            saving_studio_job = False
+            if close_after_studio:
+                close_after_studio = False
+                if error:
+                    window.title("CueToCut")
+                else:
+                    close_window()
+
+        saving_studio_job = True
+        start(lambda: worker.create_local_job(channel, topic, seconds, media, script=script,
+                                               visual_style=visual_style, draft_id=identifier),
+              complete, "Yerel proje kaydediliyor…", finished=finished)
 
     def open_studio_clip(clip):
         try:
@@ -5606,7 +5777,7 @@ def run(*, sign_in=False):
     studio_asset.pack(side="left", padx=6)
     studio_files = button(studio_media_row, "Kanal dosyaları", select_studio_channel_files)
     studio_files.pack(side="right")
-    studio_clear = button(studio_actions, "Seçimi temizle", clear_studio_media)
+    studio_clear = button(studio_actions, "Seçimi temizle", clear_studio_selection)
     studio_submit = button(studio_actions, "Yerelde üret", queue_studio_job, primary=True)
     studio_submit.pack(side="right")
     studio_watch = button(studio_job_actions, "Klibi bu bilgisayarda izle", watch_studio_job)
@@ -5616,7 +5787,9 @@ def run(*, sign_in=False):
     studio_prioritize = button(studio_job_actions, "Öne al", prioritize_studio_job)
     studio_setup = button(studio_job_actions, "Üretim hazırlığı", prepare_work)
     studio_list.bind("<<TreeviewSelect>>", lambda _: render_studio())
-    studio_channel.bind("<<ComboboxSelected>>", lambda _: render_studio_channel(True))
+    studio_topic.bind("<<Modified>>", studio_topic_changed)
+    studio_channel.bind("<<ComboboxSelected>>", select_studio_channel)
+    studio_duration.bind("<<ComboboxSelected>>", remember_studio_draft)
     studio_list.bind("<Double-1>", watch_studio_job)
     studio_list.bind("<Return>", watch_studio_job)
     draft_back = button(draft_file_actions, "Klipler", lambda: show("library"))
@@ -5688,8 +5861,8 @@ def run(*, sign_in=False):
             window.destroy()
 
     def close_window():
-        nonlocal busy, closing, close_after_clip
-        if closing or close_after_clip:
+        nonlocal busy, closing, close_after_clip, close_after_studio
+        if closing or close_after_clip or close_after_studio:
             return
         if moving_storage:
             message("Dosyalar doğrulanırken CueToCut açık kalmalı.", accent)
@@ -5700,6 +5873,16 @@ def run(*, sign_in=False):
             message(clip_close_notice, accent)
             update_controls()
             return
+        if saving_studio_job:
+            close_after_studio = True
+            window.title("CueToCut kapanıyor")
+            message("Yerel iş kaydedilince CueToCut kapanacak.", accent)
+            return
+        if studio_draft_dirty and not save_studio_draft():
+            if not messagebox.askyesno("Taslak kaydedilemedi",
+                                       "Son düzenlemeler bu bilgisayara yazılamadı. Yine de CueToCut’u kapatmak istiyor musun?",
+                                       parent=window, default="no"):
+                return
         closing = True
         stop_playback.set()
         cancel_setup_download()
