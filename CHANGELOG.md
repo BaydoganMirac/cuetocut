@@ -4,19 +4,25 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.86 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0286-önizlemesi) |
+| Windows | 0.2.87 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0287-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.86’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.86-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.87’yi indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.87-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
-## Windows · Sıradaki yenilikler
+## 8 Aralık 2026 · Windows 0.2.87 önizlemesi
 
-- **Bağlantı koduna uygulamadan git.** İlk açılışta **Tarayıcıdan kod al** düğmesi kod ekranını açar. Hesap açman veya giriş yapman gerekiyorsa ekran oturum açınca devam eder. Bu akış için güncel Cloud gerekir.
+- **Bağlantı koduna uygulamadan git.** İlk açılışta **Tarayıcıdan kod al** düğmesi kod ekranını açar. Hesap açman veya giriş yapman gerekiyorsa ekran oturum açınca devam eder.
 
 - **Arşiv hazırlanırken proje kayıtları değişirse dosyalarını koru.** **Depolama → Proje arşivi** üzerinden yer açarken, Cloud yeni yorumlar veya tercihler geldiyse işlemi durdurur. Güncel yedeği aldıktan sonra yeniden yer açabilirsin.
 
-- **Drive ayarını tamamlayınca otomatik arşive devam et.** **Depolama → Proje arşivi** ekranında Drive’ı bağladığında veya klasörü kaydettiğinde bekleyen arşiv otomatik başlar. Bu akış için güncel Cloud gerekir.
+- **Drive ayarını tamamlayınca otomatik arşive devam et.** **Depolama → Proje arşivi** ekranında Drive’ı bağladığında veya klasörü kaydettiğinde bekleyen arşiv otomatik başlar.
+
+Bu üç yenilik güncel Cloud dağıtımıyla etkinleşir. 0.2.86’dan yükseltme, geri dönüş, temiz kurulum, kaldırma ve canlı panelde cihaz eşleme ile mevcut klibi izleme sınandı. Kurulum paketi imzasızdır. [Windows 0.2.87 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.87-preview)
+
+## Windows · Sıradaki yenilikler
+
+Bir sonraki Windows paketinin değişiklikleri doğrulandıkça burada duyurulur.
 
 ## 8 Aralık 2026 · Windows 0.2.86 önizlemesi
 
