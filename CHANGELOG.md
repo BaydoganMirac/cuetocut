@@ -123,6 +123,8 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Yenilemeden sonra taslağı geri aç.** **Projeler → Yarım kalan taslağa dön**, aynı tarayıcı sekmesinde yazdığın konuyu, senaryoyu ve ayarları geri getirir. Kayıt onayı kesildiyse CueToCut kaydedilmiş projeyi kontrol eder. Cloud’daki taslak başka bir sekmede değişmişse düzenlemelerin ayrı bir taslakta açılır.
+
 - **İlk videona başlamadan eksik hazırlığı gör.** İlk kullanım kartı, seçtiğin kanalın anlatım dili, telaffuz ayarları ve yayın sınırları için bilgisayarının hazır olup olmadığını gösterir. Windows’ta bir hazırlık veya güncelleme gerekiyorsa bunu taslağı açmadan da görebilirsin.
 
 - **Revizyon sürerken mevcut videoyu bul.** **Projeler → Durum → Son sürüm izlenebilir**, yeni işi beklerken de cihazında izlenebilen projeleri bulur. Proje satırındaki **Son sürüm** bağlantısı mevcut klibi doğrudan açar. Klip bilgisayarı çevrimdışıysa satır bunu gösterir ve sürümün yorumlarına erişebilirsin.
