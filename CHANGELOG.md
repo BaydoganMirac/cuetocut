@@ -63,6 +63,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Ek sürede duran işin son raporunu gör.** **15 dakika ekle ve devam et** sonrasında iş yeniden durursa proje ekranı yeni süreyi ve son aşamaları gösterir. İlk duruşun raporu **Üretim geçmişi** bölümünden açılabilir.
+
 - **Başlamış üretim yeniden bağlantıda korunur.** Bilgisayar eski bir CueToCut sürümüyle bağlanırsa **Üretim sırası** ve proje ekranı, kanalın yayın sınırını denetleyebilmek için ne zaman güncelleme gerektiğini gösterir. Uyumlu sürüm bağlandığında aynı iş kaldığı yerden devam eder.
 
 - **Üretimden önce bilgisayarın hazırlığını gör.** **Yeni video → Üretecek bilgisayar**, seçtiğin bilgisayarda veya otomatik seçimde işin neden bekleyeceğini gösterir. Eksik anlatım dili, telaffuz veya yayın sınırı desteğini görüp başka bir bilgisayar seçebilir ya da işi sıraya alabilirsin.
