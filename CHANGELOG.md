@@ -4,11 +4,19 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.87 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0287-önizlemesi) |
+| Windows | 0.2.88 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0288-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.87’yi indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.87-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.88’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.88-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+
+## 8 Aralık 2026 · Windows 0.2.88 önizlemesi
+
+- **Kuruluma geçerken açık işini tamamla.** **Sürüm ve güncelleme** ekranında kurulum dosyanı doğrula ve **Kurulum için kapat**’ı seç. CueToCut yeni iş almadan süren işlemin bitmesini bekler, dosyayı tekrar kontrol eder ve klasörünü açar. Beklerken vazgeçebilirsin.
+
+- **Üretim hazırlığını durdur.** **Üretim hazırlığı** ekranında bileşen kurulumunu veya Türkçe ses modeli indirmesini durdurup daha sonra tekrar başlatabilirsin. Hazırlık sırasında uygulamayı kapatırsan CueToCut işlem durana kadar bekler.
+
+Temiz kurulum, 0.2.87’den yükseltme, önceki sürüme dönüş, kaldırma ve canlı HTTPS panelinde mevcut klibi oynatma sınandı. Kurulum paketi imzasızdır. [Windows 0.2.88 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.88-preview)
 
 ## 8 Aralık 2026 · Windows 0.2.87 önizlemesi
 
@@ -22,9 +30,7 @@ Bu üç yenilik güncel Cloud dağıtımıyla etkinleşir. 0.2.86’dan yükselt
 
 ## Windows · Sıradaki yenilikler
 
-- **Kuruluma geçerken açık işini tamamla.** **Sürüm ve güncelleme** ekranında kurulum dosyanı doğrula ve **Kurulum için kapat**’ı seç. CueToCut yeni iş almadan süren işlemin bitmesini bekler, paketi tekrar kontrol eder ve klasörünü açar. Beklerken vazgeçebilirsin.
-
-- **Üretim hazırlığını durdur.** **Üretim hazırlığı** ekranında bileşen kurulumunu veya Türkçe ses modeli indirmesini durdurup daha sonra tekrar başlatabilirsin. Hazırlık sırasında uygulamayı kapatırsan CueToCut işlem durana kadar bekler.
+Bir sonraki Windows paketinin değişiklikleri doğrulandıkça burada duyurulur.
 
 ## 8 Aralık 2026 · Windows 0.2.86 önizlemesi
 
