@@ -16,6 +16,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Instagram bağlantısını kaldırdığında bekleyen Reels yayınları durur.** Cloud gönderime başlamadan bağlantıyı yeniden doğrular. Yayının sonucu belirsizse **Yayın paketi → Instagram** bölümünde hesabındaki gönderileri kontrol etmen istenir.
 - **Tamamlanan sürümün kaydını koru.** Aynı sonuç bağlantı kesintisinden sonra yeniden gelirse Cloud önceki sürümü kullanır. İşin dosya özeti, boyutu veya video süresi kayıtla uyuşmazsa çelişen gönderimi reddeder.
 - **Proje ekranında gördüğün denemeyi durdur.** Başka bir sekmede yeni deneme başladıysa veya üretim ek süreyle devam ettiyse eski **İşi durdur** komutu güncel işi etkilemez. Proje ekranı yenilenir ve ne olduğunu açıklar. Durdurma yanıtı kesilirse panel sonucu Cloud’dan kontrol eder.
 - **Bağlantı kesilirse aynı bilgisayarı bağlamaya devam et.** Windows’a bağlantı onayı ulaşmadığında Cloud aynı cihaz kaydını döndürür. Bilgisayarlar listesinde yeni bir kayıt oluşmaz. Windows 0.2.75 ve sonraki sürümlerle çalışır.
