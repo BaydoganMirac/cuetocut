@@ -1008,6 +1008,7 @@ class JobAgent:
         self.local, self.stop = local, stop
         self.paused = threading.Event()
         self.preparing = threading.Event()
+        self.engine_active = threading.Event()
         self.local_queue_lock = threading.Lock()
         self.local_queue_revision = 0
         self.starting_local_job = None
@@ -2394,65 +2395,71 @@ class JobAgent:
         environment = runtime_environment(STUDIO_JOB_SECONDS=str(budget))
         if performance := job.get("idea_performance"):
             environment["CUETOCUT_IDEA_PERFORMANCE"] = json.dumps(performance, ensure_ascii=False)
+        self.engine_active.set()
         try:
-            process = subprocess.Popen([self.python(), "-m", self.runner, str(definition)],
-                                       cwd=self.root, env=environment, stdout=subprocess.DEVNULL,
-                                       stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        except OSError:
-            failed = {"state": "failed", "stage": "Üretim başlatılamadı", "progress": 0,
-                      "error": "Yerel üretim için seçilen Python çalıştırılamadı."}
-            write_local(status, json.dumps(failed).encode())
-            if final:
-                finish_timing(time.time())
-                failed["timing"] = inputs["finished_timing"]
-            report(failed)
-            return
-        last = None
-        last_update = 0.
-        try:
-            while process.poll() is None and time.time() < deadline:
-                if self.stop.is_set() or self.paused.is_set():
-                    stopped_at = time.time()
-                    if final:
-                        inputs["local_pause"] = {"at": stopped_at, "cloud_seconds": float(job.get("paused_seconds", 0))}
-                        write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
-                    if self.paused.is_set() and not self.stop.is_set():
-                        try:
-                            update = {"state": "running", "stage": "Windows’ta duraklatıldı",
-                                      "progress": (last or {}).get("progress", 0)}
-                            if final:
-                                update["timing"] = timing(stopped_at)
-                            report(update)
-                        except CloudError:
-                            pass
-                    return
-                current = read_json(status) or {"state": "running", "stage": "Üretim başlatılıyor", "progress": 0}
-                if current["state"] == "running" and (current != last or time.monotonic() - last_update >= 8):
-                    self.message = current["stage"]
-                    try:
-                        report({**current, "timing": timing(time.time())} if final else current)
-                        last = current
-                        last_update = time.monotonic()
-                    except CloudError as error:
-                        if error.status in (401, 404, 409):
-                            raise
-                self.stop.wait(2)
-        finally:
-            if process.poll() is None:
-                if os.name == "nt":
-                    subprocess.run(["taskkill", "/pid", str(process.pid), "/t", "/f"],
-                                   capture_output=True, timeout=12, creationflags=subprocess.CREATE_NO_WINDOW)
-                else:
-                    process.terminate()
-                process.wait(timeout=12)
+            if self.stop.is_set():
+                return
+            try:
+                process = subprocess.Popen([self.python(), "-m", self.runner, str(definition)],
+                                           cwd=self.root, env=environment, stdout=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            except OSError:
+                failed = {"state": "failed", "stage": "Üretim başlatılamadı", "progress": 0,
+                          "error": "Yerel üretim için seçilen Python çalıştırılamadı."}
+                write_local(status, json.dumps(failed).encode())
                 if final:
-                    try:
-                        subprocess.run([self.python(), "-m", self.runner, "--cleanup", str(definition)],
-                                       cwd=self.root, env=environment, stdout=subprocess.DEVNULL,
-                                       stderr=subprocess.DEVNULL, timeout=20,
-                                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-                    except (OSError, subprocess.TimeoutExpired):
-                        pass
+                    finish_timing(time.time())
+                    failed["timing"] = inputs["finished_timing"]
+                report(failed)
+                return
+            last = None
+            last_update = 0.
+            try:
+                while process.poll() is None and time.time() < deadline:
+                    if self.stop.is_set() or self.paused.is_set():
+                        stopped_at = time.time()
+                        if final:
+                            inputs["local_pause"] = {"at": stopped_at, "cloud_seconds": float(job.get("paused_seconds", 0))}
+                            write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
+                        if self.paused.is_set() and not self.stop.is_set():
+                            try:
+                                update = {"state": "running", "stage": "Windows’ta duraklatıldı",
+                                          "progress": (last or {}).get("progress", 0)}
+                                if final:
+                                    update["timing"] = timing(stopped_at)
+                                report(update)
+                            except CloudError:
+                                pass
+                        return
+                    current = read_json(status) or {"state": "running", "stage": "Üretim başlatılıyor", "progress": 0}
+                    if current["state"] == "running" and (current != last or time.monotonic() - last_update >= 8):
+                        self.message = current["stage"]
+                        try:
+                            report({**current, "timing": timing(time.time())} if final else current)
+                            last = current
+                            last_update = time.monotonic()
+                        except CloudError as error:
+                            if error.status in (401, 404, 409):
+                                raise
+                    self.stop.wait(2)
+            finally:
+                if process.poll() is None:
+                    if os.name == "nt":
+                        subprocess.run(["taskkill", "/pid", str(process.pid), "/t", "/f"],
+                                       capture_output=True, timeout=12, creationflags=subprocess.CREATE_NO_WINDOW)
+                    else:
+                        process.terminate()
+                    process.wait(timeout=12)
+                    if final:
+                        try:
+                            subprocess.run([self.python(), "-m", self.runner, "--cleanup", str(definition)],
+                                           cwd=self.root, env=environment, stdout=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL, timeout=20,
+                                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                        except (OSError, subprocess.TimeoutExpired):
+                            pass
+        finally:
+            self.engine_active.clear()
         if process.returncode == 75:
             waiting = read_json(status) or {"state": "running", "progress": 0,
                                            "stage": "Bilgisayardaki etkin üretim bekleniyor."}
@@ -2725,6 +2732,7 @@ def run(*, sign_in=False):
     studio_refreshed = 0.0
     cloud_drafts = []
     busy = False
+    closing = False
 
     def message(value="", color=muted):
         notice.configure(fg=color)
@@ -2750,6 +2758,8 @@ def run(*, sign_in=False):
         agent_thread.start()
 
     def update_connection():
+        if closing:
+            return
         problem = server.compatibility_problem if server else None
         needs_pairing = server is not None and server.pairing_required
         if server:
@@ -3114,6 +3124,8 @@ def run(*, sign_in=False):
             render_draft_files()
 
     def show(target):
+        if closing:
+            return
         card.configure(pady={"preparation": 10, "archives": 11}.get(target, 16))
         if target == "preparation":
             footer.pack_forget()
@@ -3221,6 +3233,8 @@ def run(*, sign_in=False):
 
         def check():
             nonlocal busy
+            if closing:
+                return
             try:
                 result, error = responses.get_nowait()
             except Empty:
@@ -4778,18 +4792,38 @@ def run(*, sign_in=False):
     update_connection()
     if sign_in:
         window.iconify()
+
+    def finish_close():
+        if agent and agent.engine_active.is_set():
+            window.after(100, finish_close)
+        else:
+            window.destroy()
+
     def close_window():
+        nonlocal busy, closing
+        if closing:
+            return
         if moving_storage:
             message("Dosyalar doğrulanırken CueToCut açık kalmalı.", accent)
             return
-        window.destroy()
+        closing = True
+        stop_playback.set()
+        cancel_setup_download()
+        if agent and agent.engine_active.is_set():
+            busy = True
+            window.title("CueToCut kapanıyor")
+            message("İlerlemen korunuyor. Üretim durduğunda CueToCut kapanacak.", accent)
+            enabled(pause_button, False)
+            update_controls()
+        finish_close()
 
     window.protocol("WM_DELETE_WINDOW", close_window)
     try:
         window.mainloop()
     finally:
-        cancel_setup_download()
-        stop_playback.set()
+        if not closing:
+            cancel_setup_download()
+            stop_playback.set()
         if download_thread:
             download_thread.join(30)
         if agent_thread:

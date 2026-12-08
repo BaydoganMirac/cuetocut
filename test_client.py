@@ -2370,6 +2370,81 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertEqual(completed["timing"], {"elapsed_seconds": 48, "limit_seconds": desktop.JOB_LIMIT})
         self.assertNotIn("local_pause", production_runner.read_json(definition))
 
+    @unittest.skipUnless(os.name == "nt", "Windows desktop required")
+    def test_window_close_waits_for_active_production_cleanup(self):
+        import tkinter as tk
+
+        try:
+            window = tk.Tk()
+        except tk.TclError:
+            self.skipTest("Tk desktop unavailable")
+        window.withdraw()
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        job = {"id": str(uuid4()), "project": str(uuid4()), "kind": "produce"}
+        started, cleaning, release = (threading.Event() for _ in range(3))
+        state = []
+        title_during_cleanup = []
+        completed_cleanup = []
+        process = Mock(pid=42, poll=Mock(return_value=None))
+        connection = {"origin": "http://127.0.0.1:8765", "token": "a" * 43}
+
+        def serve(agent):
+            state.append(agent.job_paths(job)[0])
+            agent.execute(job)
+
+        def launch(*args, **kwargs):
+            started.set()
+            return process
+
+        def run_helper(command, **kwargs):
+            if "--cleanup" in command:
+                cleaning.set()
+                if release.wait(2):
+                    completed_cleanup.append(True)
+
+        def inspect_cleanup():
+            if cleaning.is_set():
+                title_during_cleanup.append(window.title())
+                release.set()
+            else:
+                window.after(20, inspect_cleanup)
+
+        def close_when_started():
+            if started.is_set():
+                window.after(20, inspect_cleanup)
+                window.tk.eval(window.protocol("WM_DELETE_WINDOW"))
+            else:
+                window.after(20, close_when_started)
+
+        window.after(20, close_when_started)
+        window.after(5000, window.quit)
+        with (patch.dict(os.environ, {"CUETOCUT_CLIENT_DATA": str(root)}),
+              patch.object(tk, "Tk", return_value=window),
+              patch.object(desktop, "load_connection", return_value=connection),
+              patch.object(LocalPlayback, "serve"),
+              patch.object(LocalPlayback, "serve_clip_registrations"),
+              patch.object(JobAgent, "serve", serve),
+              patch.object(JobAgent, "send"),
+              patch.object(JobAgent, "python", return_value=sys.executable),
+              patch.object(subprocess, "Popen", side_effect=launch),
+              patch.object(subprocess, "run", side_effect=run_helper)):
+            desktop.run(sign_in=True)
+
+        self.assertEqual(completed_cleanup, [True])
+        self.assertEqual(title_during_cleanup, ["CueToCut kapanıyor"])
+        self.assertIn("local_pause", production_runner.read_json(state[0] / "job.json"))
+
+    def test_stopping_agent_does_not_start_another_production_process(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        local = LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json")
+        agent = JobAgent(local, threading.Event())
+        job = {"id": str(uuid4()), "project": str(uuid4()), "kind": "produce"}
+        agent.stop.set()
+        with patch.object(subprocess, "Popen") as launch:
+            agent.execute(job)
+        launch.assert_not_called()
+        self.assertFalse(agent.engine_active.is_set())
+
     def test_completed_video_recovers_its_timing_without_starting_production_again(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         worker = JobAgent(LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json"), threading.Event())
