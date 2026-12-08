@@ -141,7 +141,81 @@ class ProductionCleanupTests(unittest.TestCase):
             production_runner.cleanup_stopped_job(definition)
             cleanup.assert_called_once_with({"workspace": disk_key(scope), "project_id": disk_key(project),
                                              "id": disk_key(job_id)}, interrupt=True)
-            idle.assert_called_once_with()
+            idle.assert_called_once_with(strict=True)
+
+    def test_idle_worker_retries_pending_visual_cleanup_after_restart(self):
+        playback = LocalPlayback(Client("http://127.0.0.1:8765"), self.root / "index.json")
+        job = {"id": str(uuid4()), "project": str(uuid4()), "kind": "revise"}
+        first = JobAgent(playback, threading.Event())
+        state, _ = first.job_paths(job)
+        definition = state / "job.json"
+        pending = state / "comfy-cleanup.json"
+        endpoint = "http://127.0.0.1:9191"
+        production_runner.save(definition, {"job": job, "scope": first.scope})
+        production_runner.save(pending, {"endpoint": endpoint})
+        original = {"workspace": disk_key(first.scope), "project_id": disk_key(job["project"]),
+                    "id": disk_key(job["id"])}
+
+        restarted = JobAgent(playback, threading.Event())
+        restarted.comfy_endpoint = "http://127.0.0.1:8288"
+        self.enterContext(patch.object(restarted.stop, "wait", side_effect=lambda _timeout: restarted.stop.set()))
+        request = Mock()
+        request.side_effect = [self.queue(), b""]
+
+        def cleanup_process(args, **options):
+            self.assertEqual(args[-2:], ["--cleanup", str(definition)])
+            self.assertEqual(options["env"]["STUDIO_COMFY_URL"], endpoint)
+            with patch.object(self.config, "COMFY_URL", endpoint):
+                production_runner.cleanup_stopped_job(definition)
+
+        with (patch.object(self.config, "DATA", restarted.data), patch.object(subprocess, "run", side_effect=cleanup_process) as runner,
+              patch.object(self.comfy, "release", wraps=self.comfy.release) as release,
+              patch.object(self.comfy, "cleanup_client", return_value=Mock(request=request))):
+            restarted.serve()
+
+        runner.assert_called_once()
+        release.assert_called_once_with(original, interrupt=True)
+        self.assertEqual(request.call_args_list, [call("/queue"), call("/free", b'{"unload_models":true,"free_memory":true}')])
+        self.assertFalse(pending.exists())
+        self.assertTrue(restarted.recheck.is_set())
+
+    def test_visual_cleanup_keeps_a_pending_record_if_memory_release_fails(self):
+        from sahnevi import storage
+
+        definition = self.root / "job.json"
+        marker = definition.with_name(desktop.VISUAL_CLEANUP_PENDING)
+        job = {"id": str(uuid4()), "project": str(uuid4()), "kind": "produce"}
+        production_runner.save(definition, {"job": job, "scope": str(uuid4()), "started": time.time()})
+        endpoint = "http://127.0.0.1:8188"
+
+        def produce(_job, *, local):
+            self.assertEqual(production_runner.read_json(marker), {"endpoint": endpoint})
+
+        with (patch.object(self.config, "OLLAMA_URL", "http://127.0.0.1:11434"),
+              patch.object(storage, "require_space"), patch.object(production_runner.shutil, "which", return_value="found"),
+              patch.dict(sys.modules, {"sahnevi.engine.production": Mock(produce=produce)}),
+              patch.object(self.comfy, "cleanup_client") as client):
+            request = client.return_value.request
+            request.side_effect = [self.queue(), OSError("ComfyUI connection dropped")]
+            production_runner.run(definition)
+            self.assertEqual(production_runner.read_json(marker), {"endpoint": endpoint})
+            self.assertTrue(definition.with_name("cleanup.log").is_file())
+
+            request.reset_mock()
+            with patch.object(self.config, "COMFY_URL", "http://127.0.0.1:8288"):
+                production_runner.cleanup_stopped_job(definition)
+                production_runner.run(definition)
+            request.assert_not_called()
+            self.assertTrue(marker.is_file())
+            stopped = production_runner.read_json(definition.with_name("status.json"))
+            self.assertEqual(stopped["state"], "failed")
+            self.assertIn("ComfyUI bağlantısı değişti.", stopped["error"])
+
+            request.side_effect = [self.queue(running=[("other-job", "other-client")])]
+            production_runner.cleanup_stopped_job(definition)
+            request.assert_called_once_with("/queue")
+            self.assertFalse(marker.exists())
+            self.assertFalse(definition.with_name("cleanup.log").exists())
 
     def test_resume_reports_wait_and_produces_only_after_previous_prompt_stops(self):
         client = Client("http://127.0.0.1:8765")

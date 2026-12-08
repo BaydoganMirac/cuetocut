@@ -61,14 +61,17 @@ def cleanup_client():
     return client
 
 
-def yield_idle_gpu():
+def yield_idle_gpu(*, strict=False):
     client = cleanup_client()
     try:
         queue = json.loads(client.request("/queue"))
-        if isinstance(queue, dict) and queue.get("queue_running") == [] and queue.get("queue_pending") == []:
+        if not isinstance(queue, dict) or not all(isinstance(queue.get(key), list) for key in ("queue_running", "queue_pending")):
+            raise ValueError("ComfyUI kuyruk yanıtı okunamadı.")
+        if not queue["queue_running"] and not queue["queue_pending"]:
             client.request("/free", b'{"unload_models":true,"free_memory":true}')
     except (OSError, RuntimeError, ValueError):
-        pass
+        if strict:
+            raise
 
 
 class CleanupPending(RuntimeError):

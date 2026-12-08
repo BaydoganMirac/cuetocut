@@ -65,6 +65,8 @@ VIDEO_VERIFICATION_FAILED = "Video doğrulanamadı"
 VIDEO_VERIFICATION_DETAIL = "Video kalite kaydıyla eşleşmedi veya okunamadı. Üretim dosyaları bu bilgisayarda saklandı."
 PUBLICATION_VERIFICATION_DETAIL = "Bir yayın dosyası eksik veya kalite kaydıyla eşleşmedi. Üretim dosyaları bu bilgisayarda saklandı."
 LOCAL_SYNC_PROBLEM = "sync-problem.txt"
+VISUAL_CLEANUP_PENDING = "comfy-cleanup.json"
+VISUAL_CLEANUP_RETRY_SECONDS = 30
 FREE_MEMORY_RESERVE = 1024**3
 IDLE_WORK_MINUTES = 5
 DEVICE_STATUS_RETRY_SECONDS = 10
@@ -458,6 +460,18 @@ def cloud_origin(value):
     ):
         raise CloudError("Cloud panelinin HTTPS adresini gir.")
     return f"{part.scheme}://{part.netloc.lower()}"
+
+
+def visual_cleanup_endpoint(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        address = urlsplit(value)
+        if address.hostname in ("127.0.0.1", "localhost", "::1") and not (address.query or address.fragment):
+            return cloud_origin(f"{address.scheme}://{address.netloc}") + address.path.rstrip("/")
+    except (CloudError, ValueError):
+        pass
+    return None
 
 
 class Client:
@@ -1159,6 +1173,7 @@ class JobAgent:
         self.paused = threading.Event()
         self.preparing = threading.Event()
         self.engine_active = threading.Event()
+        self.visual_cleanup = None
         self.update_wait = threading.Event()
         self.update_idle = threading.Event()
         self.local_queue_lock = threading.Lock()
@@ -2282,11 +2297,51 @@ class JobAgent:
                   key: {"ready": False, "detail": message, "action": "disk" if key == "disk" else None}}
         return {**readiness, "ready": False, "message": message, "checks": checks}
 
+    def cleanup_visual_job(self, definition, environment):
+        if not (python := self.python()):
+            return
+        try:
+            subprocess.run([python, "-m", self.runner, "--cleanup", str(definition)],
+                           cwd=self.root, env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+    def retry_visual_cleanup(self):
+        if self.visual_cleanup is None:
+            self.visual_cleanup = dict.fromkeys((self.workspace / "jobs").glob(f"*/{VISUAL_CLEANUP_PENDING}"))
+        if not self.visual_cleanup:
+            return
+        marker = next(iter(self.visual_cleanup))
+        del self.visual_cleanup[marker]
+        try:
+            pending = read_json(marker)
+        except OSError:
+            self.visual_cleanup[marker] = None
+            return
+        except ValueError:
+            return
+        endpoint = visual_cleanup_endpoint(pending.get("endpoint")) if isinstance(pending, dict) else None
+        if not endpoint:
+            return
+        definition = marker.with_name("job.json")
+        if definition.is_file():
+            self.engine_active.set()
+            try:
+                self.cleanup_visual_job(definition, self.engine_environment(STUDIO_COMFY_URL=endpoint))
+            finally:
+                self.engine_active.clear()
+            if marker.is_file():
+                self.visual_cleanup[marker] = None
+            else:
+                self.recheck.set()
+
     def serve(self):
         last_check = 0.0
         next_result_check = 0.0
         next_local_sync = 0.0
         next_claim = 0.0
+        next_visual_cleanup = 0.0
         claim_options = None
         ready = False
         reported = None
@@ -2424,6 +2479,9 @@ class JobAgent:
             try:
                 if self.update_wait.is_set():
                     continue
+                if not self.preparing.is_set() and not self.stop.is_set() and time.monotonic() >= next_visual_cleanup:
+                    next_visual_cleanup = time.monotonic() + VISUAL_CLEANUP_RETRY_SECONDS
+                    self.retry_visual_cleanup()
                 first_local = None
                 sync_due = online and time.monotonic() >= next_local_sync
                 if sync_due:
@@ -2690,13 +2748,7 @@ class JobAgent:
 
         def cleanup_stopped_production():
             if final:
-                try:
-                    subprocess.run([self.python(), "-m", self.runner, "--cleanup", str(definition)],
-                                   cwd=self.root, env=environment, stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL, timeout=20,
-                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-                except (OSError, subprocess.TimeoutExpired):
-                    pass
+                self.cleanup_visual_job(definition, environment)
 
         terminated = False
         self.engine_active.set()
@@ -2776,6 +2828,9 @@ class JobAgent:
             if published or current.get("state") == "failed":
                 finish_timing(ended_at)
         finally:
+            marker = state / VISUAL_CLEANUP_PENDING
+            if self.visual_cleanup is not None and marker.is_file():
+                self.visual_cleanup[marker] = None
             self.engine_active.clear()
         self.execute(job, local_job=local_job)
 

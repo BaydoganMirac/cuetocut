@@ -38,7 +38,7 @@ Bu üç yenilik güncel Cloud dağıtımıyla etkinleşir. 0.2.86’dan yükselt
 
 ## Windows · Sıradaki yenilikler
 
-Bir sonraki Windows paketinin değişiklikleri doğrulandıkça burada duyurulur.
+- **Duran görsel işlemin temizliği kendiliğinden sürer.** ComfyUI yanıt vermezse CueToCut, eski görsel işin temizliğini aynı yerel bağlantı üzerinden arka planda yeniden dener. Uygulamayı yeniden açtığında yarım kalan temizlik devam eder. ComfyUI kuyruğu boşken belleği boşaltma isteği gönderilir.
 
 ## 8 Aralık 2026 · Windows 0.2.86 önizlemesi
 

@@ -18,13 +18,15 @@ from urllib.parse import urlsplit
 if __package__:
     from .archives import PLATFORM_FILES, VERSION_FILES, publication_file_sizes
     from .comfy_models import configured_model_directories
-    from .cuetocut_client import disk_key, draft_media_manifest, draft_media_metadata, measure_job_duration, read_json, write_local
+    from .cuetocut_client import (VISUAL_CLEANUP_PENDING, disk_key, draft_media_manifest, draft_media_metadata,
+                                 measure_job_duration, read_json, visual_cleanup_endpoint, write_local)
     from .ffmpeg_tools import DOWNLOAD_BYTES as VIDEO_DOWNLOAD_BYTES
     from .local_storage import DeviceBusy, device_slot, file_digest, file_identity, physical_memory
 else:
     from archives import PLATFORM_FILES, VERSION_FILES, publication_file_sizes
     from comfy_models import configured_model_directories
-    from cuetocut_client import disk_key, draft_media_manifest, draft_media_metadata, measure_job_duration, read_json, write_local
+    from cuetocut_client import (VISUAL_CLEANUP_PENDING, disk_key, draft_media_manifest, draft_media_metadata,
+                                measure_job_duration, read_json, visual_cleanup_endpoint, write_local)
     from ffmpeg_tools import DOWNLOAD_BYTES as VIDEO_DOWNLOAD_BYTES
     from local_storage import DeviceBusy, device_slot, file_digest, file_identity, physical_memory
 
@@ -115,7 +117,8 @@ def cleanup_gpu(path, job, *, interrupt):
     log = path.with_name("cleanup.log")
     try:
         release(job, interrupt=interrupt)
-        yield_idle_gpu()
+        yield_idle_gpu(strict=True)
+        path.with_name(VISUAL_CLEANUP_PENDING).unlink(missing_ok=True)
         log.unlink(missing_ok=True)
     except (OSError, RuntimeError, ValueError):
         try:
@@ -129,6 +132,10 @@ def cleanup_stopped_job(path):
     from sahnevi.readiness import local_endpoint
 
     if not local_endpoint(config.COMFY_URL):
+        return
+    pending = read_json(path.with_name(VISUAL_CLEANUP_PENDING))
+    if pending is not None and (not isinstance(pending, dict)
+                                or pending.get("endpoint") != visual_cleanup_endpoint(config.COMFY_URL)):
         return
     details = json.loads(path.read_text(encoding="utf-8"))
     job = details["job"]
@@ -684,10 +691,21 @@ def run(path):
             "elapsed": max(0, elapsed()),
         }
         with device_slot(config.DATA):
+            marker = path.with_name(VISUAL_CLEANUP_PENDING)
+            endpoint = visual_cleanup_endpoint(config.COMFY_URL)
+            previous = read_json(marker)
+            if previous is not None:
+                previous_endpoint = visual_cleanup_endpoint(previous.get("endpoint")) if isinstance(previous, dict) else None
+                if not previous_endpoint:
+                    raise ValueError("Önceki görsel işlemin temizlik kaydı okunamadı. Projeyi yeni bir denemede başlat.")
+                if previous_endpoint != endpoint:
+                    raise ValueError("ComfyUI bağlantısı değişti. Önceki bağlantıyı aç veya projeyi yeni bir denemede başlat.")
             try:
                 release(engine_job, interrupt=True)
             except CleanupPending as error:
                 raise DeviceBusy(str(error)) from None
+            if endpoint:
+                save(marker, {"endpoint": endpoint})
             complete = False
             try:
                 produce(engine_job, local=local)
