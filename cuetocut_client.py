@@ -98,7 +98,7 @@ VISUAL_SOURCES = {
 LOCAL_STYLES = {"auto": "Stüdyo seçsin", "gouache": "Guaj illüstrasyon", "cinema": "Sinematik gerçekçilik",
                 "documentary": "Belgesel", "ink": "Mürekkep çizim", "clay": "Kil animasyonu", "technical": "Teknik şema",
                 "collage": "Editoryal kolaj", "pastel": "Yumuşak pastel", "retro": "Retro baskı", "noir": "Siyah beyaz"}
-SETUP_NAMES = {"engine": "Üretim bileşenleri", "ffmpeg": "Video araçları", "disk": "Depolama",
+SETUP_NAMES = {"engine": "Üretim bileşenleri", "ffmpeg": "Video araçları", "disk": "Depolama", "memory": "Boş bellek",
                "writer": "Konu ve senaryo", "graphics": "Görsel ve hareket", "voice": "Türkçe anlatım", "voice_en": "İngilizce anlatım"}
 SETUP_GUIDANCE = {
     "python": "Windows’ta Python’u kur.",
@@ -1129,6 +1129,7 @@ class JobAgent:
         self.archive_space = False
         self.archive_schedule = False
         self.readiness = None
+        self.resource_wait = None
         self.setup_progress = None
         self.writer_download_socket = None
         self.tools_root = self.data / "tools" if self.storage_marker else local.path.parent
@@ -2067,6 +2068,7 @@ class JobAgent:
 
     def work_hold(self):
         if problem := self.storage_problem():
+            self.resource_wait = ("disk", problem)
             return problem
         if self.work_mode == "playback":
             return "Bu bilgisayar izleme modunda. İşleri başlatmak için Windows’ta Çalışma ayarlarını aç."
@@ -2080,18 +2082,32 @@ class JobAgent:
                 return "Windows oturumunun kullanım durumu okunamadı. Çalışma ayarlarından üretim seçimini değiştirebilirsin."
             if idle_seconds < IDLE_WORK_MINUTES * 60:
                 return f"Yeni işler klavye ve fare {IDLE_WORK_MINUTES} dakika kullanılmadığında başlar."
+        return self.check_work_resources()
+
+    def check_work_resources(self):
+        wait = None
         try:
             reserve = max(0, int(os.environ.get("STUDIO_DISK_RESERVE_MIB", "1024"))) * 1024**2
             if shutil.disk_usage(self.storage_volume()).free < reserve:
-                return "Bu bilgisayarda boş disk alanı bekleniyor. Windows’ta Depolama bölümünden yer aç."
+                wait = ("disk", "Yeni işler için boş disk alanı bekleniyor. Windows’ta Depolama bölümünden yer aç.")
         except CloudError as error:
-            return str(error)
+            wait = ("disk", str(error))
         except (OSError, ValueError):
-            return "Depolama denetlenemedi. Windows’ta çalışma diskinin erişilebilir olduğunu kontrol et."
-        memory = physical_memory()
-        if memory is not None and memory[1] < FREE_MEMORY_RESERVE:
-            return "Bu bilgisayarda boş bellek bekleniyor. Kullanmadığın uygulamaları kapatınca sıra devam eder."
-        return None
+            wait = ("disk", "Depolama denetlenemedi. Windows’ta çalışma diskinin erişilebilir olduğunu kontrol et.")
+        if wait is None and (memory := physical_memory()) is not None and memory[1] < FREE_MEMORY_RESERVE:
+            wait = ("memory", "Yeni işler için boş bellek bekleniyor. Kullanmadığın uygulamaları kapatınca sıra devam eder.")
+        self.resource_wait = wait
+        return wait[1] if wait else None
+
+    def preparation_status(self):
+        wait = self.resource_wait
+        if wait is None:
+            return self.readiness
+        key, message = wait
+        readiness = self.readiness or {}
+        checks = {**readiness.get("checks", {}),
+                  key: {"ready": False, "detail": message, "action": "disk" if key == "disk" else None}}
+        return {**readiness, "ready": False, "message": message, "checks": checks}
 
     def serve(self):
         last_check = 0.0
@@ -2119,6 +2135,8 @@ class JobAgent:
                 pending = [] if disk_problem else self.local_jobs()
             except CloudError as error:
                 disk_problem, pending = str(error), []
+            if disk_problem:
+                self.resource_wait = ("disk", disk_problem)
             if not online:
                 reported = None
                 idea_queue = False
@@ -4558,23 +4576,24 @@ def run(*, sign_in=False):
 
     def selected_check():
         selection = readiness_list.selection()
-        if agent and agent.readiness and selection:
-            return agent.readiness.get("checks", {}).get(selection[0], {})
+        if rendered_setup and selection:
+            return rendered_setup.get("checks", {}).get(selection[0], {})
         return {}
 
     def render_preparation():
         nonlocal rendered_setup
-        current = agent.readiness if agent else None
+        current = agent.preparation_status() if agent else None
         checks = current.get("checks", {}) if current else {}
-        if current is not rendered_setup:
+        if current != rendered_setup:
             previous = readiness_list.selection()
             previous_checks = rendered_setup.get("checks", {}) if rendered_setup else {}
+            language_ready = (agent.readiness or {}).get("ready") if agent else False
             readiness_list.delete(*readiness_list.get_children())
             for key, name in SETUP_NAMES.items():
                 if item := checks.get(key):
                     if item["ready"]:
                         status = "Hazır"
-                    elif current["ready"] and key in ("voice", "voice_en"):
+                    elif language_ready and key in ("voice", "voice_en"):
                         status = "İsteğe bağlı"
                     else:
                         status = "İşlem gerekiyor"
@@ -4670,6 +4689,8 @@ def run(*, sign_in=False):
                     if download == "pull-writer" and result is False:
                         return "Yazım modeli indirmesi durduruldu. Yeniden başlatabilirsin."
                 _, current.message = current.check_runtime()
+                if hold := current.check_work_resources():
+                    current.message = hold
                 if download == "models" and not current.readiness.get("checks", {}).get("graphics", {}).get("ready"):
                     raise CloudError("Dosyalar doğrulandı. ComfyUI’nin seçtiğin klasörü kullandığını kontrol et, "
                                      "ComfyUI’ı yeniden aç ve tekrar denetle.")
@@ -4791,7 +4812,7 @@ def run(*, sign_in=False):
 
     def save_diagnostics():
         report = support_report(
-            agent.readiness if agent else None, paired=connection is not None,
+            agent.preparation_status() if agent else None, paired=connection is not None,
             connected=server is not None and server.online.is_set(),
             producing=agent is not None and agent.current is not None,
         )

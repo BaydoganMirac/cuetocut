@@ -4,13 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.82 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0282-önizlemesi) |
+| Windows | 0.2.82 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0282-önizlemesi) · [Sıradaki Windows yenilikleri](#windows--sıradaki-yenilikler) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.82’yi indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.82-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
-<a name="windows--sıradaki-yenilikler"></a>
+## Windows · Sıradaki yenilikler
+
+- **Yeni işin neden beklediğini Üretim hazırlığı’nda gör.** Bilgisayarın boş belleği veya çalışma diskindeki boş alan yetersizse Windows, Cloud kuyruğuyla aynı nedeni gösterir. Disk alanı için bu ekrandan **Depolamayı aç** adımına geçebilirsin.
 
 ## 8 Aralık 2026 · Windows 0.2.82 önizlemesi
 

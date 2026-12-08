@@ -1041,6 +1041,122 @@ class ProductionLocationTests(unittest.TestCase):
         usage.assert_called_once_with(chosen)
         self.assertFalse((self.profile / "production").exists())
 
+    def test_preparation_reflects_resource_waits_without_hiding_setup_steps(self):
+        worker = JobAgent(self.playback, self.stop)
+        original = {"ready": True, "message": "Türkçe üretime hazır",
+                    "checks": {"engine": {"ready": True, "detail": "Üretim bileşenleri kurulu."}}}
+        worker.readiness = original
+        gib = 1024**3
+        with (patch.dict(os.environ, {"STUDIO_DISK_RESERVE_MIB": "1024"}),
+              patch.object(desktop.shutil, "disk_usage", return_value=Mock(free=2 * gib)) as usage,
+              patch.object(desktop, "physical_memory", return_value=(8 * gib, gib - 1)) as memory):
+            hold = worker.work_hold()
+            self.assertIn("boş bellek", hold)
+            status = worker.preparation_status()
+            self.assertEqual((status["ready"], status["message"]), (False, hold))
+            self.assertFalse(status["checks"]["memory"]["ready"])
+            self.assertTrue(status["checks"]["engine"]["ready"])
+            self.assertIs(worker.readiness, original)
+
+            usage.return_value.free = 512 * 1024**2
+            hold = worker.work_hold()
+            self.assertIn("boş disk alanı", hold)
+            status = worker.preparation_status()
+            self.assertEqual(status["checks"]["disk"]["action"], "disk")
+            self.assertNotIn("memory", status["checks"])
+            self.assertEqual(status["message"], hold)
+
+            usage.return_value.free = 2 * gib
+            memory.return_value = (8 * gib, gib)
+            self.assertIsNone(worker.work_hold())
+            self.assertIs(worker.preparation_status(), original)
+
+    @unittest.skipUnless(os.name == "nt", "Windows desktop required")
+    def test_preparation_window_updates_resource_status_at_small_size(self):
+        import tkinter as tk
+        from tkinter import ttk
+
+        try:
+            window = tk.Tk()
+        except tk.TclError:
+            self.skipTest("Tk desktop unavailable")
+        window.withdraw()
+        gib = 1024**3
+        disk = Mock(free=2 * gib)
+        memory = [8 * gib, gib - 1]
+        agents, snapshots = [], []
+        connection = {"origin": self.client.origin, "token": "a" * 43}
+
+        def initialize(agent):
+            agent.readiness = {
+                "ready": True, "message": "Türkçe üretime hazır",
+                "checks": {"engine": {"ready": True, "detail": "Üretim bileşenleri kurulu."},
+                           "disk": {"ready": True, "detail": "Üretim diski hazır."},
+                           "voice_en": {"ready": False, "detail": "İngilizce anlatım isteğe bağlı."}},
+            }
+            agent.work_hold()
+            agents.append(agent)
+
+        def widgets(parent):
+            for child in parent.winfo_children():
+                yield child
+                yield from widgets(child)
+
+        def close():
+            for callback in window.tk.splitlist(window.tk.call("after", "info")):
+                window.after_cancel(callback)
+            window.tk.eval(window.protocol("WM_DELETE_WINDOW"))
+
+        def inspect():
+            form = list(widgets(window))
+            panel = next((widget for widget in form if isinstance(widget, ttk.Treeview) and widget.exists("engine")), None)
+            if panel is None:
+                window.after(50, inspect)
+                return
+            values = {key: panel.set(key, "status") for key in panel.get_children()}
+            message = agents[0].preparation_status()["message"]
+            if not any(isinstance(widget, tk.Label) and widget.cget("text") == message for widget in form):
+                window.after(50, inspect)
+                return
+            snapshots.append((values, window.winfo_width(), window.winfo_height()))
+            if len(snapshots) == 1:
+                disk.free = 512 * 1024**2
+            elif len(snapshots) == 2:
+                disk.free = 2 * gib
+                memory[1] = gib
+            else:
+                close()
+                return
+            agents[0].work_hold()
+            window.after(650, inspect)
+
+        def open_setup():
+            if not agents:
+                window.after(50, open_setup)
+                return
+            window.geometry("560x570")
+            setup = next(widget for widget in widgets(window)
+                         if isinstance(widget, ttk.Button) and widget.cget("text") == "Üretim hazırlığı")
+            setup.invoke()
+            window.after(50, inspect)
+
+        window.after(50, open_setup)
+        window.after(6000, close)
+        with (patch.dict(os.environ, {"CUETOCUT_CLIENT_DATA": str(self.profile), "STUDIO_DISK_RESERVE_MIB": "1024"}),
+              patch.object(tk, "Tk", return_value=window),
+              patch.object(desktop, "load_connection", return_value=connection),
+              patch.object(LocalPlayback, "serve"), patch.object(LocalPlayback, "serve_clip_registrations"),
+              patch.object(JobAgent, "serve", initialize),
+              patch.object(desktop.shutil, "disk_usage", return_value=disk),
+              patch.object(desktop, "physical_memory", side_effect=lambda: tuple(memory))):
+            desktop.run(sign_in=True)
+
+        self.assertEqual(snapshots, [
+            ({"engine": "Hazır", "disk": "Hazır", "memory": "İşlem gerekiyor", "voice_en": "İsteğe bağlı"}, 560, 570),
+            ({"engine": "Hazır", "disk": "İşlem gerekiyor", "voice_en": "İsteğe bağlı"}, 560, 570),
+            ({"engine": "Hazır", "disk": "Hazır", "voice_en": "İsteğe bağlı"}, 560, 570),
+        ])
+
     def test_move_reopens_queued_work_and_same_clip_version(self):
         source = select_production_location(self.profile, self.folder)
         secondary_parent = os.environ.get("CUETOCUT_TEST_PRODUCTION_MOVE_DIR")
@@ -3798,6 +3914,7 @@ class PreparationTests(unittest.TestCase):
             "checks": {
                 "engine": {"ready": True, "detail": secret},
                 "writer": {"ready": False, "detail": secret, "endpoint": secret},
+                "memory": {"ready": False, "detail": secret},
                 "graphics": {"ready": False, "detail": secret, "directories": [secret], "missing": [secret]},
                 "voice_en": {"ready": True, "detail": secret},
                 secret: {"ready": False, "detail": secret},
@@ -3810,6 +3927,7 @@ class PreparationTests(unittest.TestCase):
         self.assertFalse(report["production_active"])
         self.assertEqual(report["readiness"], {
             "engine": "ready", "ffmpeg": "unchecked", "disk": "unchecked",
+            "memory": "needs_attention",
             "writer": "needs_attention", "graphics": "needs_attention", "voice": "unchecked", "voice_en": "ready",
         })
         self.assertIsNone(report["probe_problem"])
