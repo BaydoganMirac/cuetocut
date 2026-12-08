@@ -73,6 +73,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Revizyon yorumunu yeni sürümde doğru konuma taşı.** **Ayrıntılar → Sürüm farkları → Bu sürümde yeniden yorumla**, sahne yeni sürümde ileri veya geri kaymışsa yorumun zamanını günceller. Konum güvenle eşleşmiyorsa notu taslakta tutar ve yeni bir saniye veya sahne seçmeni ister.
+
 - **Otomatik arşivin neden beklediğini gör.** **Proje seçenekleri → Otomatik arşiv**, son sürümün onay beklediğini, bilgisayarın çevrimdışı olduğunu veya sürümlerin farklı bilgisayarlarda kaldığını gösterir. Onay gerektiğinde **Son sürümü incele** ile doğru sürüme geçebilirsin.
 
 - **Sıradaki Reels gönderisinin kaydedilen açıklamasını gör.** **Yayın paketi → Instagram’da paylaş**, planla birlikte saklanan açıklamayı gösterir. Başka sekmede plan değiştiyse iptal düğmesi güncel planı ekrana getirir. Planı kontrol edip sıradan çıkarabilirsin.
