@@ -71,6 +71,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Otomatik arşivin neden beklediğini gör.** **Proje seçenekleri → Otomatik arşiv**, son sürümün onay beklediğini, bilgisayarın çevrimdışı olduğunu veya sürümlerin farklı bilgisayarlarda kaldığını gösterir. Onay gerektiğinde **Son sürümü incele** ile doğru sürüme geçebilirsin.
+
 - **Sıradaki Reels gönderisinin kaydedilen açıklamasını gör.** **Yayın paketi → Instagram’da paylaş**, planla birlikte saklanan açıklamayı gösterir. Başka sekmede plan değiştiyse iptal düğmesi güncel planı ekrana getirir. Planı kontrol edip sıradan çıkarabilirsin.
 
 - **Üretim planı kaydedilen dosyaları korur.** Taslağın üretimi planlandığında, aynı dosya listesi plan kaldırılana kadar korunur. **Taslağı düzenle → Görsel, ses veya klip ekle** alanı dosyaları değiştirmek için gereken adımı gösterir.
