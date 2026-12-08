@@ -4,15 +4,17 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.91 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0291-önizlemesi) |
+| Windows | 0.2.92 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0292-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.91’ı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.91-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.92’ı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.92-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
-## Windows · Sıradaki yenilikler
+## 8 Aralık 2026 · Windows 0.2.92 önizlemesi
 
 - **Görsel tarzı örnek karelerden seç.** Windows’ta **Yerel stüdyo → Görsel tarz** ile aynı sahnenin on farklı tarzını karşılaştır. Bu videoya bir tarz seç, **Stüdyo seçsin** ile kararı konuya bırak veya kanalın ayarına dön. Galeri ve seçim çevrimdışı çalışır.
+
+Temiz kurulum, 0.2.91’den yükseltme ve geri dönüş, çevrimdışı tarz seçimi ve mevcut klibi canlı panelde izleme sınandı. Kurulum paketi imzasızdır. [Windows 0.2.92 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.92-preview)
 
 ## 8 Aralık 2026 · Windows 0.2.91 önizlemesi
 
