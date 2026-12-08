@@ -20,6 +20,8 @@ Temiz kurulum, 0.2.89’dan yükseltme, geri dönüş, kaldırma ve mevcut klibi
 
 ## Windows · Sıradaki yenilikler
 
+- **Klip kaydı tamamlanınca CueToCut kapanır.** **Klip ekle** veya **Dosyayı bul** işlemi sürerken pencereyi kapatırsan CueToCut kaydın tamamlanmasını bekler. Dosya okunamazsa hata ekranda kalır ve tekrar deneyebilirsin.
+
 - **Duraklatma yeniden açılışta korunur.** Windows’ta **Üretimi duraklat**’ı seçtiğinde bu bilgisayar, CueToCut’u yeniden açsan da sıradan iş almaz. **Üretime devam et** ile sıraya dönebilirsin. Bilgisayar bağlıyken mevcut klipler Cloud’da izlenebilir.
 
 ## 8 Aralık 2026 · Windows 0.2.89 önizlemesi

@@ -1988,6 +1988,106 @@ class LocalPlaybackTests(unittest.TestCase):
     def test_reopening_can_locate_a_moved_queued_clip_before_reconnecting(self):
         self.exercise_offline_clip(reopened=True, relocated=True)
 
+    @unittest.skipUnless(os.name == "nt", "Windows desktop required")
+    def test_close_waits_for_clip_registration_and_keeps_failures_visible(self):
+        import tkinter as tk
+        from tkinter import filedialog, ttk
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        clip = root / "Kayıtlı klip.mp4"
+        clip.write_bytes(b"\x00\x00\x00\x18ftypisom" + bytes(24))
+        connection = {"origin": "http://127.0.0.1:8765", "token": "a" * 43}
+        inspect_clip = desktop.inspect_mp4
+        problem = "Klip okunamadı. Dosyayı yeniden seç."
+
+        def widgets(parent):
+            for child in parent.winfo_children():
+                yield child
+                yield from widgets(child)
+
+        for failed in (False, True):
+            with self.subTest(failed=failed):
+                try:
+                    window = tk.Tk()
+                except tk.TclError:
+                    self.skipTest("Tk desktop unavailable")
+                window.withdraw()
+                started, release = threading.Event(), threading.Event()
+                failures = []
+                profile = root / ("failed" if failed else "saved")
+                deadline = time.monotonic() + 6
+
+                def has_notice(value):
+                    return any(isinstance(widget, tk.Label) and str(widget.cget("text")) == value
+                               for widget in widgets(window))
+
+                def inspect(*args, **kwargs):
+                    started.set()
+                    if not release.wait(5) or failed:
+                        raise CloudError(problem)
+                    return inspect_clip(*args, **kwargs)
+
+                def check(callback):
+                    try:
+                        self.assertLess(time.monotonic(), deadline)
+                        callback()
+                    except Exception as error:
+                        failures.append(error)
+                        release.set()
+                        try:
+                            window.destroy()
+                        except tk.TclError:
+                            pass
+
+                def request_close():
+                    if not started.is_set():
+                        window.after(20, lambda: check(request_close))
+                        return
+                    window.tk.eval(window.protocol("WM_DELETE_WINDOW"))
+                    self.assertTrue(window.winfo_exists(), "Closing interrupted the clip registration.")
+                    self.assertTrue(has_notice("Klip kaydı tamamlanınca CueToCut kapanacak."))
+                    if failed:
+                        window.after(20, lambda: check(wait_for_error))
+                    release.set()
+
+                def wait_for_error():
+                    if not has_notice(problem):
+                        window.after(20, lambda: check(wait_for_error))
+                        return
+                    self.assertEqual(window.title(), "CueToCut")
+                    self.assertTrue(controls()["Klip ekle"].instate(("!disabled",)))
+                    window.tk.eval(window.protocol("WM_DELETE_WINDOW"))
+
+                def controls():
+                    return {button.cget("text"): button for button in widgets(window) if isinstance(button, ttk.Button)}
+
+                def add():
+                    controls()["MP4 seç"].invoke()
+                    controls()["Klip ekle"].invoke()
+                    window.after(20, lambda: check(request_close))
+
+                with (patch.dict(os.environ, {"CUETOCUT_CLIENT_DATA": str(profile)}),
+                      patch.object(tk, "Tk", return_value=window),
+                      patch.object(desktop, "load_connection", return_value=connection),
+                      patch.object(filedialog, "askopenfilename", return_value=str(clip)),
+                      patch.object(desktop, "inspect_mp4", side_effect=inspect),
+                      patch.object(LocalPlayback, "serve"), patch.object(LocalPlayback, "serve_clip_registrations"),
+                      patch.object(JobAgent, "serve")):
+                    window.after(30, lambda: check(add))
+                    try:
+                        desktop.run()
+                    finally:
+                        release.set()
+                    if failures:
+                        raise failures[0]
+                    playback = LocalPlayback(Client(connection["origin"], connection["token"]))
+                    if failed:
+                        self.assertFalse(playback.pending_clips)
+                    else:
+                        (version, title), = playback.pending_clips.items()
+                        self.assertEqual(title, clip.stem)
+                        self.assertEqual(playback.read({"version": version, "offset": 4, "length": 4}), b"ftyp")
+
     def exercise_offline_clip(self, *, reopened, relocated=False):
         import tkinter as tk
         from tkinter import filedialog, ttk
