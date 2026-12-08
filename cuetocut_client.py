@@ -612,6 +612,13 @@ class LocalPlayback:
         self.registration_problem = ""
 
     def register(self, file, title, *, defer=False):
+        version, synced = self.register_clip(file, title, defer=defer)
+        return self.clip_url(version) if synced else None
+
+    def clip_url(self, version):
+        return self.client.origin + "/#version-" + version
+
+    def register_clip(self, file, title, *, defer=False):
         if self.compatibility_problem:
             raise CloudCompatibilityError(self.compatibility_problem)
         if self.pairing_required:
@@ -622,15 +629,15 @@ class LocalPlayback:
             version, _ = self.index(file)
             self.save_pending_clips({**self.pending_clips, version: title})
             if defer:
-                return None
+                return version, False
             try:
                 self.send_clip_registration(version)
             except CloudError as error:
                 self.registration_problem = str(error)
                 if error.status is None or error.status in (408, 429) or error.status >= 500:
-                    return None
+                    return version, False
                 raise
-        return self.client.origin + "/#version-" + version
+        return version, True
 
     def save_pending_clips(self, clips):
         if clips:
@@ -2711,7 +2718,7 @@ def run(*, sign_in=False):
     title = tk.StringVar()
     connection = None
     source = None
-    playback = None
+    clip_version = None
     server = None
     agent = None
     agent_thread = None
@@ -2788,6 +2795,7 @@ def run(*, sign_in=False):
         if (library.winfo_manager() or preparation.winfo_manager() or studio.winfo_manager() or storage.winfo_manager()
                 or archive_view.winfo_manager() or work_mode.winfo_manager()) and server:
             if library.winfo_manager():
+                update_clip_controls()
                 count = len(server.pending_clips)
                 if count:
                     clip_sync.configure(text=server.registration_problem or f"{count} klip Cloud bağlantısını bekliyor.")
@@ -3077,6 +3085,16 @@ def run(*, sign_in=False):
     windows_release = None
     update_downloading = False
 
+    def update_clip_controls():
+        saved = clip_version is not None
+        pending = saved and clip_version in server.pending_clips
+        caption = "Klip sırada" if pending else "Cloud’da izle" if saved else "Klip ekle"
+        if send_button.cget("text") != caption:
+            send_button.configure(text=caption)
+        enabled(title_field, not busy and source is not None and not saved)
+        enabled(send_button, not busy and not pending and not (server and server.pairing_required) and
+                (saved or (source is not None and bool(title.get().strip()))))
+
     def update_controls(*_):
         ready = bool(origin.get().strip()) and not busy
         enabled(pair_button, ready and bool(code.get().strip()))
@@ -3085,9 +3103,7 @@ def run(*, sign_in=False):
         enabled(origin_entry, not busy)
         enabled(code_entry, not busy)
         enabled(browse_button, not busy)
-        enabled(title_field, not busy and source is not None and playback is None)
-        enabled(send_button, not busy and not (server and server.pairing_required) and
-                (playback is not None or (source is not None and bool(title.get().strip()))))
+        update_clip_controls()
         enabled(change_button, not busy)
         enabled(back_button, not busy)
         enabled(prepare_button, not busy)
@@ -3927,11 +3943,10 @@ def run(*, sign_in=False):
             return saved
 
         def complete(result):
-            nonlocal connection, playback
+            nonlocal connection, clip_version
             connection, local = result
-            playback = None
+            clip_version = None
             start_playback(local)
-            send_button.configure(text="Klip ekle")
             origin.set(connection["origin"])
             code.set("")
             show("library")
@@ -3941,38 +3956,39 @@ def run(*, sign_in=False):
         start(work, complete, "Cihaz bağlanıyor…")
 
     def browse():
-        nonlocal source, playback
+        nonlocal source, clip_version
         path = filedialog.askopenfilename(parent=window, title="Hazır bir MP4 seç", filetypes=[("MP4 video", "*.mp4")])
         if path:
-            source, playback = Path(path), None
+            source, clip_version = Path(path), None
             filename = source.name
             if len(filename) > 70:
                 filename = filename[:48] + "…" + filename[-18:]
             file_name.configure(text=filename, wraplength=max(180, file_row.winfo_width() - 175))
             title.set(source.stem[:120])
-            send_button.configure(text="Klip ekle")
+            if server and not server.pending_clips:
+                clip_sync.pack_forget()
             message()
             update_controls()
             send_button.focus_set()
 
     def add_clip():
-        if playback:
-            webbrowser.open(playback)
+        if clip_version is not None:
+            if clip_version not in server.pending_clips:
+                webbrowser.open(server.clip_url(clip_version))
             return
         if server is None or source is None:
             return
         path, clip_title = source, title.get().strip()
 
-        def complete(url):
-            nonlocal playback
-            playback = url
-            if url:
-                send_button.configure(text="Cloud’da izle")
+        def complete(result):
+            nonlocal clip_version
+            clip_version, _ = result
+            if clip_version not in server.pending_clips:
                 message("Klip projeye eklendi. İzlemek için CueToCut’u açık tut.", success)
             else:
-                message("Klip bu bilgisayarda sıraya alındı. Bağlanınca Cloud’da görünür.", success)
+                message()
 
-        start(lambda: server.register(path, clip_title, defer=not server.online.is_set()), complete, "Klip kaydediliyor…")
+        start(lambda: server.register_clip(path, clip_title, defer=not server.online.is_set()), complete, "Klip kaydediliyor…")
 
     def change():
         origin.set(connection["origin"])

@@ -1465,6 +1465,86 @@ class CloudCompatibilityTests(unittest.TestCase):
 
 
 class LocalPlaybackTests(unittest.TestCase):
+    def test_offline_clip_becomes_watchable_without_registering_again(self):
+        import tkinter as tk
+        from tkinter import filedialog, ttk
+
+        try:
+            window = tk.Tk()
+        except tk.TclError:
+            self.skipTest("Tk desktop unavailable")
+        window.withdraw()
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        clip = root / "existing.mp4"
+        clip.write_bytes(b"\x00\x00\x00\x18ftypisom" + bytes(24))
+        origin = "http://127.0.0.1:8765"
+        connection = {"origin": origin, "token": "a" * 43}
+        servers, sent, actions = [], [], []
+
+        def buttons(parent):
+            for widget in parent.winfo_children():
+                if isinstance(widget, ttk.Button):
+                    yield widget
+                yield from buttons(widget)
+
+        def accept(client, method, path, body, headers):
+            sent.append((method, path))
+            return {"id": path.rsplit("/", 1)[1]}
+
+        def close():
+            for callback in window.tk.splitlist(window.tk.call("after", "info")):
+                window.after_cancel(callback)
+            window.tk.eval(window.protocol("WM_DELETE_WINDOW"))
+
+        def choose():
+            controls = {widget.cget("text"): widget for widget in buttons(window)}
+            browse = controls["MP4 seç"]
+            browse.invoke()
+            add = controls["Klip ekle"]
+            add.invoke()
+
+            def record_pending():
+                if not servers or not servers[0].pending_clips or browse.instate(("disabled",)):
+                    window.after(50, record_pending)
+                    return
+                reconnect()
+
+            def reconnect():
+                actions.append((add.cget("text"), add.instate(("disabled",))))
+                servers[0].online.set()
+                wait_for_sync()
+
+            def wait_for_sync():
+                if servers[0].pending_clips:
+                    window.after(50, wait_for_sync)
+                    return
+                window.after(700, open_clip)
+
+            def open_clip():
+                actions.append((add.cget("text"), add.instate(("disabled",))))
+                if add.cget("text") == "Cloud’da izle":
+                    add.invoke()
+                close()
+
+            record_pending()
+
+        window.after(20, choose)
+        window.after(9000, close)
+        with (patch.dict(os.environ, {"CUETOCUT_CLIENT_DATA": str(root)}),
+              patch.object(tk, "Tk", return_value=window),
+              patch.object(desktop, "load_connection", return_value=connection),
+              patch.object(filedialog, "askopenfilename", return_value=str(clip)),
+              patch.object(LocalPlayback, "serve", autospec=True, side_effect=lambda server, stop: servers.append(server)),
+              patch.object(JobAgent, "serve"),
+              patch.object(Client, "request", autospec=True, side_effect=accept),
+              patch("webbrowser.open") as browser):
+            desktop.run(sign_in=True)
+
+        self.assertEqual(actions, [("Klip sırada", True), ("Cloud’da izle", False)])
+        version, = servers[0].files
+        self.assertEqual(sent, [("PUT", "/api/v1/playback/" + version)])
+        browser.assert_called_once_with(origin + "/#version-" + version)
+
     def test_clip_registration_recovers_after_restart_and_checks_the_original_file(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         client = Client("http://127.0.0.1:8765")

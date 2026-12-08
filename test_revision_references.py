@@ -18,7 +18,7 @@ class LinkedSceneTests(unittest.TestCase):
             with self.subTest(reference=reference), tempfile.TemporaryDirectory() as folder:
                 same_frame = reference != "changed_pixels"
                 image_header = b"P6\n2 2\n255\n"
-                root = Path(folder)
+                root = Path(folder).resolve()
                 original = root / "versions" / "base"
                 original.mkdir(parents=True)
                 paths = [original / f"scene-{number}.ppm" for number in range(1, 4)]
