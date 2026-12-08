@@ -4,17 +4,21 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.84 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0284-önizlemesi) · [Sıradaki Windows yenilikleri](#windows--sıradaki-yenilikler) |
+| Windows | 0.2.85 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0285-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.84’ü indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.84-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.85’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.85-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
-## Windows · Sıradaki yenilikler
+<a name="windows--sıradaki-yenilikler"></a>
+
+## 8 Aralık 2026 · Windows 0.2.85 önizlemesi
 
 - **Altyazıların ekran düğmeleriyle çakışmasını denetle.** Windows, yayın videosunun örnek karelerinde altyazıların güvenli alanda kalıp kalmadığını kontrol eder. Ana videoda taşma varsa kalite düzeltmesi başlar. TikTok çıktısındaki taşma, onaylanan ana videoyu ve SRT dosyasını etkilemez.
 
 - **Görsel üretim hazırlığı daha az bellek kullanır.** **Üretim hazırlığı**, ComfyUI’da CueToCut’un ihtiyaç duyduğu bileşenleri sorgular. Eksik model ve uyumsuz iş akışı uyarıları bu ekranda görünmeye devam eder.
+
+0.2.84’ten yükseltme, geri dönüş, temiz kurulum, cihaz eşleme ve tarayıcıda oynatma sınandı. Kurulum dosyası imzasızdır. [Windows 0.2.85 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.85-preview)
 
 ## 8 Aralık 2026 · Windows 0.2.84 önizlemesi
 
