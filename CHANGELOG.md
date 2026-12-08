@@ -12,6 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Boş üretim sırası daha az bağlantı isteği kullanır.** Windows, çalışmaya hazırken boş sırayı daha seyrek kontrol eder. Bağlantı döndüğünde veya **Üretime devam et** seçildiğinde sırayı yeniden kontrol eder.
 - **Arşiv doğru video sürümünü korur.** Windows’taki **Proje arşivi**, kaydedilen video içeriği dosyayla eşleşmediğinde arşivlemeyi durdurur ve yerel kopyayı korur. Aynı kontrol, başka bir bilgisayarda arşivi geri yüklerken de yapılır.
 
 ## 8 Aralık 2026 · Windows 0.2.77 önizlemesi

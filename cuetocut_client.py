@@ -68,6 +68,8 @@ LOCAL_SYNC_PROBLEM = "sync-problem.txt"
 FREE_MEMORY_RESERVE = 1024**3
 IDLE_WORK_MINUTES = 5
 DEVICE_STATUS_RETRY_SECONDS = 10
+# Cloud compares devices that have requested work within the last 12 seconds.
+IDLE_JOB_POLL_SECONDS = 6
 PLAYBACK_RETRY_MIN_SECONDS = 2
 PLAYBACK_RETRY_MAX_SECONDS = 20
 GRAPHICS_MEMORY_HEADER = "X-CueToCut-Graphics-Free-MiB"
@@ -2014,6 +2016,8 @@ class JobAgent:
         last_check = 0.0
         next_result_check = 0.0
         next_local_sync = 0.0
+        next_claim = 0.0
+        claim_options = None
         ready = False
         reported = None
         last_report = 0.0
@@ -2124,11 +2128,15 @@ class JobAgent:
                         self.refresh_channels()
                     except (CloudError, OSError, KeyError, ValueError):
                         pass
+            can_claim = cloud_ready or (language_queue and (can_start or recorded_voice is True))
+            ideas_only = not can_claim and can_write and idea_queue
+            eligible = (ideas_only, available, recorded_voice) if online and (can_claim or ideas_only) else None
+            if eligible != claim_options:
+                claim_options = eligible
+                next_claim = 0.0
             if disk_problem:
                 self.stop.wait(3)
                 continue
-            can_claim = cloud_ready or (language_queue and (can_start or recorded_voice is True))
-            ideas_only = not can_claim and can_write and idea_queue
             try:
                 first_local = None
                 sync_due = online and time.monotonic() >= next_local_sync
@@ -2169,13 +2177,17 @@ class JobAgent:
                     if job := self.local.client.request("GET", "/api/v1/jobs/active", headers=JOB_HEADERS)["job"]:
                         if not self.outbox(job).is_file():
                             self.execute(job, result_only=True)
-                if online and (can_claim or ideas_only) and not self.work_hold():
+                if claim_options is not None:
                     self.message = "Fikir isteği bekleniyor." if ideas_only else "Üretim işi bekleniyor."
-                    if job := self.send("POST", "claim", {}, ideas_only=ideas_only)["job"]:
-                        if ideas_only and job["kind"] != "ideas":
-                            raise CloudError("Cloud bu bilgisayara video üretimi gönderdi. Üretim hazırlığını tamamla.")
-                        self.current = job["title"]
-                        self.run_ready(job)
+                    now = time.monotonic()
+                    if now >= next_claim and not self.stop.is_set() and not self.work_hold():
+                        next_claim = now + IDLE_JOB_POLL_SECONDS
+                        if job := self.send("POST", "claim", {}, ideas_only=ideas_only)["job"]:
+                            next_claim = 0.0
+                            if ideas_only and job["kind"] != "ideas":
+                                raise CloudError("Cloud bu bilgisayara video üretimi gönderdi. Üretim hazırlığını tamamla.")
+                            self.current = job["title"]
+                            self.run_ready(job)
             except CloudError as error:
                 if can_start or error.status not in (404, 405, 409):
                     self.message = str(error)

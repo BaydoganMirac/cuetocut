@@ -3272,6 +3272,55 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(reports, [100, 112, 124, 133, 178])
         self.assertEqual(channels.call_count, len(reports))
 
+    def test_empty_cloud_queue_uses_fewer_checks_and_resumes_promptly(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        playback = LocalPlayback(client, root / "index.json")
+        playback.online.set()
+        stop = threading.Event()
+        worker = JobAgent(playback, stop)
+        now = 100
+        claims = []
+        job = {"kind": "ideas", "title": "Silüet önerileri"}
+        worker.readiness = {"checks": {"writer": {"ready": True}}}
+
+        def send(method, endpoint, payload, *, ideas_only=False):
+            self.assertEqual((method, endpoint, payload), ("POST", "claim", {}))
+            claims.append((now, ideas_only))
+            return {"job": job if now == 121 else None}
+
+        def wait(seconds):
+            nonlocal now
+            now += seconds
+            if now == 115:
+                worker.recheck.set()
+            elif now == 127:
+                worker.paused.set()
+            elif now == 130:
+                worker.paused.clear()
+            elif now == 133:
+                playback.online.clear()
+            elif now == 136:
+                playback.online.set()
+            if now >= 139:
+                stop.set()
+            return stop.is_set()
+
+        with (patch.object(desktop.time, "monotonic", side_effect=lambda: now),
+              patch.object(stop, "wait", side_effect=wait),
+              patch.object(worker, "storage_problem", return_value=None),
+              patch.object(worker, "work_hold", side_effect=lambda: "Duraklatıldı" if worker.paused.is_set() else None),
+              patch.object(worker, "check_runtime", side_effect=lambda: (now < 115, "Hazır")),
+              patch.object(worker, "refresh_channels"),
+              patch.object(client, "request", return_value={"idea_queue": True}),
+              patch.object(worker, "send", side_effect=send),
+              patch.object(worker, "run_ready") as run):
+            worker.serve()
+
+        self.assertEqual(claims, [(100, False), (106, False), (112, False), (115, True),
+                                  (121, True), (124, True), (130, True), (136, True)])
+        run.assert_called_once_with(job)
+
     def test_support_report_contains_only_shareable_fields(self):
         secret = r"C:\Users\Test User\private.mp4?token=private-credential"
         readiness = {
