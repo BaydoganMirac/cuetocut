@@ -119,6 +119,8 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **İlk videona başlamadan eksik hazırlığı gör.** İlk kullanım kartı, seçtiğin kanalın anlatım dili, telaffuz ayarları ve yayın sınırları için bilgisayarının hazır olup olmadığını gösterir. Windows’ta bir hazırlık veya güncelleme gerekiyorsa bunu taslağı açmadan da görebilirsin.
+
 - **Revizyon sürerken mevcut videoyu bul.** **Projeler → Durum → Son sürüm izlenebilir**, yeni işi beklerken de cihazında izlenebilen projeleri bulur. Proje satırındaki **Son sürüm** bağlantısı mevcut klibi doğrudan açar. Klip bilgisayarı çevrimdışıysa satır bunu gösterir ve sürümün yorumlarına erişebilirsin.
 
 - **Her kanal için bildirim sıklığını seç.** **Bildirimler → Kanala özel bildirimler** bölümünde bir kanalı anlık, günlük özet veya kapalı olarak ayarla. **Hesap tercihini kullan** seçeneği o kanalı varsayılan ayara döndürür.
