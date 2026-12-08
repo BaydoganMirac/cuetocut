@@ -8,6 +8,7 @@ import re
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 import sys
 import zipfile
@@ -1340,7 +1341,7 @@ class ProductionLocationTests(unittest.TestCase):
               patch.object(desktop, "install_video_tools", return_value=ffmpeg) as video,
               patch.object(worker, "set_video_tools_directory") as select_video,
               patch.object(worker, "base_python", return_value=sys.executable),
-              patch.object(desktop.subprocess, "run", side_effect=run)):
+              patch.object(desktop, "run_preparation_process", side_effect=run)):
             worker.prepare_python(stopped)
             worker.prepare_video_tools(stopped)
             worker.prepare_dependencies()
@@ -3797,7 +3798,7 @@ class PreparationTests(unittest.TestCase):
         marker = worker.python_env / "setup.ok"
         ambient = {"PYTHONPATH": "foreign libs", "PYTHONHOME": "foreign Python", "PYTHONUSERBASE": "foreign user site"}
         with (patch.dict(os.environ, ambient), patch.object(worker, "base_python", return_value=sys.executable),
-              patch.object(subprocess, "run") as run):
+              patch.object(desktop, "run_preparation_process") as run):
             worker.prepare_dependencies()
             args = [call.args[0] for call in run.call_args_list]
             self.assertEqual([command[1] for command in args], ["-I", "-I", "-I"])
@@ -3807,10 +3808,177 @@ class PreparationTests(unittest.TestCase):
             env = worker.engine_environment()
             self.assertTrue(ambient.keys().isdisjoint(env))
             self.assertEqual(env["PYTHONNOUSERSITE"], "1")
+            with self.assertRaisesRegex(CloudError, "Hazırlık durduruldu"):
+                worker.prepare_dependencies(lambda: True)
+            self.assertTrue(marker.exists())
+            self.assertEqual(run.call_count, 3)
             run.side_effect = [None, None, subprocess.CalledProcessError(1, args[2])]
             with self.assertRaisesRegex(CloudError, "Bileşen kurulumu tamamlanamadı"):
                 worker.prepare_dependencies()
             self.assertFalse(marker.exists())
+            run.reset_mock()
+            run.side_effect = [None, CloudError(desktop.PREPARATION_STOPPED)]
+            with self.assertRaisesRegex(CloudError, "Hazırlık durduruldu"):
+                worker.prepare_dependencies()
+            self.assertEqual(run.call_count, 2)
+            self.assertFalse(marker.exists())
+
+    @unittest.skipUnless(os.name == "nt", "Windows subprocess tree required")
+    def test_stopping_preparation_terminates_the_worker_and_its_child(self):
+        import ctypes
+        from ctypes import wintypes
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        child_pid = root / "child.txt"
+        release = root / "release.txt"
+        child_code = """\
+import sys
+import time
+from pathlib import Path
+
+release = Path(sys.argv[1])
+while not release.exists():
+    time.sleep(0.05)
+"""
+        parent_code = f"""\
+import subprocess
+import sys
+from pathlib import Path
+
+child = subprocess.Popen([sys.executable, "-I", "-c", {child_code!r}, sys.argv[2]])
+Path(sys.argv[1]).write_text(str(child.pid))
+child.wait()
+"""
+        stopped = threading.Event()
+        results = Queue()
+
+        def run():
+            try:
+                desktop.run_preparation_process([sys.executable, "-I", "-c", parent_code, str(child_pid), str(release)],
+                                                stopped.is_set, timeout=15, stdout=subprocess.DEVNULL,
+                                                stderr=subprocess.DEVNULL)
+            except (CloudError, OSError, subprocess.SubprocessError) as error:
+                results.put(error)
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        kernel.WaitForSingleObject.restype = wintypes.DWORD
+        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+        thread = threading.Thread(target=run)
+        handle = None
+        thread.start()
+        try:
+            deadline = time.monotonic() + 8
+            while not child_pid.is_file() or not child_pid.stat().st_size:
+                self.assertLess(time.monotonic(), deadline, "The preparation child did not start.")
+                time.sleep(0.05)
+            handle = kernel.OpenProcess(0x00100000, False, int(child_pid.read_text()))
+            self.assertTrue(handle)
+            stopped.set()
+            error = results.get(timeout=15)
+            self.assertIsInstance(error, CloudError)
+            self.assertEqual(str(error), desktop.PREPARATION_STOPPED)
+            self.assertEqual(kernel.WaitForSingleObject(handle, 3000), 0)
+        finally:
+            stopped.set()
+            release.touch()
+            thread.join(15)
+            if handle:
+                kernel.CloseHandle(handle)
+
+    @unittest.skipUnless(os.name == "nt", "Windows desktop required")
+    def test_preparation_screen_can_stop_setup_and_waits_when_closed(self):
+        import tkinter as tk
+        from tkinter import ttk
+
+        try:
+            window = tk.Tk()
+        except tk.TclError:
+            self.skipTest("Tk desktop unavailable")
+        window.withdraw()
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        states = {"ready": False, "message": "Hazırlık gerekiyor.",
+                  "checks": {"engine": {"ready": False, "detail": "Üretim bileşenleri eksik.", "action": "engine"},
+                             "voice": {"ready": False, "detail": "Türkçe ses modeli eksik.", "action": "pull-voice"}}}
+        connection = {"origin": "http://127.0.0.1:8765", "token": "a" * 43}
+        started, stopped, failures = [], [], []
+        voice_cleanup = threading.Event()
+
+        def initialize(agent):
+            agent.readiness = states
+
+        def setup(kind, stop):
+            started.append(kind)
+            wait = threading.Event()
+            deadline = time.monotonic() + 5
+            while not stop() and time.monotonic() < deadline:
+                wait.wait(0.025)
+            if stop():
+                stopped.append(kind)
+                if kind == "voice":
+                    voice_cleanup.wait(5)
+                raise CloudError(desktop.PREPARATION_STOPPED)
+
+        def widgets(parent):
+            for child in parent.winfo_children():
+                yield child
+                yield from widgets(child)
+
+        def select_voice():
+            panel = next(widget for widget in widgets(window) if isinstance(widget, ttk.Treeview) and widget.exists("voice"))
+            panel.selection_set("voice")
+            panel.event_generate("<<TreeviewSelect>>")
+
+        def close_during_download():
+            try:
+                window.tk.eval(window.protocol("WM_DELETE_WINDOW"))
+                self.assertTrue(window.winfo_exists(), "The window closed before its setup process stopped.")
+            finally:
+                voice_cleanup.set()
+
+        actions = [
+            ("Üretim hazırlığı", lambda: True, None),
+            ("Bileşenleri kur", lambda: True, None),
+            ("Kurulumu durdur", lambda: started == ["engine"], None),
+            ("Bileşenleri kur", lambda: stopped == ["engine"], select_voice),
+            ("Türkçe ses modelini indir", lambda: True, None),
+            ("İndirmeyi durdur", lambda: started == ["engine", "voice"], close_during_download),
+        ]
+        deadline = time.monotonic() + 10
+
+        def drive():
+            try:
+                caption, ready, callback = actions[0]
+                button = next((widget for widget in widgets(window) if isinstance(widget, ttk.Button)
+                               and widget.cget("text") == caption and widget.instate(("!disabled",))), None)
+                if button is not None and ready():
+                    actions.pop(0)
+                    if callback:
+                        callback()
+                    else:
+                        button.invoke()
+                if actions:
+                    self.assertLess(time.monotonic(), deadline, caption)
+                    window.after(35, drive)
+            except Exception as error:
+                failures.append(error)
+                voice_cleanup.set()
+                window.destroy()
+
+        window.after(50, drive)
+        with (patch.dict(os.environ, {"CUETOCUT_CLIENT_DATA": str(root)}),
+              patch.object(tk, "Tk", return_value=window), patch.object(desktop, "load_connection", return_value=connection),
+              patch.object(LocalPlayback, "serve"), patch.object(LocalPlayback, "serve_clip_registrations"),
+              patch.object(JobAgent, "serve", initialize),
+              patch.object(JobAgent, "prepare_dependencies", side_effect=lambda stop: setup("engine", stop)),
+              patch.object(JobAgent, "download_voice", side_effect=lambda stop: setup("voice", stop))):
+            desktop.run()
+        if failures:
+            raise failures[0]
+        self.assertFalse(actions)
+        self.assertEqual(stopped, ["engine", "voice"])
 
     def test_model_download_folder_is_local_and_reused_after_restart(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()

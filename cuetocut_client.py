@@ -68,6 +68,7 @@ FREE_MEMORY_RESERVE = 1024**3
 IDLE_WORK_MINUTES = 5
 DEVICE_STATUS_RETRY_SECONDS = 10
 SETUP_PROBE_RETRY_SECONDS = 300
+PREPARATION_STOPPED = "Hazırlık durduruldu. Hazır olduğunda yeniden başlatabilirsin."
 # Cloud compares devices that have requested work within the last 12 seconds.
 IDLE_JOB_POLL_SECONDS = 6
 PLAYBACK_RETRY_MIN_SECONDS = 2
@@ -1111,6 +1112,46 @@ def stage_project_media(project, manifest, prefix, sources):
     return assets
 
 
+def stop_child_process(process):
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/pid", str(process.pid), "/t", "/f"], capture_output=True,
+                           check=True, timeout=12, creationflags=subprocess.CREATE_NO_WINDOW)
+        else:
+            process.terminate()
+        process.wait(timeout=12)
+    except (OSError, subprocess.SubprocessError):
+        if process.poll() is None:
+            process.kill()
+        process.wait(timeout=12)
+
+
+def run_preparation_process(command, stopped, *, timeout, **options):
+    if stopped():
+        raise CloudError(PREPARATION_STOPPED)
+    process = subprocess.Popen(command, stdin=subprocess.DEVNULL,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **options)
+    deadline = time.monotonic() + timeout
+    try:
+        while not stopped():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(command, timeout)
+            try:
+                code = process.wait(timeout=min(0.25, remaining))
+            except subprocess.TimeoutExpired:
+                continue
+            if stopped():
+                break
+            if code:
+                raise subprocess.CalledProcessError(code, command)
+            return
+        raise CloudError(PREPARATION_STOPPED)
+    finally:
+        if process.poll() is None:
+            stop_child_process(process)
+
+
 class JobAgent:
     def __init__(self, local, stop):
         self.local, self.stop = local, stop
@@ -1330,14 +1371,16 @@ class JobAgent:
                 pass
         return environment
 
-    def prepare_dependencies(self):
+    def prepare_dependencies(self, stopped=None):
+        stopped = self.stop.is_set if stopped is None else stopped
         self.tool_install_root()
+        if stopped():
+            raise CloudError(PREPARATION_STOPPED)
         bootstrap = self.base_python()
         if not bootstrap:
             raise CloudError(PROBE_PROBLEMS["python_missing"])
         if not self.requirements.is_file():
             raise CloudError("Bu kurulum paketinde üretim bileşenleri eksik. CueToCut’u yeniden kur.")
-        launch = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         log = self.python_env.parent / "setup.log"
         log.parent.mkdir(parents=True, exist_ok=True)
         virtual = self.python_env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
@@ -1347,25 +1390,23 @@ class JobAgent:
             with (tempfile.TemporaryDirectory(prefix="install-", dir=log.parent) as temporary,
                   log.open("wb") as diagnostics):
                 environment = {**os.environ, "TEMP": temporary, "TMP": temporary, "TMPDIR": temporary}
-                subprocess.run([bootstrap, "-I", "-m", "venv", str(self.python_env)], check=True,
-                               stdout=diagnostics, stderr=subprocess.STDOUT, timeout=180, creationflags=launch, env=environment)
+                output = {"stdout": diagnostics, "stderr": subprocess.STDOUT, "env": environment}
+                run_preparation_process([bootstrap, "-I", "-m", "venv", str(self.python_env)], stopped, timeout=180, **output)
                 pip = [str(virtual), "-I", "-m", "pip", "--disable-pip-version-check"]
-                subprocess.run([*pip, "install", "--no-cache-dir", "-r", str(self.requirements)], check=True,
-                               stdout=diagnostics, stderr=subprocess.STDOUT, timeout=1800, creationflags=launch,
-                               env=environment)
-                subprocess.run([*pip, "check"], check=True, stdout=diagnostics, stderr=subprocess.STDOUT,
-                               timeout=60, creationflags=launch, env=environment)
+                run_preparation_process([*pip, "install", "--no-cache-dir", "-r", str(self.requirements)], stopped,
+                                        timeout=1800, **output)
+                run_preparation_process([*pip, "check"], stopped, timeout=60, **output)
         except (OSError, subprocess.SubprocessError) as error:
             raise CloudError("Bileşen kurulumu tamamlanamadı. Disk alanını ve interneti kontrol edip yeniden dene.") from error
         write_local(finished, b"ok")
         self.recheck.set()
 
-    def download_voice(self):
+    def download_voice(self, stopped=None):
+        stopped = self.stop.is_set if stopped is None else stopped
         try:
-            subprocess.run([self.python(), "-m", self.runner, "--download-voice"], cwd=self.root,
-                           env=self.engine_environment(HF_HUB_DISABLE_PROGRESS_BARS="1"), timeout=1200, check=True,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            run_preparation_process([self.python(), "-m", self.runner, "--download-voice"], stopped, cwd=self.root,
+                                    env=self.engine_environment(HF_HUB_DISABLE_PROGRESS_BARS="1"), timeout=1200,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError) as error:
             raise CloudError("Ses modeli indirilemedi. İnternet bağlantısını ve disk alanını kontrol edip yeniden dene.") from error
 
@@ -2659,12 +2700,7 @@ class JobAgent:
             finally:
                 if process.poll() is None:
                     terminated = True
-                    if os.name == "nt":
-                        subprocess.run(["taskkill", "/pid", str(process.pid), "/t", "/f"],
-                                       capture_output=True, timeout=12, creationflags=subprocess.CREATE_NO_WINDOW)
-                    else:
-                        process.terminate()
-                    process.wait(timeout=12)
+                    stop_child_process(process)
                     cleanup_stopped_production()
             if process.returncode == 75:
                 waiting = read_json(status) or {"state": "running", "progress": 0,
@@ -4919,8 +4955,10 @@ def run(*, sign_in=False):
                 summary = f"Model parçası indiriliyor · {done / 10**6:.0f} / {size / 10**6:.0f} MB"
         elif setup_download == "pull-writer":
             summary = "Yazım modeli hazırlanıyor…"
+        elif setup_download in ("engine", "pull-voice"):
+            summary = setup_work[setup_download][1]
         if setup_download and stop_download.is_set():
-            summary = "İndirme durduruluyor…"
+            summary = "Kurulum durduruluyor…" if setup_download == "engine" else "İndirme durduruluyor…"
         readiness_summary.configure(text=summary)
 
         item = selected_check()
@@ -4935,7 +4973,8 @@ def run(*, sign_in=False):
         if caption or setup_download:
             if not preparation_primary.winfo_manager():
                 preparation_primary.pack(fill="x", pady=(0, 5), before=preparation_options)
-            setup_action.configure(text="İndirmeyi durdur" if setup_download else caption)
+            stop_caption = "Kurulumu durdur" if setup_download == "engine" else "İndirmeyi durdur"
+            setup_action.configure(text=stop_caption if setup_download else caption)
         else:
             if window.focus_get() is setup_action:
                 readiness_list.focus_set()
@@ -4992,6 +5031,7 @@ def run(*, sign_in=False):
                     current.recheck.set()
 
         done = {"models": "Görsel ve hareket modelleri hazır.", "ffmpeg": "Video araçları kuruldu.",
+                "engine": "Üretim bileşenleri kuruldu.", "pull-voice": "Türkçe ses modeli hazır.",
                 "pull-writer": "Yazım modeli hazır.",
                 "python": "Python hazır. Üretim bileşenleri adımından devam edebilirsin."}.get(download, "")
         thread = start(work_and_check, lambda result: message(result or done), pending)
@@ -5082,9 +5122,11 @@ def run(*, sign_in=False):
                 webbrowser.open(url)
             else:
                 show_storage()
-        elif action in setup_work:
-            actions = {"engine": agent.prepare_dependencies, "pull-voice": agent.download_voice}
-            run_setup(actions[action], setup_work[action][1])
+        elif action in ("engine", "pull-voice"):
+            prepare = agent.prepare_dependencies if action == "engine" else agent.download_voice
+            stop_worker = agent.stop
+            run_setup(lambda: prepare(lambda: stop_download.is_set() or stop_worker.is_set()),
+                      setup_work[action][1], download=action)
 
     def prepare_work():
         message()
@@ -5282,7 +5324,7 @@ def run(*, sign_in=False):
         window.iconify()
 
     def finish_close():
-        if agent and agent.engine_active.is_set():
+        if (agent and agent.engine_active.is_set()) or (download_thread and download_thread.is_alive()):
             window.after(100, finish_close)
         else:
             window.destroy()
@@ -5303,6 +5345,8 @@ def run(*, sign_in=False):
             message("İlerlemen korunuyor. Üretim durduğunda CueToCut kapanacak.", accent)
             enabled(pause_button, False)
             update_controls()
+        elif download_thread and download_thread.is_alive():
+            message("Hazırlık durduruluyor. İşlem bittiğinde CueToCut kapanacak.", accent)
         finish_close()
 
     window.protocol("WM_DELETE_WINDOW", close_window)

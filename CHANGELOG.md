@@ -22,7 +22,7 @@ Bu üç yenilik güncel Cloud dağıtımıyla etkinleşir. 0.2.86’dan yükselt
 
 ## Windows · Sıradaki yenilikler
 
-Bir sonraki Windows paketinin değişiklikleri doğrulandıkça burada duyurulur.
+- **Üretim hazırlığını durdur.** **Üretim hazırlığı** ekranında bileşen kurulumunu veya Türkçe ses modeli indirmesini durdurup daha sonra tekrar başlatabilirsin. Hazırlık sırasında uygulamayı kapatırsan CueToCut işlem durana kadar bekler.
 
 ## 8 Aralık 2026 · Windows 0.2.86 önizlemesi
 
