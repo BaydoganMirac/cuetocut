@@ -4,11 +4,19 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.90 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0290-önizlemesi) |
+| Windows | 0.2.91 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0291-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.90’ı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.90-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.91’ı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.91-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+
+## 8 Aralık 2026 · Windows 0.2.91 önizlemesi
+
+- **Duraklatma yeniden açılışta korunur.** Windows’ta **Üretimi duraklat**’ı seçtiğinde bu bilgisayar, CueToCut yeniden açıldığında da sıradan iş almaz. **Üretime devam et** ile sıraya dönebilirsin. Bilgisayar bağlıyken mevcut klipler Cloud’da izlenebilir.
+
+- **Klip kaydı tamamlanınca CueToCut kapanır.** **Klip ekle** veya **Dosyayı bul** işlemi sürerken pencereyi kapatırsan CueToCut kaydın tamamlanmasını bekler. Dosya okunamazsa hata ekranda kalır ve tekrar deneyebilirsin.
+
+Temiz kurulum, 0.2.90’dan yükseltme ve geri dönüş ile canlı panelde mevcut klibi oynatma sınandı. Kurulum paketi imzasızdır. [Windows 0.2.91 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.91-preview)
 
 ## 8 Aralık 2026 · Windows 0.2.90 önizlemesi
 
@@ -17,12 +25,6 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Duran görsel işlemin temizliği kendiliğinden sürer.** ComfyUI yanıt vermezse CueToCut, eski görsel işin temizliğini aynı yerel bağlantı üzerinden arka planda yeniden dener. Uygulamayı yeniden açtığında bu işlem devam eder. ComfyUI kuyruğu boşaldığında CueToCut belleğin boşaltılmasını ister.
 
 Temiz kurulum, 0.2.89’dan yükseltme, geri dönüş, kaldırma ve mevcut klibi canlı HTTPS panelinde oynatma sınandı. Kurulum paketi imzasızdır. [Windows 0.2.90 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.90-preview)
-
-## Windows · Sıradaki yenilikler
-
-- **Klip kaydı tamamlanınca CueToCut kapanır.** **Klip ekle** veya **Dosyayı bul** işlemi sürerken pencereyi kapatırsan CueToCut kaydın tamamlanmasını bekler. Dosya okunamazsa hata ekranda kalır ve tekrar deneyebilirsin.
-
-- **Duraklatma yeniden açılışta korunur.** Windows’ta **Üretimi duraklat**’ı seçtiğinde bu bilgisayar, CueToCut’u yeniden açsan da sıradan iş almaz. **Üretime devam et** ile sıraya dönebilirsin. Bilgisayar bağlıyken mevcut klipler Cloud’da izlenebilir.
 
 ## 8 Aralık 2026 · Windows 0.2.89 önizlemesi
 
