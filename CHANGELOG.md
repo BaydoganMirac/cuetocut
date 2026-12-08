@@ -35,6 +35,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Sıradaki Reels’in yayın saatini değiştir.** **Yayın paketi → Instagram’da paylaş → Yayın saatini değiştir** ile hazırlık başlamadan yeni bir saat seçebilirsin. Takvimde aynı kayıt güncellenir. Açıklama, kapak ve geç yayın için seçtiğin bekleme süresi korunur.
 - **Reels planlarken bilgisayarın bağlantı durumunu gör.** **Yayın paketi → Instagram’da paylaş**, videoyu tutan bilgisayar çevrimdışıysa sıraya almadan önce uyarır. Yayın sıradayken bilgisayar yeniden bağlanırsa uyarı kalkar ve planlanan saat korunur.
 - **Paylaşılan projede revizyonun neden beklediğini gör.** **Yorumları uygula** sonrasında proje ekranı ve **Projeler → Benimle paylaşılanlar** listesi, ilgili bilgisayar çevrimdışıysa bunu gösterir. Bilgisayar yeniden bağlanınca aynı revizyon sıradan devam eder.
 - **Açık tarayıcı oturumlarını güncel gör.** **Hesap → Açık oturumlar** listesi pencere açıkken yenilenir. Parola değişikliği, hesap kurtarma veya oturum kapatma sonrasında ilgili tarayıcı yeniden giriş ekranına döner.
