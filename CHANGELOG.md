@@ -4,13 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.81 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0281-önizlemesi) |
+| Windows | 0.2.81 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0281-önizlemesi) · [Sıradaki Windows yenilikleri](#windows--sıradaki-yenilikler) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.81’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.81-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
-<a name="windows--sıradaki-yenilikler"></a>
+## Windows · Sıradaki yenilikler
+
+- **Üretilen sürümün dosyası değiştiğinde oynatma uyarısı.** Windows diskteki değişiklik bilgisini okuyamadığında kayıtlı video özetini kullanır. İçerik değişmişse Cloud oynatıcı dosyaya erişilemediğini bildirir.
 
 ## 8 Aralık 2026 · Windows 0.2.81 önizlemesi
 

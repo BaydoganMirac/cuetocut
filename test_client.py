@@ -2195,6 +2195,37 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertIsNone(restarted.studio_clip(identifier))
         self.assertEqual(video.read_bytes(), changed)
 
+    def test_completed_video_uses_its_saved_digest_when_the_disk_has_no_change_stamp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        index = root / "index.json"
+        playback = LocalPlayback(client, index)
+        job = {"id": str(uuid4()), "kind": "produce"}
+        job["project"] = job["id"]
+        agent = JobAgent(playback, threading.Event())
+        _, final = agent.job_paths(job)
+        video = final / "video.mp4"
+        original = b"\x00\x00\x00\x18ftypisom" + bytes(24)
+        write_local(video, original)
+        write_local(final / "receipt.json", json.dumps({
+            "summary": {"duration_ms": 15000, "quality_passed": True},
+            "video_sha256": hashlib.sha256(original).hexdigest(),
+        }).encode())
+        request = {"version": job["id"], "offset": 0, "length": len(original)}
+
+        with patch.object(desktop, "file_change_stamp", return_value=None):
+            self.assertEqual(agent.saved_update(job)["state"], "done")
+            reopened = LocalPlayback(client, index)
+            self.assertEqual(reopened.read(request), original)
+            metadata = video.stat()
+            video.write_bytes(original[:-1] + b"!")
+            os.utime(video, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+            self.assertEqual(desktop.file_identity(video.stat()), desktop.file_identity(metadata))
+            self.assertEqual(reopened.read(request), "missing")
+            video.write_bytes(original)
+            os.utime(video, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+            self.assertEqual(reopened.read(request), original)
+
     def test_rewritten_receipt_cannot_replace_an_indexed_version(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         client = Client("http://127.0.0.1:8765")

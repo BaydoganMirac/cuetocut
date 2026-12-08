@@ -575,7 +575,7 @@ def indexed_file_matches(stream, entry):
     if info.st_size != entry["size"]:
         return False
     stamp = entry.get("change_stamp")
-    expected = entry.get("import_sha256")
+    expected = entry.get("import_sha256") or entry.get("video_sha256")
     if (info.st_mtime_ns == entry["modified"]
             and ("identity" not in entry or file_identity(info) == tuple(entry["identity"]))
             and (stamp is None or file_change_stamp(stream) == stamp)
