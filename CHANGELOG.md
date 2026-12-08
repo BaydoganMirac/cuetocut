@@ -40,6 +40,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Fark raporu eksikse yorumlarını yeniden ele al.** **Yorumları uygula** sonrasında değişiklik raporu gelmediyse yorumların açık kalır. **Ayrıntılar → Sürüm farkları** bölümünde raporun durumunu görüp aynı yorumu yeni sürümde taslağa alabilirsin.
 - **Bağlantısı kaldırılan bilgisayarın klibini kaldığın yerden aç.** Proje ekranı, bilgisayarın bağlantısı kaldırıldığında açık videoyu durdurup yeniden eşleme adımını gösterir. Bilgisayar geri bağlandığında aynı sürüm, oynatma konumu ve yorum taslağı korunur.
 - **Hazır kliplerini kanallarına ekle.** Windows’tan eklediğin klibi Cloud’da aç ve **Proje seçenekleri → Kanalı düzenle** ile yerini belirle. Klip ilgili kanal filtresinde görünür. Aynı sürüm bağlantısı ve inceleme yorumları korunur.
 - **Projelerini kanala göre süz.** **Projeler → Kanal** ile kendi kanallarından birini seçip arama ve durum filtreleriyle birlikte kullanabilirsin. Bir projeyi açıp listeye döndüğünde seçimin korunur. **Yeni video** seçtiğin kanalla açılır.
