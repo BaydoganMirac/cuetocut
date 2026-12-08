@@ -2805,6 +2805,12 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertNotIn("platform_issue", agent.job_update(platform_update)[0]["video"])
         agent.platform_diagnostics = True
         self.assertEqual(agent.job_update(platform_update)[0]["video"]["platform_issue"], "media")
+        samples = {**failed_platform["caption_contrast"],
+                   "tiktok": {"at_ms": 2450, "ratio": None, "outside_safe_area": True}}
+        failed_platform["caption_contrast"] = samples
+        self.assertNotIn("caption_contrast", agent.job_update(platform_update)[0]["video"])
+        agent.caption_safe_area = True
+        self.assertEqual(agent.job_update(platform_update)[0]["video"]["caption_contrast"], samples)
 
     def test_review_sources_keep_scene_links_and_exclude_local_paths_and_credentials(self):
         manifest = {"story": {"shots": [{"references": ["S1"]}, {"references": ["S1"]}]}, "credits": [

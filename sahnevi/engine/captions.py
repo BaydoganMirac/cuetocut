@@ -8,6 +8,8 @@ from pathlib import Path
 
 READING_SPEED = 20
 CAPTION_CONTRAST = 4.5
+# Inset percentages match the platform guides in the review player.
+CAPTION_INSETS = {"instagram": (6, 14, 6, 35), "tiktok": (8, 12, 18, 32)}
 LINEAR_RGB = tuple(v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
                    for v in (channel / 255 for channel in range(256)))
 
@@ -22,6 +24,10 @@ class CaptionTimingError(ValueError):
     def __init__(self, scene, second):
         minutes, seconds = divmod(int(second), 60)
         super().__init__(f"Sahne {scene}, {minutes:02}:{seconds:02} civarında altyazıyı okumak için yeterli süre yok.")
+
+
+class CaptionPlacementError(ValueError):
+    pass
 
 
 def fit_caption_cues(cues, scene_end, scene, fps):
@@ -62,12 +68,17 @@ def caption_mask(script):
     return "\n".join(lines) + "\n"
 
 
-def measured_contrast(pair, width=720, height=1280):
+def measured_contrast(pair, width=720, height=1280, *, platform="instagram"):
     row_bytes = width * 3
     if len(pair) != row_bytes * 2 * height:
         raise ValueError("Altyazı karesi okunamadı.")
     letters, background = [], []
-    for start in range(0, len(pair), row_bytes * 2):
+    left, top, right, bottom = CAPTION_INSETS[platform]
+    first_column = math.ceil(width * left / 100) * 3
+    last_column = math.floor(width * (100 - right) / 100) * 3
+    first_row = math.ceil(height * top / 100)
+    last_row = math.floor(height * (100 - bottom) / 100)
+    for row, start in enumerate(range(0, len(pair), row_bytes * 2)):
         for pixel in range(start, start + row_bytes, 3):
             mask = pixel + row_bytes
             green = pair[mask + 1]
@@ -77,6 +88,8 @@ def measured_contrast(pair, width=720, height=1280):
                 samples = background
             else:
                 continue
+            if not (first_column <= pixel - start < last_column and first_row <= row < last_row):
+                raise CaptionPlacementError
             r, g, b = pair[pixel:pixel + 3]
             samples.append(0.2126 * LINEAR_RGB[r] + 0.7152 * LINEAR_RGB[g] + 0.0722 * LINEAR_RGB[b])
     if not letters or not background:
@@ -87,7 +100,7 @@ def measured_contrast(pair, width=720, height=1280):
     return (ink + 0.05) / (plate + 0.05)
 
 
-def caption_contrast(video, script, cues, *, name="Altyazı kontrastı"):
+def caption_contrast(video, script, cues, *, name="Altyazı kontrastı", platform="instagram"):
     from .media import FPS, command, media_scratch
 
     count = min(len(cues), 8)
@@ -114,7 +127,11 @@ def caption_contrast(video, script, cues, *, name="Altyazı kontrastı"):
                     "-filter_complex", filters, "-map", "[out]", "-frames:v", "1", "-threads", "1",
                     "-pix_fmt", "rgb24", "-f", "rawvideo", "-",
                 ], cwd=work, timeout=15)
-                contrast = measured_contrast(pair)
+                contrast = measured_contrast(pair, platform=platform)
+            except CaptionPlacementError:
+                return {"name": name, "passed": False,
+                        "measurement": {"at_ms": round(timestamp * 1000), "ratio": None, "outside_safe_area": True},
+                        "detail": f"{timestamp:.2f}. saniyedeki altyazı güvenli alanın dışına taşıyor."}
             except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
                 return {"name": name, "passed": False,
                         "measurement": {"at_ms": round(timestamp * 1000), "ratio": None},
@@ -123,4 +140,4 @@ def caption_contrast(video, script, cues, *, name="Altyazı kontrastı"):
                 lowest, moment = contrast, timestamp
     return {"name": name, "passed": lowest >= CAPTION_CONTRAST,
             "measurement": {"at_ms": round(moment * 1000), "ratio": lowest},
-            "detail": f"{count} örnek ölçüldü. En düşük kontrast {moment:.2f}. saniyede {lowest:.2f}:1."}
+            "detail": f"{count} örnek güvenli alanda. En düşük kontrast {moment:.2f}. saniyede {lowest:.2f}:1."}

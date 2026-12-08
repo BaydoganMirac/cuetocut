@@ -445,7 +445,7 @@ def platform_exports(folder, *, caption_checks=None, caption_report=None):
         ff("-xerror", "-abort_on", "empty_output_stream", "-i", video, "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-")
         if caption_checks is not None:
             cues = [(round(cue["start"] * FPS), round(cue["end"] * FPS)) for cue in read_srt(folder / "captions.srt")]
-            contrast = caption_contrast(video, work / "tiktok.ass", cues, name="TikTok altyazı kontrastı")
+            contrast = caption_contrast(video, work / "tiktok.ass", cues, name="TikTok altyazı kontrastı", platform="tiktok")
             if not contrast["passed"]:
                 if caption_report is not None and "measurement" in contrast:
                     caption_report["tiktok"] = contrast["measurement"]

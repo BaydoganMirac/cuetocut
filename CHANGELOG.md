@@ -12,6 +12,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Altyazıların ekran düğmeleriyle çakışmasını denetle.** Windows, yayın videosunun örnek karelerinde altyazıların güvenli alanda kalıp kalmadığını kontrol eder. Ana videoda taşma varsa kalite düzeltmesi başlar. TikTok çıktısındaki taşma, onaylanan ana videoyu ve SRT dosyasını etkilemez.
+
 - **Görsel üretim hazırlığı daha az bellek kullanır.** **Üretim hazırlığı**, ComfyUI’da CueToCut’un ihtiyaç duyduğu bileşenleri sorgular. Eksik model ve uyumsuz iş akışı uyarıları bu ekranda görünmeye devam eder.
 
 ## 8 Aralık 2026 · Windows 0.2.84 önizlemesi
@@ -72,6 +74,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Bağlantı dönünce doğrulanmış sonucu eşitle.** Windows, eski bir sürümün dosyası değişirse o sürümü oynatmadan önce değişikliği yakalar ve aynı sürüm kimliğine farklı bir video kaydetmez. Tamamlanan videonun dosya özetini Cloud’a gönderir. Cloud denetimi için güncel Cloud gerekir.
 
 ## Cloud · Dağıtım bekleyen yenilikler
+
+- **TikTok altyazısının nerede taştığını gör.** **Yayın görünümü → TikTok** sorunlu anı gösterir. Taşan TikTok videosu paket dışında kalırken **Yayın paketi** ana MP4’ü ve ayrı altyazıyı sunmaya devam eder.
 
 - **Revizyon yorumunu yeni sürümde doğru konuma taşı.** **Ayrıntılar → Sürüm farkları → Bu sürümde yeniden yorumla**, sahne yeni sürümde ileri veya geri kaymışsa yorumun zamanını günceller. Konum güvenle eşleşmiyorsa notu taslakta tutar ve yeni bir saniye veya sahne seçmeni ister.
 

@@ -62,7 +62,7 @@ class PlatformQualityTests(unittest.TestCase):
                          "preparation")
         self.assertTrue((self.folder / "publish.zip").is_file())
 
-    def test_failed_tiktok_caption_contrast_keeps_the_main_package(self):
+    def test_tiktok_caption_outside_safe_area_keeps_the_main_package(self):
         (self.folder / "captions.srt").write_text(
             "1\n00:00:00,000 --> 00:00:01,000\nBir altyazı.\n", encoding="utf-8",
         )
@@ -73,18 +73,18 @@ class PlatformQualityTests(unittest.TestCase):
         with (patch("sahnevi.engine.quality.probe", side_effect=self.probe),
               patch("sahnevi.engine.quality.ff"),
               patch("sahnevi.engine.quality.caption_contrast",
-                    return_value={"passed": False, "detail": "Altyazı okunamıyor.",
-                                  "measurement": {"at_ms": 500, "ratio": 1.8}}) as contrast,
+                    return_value={"passed": False, "detail": "Altyazı güvenli alanın dışına taşıyor.",
+                                  "measurement": {"at_ms": 500, "ratio": None, "outside_safe_area": True}}) as contrast,
               patch("sahnevi.engine.quality.extract_frame") as cover,
               self.assertLogs("sahnevi.engine.quality", level="WARNING")):
             result = package(self.folder, {"instagram": "Metin", "tiktok": "Metin"}, [],
                              expect_platforms=True, caption_checks=checks, caption_report=report)
         self.assertEqual(result, "media")
         contrast.assert_called_once_with(self.work / self.assets[0], self.work / "tiktok.ass", [(0, 24)],
-                                         name="TikTok altyazı kontrastı")
+                                         name="TikTok altyazı kontrastı", platform="tiktok")
         cover.assert_not_called()
         self.assertEqual(checks, [])
-        self.assertEqual(report["tiktok"], {"at_ms": 500, "ratio": 1.8})
+        self.assertEqual(report["tiktok"], {"at_ms": 500, "ratio": None, "outside_safe_area": True})
         self.assertTrue((self.folder / "publish.zip").is_file())
         self.assertFalse(any((self.folder / name).exists() for name in self.assets))
         self.assertFalse(self.work.exists())

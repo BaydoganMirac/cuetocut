@@ -163,19 +163,31 @@ class CaptionLayoutTests(unittest.TestCase):
             with self.subTest(profile=profile):
                 write_style(work, social=profile, band="lower", title="Atölye")
                 readable = frame(f"caption-{profile}", script.name)
-                passed = caption_contrast(readable, script, [(0, 1)])
+                platform = "tiktok" if profile == "tiktok" else "instagram"
+                passed = caption_contrast(readable, script, [(0, 1)], platform=platform)
                 self.assertTrue(passed["passed"], passed)
                 self.assertEqual(passed["measurement"]["at_ms"], 0)
                 self.assertGreaterEqual(passed["measurement"]["ratio"], 4.5)
-                self.assertFalse(caption_contrast(blank, script, [(0, 1)])["passed"])
+                self.assertFalse(caption_contrast(blank, script, [(0, 1)], platform=platform)["passed"])
         css = script.read_text(encoding="utf-8")
         dim = work / "dim.ass"
         dim.write_text(css.replace("&H00F7FCFF", "&H00909090").replace("&H00251D19", "&H006A6A6A"), encoding="utf-8")
         darkened = frame("dim-caption", dim.name)
-        failed = caption_contrast(darkened, dim, [(0, 1)])
+        failed = caption_contrast(darkened, dim, [(0, 1)], platform="tiktok")
         self.assertFalse(failed["passed"])
         self.assertLess(failed["measurement"]["ratio"], 4.5)
         self.assertRegex(failed["detail"], r"En düşük kontrast .* [12]\.\d{2}:1")
+
+        for platform in ("instagram", "tiktok"):
+            with self.subTest(platform=platform):
+                css = write_style(work, social=True if platform == "instagram" else "tiktok", band="lower")
+                shifted = work / f"shifted-{platform}.ass"
+                shifted.write_text(css.replace(r"{\fs43}", r"{\fs43\pos(324,1040)}"), encoding="utf-8")
+                outside = frame(f"outside-{platform}", shifted.name)
+                rejected = caption_contrast(outside, shifted, [(0, 1)], platform=platform)
+                self.assertFalse(rejected["passed"], rejected)
+                self.assertEqual(rejected["measurement"], {"at_ms": 0, "ratio": None, "outside_safe_area": True})
+                self.assertIn("güvenli alanın dışına", rejected["detail"])
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg with libass is not available")
     def test_caption_pixels_fit_both_guides(self):

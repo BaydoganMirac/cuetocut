@@ -1145,6 +1145,7 @@ class JobAgent:
         self.platform_diagnostics = False
         self.quality_checks = False
         self.caption_contrast = False
+        self.caption_safe_area = False
         self.music_track = False
         self.revision_references = False
         self.preference_checks = False
@@ -1464,7 +1465,9 @@ class JobAgent:
                 video.pop("platform_issue", None)
             if not self.quality_checks:
                 video.pop("quality_checks", None)
-            if not self.caption_contrast:
+            reports = video.get("caption_contrast") or {}
+            if not self.caption_contrast or (not self.caption_safe_area and
+                    any("outside_safe_area" in sample for sample in reports.values())):
                 video.pop("caption_contrast", None)
             if not self.preference_checks:
                 video.pop("preference_checks", None)
@@ -2189,6 +2192,7 @@ class JobAgent:
                 self.platform_diagnostics = False
                 self.quality_checks = False
                 self.caption_contrast = False
+                self.caption_safe_area = False
                 self.music_track = False
                 self.revision_references = False
                 self.preference_checks = False
@@ -2254,6 +2258,7 @@ class JobAgent:
                     self.platform_diagnostics = status.get("platform_diagnostics") is True
                     self.quality_checks = status.get("quality_checks") is True
                     self.caption_contrast = status.get("caption_contrast") is True
+                    self.caption_safe_area = status.get("caption_safe_area") is True
                     self.music_track = status.get("music_track") is True
                     self.revision_references = status.get("revision_references") is True
                     self.preference_checks = status.get("preference_checks") is True
