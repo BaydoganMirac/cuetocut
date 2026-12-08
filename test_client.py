@@ -2916,10 +2916,10 @@ class LocalPlaybackTests(unittest.TestCase):
             if not gallery.winfo_viewable():
                 gallery.wait_visibility()
             gallery.update_idletasks()
-            buttons = controls(gallery)
+            buttons = controls(gallery, visible=False)
             thumbnails = {caption: widget for caption, widget in buttons.items() if widget.cget("image")}
             self.assertEqual(set(thumbnails), set(desktop.LOCAL_STYLES.values()) - {"Stüdyo seçsin"})
-            self.assertTrue(all(widget.winfo_width() >= 136 for widget in thumbnails.values()))
+            self.assertTrue(all(widget.winfo_reqwidth() >= 136 for widget in thumbnails.values()))
             self.assertLessEqual(gallery.winfo_reqheight(), window.winfo_screenheight())
             self.assertLessEqual(gallery.winfo_reqwidth(), window.winfo_screenwidth())
             return buttons

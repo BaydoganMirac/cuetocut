@@ -4955,12 +4955,14 @@ def run(*, sign_in=False):
             return
         channel = studio_channels[index]
         current = studio_style_override or channel_style(channel)
-        picker = tk.Toplevel(window, bg=surface, padx=18, pady=15)
+        picker = tk.Toplevel(window, bg=surface)
         picker.title("Görsel tarz seç")
         picker.transient(window)
         picker.resizable(False, False)
-        label(picker, "Aynı sahnenin farklı tarzları", size=14, weight="bold").pack(fill="x", pady=(0, 10))
-        gallery = tk.Frame(picker, bg=surface)
+        body = tk.Frame(picker, bg=surface, padx=18, pady=15)
+        body.pack(fill="both", expand=True)
+        label(body, "Aynı sahnenin farklı tarzları", size=14, weight="bold").pack(fill="x", pady=(0, 10))
+        gallery = tk.Frame(body, bg=surface)
         gallery.pack(fill="x")
         previews = Path(sys._MEIPASS if getattr(sys, "frozen", False) else Path(__file__).parent) / "style-previews"
 
@@ -4994,7 +4996,7 @@ def run(*, sign_in=False):
             if key == current:
                 selected_card = tile
 
-        actions = tk.Frame(picker, bg=surface)
+        actions = tk.Frame(body, bg=surface)
         actions.pack(fill="x", pady=(11, 0))
         automatic = button(actions, LOCAL_STYLES["auto"], lambda: choose("auto"), primary=current == "auto")
         automatic.pack(side="left", padx=(3, 0))
