@@ -4,13 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.80 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0280-önizlemesi) |
+| Windows | 0.2.80 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0280-önizlemesi) · [Sıradaki Windows yenilikleri](#windows--sıradaki-yenilikler) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.80’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.80-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
-<a name="windows--sıradaki-yenilikler"></a>
+## Windows · Sıradaki yenilikler
+
+- **Güncelleme denetimi indirilebilir bir paket gösterir.** **Sürüm ve güncelleme → Güncellemeyi denetle**, son yayının doğrulama bilgileri eksikse uygun son paketi ve onun sürüm notlarını gösterir.
 
 ## 8 Aralık 2026 · Windows 0.2.80 önizlemesi
 
@@ -39,6 +41,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Bağlantı dönünce doğrulanmış sonucu eşitle.** Windows, eski bir sürümün dosyası değişirse o sürümü oynatmadan önce değişikliği yakalar ve aynı sürüm kimliğine farklı bir video kaydetmez. Tamamlanan videonun dosya özetini Cloud’a gönderir. Cloud denetimi için güncel Cloud gerekir.
 
 ## Cloud · Dağıtım bekleyen yenilikler
+
+- **İlk kurulumda doğrulanabilir Windows paketine ulaş.** Giriş ve cihaz kurulumundaki indirme bağlantıları, kurulum EXE’si ve taşınabilir ZIP’i birlikte doğrulanabilen son önizlemeye gider.
 
 - **Fark raporu eksikse yorumlarını yeniden ele al.** **Yorumları uygula** sonrasında değişiklik raporu gelmediyse yorumların açık kalır. **Ayrıntılar → Sürüm farkları** bölümünde raporun durumunu görüp aynı yorumu yeni sürümde taslağa alabilirsin.
 - **Bağlantısı kaldırılan bilgisayarın klibini kaldığın yerden aç.** Proje ekranı, bilgisayarın bağlantısı kaldırıldığında açık videoyu durdurup yeniden eşleme adımını gösterir. Bilgisayar geri bağlandığında aynı sürüm, oynatma konumu ve yorum taslağı korunur.

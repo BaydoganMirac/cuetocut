@@ -306,20 +306,22 @@ def latest_windows_release(*, portable, before=None):
             continue
         package = f"CueToCut-Portable-{version}-x64.zip" if portable else f"CueToCut-Setup-{version}-x64.exe"
         uploaded = {asset["name"]: asset for asset in assets if isinstance(asset, dict) and asset.get("state") == "uploaded"
-                    and isinstance(asset.get("name"), str)}
+                    and isinstance(asset.get("name"), str) and type(asset.get("size")) is int and asset["size"] > 0}
         if package not in uploaded or package + ".sha256" not in uploaded:
             continue
         asset = uploaded[package]
-        size, digest = asset.get("size"), asset.get("digest")
+        digest = asset.get("digest")
         checksum = re.fullmatch(r"sha256:([0-9a-fA-F]{64})", digest) if isinstance(digest, str) else None
+        if not checksum:
+            continue
         notes = release.get("body_text")
         candidates.append(WindowsRelease(
             version, f"{RELEASES_PAGE}/tag/{tag}", notes.strip() if isinstance(notes, str) else "",
             f"{RELEASES_PAGE}/download/{tag}/{package}", package,
-            size if type(size) is int and size > 0 else None, checksum[1].lower() if checksum else None,
+            asset["size"], checksum[1].lower(),
         ))
     if not candidates:
-        raise CloudError("Şu anda uygun bir Windows önizlemesi bulunamadı.")
+        raise CloudError("Şu anda uygun bir Windows önizlemesi bulunamadı. Sürüm sayfasını aç veya daha sonra tekrar dene.")
     return max(candidates, key=lambda candidate: tuple(map(int, candidate.version.split("."))))
 
 

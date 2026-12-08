@@ -246,13 +246,19 @@ class WindowsReleaseTests(unittest.TestCase):
                             else f"CueToCut-Portable-{version}-x64.zip")
                 assets.append({"name": filename, "state": "uploaded", "size": 50, "digest": "sha256:" + "A" * 64,
                                "browser_download_url": "https://example.org/untrusted"})
-                assets.append({"name": filename + ".sha256", "state": "uploaded"})
+                assets.append({"name": filename + ".sha256", "state": "uploaded", "size": 100})
             return {"tag_name": f"v{version}-preview", "draft": False, "prerelease": True,
                     "html_url": "https://example.org/untrusted", "assets": assets, **fields}
 
         incomplete = release("0.3.0", ["setup"])
         incomplete["assets"][1]["state"] = "starter"
-        fixtures = [release("0.2.9", ["setup", "portable"]), incomplete,
+        missing_digest = release("0.3.1", ["setup", "portable"])
+        missing_digest["assets"][0]["digest"] = None
+        missing_digest["assets"][2]["digest"] = "sha256:not-ready"
+        empty_checksum = release("0.3.2", ["setup", "portable"])
+        empty_checksum["assets"][1]["size"] = 0
+        empty_checksum["assets"][3]["size"] = 0
+        fixtures = [release("0.2.9", ["setup", "portable"]), incomplete, missing_digest, empty_checksum,
                     release("0.2.39", ["setup"], body_text=" Arşiv onayı korunur.\n"),
                     release("1.0.0", ["setup", "portable"], draft=True, body_text="Draft release"),
                     release("0.2.38", ["setup", "portable"], body_text=None)]
