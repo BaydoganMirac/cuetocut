@@ -4,11 +4,19 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.89 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0289-önizlemesi) |
+| Windows | 0.2.90 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0290-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.89’u indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.89-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.90’ı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.90-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+
+## 8 Aralık 2026 · Windows 0.2.90 önizlemesi
+
+- **Üretim hazırlığı sürerken klip ekle.** İndirme veya kurulum devam ederken **Üretim hazırlığı → Klipler** yoluyla mevcut bir MP4 ekleyebilir ve **Cloud’da izle** ile tarayıcıda açabilirsin. İlerlemeyi görmek veya işlemi durdurmak için **Üretim hazırlığı** ekranına dön.
+
+- **Duran görsel işlemin temizliği kendiliğinden sürer.** ComfyUI yanıt vermezse CueToCut, eski görsel işin temizliğini aynı yerel bağlantı üzerinden arka planda yeniden dener. Uygulamayı yeniden açtığında bu işlem devam eder. ComfyUI kuyruğu boşaldığında CueToCut belleğin boşaltılmasını ister.
+
+Temiz kurulum, 0.2.89’dan yükseltme, geri dönüş, kaldırma ve mevcut klibi canlı HTTPS panelinde oynatma sınandı. Kurulum paketi imzasızdır. [Windows 0.2.90 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.90-preview)
 
 ## 8 Aralık 2026 · Windows 0.2.89 önizlemesi
 
@@ -35,12 +43,6 @@ Temiz kurulum, 0.2.87’den yükseltme, önceki sürüme dönüş, kaldırma ve 
 - **Drive ayarını tamamlayınca otomatik arşive devam et.** **Depolama → Proje arşivi** ekranında Drive’ı bağladığında veya klasörü kaydettiğinde bekleyen arşiv otomatik başlar.
 
 Bu üç yenilik güncel Cloud dağıtımıyla etkinleşir. 0.2.86’dan yükseltme, geri dönüş, temiz kurulum, kaldırma ve canlı panelde cihaz eşleme ile mevcut klibi izleme sınandı. Kurulum paketi imzasızdır. [Windows 0.2.87 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.87-preview)
-
-## Windows · Sıradaki yenilikler
-
-- **Üretim hazırlığı sürerken klip ekle.** İndirme veya kurulum devam ederken **Üretim hazırlığı → Klipler** yoluyla mevcut bir MP4 ekleyebilir ve **Cloud’da izle** ile tarayıcıda açabilirsin. İlerlemeyi görmek veya işlemi durdurmak için **Üretim hazırlığı** ekranına dön.
-
-- **Duran görsel işlemin temizliği kendiliğinden sürer.** ComfyUI yanıt vermezse CueToCut, eski görsel işin temizliğini aynı yerel bağlantı üzerinden arka planda yeniden dener. Uygulamayı yeniden açtığında yarım kalan temizlik devam eder. ComfyUI kuyruğu boşken belleği boşaltma isteği gönderilir.
 
 ## 8 Aralık 2026 · Windows 0.2.86 önizlemesi
 
