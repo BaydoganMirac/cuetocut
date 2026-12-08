@@ -83,6 +83,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **İlk videonu rehberden aç.** Video hazır olduğunda ana paneldeki **Klibi aç** düğmesi doğru sürüme götürür. Cihaz çevrimdışıysa rehber ne yapacağını söyler. İlk oynatma hesabına kaydedilir ve yeni bir tarayıcıda rehber tekrar açılmaz.
+
 - **Kanal dosyalarını Cloud taslağına ekle.** Güncel Windows istemcisinde **Taslak dosyaları → Kanal dosyaları** ile fotoğraf, klip ve anlatım kayıtlarını tekrar seç. Dosya bu bilgisayarda kalır. Taslak başka kanala taşınırsa listeyi yenileyip o kanalın dosyalarından devam edebilirsin.
 
 - **TikTok altyazısının nerede taştığını gör.** **Yayın görünümü → TikTok** sorunlu anı gösterir. Taşan TikTok videosu paket dışında kalırken **Yayın paketi** ana MP4’ü ve ayrı altyazıyı sunmaya devam eder.
