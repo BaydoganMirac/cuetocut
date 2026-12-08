@@ -4,17 +4,19 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.85 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0285-önizlemesi) · [Sıradaki Windows yenilikleri](#windows--sıradaki-yenilikler) |
+| Windows | 0.2.86 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0286-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.85’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.85-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.86’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.86-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
-## Windows · Sıradaki yenilikler
+## 8 Aralık 2026 · Windows 0.2.86 önizlemesi
 
-- **Kanalında kullandığın dosyaları tekrar seç.** **Yerel stüdyo → Kanal dosyaları** altında fotoğraf, klip ve anlatım kayıtlarını kanala kaydet. Yeni projede listeden seç. Liste, dosyayı bulunduğu yerden açar ve yerini değiştirdiğinde bunu gösterir.
+- **Kanalında kullandığın dosyaları tekrar seç.** **Yerel stüdyo → Kanal dosyaları** bölümünde fotoğraf, klip ve anlatım kayıtlarını kanala kaydet. Yeni projede listeden seçebilirsin. Dosya taşınırsa liste uyarı gösterir.
 
 - **Google Görseller’den gelen Commons fotoğraflarının lisansını bul.** **Üretim hazırlığı → Görsel kaynakları** üzerinden Google Görseller bağlıysa, CueToCut sonuçtaki Commons küçük resmini veya dosya bağlantısını asıl arşiv kaydıyla eşleştirir. Kullanım izni ve atıf o dosyadan okunur. Seçimden önce fotoğrafın istenen konuyu, modeli ve yılı gösterdiği denetlenir.
+
+Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Canlı HTTPS panelinde hesap açma, cihaz eşleme, mevcut klibi oynatma ve saniyeye yorum ekleme geçti. Kurulum paketi imzasızdır. [Windows 0.2.86 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.86-preview)
 
 ## 8 Aralık 2026 · Windows 0.2.85 önizlemesi
 
