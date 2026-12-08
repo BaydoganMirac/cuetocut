@@ -37,6 +37,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Bağlantı kesilirse üretim denemesini doğrula.** Proje ekranında **Yeniden dene** veya **15 dakika ekle ve devam et** seçtikten sonra yanıt kaybolursa panel aynı isteği tekrar kontrol eder. Cloud kaydettiği denemeyi gösterir ve ikinci bir iş veya ek süre oluşturmaz.
 - **Sıradaki Reels’in yayın saatini değiştir.** **Yayın paketi → Instagram’da paylaş → Yayın saatini değiştir** ile hazırlık başlamadan yeni bir saat seçebilirsin. Takvimde aynı kayıt güncellenir. Açıklama, kapak ve geç yayın için seçtiğin bekleme süresi korunur.
 - **Reels planlarken bilgisayarın bağlantı durumunu gör.** **Yayın paketi → Instagram’da paylaş**, videoyu tutan bilgisayar çevrimdışıysa sıraya almadan önce uyarır. Yayın sıradayken bilgisayar yeniden bağlanırsa uyarı kalkar ve planlanan saat korunur.
 - **Paylaşılan projede revizyonun neden beklediğini gör.** **Yorumları uygula** sonrasında proje ekranı ve **Projeler → Benimle paylaşılanlar** listesi, ilgili bilgisayar çevrimdışıysa bunu gösterir. Bilgisayar yeniden bağlanınca aynı revizyon sıradan devam eder.
