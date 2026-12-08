@@ -4,11 +4,19 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.88 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0288-önizlemesi) |
+| Windows | 0.2.89 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0289-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.88’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.88-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.89’u indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.89-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+
+## 8 Aralık 2026 · Windows 0.2.89 önizlemesi
+
+- **Kurulum hatasını hazırlık ekranında gör.** Bir bileşen veya model kurulamadığında **Üretim hazırlığı** sorunu ve yeniden deneme adımını gösterir. Yeniden başlattığında kart o anki ilerlemeyi gösterir.
+
+- **Türkçe ses modelini üretim diskinde sakla.** **Üretim hazırlığı → Türkçe ses modelini indir** seçeneği yaklaşık 35 MB’lık EMA Lightning dosyalarını **Depolama** ekranında seçtiğin diske kaydeder ve doğrular. Üretim klasörünü taşıdığında model dosyaları da taşınır. Daha önce indirdiğin model dosyaları doğrulanabiliyorsa tekrar kullanılır.
+
+Temiz kurulum, 0.2.88’den yükseltme, önceki sürüme dönüş, kaldırma ve canlı HTTPS panelinde mevcut klibi oynatma sınandı. Kurulum paketi imzasızdır. [Windows 0.2.89 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.89-preview)
 
 ## 8 Aralık 2026 · Windows 0.2.88 önizlemesi
 
@@ -30,9 +38,7 @@ Bu üç yenilik güncel Cloud dağıtımıyla etkinleşir. 0.2.86’dan yükselt
 
 ## Windows · Sıradaki yenilikler
 
-- **Kurulum hatasını hazırlık ekranında gör.** Bir bileşen veya model kurulamadığında **Üretim hazırlığı** sorunu ve yeniden deneme adımını gösterir. Yeniden başlattığında kart o anki ilerlemeyi gösterir.
-
-- **Türkçe ses modelini üretim diskinde sakla.** **Üretim hazırlığı → Türkçe ses modelini indir** seçeneği yaklaşık 35 MB’lık EMA Lightning dosyalarını **Depolama** ekranında seçtiğin diske kaydeder ve doğrular. Üretim klasörünü taşıdığında model dosyaları da taşınır. Daha önce indirdiğin model dosyaları doğrulanabiliyorsa tekrar kullanılır.
+Bir sonraki Windows paketinin değişiklikleri doğrulandıkça burada duyurulur.
 
 ## 8 Aralık 2026 · Windows 0.2.86 önizlemesi
 
