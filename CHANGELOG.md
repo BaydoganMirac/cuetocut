@@ -4,17 +4,21 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.80 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0280-önizlemesi) · [Sıradaki Windows yenilikleri](#windows--sıradaki-yenilikler) |
+| Windows | 0.2.81 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0281-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.80’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.80-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.81’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.81-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
-## Windows · Sıradaki yenilikler
+<a name="windows--sıradaki-yenilikler"></a>
+
+## 8 Aralık 2026 · Windows 0.2.81 önizlemesi
 
 - **Kurulum beklerken daha az arka plan denetimi.** Windows, eksik üretim bileşenlerini daha seyrek kontrol eder. Kurulumu tamamladığında **Üretim hazırlığı → Yeniden denetle** ile sonucu hemen görebilirsin.
 
 - **Güncelleme denetimi indirilebilir bir paket gösterir.** **Sürüm ve güncelleme → Güncellemeyi denetle**, son yayının doğrulama bilgileri eksikse uygun son paketi ve onun sürüm notlarını gösterir.
+
+0.2.80’den yükseltme, geri dönüş, temiz kurulum ve cihazdan klip oynatma sınandı. Kurulum dosyası imzasızdır. [Windows 0.2.81 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.81-preview)
 
 ## 8 Aralık 2026 · Windows 0.2.80 önizlemesi
 
