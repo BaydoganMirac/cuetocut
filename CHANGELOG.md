@@ -40,6 +40,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Bağlantısı kaldırılan bilgisayarın klibini kaldığın yerden aç.** Proje ekranı, bilgisayarın bağlantısı kaldırıldığında açık videoyu durdurup yeniden eşleme adımını gösterir. Bilgisayar geri bağlandığında aynı sürüm, oynatma konumu ve yorum taslağı korunur.
 - **Hazır kliplerini kanallarına ekle.** Windows’tan eklediğin klibi Cloud’da aç ve **Proje seçenekleri → Kanalı düzenle** ile yerini belirle. Klip ilgili kanal filtresinde görünür. Aynı sürüm bağlantısı ve inceleme yorumları korunur.
 - **Projelerini kanala göre süz.** **Projeler → Kanal** ile kendi kanallarından birini seçip arama ve durum filtreleriyle birlikte kullanabilirsin. Bir projeyi açıp listeye döndüğünde seçimin korunur. **Yeni video** seçtiğin kanalla açılır.
 - **Bağlantı kesilirse üretim denemesini doğrula.** Proje ekranında **Yeniden dene** veya **15 dakika ekle ve devam et** seçtikten sonra yanıt kaybolursa panel aynı isteği tekrar kontrol eder. Cloud kaydettiği denemeyi gösterir ve ikinci bir iş veya ek süre oluşturmaz.
