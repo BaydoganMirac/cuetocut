@@ -3526,6 +3526,54 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(reports, [100, 112, 124, 133, 178])
         self.assertEqual(channels.call_count, len(reports))
 
+    def test_missing_production_setup_retries_slowly_without_delaying_an_explicit_check(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        playback = LocalPlayback(client, root / "index.json")
+        playback.online.set()
+        stop = threading.Event()
+        worker = JobAgent(playback, stop)
+        now = 100
+        probes, reports = [], []
+
+        def check_runtime():
+            probes.append(now)
+            if now < 460:
+                return worker.setup_problem("probe_exit", "engine")
+            worker.readiness = {"checks": {}}
+            return False, "Üretim için diğer hazırlıklar bekleniyor."
+
+        def request(method, path, body, headers):
+            self.assertEqual((method, path), ("PUT", "/api/v1/device/status"))
+            reports.append(now)
+            return {}
+
+        def wait(seconds):
+            nonlocal now
+            now += seconds
+            if now == 130:
+                playback.online.clear()
+            elif now == 133:
+                playback.online.set()
+            elif now == 160:
+                worker.recheck.set()
+            if now >= 508:
+                stop.set()
+            return stop.is_set()
+
+        with (patch.object(desktop.time, "monotonic", side_effect=lambda: now),
+              patch.object(stop, "wait", side_effect=wait),
+              patch.object(worker, "storage_problem", return_value=None),
+              patch.object(worker, "work_hold", return_value=None),
+              patch.object(worker, "check_runtime", side_effect=check_runtime),
+              patch.object(worker, "refresh_channels"),
+              patch.object(client, "request", side_effect=request)):
+            worker.serve()
+
+        self.assertEqual(probes, [100, 160, 460, 505])
+        self.assertEqual(reports[:2], [100, 133])
+        self.assertTrue(all(second - first <= 45 for first, second in zip(reports, reports[1:])))
+
     def test_empty_cloud_queue_uses_fewer_checks_and_resumes_promptly(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         client = Client("http://127.0.0.1:8765")

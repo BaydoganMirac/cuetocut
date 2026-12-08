@@ -12,6 +12,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Kurulum beklerken daha az arka plan denetimi.** Windows, eksik üretim bileşenlerini daha seyrek kontrol eder. Kurulumu tamamladığında **Üretim hazırlığı → Yeniden denetle** ile sonucu hemen görebilirsin.
+
 - **Güncelleme denetimi indirilebilir bir paket gösterir.** **Sürüm ve güncelleme → Güncellemeyi denetle**, son yayının doğrulama bilgileri eksikse uygun son paketi ve onun sürüm notlarını gösterir.
 
 ## 8 Aralık 2026 · Windows 0.2.80 önizlemesi

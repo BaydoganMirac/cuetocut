@@ -68,6 +68,7 @@ LOCAL_SYNC_PROBLEM = "sync-problem.txt"
 FREE_MEMORY_RESERVE = 1024**3
 IDLE_WORK_MINUTES = 5
 DEVICE_STATUS_RETRY_SECONDS = 10
+SETUP_PROBE_RETRY_SECONDS = 300
 # Cloud compares devices that have requested work within the last 12 seconds.
 IDLE_JOB_POLL_SECONDS = 6
 PLAYBACK_RETRY_MIN_SECONDS = 2
@@ -2112,10 +2113,15 @@ class JobAgent:
             hold = disk_problem
             if not hold and (online or pending or self.work_mode != "automatic" or self.paused.is_set()):
                 hold = self.work_hold()
+            waiting_for_setup = (self.readiness or {}).get("problem") in (
+                "python_missing", "engine_missing", "package_incomplete", "probe_exit",
+            )
+            check_interval = SETUP_PROBE_RETRY_SECONDS if waiting_for_setup else 45
             if hold:
                 last_check = 0.0
             elif (online or pending) and (self.recheck.is_set() or not last_check
-                                          or reconnected or time.monotonic() - last_check >= 45):
+                                          or (reconnected and not waiting_for_setup)
+                                          or time.monotonic() - last_check >= check_interval):
                 self.recheck.clear()
                 ready, runtime_message = self.check_runtime()
                 last_check = time.monotonic()
