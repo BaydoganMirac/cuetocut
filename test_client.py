@@ -1466,6 +1466,12 @@ class CloudCompatibilityTests(unittest.TestCase):
 
 class LocalPlaybackTests(unittest.TestCase):
     def test_offline_clip_becomes_watchable_without_registering_again(self):
+        self.exercise_offline_clip(reopened=False)
+
+    def test_reopening_restores_the_latest_queued_clip_and_opens_its_version(self):
+        self.exercise_offline_clip(reopened=True)
+
+    def exercise_offline_clip(self, *, reopened):
         import tkinter as tk
         from tkinter import filedialog, ttk
 
@@ -1480,12 +1486,20 @@ class LocalPlaybackTests(unittest.TestCase):
         origin = "http://127.0.0.1:8765"
         connection = {"origin": origin, "token": "a" * 43}
         servers, sent, actions = [], [], []
+        reopened_labels, reopened_entries = [], []
+        if reopened:
+            earlier = clip.with_name("earlier.mp4")
+            earlier.write_bytes(clip.read_bytes())
+            with patch.dict(os.environ, {"CUETOCUT_CLIENT_DATA": str(root)}):
+                previous = LocalPlayback(Client(origin, connection["token"]))
+                previous.register(earlier, "Önceki klip", defer=True)
+                previous.register(clip, "Yeniden açılacak klip", defer=True)
+            before_reopen = list(previous.pending_clips)
 
-        def buttons(parent):
+        def widgets(parent):
             for widget in parent.winfo_children():
-                if isinstance(widget, ttk.Button):
-                    yield widget
-                yield from buttons(widget)
+                yield widget
+                yield from widgets(widget)
 
         def accept(client, method, path, body, headers):
             sent.append((method, path))
@@ -1497,11 +1511,17 @@ class LocalPlaybackTests(unittest.TestCase):
             window.tk.eval(window.protocol("WM_DELETE_WINDOW"))
 
         def choose():
-            controls = {widget.cget("text"): widget for widget in buttons(window)}
+            form = list(widgets(window))
+            controls = {widget.cget("text"): widget for widget in form if isinstance(widget, ttk.Button)}
             browse = controls["MP4 seç"]
-            browse.invoke()
-            add = controls["Klip ekle"]
-            add.invoke()
+            if reopened:
+                add = controls.get("Klip sırada") or controls["Klip ekle"]
+                reopened_labels.extend(widget.cget("text") for widget in form if isinstance(widget, tk.Label))
+                reopened_entries.extend(widget.get() for widget in form if isinstance(widget, ttk.Entry))
+            else:
+                browse.invoke()
+                add = controls["Klip ekle"]
+                add.invoke()
 
             def record_pending():
                 if not servers or not servers[0].pending_clips or browse.instate(("disabled",)):
@@ -1541,9 +1561,15 @@ class LocalPlaybackTests(unittest.TestCase):
             desktop.run(sign_in=True)
 
         self.assertEqual(actions, [("Klip sırada", True), ("Cloud’da izle", False)])
-        version, = servers[0].files
-        self.assertEqual(sent, [("PUT", "/api/v1/playback/" + version)])
-        browser.assert_called_once_with(origin + "/#version-" + version)
+        versions = list(servers[0].files)
+        if reopened:
+            self.assertIn(clip.name, reopened_labels)
+            self.assertIn("Yeniden açılacak klip", reopened_entries)
+            self.assertEqual(versions, before_reopen)
+        else:
+            self.assertEqual(len(versions), 1)
+        self.assertEqual(sent, [("PUT", "/api/v1/playback/" + version) for version in versions])
+        browser.assert_called_once_with(origin + "/#version-" + versions[-1])
 
     def test_clip_registration_recovers_after_restart_and_checks_the_original_file(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

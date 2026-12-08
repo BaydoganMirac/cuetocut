@@ -2746,9 +2746,21 @@ def run(*, sign_in=False):
         status.set(value)
 
     def start_playback(local, *, paused=False, keep_editor=False):
-        nonlocal server, agent, agent_thread, playback_threads, stop_playback
+        nonlocal server, agent, agent_thread, playback_threads, stop_playback, clip_version
         stop_playback.set()
         server = local
+        if not keep_editor:
+            clip_sync.pack_forget()
+            pending_clips = local.pending_clips
+            if isinstance(pending_clips, dict):
+                for version in reversed(pending_clips):
+                    entry = local.files.get(version)
+                    clip_title = pending_clips[version]
+                    path = entry.get("path") if isinstance(entry, dict) else None
+                    if isinstance(path, str) and path and isinstance(clip_title, str):
+                        clip_version = version
+                        show_clip_file(Path(path), clip_title)
+                        break
         stop_playback = threading.Event()
         playback_threads = tuple(threading.Thread(target=serve, args=(stop_playback,), daemon=True)
                                  for serve in (server.serve, server.serve_clip_registrations))
@@ -3955,16 +3967,23 @@ def run(*, sign_in=False):
 
         start(work, complete, "Cihaz bağlanıyor…")
 
+    def show_clip_file(path, clip_title):
+        nonlocal source
+        source = path
+        filename = path.name
+        if len(filename) > 70:
+            filename = filename[:48] + "…" + filename[-18:]
+        width = file_row.winfo_width()
+        file_name.configure(text=filename, wraplength=max(180, width - 175) if width > 1 else 295)
+        title.set(clip_title)
+
     def browse():
-        nonlocal source, clip_version
+        nonlocal clip_version
         path = filedialog.askopenfilename(parent=window, title="Hazır bir MP4 seç", filetypes=[("MP4 video", "*.mp4")])
         if path:
-            source, clip_version = Path(path), None
-            filename = source.name
-            if len(filename) > 70:
-                filename = filename[:48] + "…" + filename[-18:]
-            file_name.configure(text=filename, wraplength=max(180, file_row.winfo_width() - 175))
-            title.set(source.stem[:120])
+            clip_version = None
+            selected = Path(path)
+            show_clip_file(selected, selected.stem[:120])
             if server and not server.pending_clips:
                 clip_sync.pack_forget()
             message()

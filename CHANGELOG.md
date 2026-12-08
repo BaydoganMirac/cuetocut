@@ -13,6 +13,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 ## Windows · Sıradaki yenilikler
 
 - **Çevrimdışı eklediğin klibi bağlantı dönünce aynı ekrandan izle.** **Bu bilgisayar → Klip ekle** sonrasında **Klip sırada** görünür. Cloud kaydı tamamlanınca aynı düğme **Cloud’da izle** olur ve ilgili sürümü açar.
+- **Windows’u yeniden açtığında bekleyen klibe dön.** **Bu bilgisayar** ekranı sıradaki son klibin dosya adını ve başlığını geri getirir. Bağlantı döndüğünde o klibi aynı yerden izleyebilirsin.
 
 ## 8 Aralık 2026 · Windows 0.2.78 önizlemesi
 
