@@ -4,17 +4,21 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.82 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0282-önizlemesi) · [Sıradaki Windows yenilikleri](#windows--sıradaki-yenilikler) |
+| Windows | 0.2.83 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0283-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.82’yi indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.82-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.83’ü indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.83-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
-## Windows · Sıradaki yenilikler
+<a name="windows--sıradaki-yenilikler"></a>
+
+## 8 Aralık 2026 · Windows 0.2.83 önizlemesi
 
 - **Eklediğin klipleri çevrimdışı izle.** **Yerel stüdyo**, **Klip ekle** ile kaydettiğin MP4’leri uygulamayı yeniden açtığında da gösterir. Dosya taşınmışsa **Klip dosyasını bul** ile aynı MP4’ü seçip yeniden açabilirsin.
 
 - **Yeni işin neden beklediğini Üretim hazırlığı’nda gör.** Bilgisayarın boş belleği veya çalışma diskindeki boş alan yetersizse Windows, Cloud kuyruğuyla aynı nedeni gösterir. Disk alanı için bu ekrandan **Depolamayı aç** adımına geçebilirsin.
+
+0.2.82’den yükseltme, geri dönüş, temiz kurulum, yerelde klip açma ve tarayıcıda cihazdan oynatma sınandı. Kurulum dosyası imzasızdır. [Windows 0.2.83 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.83-preview)
 
 ## 8 Aralık 2026 · Windows 0.2.82 önizlemesi
 
