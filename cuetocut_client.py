@@ -3075,6 +3075,7 @@ def run(*, sign_in=False):
     stop_download = threading.Event()
     setup_download = None
     download_thread = None
+    preparation_feedback = ("", muted)
     storage_temporary = 0
     storage_move_progress = None
     moving_storage = False
@@ -3087,12 +3088,18 @@ def run(*, sign_in=False):
     studio_jobs = []
     studio_refreshed = 0.0
     cloud_drafts = []
-    busy = False
+    busy = 0
     closing = False
 
     def message(value="", color=muted):
         notice.configure(fg=color)
         status.set(value)
+
+    def show_setup_feedback(value="", color=muted):
+        nonlocal preparation_feedback
+        preparation_feedback = (value, color)
+        if preparation.winfo_manager():
+            render_preparation()
 
     def start_playback(local, *, paused=False, keep_editor=False):
         nonlocal server, agent, agent_thread, playback_threads, stop_playback, clip_version
@@ -3465,21 +3472,25 @@ def run(*, sign_in=False):
             return clip_version
         return None
 
+    def clip_controls_available():
+        return not closing and (not busy or (busy == 1 and setup_download is not None))
+
     def update_clip_controls():
         saved = clip_version is not None
         pending = saved and clip_version in server.pending_clips
         caption = "Klip sırada" if pending else "Cloud’da izle" if saved else "Klip ekle"
         if send_button.cget("text") != caption:
             send_button.configure(text=caption)
-        enabled(title_field, not busy and source is not None and not saved)
-        enabled(send_button, not busy and not pending and not (server and server.pairing_required) and
+        available = clip_controls_available()
+        enabled(title_field, available and source is not None and not saved)
+        enabled(send_button, available and not pending and not (server and server.pairing_required) and
                 (saved or (source is not None and bool(title.get().strip()))))
         if clip_to_locate():
             if not locate_clip_button.winfo_manager():
                 locate_clip_button.pack(anchor="w", pady=(5, 0))
         else:
             locate_clip_button.pack_forget()
-        enabled(locate_clip_button, not busy)
+        enabled(locate_clip_button, available)
 
     def update_controls(*_):
         ready = bool(origin.get().strip()) and not busy
@@ -3488,11 +3499,12 @@ def run(*, sign_in=False):
         enabled(setup_disk_button, not busy and not connection)
         enabled(origin_entry, not busy)
         enabled(code_entry, not busy)
-        enabled(browse_button, not busy)
+        enabled(browse_button, clip_controls_available())
         update_clip_controls()
         enabled(change_button, not busy)
+        enabled(reconnect_button, not busy)
         enabled(back_button, not busy)
-        enabled(prepare_button, not busy)
+        enabled(prepare_button, not closing and (not busy or setup_download is not None))
         enabled(mode_button, not busy)
         enabled(studio_button, not busy)
         enabled(draft_media_button, not busy)
@@ -3538,7 +3550,6 @@ def run(*, sign_in=False):
             return
         card.configure(pady={"preparation": 10, "archives": 11}.get(target, 16))
         if target == "preparation":
-            message()
             footer.pack_forget()
         elif not footer.winfo_manager():
             footer.pack(fill="x", pady=(10, 0))
@@ -3629,10 +3640,10 @@ def run(*, sign_in=False):
             back_button.pack_forget()
         update_controls()
 
-    def start(work, complete, pending):
+    def start(work, complete, pending, *, notify=message):
         nonlocal busy
-        busy = True
-        message(pending, accent)
+        busy += 1
+        notify(pending, accent)
         update_controls()
         responses = Queue()
 
@@ -3651,10 +3662,10 @@ def run(*, sign_in=False):
             except Empty:
                 window.after(80, check)
                 return
-            busy = False
+            busy -= 1
             if error:
-                message(str(error) if isinstance(error, (archives.ArchiveError, CloudError))
-                        else "İşlem tamamlanamadı. Tekrar dene.", error_color)
+                notify(str(error) if isinstance(error, (archives.ArchiveError, CloudError))
+                       else "İşlem tamamlanamadı. Tekrar dene.", error_color)
             else:
                 complete(result)
             if not closing:
@@ -3855,7 +3866,7 @@ def run(*, sign_in=False):
             pending_installer = None
             if agent:
                 agent.update_wait.clear()
-            busy = False
+            busy = 0
             update_summary.configure(text="Kurulum bekletildi. İstediğinde yeniden hazırlayabilirsin.", fg=muted)
             update_controls()
             return
@@ -3870,7 +3881,7 @@ def run(*, sign_in=False):
             return
         request = object()
         pending_installer = request
-        busy = True
+        busy = 1
         if agent:
             agent.update_idle.clear()
             agent.update_wait.set()
@@ -3878,13 +3889,14 @@ def run(*, sign_in=False):
         update_controls()
 
         def wait_for_installer():
-            nonlocal pending_installer
+            nonlocal busy, pending_installer
             if closing or pending_installer is not request:
                 return
             if agent_thread and agent_thread.is_alive() and not agent.update_idle.is_set():
                 window.after(100, wait_for_installer)
                 return
             pending_installer = None
+            busy = 0
 
             def verify_again():
                 try:
@@ -4445,8 +4457,10 @@ def run(*, sign_in=False):
 
     def browse():
         nonlocal clip_version
+        if not clip_controls_available():
+            return
         path = filedialog.askopenfilename(parent=window, title="Hazır bir MP4 seç", filetypes=[("MP4 video", "*.mp4")])
-        if path:
+        if path and clip_controls_available():
             clip_version = None
             selected = Path(path)
             show_clip_file(selected, selected.stem[:120])
@@ -4457,6 +4471,8 @@ def run(*, sign_in=False):
             send_button.focus_set()
 
     def locate_pending_clip():
+        if not clip_controls_available():
+            return
         local = server
         version = clip_to_locate()
         if not version:
@@ -4466,7 +4482,7 @@ def run(*, sign_in=False):
             return
         path = filedialog.askopenfilename(parent=window, title=f"“{clip_title}” klibinin MP4 dosyasını seç",
                                           filetypes=[("MP4 video", "*.mp4")])
-        if not path:
+        if not path or local is not server or not clip_controls_available():
             return
 
         def complete(found):
@@ -4486,25 +4502,30 @@ def run(*, sign_in=False):
         start(lambda: local.locate_clip(version, path), complete, "Klip doğrulanıyor…")
 
     def add_clip():
-        if clip_version is not None:
-            if clip_version not in server.pending_clips:
-                webbrowser.open(server.clip_url(clip_version))
+        local = server
+        if local is None or not clip_controls_available():
             return
-        if server is None or source is None:
+        if clip_version is not None:
+            if clip_version not in local.pending_clips:
+                webbrowser.open(local.clip_url(clip_version))
+            return
+        if source is None:
             return
         path, clip_title = source, title.get().strip()
 
         def complete(result):
             nonlocal clip_version
             clip_version, _ = result
-            if clip_version not in server.pending_clips:
+            if clip_version not in local.pending_clips:
                 message("Klip projeye eklendi. İzlemek için CueToCut’u açık tut.", success)
             else:
                 message()
 
-        start(lambda: server.register_clip(path, clip_title, defer=not server.online.is_set()), complete, "Klip kaydediliyor…")
+        start(lambda: local.register_clip(path, clip_title, defer=not local.online.is_set()), complete, "Klip kaydediliyor…")
 
     def change():
+        if busy or closing:
+            return
         origin.set(connection["origin"])
         message()
         show("setup")
@@ -5162,9 +5183,8 @@ def run(*, sign_in=False):
             summary = setup_work[setup_download][1]
         if setup_download and stop_download.is_set():
             summary = "Kurulum durduruluyor…" if setup_download == "engine" else "İndirme durduruluyor…"
-        elif not setup_download and (feedback := status.get()):
-            summary = feedback
-            summary_color = notice.cget("fg")
+        elif not setup_download and preparation_feedback[0]:
+            summary, summary_color = preparation_feedback
         readiness_summary.configure(text=summary, fg=summary_color)
 
         item = selected_check()
@@ -5200,7 +5220,7 @@ def run(*, sign_in=False):
         else:
             model_folder_button.pack_forget()
         enabled(recheck_button, not busy)
-        enabled(prep_back, not busy)
+        enabled(prep_back, not closing and (not busy or setup_download is not None))
 
     def run_setup(work=None, pending="Üretim hazırlığı denetleniyor…", download=None):
         nonlocal setup_download, download_thread
@@ -5240,7 +5260,8 @@ def run(*, sign_in=False):
                 "engine": "Üretim bileşenleri kuruldu.", "pull-voice": "Türkçe ses modeli hazır.",
                 "pull-writer": "Yazım modeli hazır.",
                 "python": "Python hazır. Üretim bileşenleri adımından devam edebilirsin."}.get(download, "")
-        thread = start(work_and_check, lambda result: message(result or done), pending)
+        thread = start(work_and_check, lambda result: show_setup_feedback(result or done), pending,
+                       notify=show_setup_feedback)
         if download:
             download_thread = thread
 
@@ -5269,10 +5290,10 @@ def run(*, sign_in=False):
             remaining = download_size(root, models)
             free = shutil.disk_usage(root).free
         except ModelSetupError as error:
-            message(str(error), error_color)
+            show_setup_feedback(str(error), error_color)
             return
         except OSError:
-            message("Model klasörü açılamadı. Erişim izinlerini kontrol et.", error_color)
+            show_setup_feedback("Model klasörü açılamadı. Erişim izinlerini kontrol et.", error_color)
             return
         confirmation = (f"{len(models)} model dosyası hazırlanacak.\nKalan indirme {remaining / 10**9:.2f} GB. "
                         f"Bu diskte {free / 10**9:.1f} GB boş. Mevcut dosyalar da doğrulanır.\n\n{root}")
@@ -5283,7 +5304,7 @@ def run(*, sign_in=False):
                                       default="cancel"):
             return
         if busy or current.current is not None:
-            message("Bu cihazda üretim sürüyor. İş bittiğinde modelleri indirebilirsin.", error_color)
+            show_setup_feedback("Bu cihazda üretim sürüyor. İş bittiğinde modelleri indirebilirsin.", error_color)
             return
         def report(done, total, checking):
             current.setup_progress = (done, total, checking)
@@ -5344,7 +5365,7 @@ def run(*, sign_in=False):
         if details:
             messagebox.showinfo("Bilgisayar bilgileri", "\n".join(details), parent=window)
 
-    def save_diagnostics():
+    def save_diagnostics(notify=message):
         report = support_report(
             agent.preparation_status() if agent else None, paired=connection is not None,
             connected=server is not None and server.online.is_set(),
@@ -5359,9 +5380,9 @@ def run(*, sign_in=False):
         try:
             write_local(Path(destination), (json.dumps(report, indent=2) + "\n").encode("utf-8"))
         except OSError:
-            message("Tanılama raporu kaydedilemedi. Başka bir klasör seç.", error_color)
+            notify("Tanılama raporu kaydedilemedi. Başka bir klasör seç.", error_color)
             return
-        message("Tanılama raporu kaydedildi. Gerekirse destekle paylaşabilirsin.", success)
+        notify("Tanılama raporu kaydedildi. Gerekirse destekle paylaşabilirsin.", success)
 
     panel_button = button(setup_actions, "Tarayıcıdan kod al", lambda: panel(origin.get(), "#bilgisayari-bagla"))
     panel_button.pack(side="left")
@@ -5390,7 +5411,8 @@ def run(*, sign_in=False):
     update_previous.pack(side="right")
     pair_button = button(setup_actions, "Cihazı bağla", pair, primary=True)
     pair_button.pack(side="right")
-    button(reconnect_banner, "Yeniden bağla", change).pack(side="right", padx=(8, 0))
+    reconnect_button = button(reconnect_banner, "Yeniden bağla", change)
+    reconnect_button.pack(side="right", padx=(8, 0))
     back_button = button(setup_actions, "Vazgeç", lambda: show("library"))
     browse_button = button(file_row, "MP4 seç", browse)
     browse_button.pack(side="right")
@@ -5484,7 +5506,7 @@ def run(*, sign_in=False):
     prep_back.pack(side="left")
     recheck_button = button(setup_actions_row, "Yeniden denetle", run_setup)
     recheck_button.pack(side="left", padx=(7, 0))
-    button(setup_actions_row, "Destek raporu", save_diagnostics).pack(side="left", padx=(7, 0))
+    button(setup_actions_row, "Destek raporu", lambda: save_diagnostics(show_setup_feedback)).pack(side="left", padx=(7, 0))
     setup_action = button(preparation_primary, "Hazırlık adımı", choose_setup_action, primary=True)
     setup_action.pack(side="left")
     source_button = button(preparation_top, "Görsel kaynakları", lambda: show("sources"))
@@ -5547,7 +5569,7 @@ def run(*, sign_in=False):
         stop_playback.set()
         cancel_setup_download()
         if agent and agent.engine_active.is_set():
-            busy = True
+            busy = max(1, busy)
             window.title("CueToCut kapanıyor")
             message("İlerlemen korunuyor. Üretim durduğunda CueToCut kapanacak.", accent)
             enabled(pause_button, False)

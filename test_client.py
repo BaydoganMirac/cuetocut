@@ -4167,7 +4167,7 @@ child.wait()
     @unittest.skipUnless(os.name == "nt", "Windows desktop required")
     def test_preparation_screen_can_stop_setup_and_waits_when_closed(self):
         import tkinter as tk
-        from tkinter import ttk
+        from tkinter import filedialog, ttk
 
         try:
             window = tk.Tk()
@@ -4175,6 +4175,8 @@ child.wait()
             self.skipTest("Tk desktop unavailable")
         window.withdraw()
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        clip = root / "Hazır klip.mp4"
+        clip.write_bytes(b"\x00\x00\x00\x18ftypisom" + bytes(24))
         states = {"ready": False, "message": "Hazırlık gerekiyor.",
                   "checks": {"engine": {"ready": False, "detail": "Üretim bileşenleri eksik.", "action": "engine"},
                              "voice": {"ready": False, "detail": "Türkçe ses modeli eksik.", "action": "pull-voice"}}}
@@ -4185,6 +4187,15 @@ child.wait()
 
         def initialize(agent):
             agent.readiness = states
+
+        def connected(local, _stop):
+            local.online.set()
+
+        def register(method, path, body, _headers):
+            self.assertEqual((method, json.loads(body)), ("PUT", {"title": clip.stem, "size": clip.stat().st_size}))
+            self.assertEqual(started, ["engine", "engine", "voice"])
+            self.assertEqual(stopped, ["engine"])
+            return {"id": path.rsplit("/", 1)[-1]}
 
         def setup(kind, stop):
             started.append(kind)
@@ -4204,6 +4215,13 @@ child.wait()
             for child in parent.winfo_children():
                 yield child
                 yield from widgets(child)
+
+        def shown(widget):
+            while widget is not window:
+                if not widget.winfo_manager():
+                    return False
+                widget = widget.master
+            return True
 
         def preparation_feedback(value):
             return any(isinstance(widget, tk.Label) and widget.cget("text") == value
@@ -4229,6 +4247,11 @@ child.wait()
             ("Kurulumu durdur", lambda: started == ["engine", "engine"] and not preparation_feedback(setup_error), None),
             ("Bileşenleri kur", lambda: stopped == ["engine"], select_voice),
             ("Türkçe ses modelini indir", lambda: True, None),
+            ("Klipler", lambda: started == ["engine", "engine", "voice"], None),
+            ("MP4 seç", lambda: True, None),
+            ("Klip ekle", lambda: True, None),
+            ("Cloud’da izle", lambda: True, None),
+            ("Üretim hazırlığı", lambda: True, None),
             ("İndirmeyi durdur", lambda: started == ["engine", "engine", "voice"], close_during_download),
         ]
         deadline = time.monotonic() + 10
@@ -4237,7 +4260,8 @@ child.wait()
             try:
                 caption, ready, callback = actions[0]
                 button = next((widget for widget in widgets(window) if isinstance(widget, ttk.Button)
-                               and widget.cget("text") == caption and widget.instate(("!disabled",))), None)
+                               and widget.cget("text") == caption and widget.instate(("!disabled",))
+                               and shown(widget)), None)
                 if button is not None and ready():
                     actions.pop(0)
                     if callback:
@@ -4255,7 +4279,11 @@ child.wait()
         window.after(50, drive)
         with (patch.dict(os.environ, {"CUETOCUT_CLIENT_DATA": str(root)}),
               patch.object(tk, "Tk", return_value=window), patch.object(desktop, "load_connection", return_value=connection),
-              patch.object(LocalPlayback, "serve"), patch.object(LocalPlayback, "serve_clip_registrations"),
+              patch.object(LocalPlayback, "serve", autospec=True, side_effect=connected),
+              patch.object(LocalPlayback, "serve_clip_registrations"),
+              patch.object(filedialog, "askopenfilename", return_value=str(clip)),
+              patch.object(desktop.Client, "request", side_effect=register) as request,
+              patch("webbrowser.open") as browser,
               patch.object(JobAgent, "serve", initialize),
               patch.object(JobAgent, "prepare_dependencies", side_effect=lambda stop: setup("engine", stop)),
               patch.object(JobAgent, "download_voice", side_effect=lambda stop: setup("voice", stop))):
@@ -4264,6 +4292,9 @@ child.wait()
             raise failures[0]
         self.assertFalse(actions)
         self.assertEqual(stopped, ["engine", "voice"])
+        request.assert_called_once()
+        version = request.call_args.args[1].rsplit("/", 1)[-1]
+        browser.assert_called_once_with(connection["origin"] + "/#version-" + version)
 
     def test_model_download_folder_is_local_and_reused_after_restart(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()

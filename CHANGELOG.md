@@ -38,6 +38,8 @@ Bu üç yenilik güncel Cloud dağıtımıyla etkinleşir. 0.2.86’dan yükselt
 
 ## Windows · Sıradaki yenilikler
 
+- **Üretim hazırlığı sürerken klip ekle.** İndirme veya kurulum devam ederken **Üretim hazırlığı → Klipler** yoluyla mevcut bir MP4 ekleyebilir ve **Cloud’da izle** ile tarayıcıda açabilirsin. İlerlemeyi görmek veya işlemi durdurmak için **Üretim hazırlığı** ekranına dön.
+
 - **Duran görsel işlemin temizliği kendiliğinden sürer.** ComfyUI yanıt vermezse CueToCut, eski görsel işin temizliğini aynı yerel bağlantı üzerinden arka planda yeniden dener. Uygulamayı yeniden açtığında yarım kalan temizlik devam eder. ComfyUI kuyruğu boşken belleği boşaltma isteği gönderilir.
 
 ## 8 Aralık 2026 · Windows 0.2.86 önizlemesi
