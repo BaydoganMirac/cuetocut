@@ -10,7 +10,9 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.76’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.76-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
-<a name="windows--sıradaki-yenilikler"></a>
+## Windows · Sıradaki yenilikler
+
+- **Yükseltme eski çalışma zamanı dosyalarını temizler.** Kurulum 0.2.75 önizlemesinden kalan dört dosyanın içeriğini doğrular ve yeni paketin ihtiyaç duymadığı kopyaları kaldırır. Aynı adı taşıyan, içeriği farklı dosyalar korunur.
 
 ## 8 Aralık 2026 · Windows 0.2.76 önizlemesi
 

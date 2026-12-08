@@ -87,6 +87,8 @@ Kurulum paketi, taşınabilir ZIP ve SHA-256 doğrulama dosyaları `dist/` altı
 
 Kurulum kullanıcı hesabına yapılır ve Başlat menüsüne CueToCut kısayolu ekler. Sınama için mevcut CueToCut kurulumu bulunmayan bir Windows hesabı kullan. Eski bir kurulumdan geçişi sınamak için test betiğine `-PreviousInstaller` ile önceki EXE’yi ver. `-ExpectedBundle`, yeni kurulumdaki dosyaları derleme çıktısıyla karşılaştırır.
 
+`-VerifyRetiredRuntime` seçeneği, yayımlanmış 0.2.75 paketiyle yükseltme ve geri dönüş yaparak eski çalışma zamanı dosyalarının temizlendiğini ve içeriği farklı aynı adlı dosyanın korunduğunu sınar.
+
 Yayımlanmış bir ZIP’e kurulum paketi eklerken ZIP’in SHA-256 özetini doğrula ve arşivi çıkar. `installer/build-setup.ps1` içindeki `-Bundle` seçeneğine çıkarılan `CueToCut` klasörünü, `-Icon` seçeneğine `installer/create-icon.py` ile oluşturulan simgeyi ver. Özel kurulum sınamasında aynı klasörü `installer/test-install.ps1 -ExpectedBundle` ile vererek kurulan dosyaları ZIP içeriğiyle karşılaştır.
 
 Windows testlerini yerelde çalıştır. Medya sınamaları için `ffmpeg` ve `ffprobe` komutlarının `PATH` üzerinde olduğundan emin ol. `python -X utf8 -B -m unittest discover -s . -v` istemci test takımını çalıştırır.

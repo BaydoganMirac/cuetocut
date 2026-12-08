@@ -4,13 +4,15 @@ param(
     [string]$ExpectedBundle,
     [string]$PreviousInstaller,
     [string]$WorkDirectory = $env:CUETOCUT_BUILD_DIRECTORY,
-    [switch]$VerifyStartup
+    [switch]$VerifyStartup,
+    [switch]$VerifyRetiredRuntime
 )
 
 $ErrorActionPreference = 'Stop'
 $Installer = (Resolve-Path -LiteralPath $Installer).Path
 if ($ExpectedBundle) { $ExpectedBundle = (Resolve-Path -LiteralPath $ExpectedBundle).Path }
 if ($PreviousInstaller) { $PreviousInstaller = (Resolve-Path -LiteralPath $PreviousInstaller).Path }
+if ($VerifyRetiredRuntime -and !$PreviousInstaller) { throw 'Provide the published 0.2.75 installer for the retired runtime test.' }
 $registryKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CueToCut'
 $startupSubkey = 'Software\Microsoft\Windows\CurrentVersion\Run'
 $startupKey = "HKCU:\$startupSubkey"
@@ -39,6 +41,12 @@ $testStartup = '"{0}" --sign-in' -f $app
 $uninstaller = Join-Path $scratch 'Uninstall.exe'
 $keep = Join-Path $scratch 'keep.txt'
 $sentinel = 'Test file outside the installer manifest.'
+$retired = @()
+if ($VerifyRetiredRuntime) {
+    $retired = @('api-ms-win-crt-private-l1-1-0.dll', 'libtommath.dll', 'tcl90.dll', 'tcl9tk90.dll') | ForEach-Object {
+        Join-Path $scratch "_internal/$_"
+    }
+}
 $startupLeft = $false
 $startupAdded = $false
 
@@ -60,6 +68,12 @@ try {
     }
     $priorHash = (Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash
     $priorVersion = (Get-ItemProperty -LiteralPath $registryKey).DisplayVersion
+    if ($VerifyRetiredRuntime) {
+        if ($priorVersion -ne '0.2.75') { throw 'The retired runtime test requires 0.2.75 as its starting version.' }
+        foreach ($path in $retired) {
+            if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "The previous package is missing this file: $path" }
+        }
+    }
     foreach ($lockedPath in @($app, $installedVersion)) {
         $locked = [IO.File]::Open($lockedPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
         try {
@@ -81,6 +95,9 @@ try {
         if ($blockedCode -ne 32) { throw "The installer reported exit code $blockedCode while this file was in use: $lockedPath" }
     }
     if ($PreviousInstaller) { Run-Checked $Installer @('/S', "/D=$scratch") }
+    foreach ($path in $retired) {
+        if (Test-Path -LiteralPath $path) { throw "The upgrade left a retired runtime file: $path" }
+    }
     if ($PreviousInstaller -and (!(Test-Path -LiteralPath $keep) -or (Get-Content -LiteralPath $keep) -ne $sentinel)) {
         throw 'The upgrade changed a file outside the installer manifest.'
     }
@@ -130,6 +147,9 @@ try {
             throw 'Rolling back did not restore the previous version and preserve the user file.'
         }
         Run-Checked $app @('--self-test')
+        if ($VerifyRetiredRuntime) {
+            Set-Content -LiteralPath $retired[-1] -Value $sentinel
+        }
         Run-Checked $Installer @('/S', "/D=$scratch")
         if ((Get-ItemProperty -LiteralPath $registryKey).DisplayVersion -ne $version -or
             (Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash -ne $newHash -or
@@ -168,6 +188,18 @@ if ((Test-Path -LiteralPath $registryKey) -or (Test-Path -LiteralPath $shortcut)
 }
 if (!(Test-Path -LiteralPath $keep) -or (Get-Content -LiteralPath $keep) -ne $sentinel) {
     throw 'The uninstaller changed a file it did not install.'
+}
+if ($VerifyRetiredRuntime) {
+    foreach ($path in $retired[0..2]) {
+        if (Test-Path -LiteralPath $path) { throw "A retired runtime file survived reinstall or uninstall: $path" }
+    }
+    if (!(Test-Path -LiteralPath $retired[-1]) -or (Get-Content -LiteralPath $retired[-1]) -ne $sentinel) {
+        throw 'The installer or uninstaller changed a file that only shared the retired runtime filename.'
+    }
+    Remove-Item -LiteralPath $retired[-1]
+    $runtime = Split-Path -Parent $retired[-1]
+    if (!(Get-ChildItem -LiteralPath $runtime -Force | Select-Object -First 1)) { Remove-Item -LiteralPath $runtime }
+    Write-Output 'Published retired files removed, modified file preserved.'
 }
 Remove-Item -LiteralPath $keep
 if (!(Get-ChildItem -LiteralPath $scratch -Force | Select-Object -First 1)) { Remove-Item -LiteralPath $scratch }

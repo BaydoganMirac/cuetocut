@@ -7,6 +7,7 @@ SetCompressor /SOLID lzma
 AllowSkipFiles off
 
 !include "MUI2.nsh"
+!include "WordFunc.nsh"
 !include "x64.nsh"
 !define MUI_ICON "${APP_ICON}"
 !define MUI_UNICON "${APP_ICON}"
@@ -50,6 +51,46 @@ LangString InstallFileBlocked ${LANG_TURKISH} "Kurulum bir CueToCut dosyasını 
     ${EndIf}
 !macroend
 
+!macro RemoveRetiredFile Name Digest
+    !if ! /FileExists "${APP_BUNDLE}\_internal\${Name}"
+        System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\_internal\${Name}") i.r0'
+        IntOp $0 $0 & 0x410 ; Directory, reparse point, or missing file.
+        ${If} $0 == 0
+            nsExec::ExecToStack /TIMEOUT=5000 '"$SYSDIR\certutil.exe" -hashfile "$INSTDIR\_internal\${Name}" SHA256'
+            Pop $0
+            Pop $1
+            ${If} $0 == "0"
+                ${WordFind} "$1" "$\r$\n" "+2" $1
+                ${If} $1 == "${Digest}"
+                    Delete "$INSTDIR\_internal\${Name}"
+                ${EndIf}
+            ${EndIf}
+        ${EndIf}
+    !endif
+!macroend
+
+Function RemoveRetiredRuntime
+    ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
+    ${If} $0 != $INSTDIR
+        Return
+    ${EndIf}
+    System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR") i.r0'
+    System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\_internal") i.r1'
+    IntOp $0 $0 | $1
+    IntOp $0 $0 & 0x400
+    ${If} $0 != 0
+        Return
+    ${EndIf}
+
+    ; The released 0.2.75 ZIP identifies these four retired runtime files by their contents.
+    SetOutPath "$SYSDIR"
+    !insertmacro RemoveRetiredFile "api-ms-win-crt-private-l1-1-0.dll" "1bc82bed6143d2bf1b6b08a7809f4a5e29317d6fddd338a7da3c0223522e4bbf"
+    !insertmacro RemoveRetiredFile "libtommath.dll" "2d760fefb452665b6af8c8d9d29f3a8378f10fc0847cdd9938ea0cb5edf1d573"
+    !insertmacro RemoveRetiredFile "tcl90.dll" "a1fb45f963b05cb083a97df1449c2023b484eb921d40a463da7501b0f60e0f70"
+    !insertmacro RemoveRetiredFile "tcl9tk90.dll" "31f625c52e65d29d126e710ed8bab2ec964cb770e4fc59bc329dfff02cb6ddcf"
+    SetOutPath "$INSTDIR"
+FunctionEnd
+
 Function .onInit
     ${IfNot} ${RunningX64}
         MessageBox MB_OK|MB_ICONSTOP "$(NeedsX64)" /SD IDOK
@@ -65,6 +106,9 @@ Section "Install"
     SetShellVarContext current
     SetOutPath "$INSTDIR"
     File /r "${APP_BUNDLE}\*"
+    ${IfNot} ${Errors}
+        Call RemoveRetiredRuntime
+    ${EndIf}
     CreateShortcut "$SMPROGRAMS\CueToCut.lnk" "$INSTDIR\CueToCut.exe"
     WriteUninstaller "$INSTDIR\Uninstall.exe"
     WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "CueToCut"
