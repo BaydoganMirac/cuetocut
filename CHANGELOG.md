@@ -12,6 +12,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Bağlantı koduna uygulamadan git.** İlk açılışta **Tarayıcıdan kod al** düğmesi kod ekranını açar. Hesap açman veya giriş yapman gerekiyorsa ekran oturum açınca devam eder. Bu akış için güncel Cloud gerekir.
+
 - **Arşiv hazırlanırken proje kayıtları değişirse dosyalarını koru.** **Depolama → Proje arşivi** üzerinden yer açarken, Cloud yeni yorumlar veya tercihler geldiyse işlemi durdurur. Güncel yedeği aldıktan sonra yeniden yer açabilirsin.
 
 - **Drive ayarını tamamlayınca otomatik arşive devam et.** **Depolama → Proje arşivi** ekranında Drive’ı bağladığında veya klasörü kaydettiğinde bekleyen arşiv otomatik başlar. Bu akış için güncel Cloud gerekir.
@@ -90,6 +92,8 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 - **Bağlantı dönünce doğrulanmış sonucu eşitle.** Windows, eski bir sürümün dosyası değişirse o sürümü oynatmadan önce değişikliği yakalar ve aynı sürüm kimliğine farklı bir video kaydetmez. Tamamlanan videonun dosya özetini Cloud’a gönderir. Cloud denetimi için güncel Cloud gerekir.
 
 ## Cloud · Dağıtım bekleyen yenilikler
+
+- **Windows bağlantısının ne zaman hazır olduğunu gör.** Kod ekranı bilgisayarın hangi hesaba bağlanacağını gösterir. Kod kabul edildikten sonra panel Windows uygulamasının çevrimiçi olmasını bekler ve bağlantı kurulduğunda bunu bildirir.
 
 - **Drive yedeğinin proje kayıtlarını kontrol et.** Proje ekranındaki arşiv durumu, yorumlar veya yayın tercihleri değiştiğinde yedeği güncellemen gerektiğini gösterir. Arşivdeki video sürümleri **Geri yükle** ile açılabilir.
 

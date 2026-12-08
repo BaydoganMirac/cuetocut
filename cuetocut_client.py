@@ -3049,7 +3049,7 @@ def run(*, sign_in=False):
         return widget
 
     setup = tk.Frame(card, bg=surface)
-    label(setup, "Cloud panelinde Bağlantı kodu al’ı seç.", color=muted).pack(fill="x", pady=(0, 3))
+    label(setup, "Tarayıcıdan aldığın bağlantı kodunu buraya gir.", color=muted).pack(fill="x", pady=(0, 3))
     code_entry = entry(setup, "Bağlantı kodu", code)
     setup_address = tk.Frame(setup, bg=surface)
     origin_entry = entry(setup_address, "Cloud adresi", origin)
@@ -3678,13 +3678,13 @@ def run(*, sign_in=False):
         update_summary.configure(text="İndirilen dosya denetleniyor…", fg=muted)
         start(verify, display, "")
 
-    def panel(value):
+    def panel(value, fragment=""):
         try:
             address = cloud_origin(value)
         except CloudError as error:
             message(str(error), error_color)
             return
-        webbrowser.open(address + "/")
+        webbrowser.open(address + "/" + fragment)
 
     def size_label(size):
         for unit, divisor in (("GB", 10**9), ("MB", 10**6), ("KB", 1000)):
@@ -5116,7 +5116,7 @@ def run(*, sign_in=False):
             return
         message("Tanılama raporu kaydedildi. Gerekirse destekle paylaşabilirsin.", success)
 
-    panel_button = button(setup_actions, "Cloud panelini aç", lambda: panel(origin.get()))
+    panel_button = button(setup_actions, "Tarayıcıdan kod al", lambda: panel(origin.get(), "#bilgisayari-bagla"))
     panel_button.pack(side="left")
     address_button = button(setup_tools, "Bağlantı ayarları", toggle_address)
     address_button.pack(side="left")
