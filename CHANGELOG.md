@@ -12,6 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Revizyonda önceki sahnenin kaynağını koru.** Windows, yeniden kullanacağı sahne dosyasını kontrol eder. Kaynak eksikse veya içeriği değişmişse **Yorumları uygula** akışında hangi sahneyi geri yüklemen gerektiğini görürsün. Önceki video ve açık yorumların korunur.
 - **Yükseltme eski çalışma zamanı dosyalarını temizler.** Kurulum 0.2.75 önizlemesinden kalan dört dosyanın içeriğini doğrular ve yeni paketin ihtiyaç duymadığı kopyaları kaldırır. Aynı adı taşıyan, içeriği farklı dosyalar korunur.
 
 ## 8 Aralık 2026 · Windows 0.2.76 önizlemesi

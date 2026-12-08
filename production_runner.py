@@ -437,7 +437,7 @@ class LocalProduction:
         previous = None
         notes = []
         if self.job["kind"] == "revise":
-            from sahnevi.engine.production import note_scenes
+            from sahnevi.engine.production import note_scenes, revision_source
 
             base = disk_key(base)
             path = self.project_dir / "versions" / base / "receipt.json"
@@ -449,6 +449,9 @@ class LocalProduction:
                  "text": note["body"], "scene": note.get("scene")}
                 for note in self.job["comments"]
             ], previous)
+            if notes and all(note["channel"] in ("captions", "sound") for note in notes):
+                for scene in previous["scenes"]:
+                    revision_source(path.parent, scene)
         project = {
             "id": self.job["project"], "title": self.job["title"], "brief": self.job["topic"], "profile_id": self.job["channel"],
             "current_version": base, "motion": 8, "device_draft": True, **self.job["options"],

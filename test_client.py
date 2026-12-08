@@ -2216,6 +2216,36 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertEqual(project["source_links"], links)
         self.assertNotIn("source_links", job["options"])
 
+    def test_presentation_revision_requires_the_original_scene_sources(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        base = str(uuid4())
+        saved = root / "versions" / disk_key(base)
+        original = b"verified source"
+        source = saved / "source-1.mp4"
+        write_local(source, original)
+        scene = {"number": 1, "start": 0, "end": 5, "source_file": source.name,
+                 "source_sha256": hashlib.sha256(original).hexdigest()}
+        job = {"id": str(uuid4()), "project": str(uuid4()), "channel": str(uuid4()), "base": base, "kind": "revise",
+               "title": "Tezgâh", "topic": "Tezgâh bakımı", "channel_name": "Atölye", "concept": "Bakım",
+               "language": "tr", "options": {"genre": "fiction", "language": "tr"},
+               "comments": [{"channel": "captions", "start_ms": 500, "end_ms": 500, "body": "Altyazıyı üste taşı."}]}
+        manifest = {"story": {"shots": [{}]}, "scenes": [scene]}
+        production_runner.save(saved / "receipt.json", {"manifest": manifest})
+        local = production_runner.LocalProduction(job, root, root / "status.json")
+        self.assertEqual(local.inputs()[-1][0]["scenes"], [1])
+
+        source.write_bytes(b"modified source")
+        with self.assertRaisesRegex(ValueError, r"1\. sahnenin kaynak dosyası"):
+            local.inputs()
+        source.unlink()
+        with self.assertRaisesRegex(ValueError, r"1\. sahnenin kaynak dosyası"):
+            local.inputs()
+
+        write_local(source, original)
+        del scene["source_sha256"]
+        production_runner.save(saved / "receipt.json", {"manifest": manifest})
+        self.assertEqual(local.inputs()[-1][0]["scenes"], [1])
+
     def test_timeout_report_preserves_the_payload_for_older_cloud(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         client = Mock()

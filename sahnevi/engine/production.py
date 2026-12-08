@@ -120,6 +120,20 @@ def note_scenes(notes, previous):
     return result
 
 
+def revision_source(folder, scene):
+    name = scene.get("source_file")
+    if isinstance(name, str) and name:
+        try:
+            source = (folder / name).resolve(strict=True)
+            if source.parent == folder.resolve() and source.is_file():
+                if "source_sha256" not in scene or digest(source) == scene["source_sha256"]:
+                    return source
+        except (OSError, RuntimeError):
+            pass
+    raise ValueError(f"{scene['number']}. sahnenin kaynak dosyası bulunamadı veya değişmiş. "
+                     "Revizyona devam etmek için önceki sürümün özgün sahne dosyasını geri yükle.")
+
+
 def checked_drawing(job, gfx, number, shot, path, portrait=None, next_shot=None, continuity_frame=None):
     illustrated = gfx.project["genre"] == "fiction"
     inspect = partial(
@@ -254,6 +268,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
         next_shot = story["shots"][i + 1] if i + 1 < len(story["shots"]) else None
         notify(f"Sahne {i + 1} · Görüntü", 25 + int(28 * i / len(story["shots"])))
         prior = None
+        old_file = None
         retouched = None
         portrait = None
         continuity_frame = None
@@ -269,11 +284,10 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
             src = old_scene.get("source_file")
             if (request and old_scene["animated"] and src and old_shot["kind"] == "illustration"
                     and not old_shot.get("asset_number") and not old_shot.get("cutout")):
-                old_file = prior_folder / src
-                if old_file.is_file():
-                    notify(f"Sahne {i + 1} · Görüntüde yorumlanan alan", 28 + int(24 * i / len(story["shots"])))
-                    retouched = retouch.background_take(job["provider"], gfx, old_file, request, old_shot,
-                                                        prior_folder / "video.mp4", old_scene)
+                old_file = revision_source(prior_folder, old_scene)
+                notify(f"Sahne {i + 1} · Görüntüde yorumlanan alan", 28 + int(24 * i / len(story["shots"])))
+                retouched = retouch.background_take(job["provider"], gfx, old_file, request, old_shot,
+                                                    prior_folder / "video.mp4", old_scene)
         if previous and all(
             previous["story"]["shots"][i].get(key) == s.get(key)
             for key in (
@@ -292,11 +306,9 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                 "reference_moment",
             )
         ):
-            src = previous["scenes"][i].get("source_file")
-            if src:
-                candidate = base / "versions" / project_info["current_version"] / src
-                if candidate.is_file():
-                    prior = candidate
+            prior_scene = previous["scenes"][i]
+            if prior_scene.get("source_file"):
+                prior = old_file or revision_source(prior_folder, prior_scene)
         reference_number = s.get("reference_shot")
         if (prior and not retouched and reference_number and s["kind"] == "illustration"
                 and not s.get("asset_number") and not s.get("cutout") and not s.get("piston_view")):
@@ -305,15 +317,15 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                 moment = s.get("reference_moment")
                 reference_input = reference_frame(referenced, moment, cache)
                 before = previous["scenes"][reference_number - 1]
-                old_path = prior_folder / (before.get("source_file") or "")
                 unchanged = False
-                if old_path.is_file():
-                    try:
+                try:
+                    if before.get("source_file"):
+                        old_path = revision_source(prior_folder, before)
                         old_frame = reference_frame({"path": old_path, "video": before.get("animated", False)}, moment, cache)
                         unchanged = (digest(old_frame) == digest(reference_input)
                                      or frame_fingerprint(old_frame) == frame_fingerprint(reference_input))
-                    except (OSError, RuntimeError, ValueError):
-                        pass
+                except (OSError, RuntimeError, ValueError):
+                    pass
                 if not unchanged:
                     prior = None
                     changed_reference = reference_number
