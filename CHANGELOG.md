@@ -127,6 +127,8 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Kullanmadığın taslağı kaldır.** **Projeler** ekranında taslağı aç, **Taslağı sil** seçeneğini genişlet ve işlemi onayla. Üretim planlanmışsa önce **Planı kaldır**’ı seç. Kaldırılan taslak Cloud’da ve Windows’un taslak listesinde görünmez.
+
 - **Yayın hesabının durumunu proje listesinde gör.** **Projeler** ekranındaki Instagram ve TikTok sütunları, kanal veya hesap bağlantısı eksikse bunu gösterir. Bağlantıyı kontrol etmek için aynı satırdan kanalın hesap ayarlarını aç. Önceden kaydettiğin paylaşımların sürüm bağlantıları da listede kalır.
 
 - **Yenilemeden sonra taslağı geri aç.** **Projeler → Yarım kalan taslağa dön**, aynı tarayıcı sekmesinde yazdığın konuyu, senaryoyu ve ayarları geri getirir. Kayıt onayı kesildiyse CueToCut kaydedilmiş projeyi kontrol eder. Cloud’daki taslak başka bir sekmede değişmişse düzenlemelerin ayrı bir taslakta açılır.
