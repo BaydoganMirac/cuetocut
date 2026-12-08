@@ -139,7 +139,8 @@ def download_size(root, models):
     remaining = sum(model.size - model_files(root, model)[2] for model in models)
     free = shutil.disk_usage(root).free
     if remaining > free:
-        raise ModelSetupError(f"Bu diskte {free / 10**9:.1f} GB boş. İndirme için {remaining / 10**9:.1f} GB gerekiyor.")
+        unit, label = (10**9, "GB") if remaining >= 10**9 else (10**6, "MB")
+        raise ModelSetupError(f"Bu diskte {free / unit:.1f} {label} boş. İndirme için {remaining / unit:.1f} {label} gerekiyor.")
     return remaining
 
 

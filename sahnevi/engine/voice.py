@@ -9,6 +9,7 @@ import tempfile
 from functools import lru_cache
 from pathlib import Path
 
+from .ema_assets import EMA_FILES, EMA_MODELS_ENV, cached_ema_files, installed_ema_files
 from .media import ff
 
 TURKISH_VOICE_CREDIT = {
@@ -123,7 +124,19 @@ def ema_voice():
     # Every new EMA instance starts a scheduler thread. Reuse it across edits in the same worker.
     from ema_lightning import EMA
 
-    return EMA(device="cpu")
+    if not os.environ.get(EMA_MODELS_ENV):
+        return EMA(device="cpu")
+    files = installed_ema_files() or cached_ema_files(EMA_FILES)
+    if not files:
+        raise RuntimeError("Türkçe ses modeli doğrulanamadı. Windows’ta Üretim hazırlığı ekranından tekrar indir.")
+    # EMA 1.1.2's public constructor always queries the Hub. Use its pinned local loader for verified weights.
+    from ema_lightning.api import Frontend, load_acoustic, load_decoder
+    from torch import device
+
+    cpu = device("cpu")
+    acoustic = load_acoustic(str(files["ema.pt"]), cpu)
+    decoder = load_decoder(str(files["decoder.pt"]), cpu)
+    return EMA._from_parts(acoustic, decoder, Frontend(acoustic.vocab), cpu)
 
 
 def caption_starts(wav, groups, pronunciations=None):

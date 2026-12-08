@@ -28,13 +28,7 @@ else:
     from ffmpeg_tools import DOWNLOAD_BYTES as VIDEO_DOWNLOAD_BYTES
     from local_storage import DeviceBusy, device_slot, file_digest, file_identity, physical_memory
 
-
-EMA_REPO = "canberkkkkkk/ema-lightning"
-EMA_FILES = {
-    "config.json": (342, "27546c470dd4e86d9ab8172fd1c85c45a4bffdf52d9ccb3f511c4b0c3ae38241"),
-    "ema.pt": (22285878, "95aec03dafbe0e1d69bca774ab597c779464729a14bc99bfcb52480090c7dfe6"),
-    "decoder.pt": (12103269, "9595819b173f411340f63d11332695121a97f8bf1f6d8b6fef0b21cf99c7ad67"),
-}
+from sahnevi.engine.ema_assets import EMA_FILES, EMA_REPO, cached_ema_files, installed_ema_files, valid_ema_file
 
 
 def save(path, value):
@@ -147,21 +141,8 @@ def cleanup_stopped_job(path):
         return
 
 
-def valid_voice_file(path, size, digest):
-    if not isinstance(path, str):
-        return False
-    try:
-        with Path(path).open("rb") as model:
-            return os.fstat(model.fileno()).st_size == size and hashlib.file_digest(model, "sha256").hexdigest() == digest
-    except OSError:
-        return False
-
-
 def voice_cached():
-    from huggingface_hub import try_to_load_from_cache
-
-    return all(valid_voice_file(try_to_load_from_cache(EMA_REPO, name), size, digest)
-               for name, (size, digest) in EMA_FILES.items())
+    return bool(installed_ema_files() or cached_ema_files(EMA_FILES))
 
 
 def download_voice_files():
@@ -169,10 +150,10 @@ def download_voice_files():
 
     for name, (size, digest) in EMA_FILES.items():
         cached = try_to_load_from_cache(EMA_REPO, name)
-        if valid_voice_file(cached, size, digest):
+        if valid_ema_file(cached, size, digest):
             continue
         path = hf_hub_download(EMA_REPO, name, token=False, force_download=isinstance(cached, str))
-        if not valid_voice_file(path, size, digest):
+        if not valid_ema_file(path, size, digest):
             raise ValueError("Ses modelinin dosya doğrulaması başarısız.")
 
 
@@ -255,7 +236,7 @@ def check_setup():
     elif voice_cached():
         check("voice", True, "Türkçe anlatım modeli diskte hazır.")
     else:
-        check("voice", False, "Türkçe anlatım için EMA Lightning dosyalarını indir. İndirme yaklaşık 35 MB.", "pull-voice")
+        check("voice", False, "EMA Lightning ses dosyaları üretim diskine indirilir. Yaklaşık 35 MB gerekiyor.", "pull-voice")
 
     if os.name == "nt":
         try:

@@ -30,7 +30,7 @@ Bu üç yenilik güncel Cloud dağıtımıyla etkinleşir. 0.2.86’dan yükselt
 
 ## Windows · Sıradaki yenilikler
 
-Bir sonraki Windows paketinin değişiklikleri doğrulandıkça burada duyurulur.
+- **Türkçe ses modelini üretim diskinde sakla.** **Üretim hazırlığı → Türkçe ses modelini indir** seçeneği yaklaşık 35 MB’lık EMA Lightning dosyalarını **Depolama** ekranında seçtiğin diske kaydeder ve doğrular. Üretim klasörünü taşıdığında model dosyaları da taşınır. Daha önce indirdiğin model dosyaları doğrulanabiliyorsa tekrar kullanılır.
 
 ## 8 Aralık 2026 · Windows 0.2.86 önizlemesi
 

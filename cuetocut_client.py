@@ -28,11 +28,12 @@ from websockets.sync.client import connect
 if not __package__ and not getattr(sys, "frozen", False) and Path(__file__).resolve().parent.name == "client":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sahnevi.engine import source_api
+from sahnevi.engine.ema_assets import EMA_FILES, EMA_MODELS_ENV, EMA_REPO, EMA_REVISION, managed_ema_file
 
 if __package__:
     from . import archives
-    from .comfy_models import (ModelSetupError, clean_model_partials, download_size, install_models, missing_models,
-                               model_partials, models_directory)
+    from .comfy_models import (Model, ModelSetupError, clean_model_partials, download_size, install_models, missing_models,
+                               model_download_lock, model_partials, models_directory)
     from .ffmpeg_tools import WINDOWS_VIDEO_TOOLS, VideoToolsError, install_video_tools, installed_video_tools
     from .local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
                                 estimated_archive_space, file_change_stamp, file_digest, file_identity, job_titles, physical_memory, production_available,
@@ -43,8 +44,8 @@ if __package__:
     from .storage_move import MOVE_RECORD, mapped_path, move_production, resume_production_move
 else:
     import archives
-    from comfy_models import (ModelSetupError, clean_model_partials, download_size, install_models, missing_models,
-                              model_partials, models_directory)
+    from comfy_models import (Model, ModelSetupError, clean_model_partials, download_size, install_models, missing_models,
+                              model_download_lock, model_partials, models_directory)
     from ffmpeg_tools import WINDOWS_VIDEO_TOOLS, VideoToolsError, install_video_tools, installed_video_tools
     from local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
                                estimated_archive_space, file_change_stamp, file_digest, file_identity, job_titles, physical_memory, production_available,
@@ -1331,7 +1332,7 @@ class JobAgent:
         write_local(self.model_directory_file, json.dumps(str(directory), ensure_ascii=False).encode())
 
     def engine_environment(self, **options):
-        environment = {**os.environ, "SAHNEVI_DATA": str(self.data), **options}
+        environment = {**os.environ, "SAHNEVI_DATA": str(self.data), EMA_MODELS_ENV: str(self.ema_models_folder()), **options}
         if self.comfy_endpoint and "COMFY_PORT" not in environment:
             environment.setdefault("STUDIO_COMFY_URL", self.comfy_endpoint)
         if self.prepared_python():
@@ -1403,14 +1404,46 @@ class JobAgent:
         write_local(finished, b"ok")
         self.recheck.set()
 
+    def ema_models_folder(self):
+        return self.data / "models" / "ema-lightning"
+
     def download_voice(self, stopped=None):
         stopped = self.stop.is_set if stopped is None else stopped
+        self.tool_install_root()
+
+        def progress(done, total, checking):
+            self.setup_progress = (done, total, checking)
+
         try:
-            run_preparation_process([self.python(), "-m", self.runner, "--download-voice"], stopped, cwd=self.root,
-                                    env=self.engine_environment(HF_HUB_DISABLE_PROGRESS_BARS="1"), timeout=1200,
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except (OSError, subprocess.SubprocessError) as error:
-            raise CloudError("Ses modeli indirilemedi. İnternet bağlantısını ve disk alanını kontrol edip yeniden dene.") from error
+            check_stopped(stopped)
+            folder = self.ema_models_folder()
+            staging = folder / ".download"
+            if device_path(staging.resolve()) != device_path(staging):
+                raise CloudError("Ses modeli klasörü başka bir konuma yönlendiriliyor. Üretim diskini kontrol et.")
+            staging.mkdir(parents=True, exist_ok=True)
+            folder = folder.resolve(strict=True)
+            staging = staging.resolve(strict=True)
+            with model_download_lock(folder):
+                missing = [Model(name, f"{EMA_REPO}/resolve/{EMA_REVISION}/{name}", size, digest)
+                           for name, (size, digest) in EMA_FILES.items()
+                           if not managed_ema_file(folder / name, size, digest)]
+                if not missing:
+                    return
+                for model in missing:
+                    prepared = staging / model.path
+                    if os.path.lexists(prepared) and not managed_ema_file(prepared, model.size, model.sha256):
+                        check_stopped(stopped)
+                        prepared.unlink()
+                install_models(staging, missing, progress, stopped)
+                for model in missing:
+                    check_stopped(stopped)
+                    if problem := self.storage_problem():
+                        raise CloudError(problem)
+                    (staging / model.path).replace(folder / model.path)
+        except (DownloadError, ModelSetupError) as error:
+            raise CloudError(str(error)) from error
+        except OSError as error:
+            raise CloudError("Ses modeli kaydedilemedi. Üretim diskini kontrol edip yeniden dene.") from error
 
     def prepare_draft_audio(self):
         if not self.python():
@@ -5061,6 +5094,9 @@ def run(*, sign_in=False):
             elif setup_download == "models":
                 summary = "Model dosyası doğrulanıyor…" if checking and checking[0] else (
                     f"İndiriliyor · {done / 10**9:.2f} / {size / 10**9:.2f} GB")
+            elif setup_download == "pull-voice":
+                summary = "Ses modeli dosyaları doğrulanıyor…" if checking and checking[0] else (
+                    f"Ses modeli indiriliyor · {size_label(done)} / {size_label(size)}")
             else:
                 summary = f"Model parçası indiriliyor · {done / 10**6:.0f} / {size / 10**6:.0f} MB"
         elif setup_download == "pull-writer":

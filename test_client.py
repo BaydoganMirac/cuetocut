@@ -25,6 +25,7 @@ from uuid import UUID, uuid4
 
 if __package__:
     from . import archives
+    from . import comfy_models
     from . import storage_move
     from . import cuetocut_client as desktop
     from .cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, device_path, disk_key, explorer_path, support_report, write_local
@@ -33,6 +34,7 @@ if __package__:
     from . import production_runner
 else:
     import archives
+    import comfy_models
     import storage_move
     import cuetocut_client as desktop
     from cuetocut_client import BLOCK, Client, CloudError, JobAgent, LocalPlayback, device_path, disk_key, explorer_path, support_report, write_local
@@ -1170,6 +1172,65 @@ class ProductionLocationTests(unittest.TestCase):
             self.assertIn("boş disk alanı", worker.work_hold())
         usage.assert_called_once_with(chosen)
         self.assertFalse((self.profile / "production").exists())
+
+    def test_voice_model_install_uses_the_selected_disk_and_survives_a_move(self):
+        from sahnevi.engine import ema_assets, voice
+
+        chosen = select_production_location(self.profile, self.folder)
+        worker = JobAgent(self.playback, self.stop)
+        directory = worker.ema_models_folder()
+        self.assertEqual(directory, chosen / "models" / "ema-lightning")
+        weights = {"config.json": b"{}", "ema.pt": b"acoustic", "decoder.pt": b"decoder"}
+        catalog = {name: (len(content), hashlib.sha256(content).hexdigest()) for name, content in weights.items()}
+        write_local(directory / "ema.pt", b"bad model")
+        write_local(directory / ".download" / "decoder.pt", b"invalid")
+        engine = Mock()
+        hub = Mock()
+        hub.try_to_load_from_cache.return_value = None
+
+        def transfer(model, part, offset, report, stopped):
+            self.assertEqual(part.parent.resolve(), (directory / ".download").resolve())
+            part.write_bytes(weights[model.path])
+            report(len(weights[model.path]))
+
+        self.addCleanup(voice.ema_voice.cache_clear)
+        with (patch.object(desktop, "EMA_FILES", catalog), patch.object(ema_assets, "EMA_FILES", catalog),
+              patch.object(voice, "EMA_FILES", catalog),
+              patch.object(comfy_models, "transfer", side_effect=transfer) as download,
+              patch.dict(sys.modules, {"ema_lightning": engine, "ema_lightning.api": engine.api,
+                                       "torch": Mock(), "huggingface_hub": hub})):
+            worker.download_voice()
+            worker.download_voice()
+            self.assertEqual(download.call_count, len(catalog))
+            self.assertEqual({name: (directory / name).read_bytes() for name in weights}, weights)
+            self.assertFalse((self.profile / "models").exists())
+            with patch.dict(os.environ, worker.engine_environment()):
+                self.assertTrue(production_runner.voice_cached())
+                self.assertIs(voice.ema_voice(), engine.EMA._from_parts.return_value)
+            engine.EMA.assert_not_called()
+            hub.hf_hub_download.assert_not_called()
+            hub.try_to_load_from_cache.assert_not_called()
+
+            target = self.root / "new-working-drive"
+            target.mkdir()
+            moved, _ = storage_move.move_production(self.profile, target, Mock())
+            restarted = JobAgent(self.playback, threading.Event())
+            self.assertEqual(restarted.ema_models_folder(), moved / "models" / "ema-lightning")
+            with patch.dict(os.environ, restarted.engine_environment()):
+                self.assertTrue(production_runner.voice_cached())
+                voice.ema_voice.cache_clear()
+                voice.ema_voice()
+            self.assertEqual(Path(engine.api.load_acoustic.call_args.args[0]), restarted.ema_models_folder() / "ema.pt")
+            self.assertEqual(download.call_count, len(catalog))
+
+            hub.try_to_load_from_cache.side_effect = lambda _, name: str(restarted.ema_models_folder() / name)
+            with (patch.dict(os.environ, {ema_assets.EMA_MODELS_ENV: str(target / "not-installed")}),
+                  patch.object(production_runner, "EMA_FILES", catalog)):
+                self.assertTrue(production_runner.voice_cached())
+                voice.ema_voice.cache_clear()
+                self.assertIs(voice.ema_voice(), engine.EMA._from_parts.return_value)
+            self.assertEqual(Path(engine.api.load_decoder.call_args.args[0]), restarted.ema_models_folder() / "decoder.pt")
+            hub.hf_hub_download.assert_not_called()
 
     def test_preparation_reflects_resource_waits_without_hiding_setup_steps(self):
         worker = JobAgent(self.playback, self.stop)
