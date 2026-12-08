@@ -4,13 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.77 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0277-önizlemesi) |
+| Windows | 0.2.77 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0277-önizlemesi) · [Sıradaki Windows yenilikleri](#windows--sıradaki-yenilikler) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.77’yi indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.77-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
-<a name="windows--sıradaki-yenilikler"></a>
+## Windows · Sıradaki yenilikler
+
+- **Arşiv doğru video sürümünü korur.** Windows’taki **Proje arşivi**, kaydedilen video içeriği dosyayla eşleşmediğinde arşivlemeyi durdurur ve yerel kopyayı korur. Aynı kontrol, başka bir bilgisayarda arşivi geri yüklerken de yapılır.
 
 ## 8 Aralık 2026 · Windows 0.2.77 önizlemesi
 

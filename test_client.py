@@ -382,6 +382,51 @@ class WindowsReleaseTests(unittest.TestCase):
 
 
 class ArchiveTests(unittest.TestCase):
+    def test_archive_refuses_to_release_a_changed_video_of_the_same_size(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        workspace = root / "workspaces" / "paired"
+        project, version = str(uuid4()), str(uuid4())
+        base = archives.project_location(root, workspace, project)
+        video = base / "versions" / disk_key(version) / "video.mp4"
+        digest = hashlib.sha256(b"video").hexdigest()
+        confirm = Mock()
+        for details in ({"video_sha256": digest}, {}):
+            with self.subTest(cloud_digest=bool(details)):
+                write_local(video, b"other")
+                if not details:
+                    write_local(video.with_name("receipt.json"), json.dumps({"video_sha256": digest}).encode())
+                snapshot = {"schema_version": 1, "project": {"id": project, "title": "Atölye"},
+                            "versions": [{"id": version, "size": 5, "details": details}]}
+                target = Mock(address="Drive:Atölye", target="Drive:Atölye")
+                target.run.return_value = b""
+                with self.assertRaises(archives.ArchiveError) as failure:
+                    archives.archive_project(root, workspace, snapshot, target, free_local=confirm)
+                self.assertEqual(failure.exception.code, "files")
+                self.assertEqual(video.read_bytes(), b"other")
+                target.run.assert_not_called()
+                confirm.assert_not_called()
+
+    def test_restore_refuses_a_bundle_with_a_changed_version_video(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        project, version = str(uuid4()), str(uuid4())
+        snapshot = {"schema_version": 1, "project": {"id": project},
+                    "versions": [{"id": version, "size": 5,
+                                  "details": {"video_sha256": hashlib.sha256(b"video").hexdigest()}}]}
+        for data in (b"other", b"video"):
+            with self.subTest(data=data):
+                bundle = io.BytesIO()
+                with zipfile.ZipFile(bundle, "w") as writer:
+                    writer.writestr("studio-records.json", json.dumps(snapshot))
+                    writer.writestr(f"media/versions/{disk_key(version)}/video.mp4", data)
+                with zipfile.ZipFile(bundle) as reader:
+                    if data == b"other":
+                        with self.assertRaises(archives.ArchiveError) as failure:
+                            archives.restore_files(reader, root / "bad", project)
+                        self.assertEqual(failure.exception.code, "integrity")
+                    else:
+                        restored, _ = archives.restore_files(reader, root / "good", project)
+                        self.assertEqual(restored, snapshot)
+
     def test_restore_uses_the_receipt_for_the_requested_digest(self):
         workspace = device_path(self.enterContext(tempfile.TemporaryDirectory()))
         project, version = str(uuid4()), str(uuid4())
@@ -522,13 +567,16 @@ class ArchiveTests(unittest.TestCase):
             with self.subTest(resumed=resumed):
                 root = Path(self.enterContext(tempfile.TemporaryDirectory()))
                 workspace = root / "workspaces" / "paired"
-                project = str(uuid4())
+                project, version = str(uuid4()), str(uuid4())
                 base = archives.project_location(root, workspace, project)
                 relative = Path("work") / "source.txt"
                 write_local(base / relative, b"first")
-                snapshot = {"project": {"id": project}}
+                video = base / "versions" / disk_key(version) / "video.mp4"
+                write_local(video, b"video")
+                snapshot = {"project": {"id": project}, "versions": [{"id": version, "size": 5}]}
                 records = json.dumps(snapshot, ensure_ascii=False, sort_keys=True).encode()
-                digest, size = archives.archive_stream.write_bundle(base, [base / relative], records)
+                files = archives.archive_stream.media_files(base, complete=True)
+                digest, size = archives.archive_stream.write_bundle(base, files, records)
                 receipt = {"project": project, "sha256": digest, "size": size, "full_project": True}
                 staged = archives.reclaim_path(base, digest)
 

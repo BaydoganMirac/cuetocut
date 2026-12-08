@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import shutil
 import stat
 import subprocess
 import zipfile
@@ -56,8 +57,13 @@ def linked(path):
     return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
 
 
-def write_bundle(base, files, records, destination=None):
+class MemberDigestMismatch(ValueError):
+    pass
+
+
+def write_bundle(base, files, records, destination=None, *, expected_hashes=None):
     stream = ArchiveStream(destination)
+    remaining = dict(expected_hashes or {})
     with zipfile.ZipFile(stream, "w", zipfile.ZIP_STORED) as bundle:
         # Stable timestamp for the generated entry lets an interrupted upload resume by content ID.
         bundle.writestr(zipfile.ZipInfo("studio-records.json"), records)
@@ -65,7 +71,20 @@ def write_bundle(base, files, records, destination=None):
         for path in files:
             if linked(path) or not path.resolve().is_relative_to(root):
                 raise ValueError("Arşivde bağlantılı dosya bulunamaz.")
-            bundle.write(path, "media/" + path.relative_to(base).as_posix())
+            relative = path.relative_to(base).as_posix()
+            name = "media/" + relative
+            expected = remaining.pop(relative, None)
+            if expected is None:
+                bundle.write(path, name)
+                continue
+            info = zipfile.ZipInfo.from_file(path, name)
+            with path.open("rb") as source, bundle.open(info, "w") as member:
+                output = ArchiveStream(member)
+                shutil.copyfileobj(source, output)
+            if output.hash.hexdigest() != expected:
+                raise MemberDigestMismatch(relative)
+        if remaining:
+            raise MemberDigestMismatch(next(iter(remaining)))
     return stream.hash.hexdigest(), stream.size
 
 

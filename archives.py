@@ -46,6 +46,7 @@ PLATFORM_FILES = {"reels_cover": "reels-cover.jpg", "tiktok_video": "tiktok-vide
 WINDOWS_RESERVED = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\..*)?", re.I)
 REMOTE_ALIAS = re.compile(r"[A-Za-z0-9][A-Za-z0-9_. -]{0,63}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
+VIDEO_MISMATCH = "Bir sürümün videosu kaydedilen dosyayla eşleşmiyor."
 
 
 class ArchiveError(RuntimeError):
@@ -413,12 +414,13 @@ def save_receipt(workspace, receipt):
     write_local(path, json.dumps(receipt).encode())
 
 
-def check_versions(base, snapshot, *, problem="integrity"):
+def check_versions(base, snapshot, *, problem="integrity", hashes=None, for_archive=False):
     versions = snapshot["versions"]
     expected = {disk_key(version["id"]): version for version in versions}
     found = {folder.name for folder in directories(base / "versions")}
     if not expected or len(expected) != len(versions) or found != expected.keys():
         raise ArchiveError("Projenin tüm sürümleri bu bilgisayarda bulunamadı.", code=problem)
+    expected_hashes = {}
     for key, version in expected.items():
         folder = base / "versions" / key
         details = version.get("details") or {}
@@ -430,6 +432,40 @@ def check_versions(base, snapshot, *, problem="integrity"):
             info = file_stat(folder / name)
             if not info or not stat.S_ISREG(info.st_mode) or info.st_size != size:
                 raise ArchiveError("Bir sürümün video veya yayın dosyası eksik ya da değişmiş.", code=problem)
+        digest = details.get("video_sha256")
+        proof = folder / "receipt.json"
+        if digest is None and os.path.lexists(proof):
+            try:
+                info = file_stat(proof)
+                if not info or not stat.S_ISREG(info.st_mode):
+                    raise ValueError("Invalid production receipt")
+                with proof.open("rb") as source:
+                    data = source.read(RECORD_LIMIT + 1)
+                if len(data) > RECORD_LIMIT:
+                    raise ValueError("Production receipt is too large")
+                digest = json.loads(data).get("video_sha256")
+            except (OSError, ValueError, AttributeError) as error:
+                raise ArchiveError("Bir sürümün doğrulama kaydı okunamadı.", code=problem) from error
+            if digest is not None:
+                expected_hashes[proof.relative_to(base).as_posix()] = hashlib.sha256(data).hexdigest()
+        if digest is not None:
+            if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
+                raise ArchiveError(VIDEO_MISMATCH, code=problem)
+            expected_hashes[(folder / "video.mp4").relative_to(base).as_posix()] = digest
+    if for_archive:
+        return expected_hashes
+    for relative, digest in expected_hashes.items():
+        try:
+            if hashes is not None:
+                actual = hashes.get(relative)
+            else:
+                path = base / relative
+                info = path.stat()
+                actual = verify_file_digest(path, file_identity(info), info.st_ctime_ns)
+        except OSError as error:
+            raise ArchiveError(VIDEO_MISMATCH, code=problem) from error
+        if actual != digest:
+            raise ArchiveError(VIDEO_MISMATCH, code=problem)
 
 
 def remote_key(target, identifier, digest):
@@ -452,9 +488,12 @@ def archive_project(root, workspace, snapshot, target, *, free_local=None, sched
                 staged = reclaim_path(base, previous["sha256"])
                 if (info := file_stat(staged)) and stat.S_ISDIR(info.st_mode):
                     staged.rename(base)
-        check_versions(base, snapshot, problem="files")
+        expected_hashes = check_versions(base, snapshot, problem="files", for_archive=True)
         files = archive_stream.media_files(base, complete=free_local is not None)
-        digest, size = archive_stream.write_bundle(base, files, records)
+        try:
+            digest, size = archive_stream.write_bundle(base, files, records, expected_hashes=expected_hashes)
+        except archive_stream.MemberDigestMismatch as error:
+            raise ArchiveError(VIDEO_MISMATCH, code="files") from error
         key = remote_key(target, identifier, digest)
         parent, name = key.rsplit("/", 1)
         target.run("mkdir", parent)
@@ -579,6 +618,7 @@ def finish_scheduled_cleanup(root, workspace, receipt, target, confirm):
             snapshot = saved["snapshot"]
             if not saved.get("staged") or saved["sha256"] != digest or snapshot["project"]["id"] != identifier:
                 raise ValueError("Cleanup proof does not match")
+            check_versions(source, snapshot, problem="cleanup")
             records = json.dumps(snapshot, ensure_ascii=False, sort_keys=True).encode()
             if archive_stream.write_bundle(source, archive_stream.media_files(source, complete=True), records) != (digest, size):
                 raise ValueError("Local files do not match the verified archive")
@@ -620,7 +660,7 @@ def restore_files(archive, directory, identifier):
                 stream = archive_stream.ArchiveStream(output)
                 shutil.copyfileobj(source, stream)
                 hashes[destination.relative_to(directory).as_posix()] = stream.hash.hexdigest()
-    check_versions(directory, snapshot)
+    check_versions(directory, snapshot, hashes=hashes)
     return snapshot, restored_content_digest(hashes)
 
 
@@ -666,6 +706,7 @@ def restore_staged_copy(base, receipt):
         recovered = verified_local_receipt(local_copy, receipt)
         if not recovered.get("staged"):
             return None
+        check_versions(local_copy, recovered["snapshot"])
         local_copy.rename(base)
         return recovered["snapshot"]
     except (ArchiveError, OSError, KeyError, ValueError, TypeError):
