@@ -10,6 +10,10 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.91’ı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.91-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
+## Windows · Sıradaki yenilikler
+
+- **Görsel tarzı örnek karelerden seç.** Windows’ta **Yerel stüdyo → Görsel tarz** ile aynı sahnenin on farklı tarzını karşılaştır. Bu videoya bir tarz seç, **Stüdyo seçsin** ile kararı konuya bırak veya kanalın ayarına dön. Galeri ve seçim çevrimdışı çalışır.
+
 ## 8 Aralık 2026 · Windows 0.2.91 önizlemesi
 
 - **Duraklatma yeniden açılışta korunur.** Windows’ta **Üretimi duraklat**’ı seçtiğinde bu bilgisayar, CueToCut yeniden açıldığında da sıradan iş almaz. **Üretime devam et** ile sıraya dönebilirsin. Bilgisayar bağlıyken mevcut klipler Cloud’da izlenebilir.

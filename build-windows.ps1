@@ -104,7 +104,7 @@ try {
         }
     )
     & python -m PyInstaller --noconfirm --onedir --windowed --noupx --name CueToCut --icon $icon `
-        "--add-data=$versionFile;." --paths $repo `
+        "--add-data=$versionFile;." "--add-data=$(Join-Path $PSScriptRoot 'style-previews');style-previews" --paths $repo `
         --distpath $dist --workpath (Join-Path $work 'pyinstaller') --specpath $work @engineData `
         (Join-Path $PSScriptRoot 'cuetocut_client.py')
     if ($LASTEXITCODE -ne 0) { throw 'The Windows application could not be built.' }

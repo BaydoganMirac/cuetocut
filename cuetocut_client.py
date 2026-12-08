@@ -2080,9 +2080,11 @@ class JobAgent:
             raise CloudError("Dosya listesi kaydedilemedi. Diskin bağlı olduğunu kontrol et.") from error
         return updated
 
-    def create_local_job(self, channel, topic, seconds, source=None, *, script=""):
+    def create_local_job(self, channel, topic, seconds, source=None, *, script="", visual_style=None):
         topic = topic.strip()
         script = script.strip()
+        if visual_style is not None and (not isinstance(visual_style, str) or visual_style not in LOCAL_STYLES):
+            raise CloudError("Galeriden bir görsel tarz seç.")
         if seconds in (15, 30) and (problem := local_script_error(script, seconds)):
             raise CloudError(problem)
         if script and not topic:
@@ -2103,7 +2105,7 @@ class JobAgent:
                "language": profile["language"], "base": None, "comments": [], "local_created": time.time(),
                "preferences": profile.get("preferences", []),
                "options": {"language": profile["language"], "target_seconds": seconds, "genre": "fiction",
-                           "style": channel_style(profile)}}
+                           "style": channel_style(profile) if visual_style is None else visual_style}}
         if audience := profile.get("audience"):
             job["audience"] = audience
         if script:
@@ -3031,6 +3033,7 @@ def run(*, sign_in=False):
                         darkcolor=fill, lightcolor=fill, focuscolor=foreground, focusthickness=1)
         style.map(key, background=[("disabled", surface), ("active", hover)],
                   foreground=[("disabled", muted)], bordercolor=[("focus", accent)])
+        style.configure("Preview." + key, padding=(6, 5))
     style.configure("Studio.TEntry", padding=(11, 9), foreground=text, fieldbackground=field,
                     bordercolor=border, darkcolor=field, lightcolor=field, insertcolor=text)
     style.map("Studio.TEntry", bordercolor=[("focus", accent)], foreground=[("disabled", muted)])
@@ -3105,6 +3108,7 @@ def run(*, sign_in=False):
     studio_media = ()
     studio_channel_media = (None, ())
     studio_script = ""
+    studio_style_override = None
     studio_channels = []
     studio_jobs = []
     studio_refreshed = 0.0
@@ -3127,6 +3131,7 @@ def run(*, sign_in=False):
 
     def start_playback(local, *, paused=False, keep_editor=False):
         nonlocal server, agent, agent_thread, playback_threads, stop_playback, clip_version
+        nonlocal studio_style_override
         stop_playback.set()
         server = local
         if not keep_editor:
@@ -3153,6 +3158,8 @@ def run(*, sign_in=False):
             studio_topic.delete("1.0", "end")
             set_studio_script("")
             clear_studio_media()
+            studio_style_override = None
+            render_studio_channel(False)
         agent_thread = threading.Thread(target=agent.serve, daemon=True)
         agent_thread.start()
 
@@ -3309,7 +3316,9 @@ def run(*, sign_in=False):
     label(studio, "Kanal", weight="bold").pack(fill="x")
     studio_channel = ttk.Combobox(studio, state="readonly", height=8)
     studio_channel.pack(fill="x", pady=(3, 6))
-    label(studio, "Hikâyenin konusu", weight="bold").pack(fill="x")
+    studio_topic_row = tk.Frame(studio, bg=surface)
+    studio_topic_row.pack(fill="x")
+    label(studio_topic_row, "Hikâyenin konusu", weight="bold").pack(side="left")
     studio_topic = tk.Text(studio, height=2, wrap="word", bg=field, fg=text, padx=7, pady=4,
                            highlightthickness=1, highlightbackground=border, highlightcolor=accent, insertbackground=text)
     studio_topic.pack(fill="x", pady=(3, 5))
@@ -3319,8 +3328,6 @@ def run(*, sign_in=False):
     studio_duration = ttk.Combobox(studio_options, values=("30 saniye", "15 saniye"), state="readonly", width=10)
     studio_duration.current(0)
     studio_duration.pack(side="left")
-    studio_style = label(studio_options, color=muted, size=9)
-    studio_style.pack(side="left", padx=(12, 0))
     studio_media_hint = "En fazla altı görsel, ses veya video dosyası ekleyebilirsin."
     studio_media_row = tk.Frame(studio, bg=surface)
     studio_media_row.pack(fill="x")
@@ -4927,18 +4934,77 @@ def run(*, sign_in=False):
               "Anlatım kaydı hazırlığı denetleniyor…")
 
     def render_studio_channel(reset_duration):
-        nonlocal studio_channel_media
+        nonlocal studio_channel_media, studio_style_override
         index = studio_channel.current()
         if index < 0 or studio_channel_media[0] != studio_channels[index]["id"]:
             studio_channel_media = (None, ())
         render_studio_media()
         if index < 0:
-            studio_style.configure(text="")
+            studio_style_override = None
+            studio_style.configure(text="Görsel tarz")
             return
         channel = studio_channels[index]
-        studio_style.configure(text=LOCAL_STYLES[channel_style(channel)])
         if reset_duration:
+            studio_style_override = None
             studio_duration.current(int(channel.get("default_seconds") == 15))
+        studio_style.configure(text=f"Görsel tarz · {LOCAL_STYLES[studio_style_override or channel_style(channel)]}")
+
+    def choose_studio_style():
+        index = studio_channel.current()
+        if index < 0 or busy:
+            return
+        channel = studio_channels[index]
+        current = studio_style_override or channel_style(channel)
+        picker = tk.Toplevel(window, bg=surface, padx=18, pady=15)
+        picker.title("Görsel tarz seç")
+        picker.transient(window)
+        picker.resizable(False, False)
+        label(picker, "Aynı sahnenin farklı tarzları", size=14, weight="bold").pack(fill="x", pady=(0, 10))
+        gallery = tk.Frame(picker, bg=surface)
+        gallery.pack(fill="x")
+        previews = Path(sys._MEIPASS if getattr(sys, "frozen", False) else Path(__file__).parent) / "style-previews"
+
+        def dismiss():
+            picker.destroy()
+            studio_style.focus_set()
+
+        def choose(key):
+            nonlocal studio_style_override
+            selected = studio_channel.current()
+            if selected >= 0 and studio_channels[selected]["id"] == channel["id"]:
+                studio_style_override = key
+                render_studio_channel(False)
+            dismiss()
+
+        columns = 4 if window.winfo_screenwidth() >= 720 else 3
+        selected_card = None
+        styles = [(key, caption) for key, caption in LOCAL_STYLES.items() if key != "auto"]
+        for position, (key, caption) in enumerate(styles):
+            tile = button(gallery, caption, lambda key=key: choose(key), primary=key == current)
+            tile.configure(style="Preview." + tile.cget("style"))
+            try:
+                tile.preview = tk.PhotoImage(master=picker, file=previews / (key + ".png"))
+            except tk.TclError:
+                pass
+            else:
+                tile.configure(image=tile.preview, compound="top")
+            row, column = divmod(position, columns)
+            gallery.grid_columnconfigure(column, weight=1, uniform="preview")
+            tile.grid(row=row, column=column, sticky="nsew", padx=3, pady=3)
+            if key == current:
+                selected_card = tile
+
+        actions = tk.Frame(picker, bg=surface)
+        actions.pack(fill="x", pady=(11, 0))
+        automatic = button(actions, LOCAL_STYLES["auto"], lambda: choose("auto"), primary=current == "auto")
+        automatic.pack(side="left", padx=(3, 0))
+        if studio_style_override is not None:
+            button(actions, "Kanalın tarzını kullan", lambda: choose(None)).pack(side="left", padx=6)
+        button(actions, "Vazgeç", dismiss).pack(side="right", padx=(0, 3))
+        picker.bind("<Escape>", lambda _: dismiss())
+        picker.protocol("WM_DELETE_WINDOW", dismiss)
+        picker.grab_set()
+        (selected_card or automatic).focus_set()
 
     def render_studio(*, periodic=False):
         nonlocal studio_channels, studio_jobs, studio_refreshed
@@ -5037,6 +5103,7 @@ def run(*, sign_in=False):
         else:
             studio_feedback.pack_forget()
         enabled(studio_submit, bool(studio_channels) and not busy)
+        enabled(studio_style, bool(studio_channels) and not busy)
         enabled(studio_asset, not busy)
         enabled(studio_files, bool(studio_channels) and not busy)
         enabled(studio_script_button, not busy)
@@ -5052,17 +5119,21 @@ def run(*, sign_in=False):
         seconds = int(studio_duration.get().split()[0])
         media = studio_input_paths()
         script = studio_script
+        visual_style = studio_style_override
 
         def complete(job):
+            nonlocal studio_style_override
             studio_topic.delete("1.0", "end")
             set_studio_script("")
             clear_studio_media()
+            studio_style_override = None
+            render_studio_channel(False)
             render_studio()
             if studio_list.exists(job["id"]):
                 studio_list.selection_set(job["id"])
             message("İş bu bilgisayarın sırasına eklendi.", success)
 
-        start(lambda: agent.create_local_job(channel, topic, seconds, media, script=script),
+        start(lambda: agent.create_local_job(channel, topic, seconds, media, script=script, visual_style=visual_style),
               complete, "Yerel proje kaydediliyor…")
 
     def open_studio_clip(clip):
@@ -5525,8 +5596,10 @@ def run(*, sign_in=False):
     change_button.pack(side="right")
     studio_back = button(studio_actions, "Klipler", lambda: show("library"))
     studio_back.pack(side="left")
-    studio_script_button = button(studio_options, "Hazır senaryom var", edit_studio_script)
+    studio_script_button = button(studio_topic_row, "Hazır senaryom var", edit_studio_script)
     studio_script_button.pack(side="right")
+    studio_style = button(studio_options, "Görsel tarz", choose_studio_style)
+    studio_style.pack(side="left", padx=(12, 0))
     studio_asset = button(studio_actions, "Dosya ekle", select_studio_media)
     studio_asset.pack(side="left", padx=6)
     studio_files = button(studio_media_row, "Kanal dosyaları", select_studio_channel_files)

@@ -93,6 +93,8 @@ Yayımlanmış bir ZIP’e kurulum paketi eklerken ZIP’in SHA-256 özetini do�
 
 Windows testlerini yerelde çalıştır. Medya sınamaları için `ffmpeg` ve `ffprobe` komutlarının `PATH` üzerinde olduğundan emin ol. `python -X utf8 -B -m unittest discover -s . -v` istemci test takımını çalıştırır.
 
+Windows’taki görsel tarz galerisi, `frontend/assets/styles` dizinindeki aynı sahnenin 136 × 102 piksel PNG örneklerini `style-previews` dizininden açar. Bir örnek değişirse aynı ada sahip PNG’yi de güncelle.
+
 Yalnızca taşınabilir ZIP için `-Portable` kullan. İki paket yerelde derlenip sınandıktan sonra `v<version>-preview` biçiminde açıklamalı bir etiket ekle. GitHub Releases’ta bu etikete bağlı önizlemeyi oluşturup EXE, ZIP ve iki SHA-256 dosyasını yükle. Genel dağıtım için Windows imzası ayrıca gerekir.
 
 ## Bakım yayını

@@ -2875,6 +2875,124 @@ class LocalPlaybackTests(unittest.TestCase):
             refreshed = offline.create_local_job(channel["id"], "Use the latest guidance", 15)
         self.assertEqual(production_runner.LocalProduction(refreshed, root, root / "status.json").inputs()[2], [latest_rule])
 
+    def test_offline_style_gallery_queues_the_chosen_look_without_changing_channel_defaults(self):
+        import tkinter as tk
+        from tkinter import ttk
+
+        try:
+            window = tk.Tk()
+        except tk.TclError:
+            self.skipTest("Tk desktop unavailable")
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        window.withdraw()
+        connection = {"origin": "http://127.0.0.1:8765", "token": "a" * 43}
+        channels = [{"id": str(uuid4()), "name": name, "concept": name, "language": "tr", "default_style": style}
+                    for name, style in (("Atölye", "ink"), ("Gezi", "cinema"))]
+        failures = []
+        submitted = []
+
+        def widgets(parent):
+            for widget in parent.winfo_children():
+                yield widget
+                yield from widgets(widget)
+
+        def controls(parent, *, visible=True):
+            return {widget.cget("text"): widget for widget in widgets(parent)
+                    if isinstance(widget, ttk.Button) and (not visible or widget.winfo_ismapped())}
+
+        def close():
+            for callback in window.tk.splitlist(window.tk.call("after", "info")):
+                window.after_cancel(callback)
+            window.tk.eval(window.protocol("WM_DELETE_WINDOW"))
+
+        def fail(_type, value, trace):
+            failures.append(value.with_traceback(trace))
+            close()
+
+        def pick():
+            chooser, = [widget for name, widget in controls(window).items() if name.startswith("Görsel tarz · ")]
+            chooser.invoke()
+            gallery, = [widget for widget in window.winfo_children() if isinstance(widget, tk.Toplevel)]
+            if not gallery.winfo_viewable():
+                gallery.wait_visibility()
+            gallery.update_idletasks()
+            buttons = controls(gallery)
+            thumbnails = {caption: widget for caption, widget in buttons.items() if widget.cget("image")}
+            self.assertEqual(set(thumbnails), set(desktop.LOCAL_STYLES.values()) - {"Stüdyo seçsin"})
+            self.assertTrue(all(widget.winfo_width() >= 136 for widget in thumbnails.values()))
+            self.assertLessEqual(gallery.winfo_reqheight(), window.winfo_screenheight())
+            self.assertLessEqual(gallery.winfo_reqwidth(), window.winfo_screenwidth())
+            return buttons
+
+        def submit(label, expected, topic):
+            pick()[label].invoke()
+            self.assertIn("Görsel tarz · " + label, controls(window))
+            editor, = [field for field in widgets(window) if type(field) is tk.Text and field.winfo_ismapped()]
+            editor.insert("1.0", topic)
+            controls(window)["Yerelde üret"].invoke()
+            window.after(40, lambda: verify(expected, topic))
+
+        def verify(expected, topic):
+            jobs = [json.loads(path.read_text(encoding="utf-8")) for path in worker.workspace.glob("outbox/*.json")]
+            current = next((job for job in jobs if job["topic"] == topic), None)
+            if current is None or controls(window)["Yerelde üret"].instate(("disabled",)):
+                window.after(40, lambda: verify(expected, topic))
+                return
+            project = production_runner.LocalProduction(current, root, root / "status.json").inputs()[0]
+            self.assertEqual(project["style"], expected)
+            self.assertEqual(current["options"]["style"], expected)
+            self.assertIn("Görsel tarz · Mürekkep çizim", controls(window))
+            submitted.append(expected)
+            if len(submitted) == 1:
+                submit("Stüdyo seçsin", "auto", "Otomatik tarzla ikinci konu")
+            else:
+                close()
+
+        def check_studio():
+            window.update_idletasks()
+            buttons = controls(window)
+            self.assertIn("Görsel tarz · Mürekkep çizim", buttons)
+            submit_button = buttons["Yerelde üret"]
+            self.assertLessEqual(submit_button.winfo_rooty() + submit_button.winfo_height(), window.winfo_rooty() + window.winfo_height())
+            pick()["Guaj illüstrasyon"].invoke()
+            pick()["Vazgeç"].invoke()
+            self.assertIn("Görsel tarz · Guaj illüstrasyon", controls(window))
+            pick()["Kanalın tarzını kullan"].invoke()
+            self.assertIn("Görsel tarz · Mürekkep çizim", controls(window))
+            channel_picker, = [widget for widget in widgets(window) if isinstance(widget, ttk.Combobox)
+                               and tuple(widget.cget("values")) == ("Atölye", "Gezi")]
+            pick()["Guaj illüstrasyon"].invoke()
+            channel_picker.current(1)
+            channel_picker.event_generate("<<ComboboxSelected>>")
+            self.assertIn("Görsel tarz · Sinematik gerçekçilik", controls(window))
+            channel_picker.current(0)
+            channel_picker.event_generate("<<ComboboxSelected>>")
+            submit("Guaj illüstrasyon", "gouache", "Guaj ile ilk konu")
+
+        def open_studio():
+            window.deiconify()
+            window.geometry("560x570")
+            controls(window, visible=False)["Yerel stüdyo"].invoke()
+            window.after(60, check_studio)
+
+        window.report_callback_exception = fail
+        window.after(20, open_studio)
+        window.after(5000, close)
+        with patch.dict(os.environ, {"CUETOCUT_CLIENT_DATA": str(root)}):
+            local = LocalPlayback(Client(connection["origin"], connection["token"]))
+            worker = JobAgent(local, threading.Event())
+            with patch.object(local.client, "request", return_value={"channels": channels}):
+                worker.refresh_channels()
+            with (patch.object(tk, "Tk", return_value=window),
+                  patch.object(desktop, "load_connection", return_value=connection),
+                  patch.object(LocalPlayback, "serve"), patch.object(LocalPlayback, "serve_clip_registrations"),
+                  patch.object(JobAgent, "serve"),
+                  patch.object(Client, "request", side_effect=AssertionError("Offline gallery contacted Cloud"))):
+                desktop.run(sign_in=True)
+        if failures:
+            raise failures[0]
+        self.assertEqual(submitted, ["gouache", "auto"])
+
     @unittest.skipUnless(os.name == "nt", "Windows file sharing required")
     def test_atomic_progress_waits_for_a_windows_reader(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
