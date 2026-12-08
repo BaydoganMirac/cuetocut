@@ -73,7 +73,7 @@ Geliştirme sürümünde Cloud’daki **Otomatik arşiv** ayarı proje bazında 
 
 ## Windows kurulum paketi
 
-**Sürüm ve güncelleme** ekranı, kullandığın sürümü ve GitHub’da yayımlanan uygun Windows önizlemesinin notlarını gösterir. Her paket yayımlanırken kullanıcıya dönük değişiklikleri sürüm açıklamasına yaz ve değişiklik günlüğündeki bekleyen maddeleri tarihli sürüm başlığına taşı. Kurulum sihirbazı CueToCut kullanımdayken işlemi durdurur. Çalışan iş bitince uygulamayı kapat ve kurulum paketini başlat. Taşınabilir sürüm kullanıyorsan yeni ZIP’i ayrı bir klasöre çıkar. [Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases) · [Değişiklik günlüğü](CHANGELOG.md)
+**Sürüm ve güncelleme** ekranı, kullandığın sürümü ve GitHub’da yayımlanan uygun Windows önizlemesinin notlarını gösterir. Her paket yayımlanırken kullanıcıya dönük değişiklikleri sürüm açıklamasına yaz ve değişiklik günlüğündeki bekleyen maddeleri tarihli sürüm başlığına taşı. Kurulum sihirbazı, uygulama veya değiştireceği bir dosya kullanımdayken mevcut sürümü koruyup durur. Çalışan iş bitince uygulamayı kapat ve kurulum paketini başlat. Taşınabilir sürüm kullanıyorsan yeni ZIP’i ayrı bir klasöre çıkar. [Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases) · [Değişiklik günlüğü](CHANGELOG.md)
 
 64 bit Windows ve 64 bit Python 3.14 ile PowerShell'de çalıştır. NSIS 3.13 derleyicisinin `makensis.exe` yolunu ver.
 

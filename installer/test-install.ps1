@@ -34,6 +34,7 @@ if ((Test-Path -LiteralPath $scratch) -and (Get-ChildItem -LiteralPath $scratch 
 }
 New-Item -ItemType Directory -Path $scratch -Force | Out-Null
 $app = Join-Path $scratch 'CueToCut.exe'
+$installedVersion = Join-Path $scratch '_internal/CueToCut.version'
 $testStartup = '"{0}" --sign-in' -f $app
 $uninstaller = Join-Path $scratch 'Uninstall.exe'
 $keep = Join-Path $scratch 'keep.txt'
@@ -59,21 +60,25 @@ try {
     }
     $priorHash = (Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash
     $priorVersion = (Get-ItemProperty -LiteralPath $registryKey).DisplayVersion
-    $locked = [IO.File]::Open($app, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
-    try {
-        $blocked = Start-Process -FilePath $Installer -ArgumentList @('/S', "/D=$scratch") -WindowStyle Hidden -PassThru
-        if (-not $blocked.WaitForExit(45000)) {
-            Stop-Process -Id $blocked.Id
-            throw 'The installer did not stop when CueToCut was in use.'
+    foreach ($lockedPath in @($app, $installedVersion)) {
+        $locked = [IO.File]::Open($lockedPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+        try {
+            $blocked = Start-Process -FilePath $Installer -ArgumentList @('/S', "/D=$scratch") -WindowStyle Hidden -PassThru
+            if (-not $blocked.WaitForExit(45000)) {
+                Stop-Process -Id $blocked.Id
+                throw "The installer did not stop while this file was in use: $lockedPath"
+            }
+            $blockedCode = $blocked.ExitCode
         }
-        if ($blocked.ExitCode -ne 32) { throw "The installer used exit code $($blocked.ExitCode) for a locked application." }
-    }
-    finally {
-        $locked.Dispose()
-    }
-    if ((Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash -ne $priorHash -or
-        (Get-ItemProperty -LiteralPath $registryKey).DisplayVersion -ne $priorVersion) {
-        throw 'The installer changed the application or registry while CueToCut was in use.'
+        finally {
+            $locked.Dispose()
+        }
+        if ((Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash -ne $priorHash -or
+            (Get-ItemProperty -LiteralPath $registryKey).DisplayVersion -ne $priorVersion -or
+            (Get-Content -LiteralPath $installedVersion -Raw).Trim() -ne $priorVersion) {
+            throw "The installer changed the application with exit code $blockedCode while this file was in use: $lockedPath"
+        }
+        if ($blockedCode -ne 32) { throw "The installer reported exit code $blockedCode while this file was in use: $lockedPath" }
     }
     if ($PreviousInstaller) { Run-Checked $Installer @('/S', "/D=$scratch") }
     if ($PreviousInstaller -and (!(Test-Path -LiteralPath $keep) -or (Get-Content -LiteralPath $keep) -ne $sentinel)) {
@@ -89,7 +94,7 @@ try {
     if ($installation.InstallLocation -ne $scratch -or $installation.UninstallString -ne ('"{0}"' -f $uninstaller)) {
         throw 'The Windows uninstall entry does not point to this test installation.'
     }
-    $version = (Get-Content -LiteralPath (Join-Path $scratch '_internal/CueToCut.version') -Raw).Trim()
+    $version = (Get-Content -LiteralPath $installedVersion -Raw).Trim()
     if ($installation.DisplayVersion -ne $version -or (Get-Item -LiteralPath $Installer).VersionInfo.FileVersion -ne "$version.0") {
         throw 'The bundle, installer and Windows uninstall entry must report the same version.'
     }

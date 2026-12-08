@@ -12,6 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Dosya kullanımdayken güvenli güncelleme.** Kurulum, değiştireceği CueToCut dosyalarını önceden denetler. Bir dosyaya erişemiyorsa Windows’taki mevcut sürüme dokunmadan durur ve tekrar denemeden önce neyi kontrol edeceğini açıklar.
 - **Bağlantı dönünce doğrulanmış sonucu eşitle.** Windows, eski bir sürümün dosyası değişirse o sürümü oynatmadan önce değişikliği yakalar ve aynı sürüm kimliğine farklı bir video kaydetmez. Tamamlanan videonun dosya özetini Cloud’a gönderir. Cloud denetimi için güncel Cloud gerekir.
 
 ## Cloud · Dağıtım bekleyen yenilikler

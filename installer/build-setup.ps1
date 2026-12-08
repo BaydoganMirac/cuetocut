@@ -21,27 +21,39 @@ if (!(Test-Path -LiteralPath (Join-Path $Bundle 'CueToCut.exe') -PathType Leaf) 
 $output = (New-Item -ItemType Directory -Path $OutputDirectory -Force).FullName
 $artifact = Join-Path $output "CueToCut-Setup-$Version-x64.exe"
 $manifest = Join-Path $output ('.' + [IO.Path]::GetRandomFileName() + '.nsh')
+$preflight = "$manifest.preflight.nsh"
 
 function Get-InstallRelativePath([string]$FilePath) {
     return $FilePath.Substring($Bundle.Length + 1).Replace('$', '$$')
 }
 
 try {
+    $files = Get-ChildItem -LiteralPath $Bundle -Recurse -File
+    $checks = foreach ($file in $files) {
+        $relativePath = Get-InstallRelativePath $file.FullName
+        if ($relativePath -ne 'CueToCut.exe') {
+            '    !insertmacro RequireWritableFile "$INSTDIR\{0}" "$(InstallFileBlocked)"' -f $relativePath
+        }
+    }
     $commands = @(
-        Get-ChildItem -LiteralPath $Bundle -Recurse -File | ForEach-Object {
+        $files | ForEach-Object {
             '    Delete "$INSTDIR\{0}"' -f (Get-InstallRelativePath $_.FullName)
         }
         Get-ChildItem -LiteralPath $Bundle -Recurse -Directory | Sort-Object { $_.FullName.Length } -Descending |
             ForEach-Object { '    RMDir "$INSTDIR\{0}"' -f (Get-InstallRelativePath $_.FullName) }
     )
-    [IO.File]::WriteAllLines($manifest, [string[]]$commands, [Text.UTF8Encoding]::new($true))
+    $utf8 = [Text.UTF8Encoding]::new($true)
+    [IO.File]::WriteAllLines($preflight, [string[]]$checks, $utf8)
+    [IO.File]::WriteAllLines($manifest, [string[]]$commands, $utf8)
     & $MakeNsis '/V2' '/WX' "/DAPP_VERSION=$Version" "/DAPP_ICON=$Icon" "/DAPP_BUNDLE=$Bundle" `
-        "/DUNINSTALL_FILES=$manifest" "/DSETUP_EXE=$artifact" (Join-Path $PSScriptRoot 'CueToCut.nsi')
+        "/DINSTALL_PREFLIGHT=$preflight" "/DUNINSTALL_FILES=$manifest" "/DSETUP_EXE=$artifact" (Join-Path $PSScriptRoot 'CueToCut.nsi')
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $artifact -PathType Leaf)) {
         throw 'The Windows installer could not be built.'
     }
 } finally {
-    if (Test-Path -LiteralPath $manifest -PathType Leaf) { Remove-Item -LiteralPath $manifest }
+    foreach ($script in @($manifest, $preflight)) {
+        if (Test-Path -LiteralPath $script -PathType Leaf) { Remove-Item -LiteralPath $script }
+    }
 }
 
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $artifact).Hash.ToLowerInvariant()

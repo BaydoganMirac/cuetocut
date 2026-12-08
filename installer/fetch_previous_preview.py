@@ -1,4 +1,4 @@
-"""Fetch and verify the published installer used by the CI upgrade test."""
+"""Fetch and verify the published installer used by the local upgrade test."""
 
 from pathlib import Path
 from shutil import copyfileobj

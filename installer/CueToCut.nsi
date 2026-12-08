@@ -4,6 +4,7 @@ OutFile "${SETUP_EXE}"
 InstallDir "$LOCALAPPDATA\Programs\CueToCut"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
+AllowSkipFiles off
 
 !include "MUI2.nsh"
 !include "x64.nsh"
@@ -33,13 +34,15 @@ LangString NeedsX64 ${LANG_ENGLISH} "CueToCut needs 64-bit Windows."
 LangString NeedsX64 ${LANG_TURKISH} "CueToCut için 64 bit Windows gerekir."
 LangString AppInUse ${LANG_ENGLISH} "CueToCut is in use. Let any work finish, close CueToCut, then try again."
 LangString AppInUse ${LANG_TURKISH} "CueToCut kullanımda. Çalışan işin bitmesini bekle, CueToCut'u kapat ve tekrar dene."
+LangString InstallFileBlocked ${LANG_ENGLISH} "Setup cannot change a CueToCut file. Close CueToCut, check your access to the install folder, and try again."
+LangString InstallFileBlocked ${LANG_TURKISH} "Kurulum bir CueToCut dosyasını değiştiremiyor. CueToCut'u kapat, kurulum klasörüne erişimi kontrol et ve tekrar dene."
 
-!macro RequireApplicationClosed
-    ${If} ${FileExists} "$INSTDIR\CueToCut.exe"
+!macro RequireWritableFile Path Problem
+    ${If} ${FileExists} "${Path}"
         ClearErrors
-        FileOpen $0 "$INSTDIR\CueToCut.exe" a
+        FileOpen $0 "${Path}" a
         ${If} ${Errors}
-            MessageBox MB_OK|MB_ICONSTOP "$(AppInUse)" /SD IDOK
+            MessageBox MB_OK|MB_ICONSTOP "${Problem}" /SD IDOK
             SetErrorLevel 32
             Abort
         ${EndIf}
@@ -56,7 +59,9 @@ Function .onInit
 FunctionEnd
 
 Section "Install"
-    !insertmacro RequireApplicationClosed
+    !insertmacro RequireWritableFile "$INSTDIR\CueToCut.exe" "$(AppInUse)"
+    !insertmacro RequireWritableFile "$INSTDIR\Uninstall.exe" "$(InstallFileBlocked)"
+    !include "${INSTALL_PREFLIGHT}"
     SetShellVarContext current
     SetOutPath "$INSTDIR"
     File /r "${APP_BUNDLE}\*"
@@ -73,7 +78,7 @@ Section "Install"
 SectionEnd
 
 Section "Uninstall"
-    !insertmacro RequireApplicationClosed
+    !insertmacro RequireWritableFile "$INSTDIR\CueToCut.exe" "$(AppInUse)"
     SetShellVarContext current
     ReadRegStr $0 HKCU "${STARTUP_KEY}" "CueToCut"
     ${If} $0 == '"$INSTDIR\CueToCut.exe" --sign-in'
