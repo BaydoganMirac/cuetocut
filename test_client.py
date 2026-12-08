@@ -1471,7 +1471,10 @@ class LocalPlaybackTests(unittest.TestCase):
     def test_reopening_restores_the_latest_queued_clip_and_opens_its_version(self):
         self.exercise_offline_clip(reopened=True)
 
-    def exercise_offline_clip(self, *, reopened):
+    def test_reopening_can_locate_a_moved_queued_clip_before_reconnecting(self):
+        self.exercise_offline_clip(reopened=True, relocated=True)
+
+    def exercise_offline_clip(self, *, reopened, relocated=False):
         import tkinter as tk
         from tkinter import filedialog, ttk
 
@@ -1480,7 +1483,7 @@ class LocalPlaybackTests(unittest.TestCase):
         except tk.TclError:
             self.skipTest("Tk desktop unavailable")
         window.withdraw()
-        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         clip = root / "existing.mp4"
         clip.write_bytes(b"\x00\x00\x00\x18ftypisom" + bytes(24))
         origin = "http://127.0.0.1:8765"
@@ -1495,6 +1498,9 @@ class LocalPlaybackTests(unittest.TestCase):
                 previous.register(earlier, "Önceki klip", defer=True)
                 previous.register(clip, "Yeniden açılacak klip", defer=True)
             before_reopen = list(previous.pending_clips)
+        moved = clip.with_name("moved.mp4")
+        if relocated:
+            clip.rename(moved)
 
         def widgets(parent):
             for widget in parent.winfo_children():
@@ -1527,6 +1533,10 @@ class LocalPlaybackTests(unittest.TestCase):
                 if not servers or not servers[0].pending_clips or browse.instate(("disabled",)):
                     window.after(50, record_pending)
                     return
+                if relocated and servers[0].files[before_reopen[-1]]["path"] != str(moved):
+                    controls["Dosyayı bul"].invoke()
+                    window.after(50, record_pending)
+                    return
                 reconnect()
 
             def reconnect():
@@ -1553,7 +1563,7 @@ class LocalPlaybackTests(unittest.TestCase):
         with (patch.dict(os.environ, {"CUETOCUT_CLIENT_DATA": str(root)}),
               patch.object(tk, "Tk", return_value=window),
               patch.object(desktop, "load_connection", return_value=connection),
-              patch.object(filedialog, "askopenfilename", return_value=str(clip)),
+              patch.object(filedialog, "askopenfilename", return_value=str(moved if relocated else clip)),
               patch.object(LocalPlayback, "serve", autospec=True, side_effect=lambda server, stop: servers.append(server)),
               patch.object(JobAgent, "serve"),
               patch.object(Client, "request", autospec=True, side_effect=accept),
@@ -1566,13 +1576,15 @@ class LocalPlaybackTests(unittest.TestCase):
             self.assertIn(clip.name, reopened_labels)
             self.assertIn("Yeniden açılacak klip", reopened_entries)
             self.assertEqual(versions, before_reopen)
+            if relocated:
+                self.assertEqual(servers[0].files[versions[-1]]["path"], str(moved))
         else:
             self.assertEqual(len(versions), 1)
         self.assertEqual(sent, [("PUT", "/api/v1/playback/" + version) for version in versions])
         browser.assert_called_once_with(origin + "/#version-" + versions[-1])
 
     def test_clip_registration_recovers_after_restart_and_checks_the_original_file(self):
-        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         client = Client("http://127.0.0.1:8765")
         playback = LocalPlayback(client, root / "videos.json")
         first, second = root / "first.mp4", root / "second.mp4"
@@ -1584,7 +1596,8 @@ class LocalPlaybackTests(unittest.TestCase):
             self.assertIsNone(playback.register(second, "Sıradaki klip", defer=True))
         request.assert_not_called()
         first_id, second_id = playback.pending_clips
-        first.rename(root / "moved.mp4")
+        moved = root / "moved.mp4"
+        first.rename(moved)
 
         restarted = LocalPlayback(client, playback.path)
 
@@ -1601,8 +1614,20 @@ class LocalPlaybackTests(unittest.TestCase):
                                         {"Content-Type": "application/json"})
         self.assertEqual(restarted.pending_clips, {first_id: "Taşınan klip"})
         self.assertIn("Taşınan klip", restarted.registration_problem)
+        self.assertEqual(list(restarted.registration_files), [first_id])
 
-        (root / "moved.mp4").rename(first)
+        wrong = root / "wrong.mp4"
+        original = moved.read_bytes()
+        wrong.write_bytes(original[:-1] + b"\x01")
+        with self.assertRaisesRegex(CloudError, "kliple eşleşmiyor"):
+            restarted.locate_clip(first_id, wrong)
+        self.assertEqual(restarted.files[first_id]["path"], str(first))
+        self.assertEqual(restarted.pending_clips, {first_id: "Taşınan klip"})
+
+        self.assertEqual(restarted.locate_clip(first_id, moved), moved)
+        restarted = LocalPlayback(client, playback.path)
+        self.assertEqual(restarted.files[first_id]["path"], str(moved))
+        self.assertEqual(restarted.pending_clips, {first_id: "Taşınan klip"})
         with patch.object(client, "request", return_value={"id": first_id}):
             sync_one_pass()
         self.assertEqual(restarted.pending_clips, {})

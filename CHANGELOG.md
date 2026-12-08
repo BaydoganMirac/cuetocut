@@ -12,6 +12,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Taşınan klibin dosyasını yeniden bul.** **Bu bilgisayar → Dosyayı bul** ile sıradaki klibin MP4 dosyasını yeni konumundan seç. CueToCut dosyanın içeriğini doğrulayıp aynı sürümün eşitlemesine devam eder.
 - **Üretim beklenmedik biçimde durduğunda son aşamayı gör.** Windows, kaydedilen ilerlemeyi ve kalite açıklamasını Cloud’a gönderir. Proje ekranında ve **Üretim geçmişi** bölümünde işin nerede durduğunu görebilirsin.
 
 ## 8 Aralık 2026 · Windows 0.2.79 önizlemesi

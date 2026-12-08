@@ -585,6 +585,28 @@ def indexed_digest_matches(path, stream, entry, expected_digest):
     return current_clip_digest(path, stream) == expected_digest and indexed_file_matches(stream, entry)
 
 
+def inspect_mp4(file, expected_digest=None, *, mismatch=VIDEO_VERIFICATION_DETAIL):
+    file = Path(file).resolve()
+    if file.suffix.lower() != ".mp4":
+        raise CloudError("Bilgisayarından geçerli bir MP4 seç.")
+    try:
+        with file.open("rb") as clip:
+            entry = indexed_file_entry(file, clip)
+            if not 16 <= entry["size"] <= 2 * 1024**3 or clip.read(8)[4:8] != b"ftyp":
+                raise CloudError("Bilgisayarından geçerli bir MP4 seç.")
+            if expected_digest is None:
+                digest = current_clip_digest(file, clip)
+                if not indexed_file_matches(clip, entry):
+                    raise OSError("File changed during import")
+            else:
+                if not indexed_digest_matches(file, clip, entry, expected_digest):
+                    raise CloudError(mismatch)
+                digest = expected_digest
+    except OSError as error:
+        raise CloudError("Dosya okunamadı. Bilgisayarından yeniden seç.") from error
+    return file, entry, digest
+
+
 class LocalPlayback:
     @staticmethod
     def library_key(origin, token):
@@ -609,7 +631,12 @@ class LocalPlayback:
         self.registration_lock = threading.Lock()
         self.pending_path = self.path.with_suffix(".pending.json")
         self.pending_clips = read_json(self.pending_path) or {}
-        self.registration_problem = ""
+        self.registration_files = {}
+        self._registration_problem = ""
+
+    @property
+    def registration_problem(self):
+        return next(iter(self.registration_files.values()), self._registration_problem)
 
     def register(self, file, title, *, defer=False):
         version, synced = self.register_clip(file, title, defer=defer)
@@ -633,11 +660,34 @@ class LocalPlayback:
             try:
                 self.send_clip_registration(version)
             except CloudError as error:
-                self.registration_problem = str(error)
+                if version in self.registration_files:
+                    return version, False
+                self._registration_problem = str(error)
                 if error.status is None or error.status in (408, 429) or error.status >= 500:
                     return version, False
                 raise
         return version, True
+
+    def locate_clip(self, version, file):
+        previous = self.files.get(version)
+        expected = previous.get("import_sha256") if isinstance(previous, dict) else None
+        if not expected:
+            raise CloudError("Bu klibi doğrulamak için dosyayı önceki konumuna geri koy.")
+        path, entry, _ = inspect_mp4(file, expected, mismatch="Bu MP4 sıradaki kliple eşleşmiyor. Aynı dosyayı seç.")
+        entry["import_sha256"] = expected
+        with self.registration_lock, self.library_lock:
+            if self.files.get(version) != previous:
+                raise CloudError("Klibin dosya konumu değişti. Güncel kaydı kontrol edip tekrar dene.")
+            files = {**self.files, version: entry}
+            write_local(self.path, json.dumps(files).encode())
+            self.files = files
+            if version in self.registration_files:
+                self.registration_files = {key: value for key, value in self.registration_files.items() if key != version}
+        return path
+
+    def can_locate_clip(self, version):
+        entry = self.files.get(version)
+        return isinstance(entry, dict) and bool(entry.get("import_sha256"))
 
     def save_pending_clips(self, clips):
         if clips:
@@ -648,14 +698,20 @@ class LocalPlayback:
 
     def send_clip_registration(self, version):
         title = self.pending_clips[version]
+        entry = self.files.get(version)
         try:
-            entry = self.files[version]
             with Path(entry["path"]).open("rb") as clip:
                 unchanged = indexed_file_matches(clip, entry)
         except (KeyError, OSError, TypeError, ValueError):
             unchanged = False
         if not unchanged:
-            raise CloudError(f"“{title}” klibinin dosyası taşındı veya değişti. Dosyayı önceki konumuna geri koy.", 409)
+            hint = "Dosyayı bul ile aynı MP4’ü seç." if isinstance(entry, dict) and entry.get("import_sha256") else (
+                "Dosyayı önceki konumuna geri koy.")
+            message = f"“{title}” klibinin dosyası taşındı veya değişti. {hint}"
+            self.registration_files = {**self.registration_files, version: message}
+            raise CloudError(message, 409)
+        if version in self.registration_files:
+            self.registration_files = {key: value for key, value in self.registration_files.items() if key != version}
         body = json.dumps({"title": title, "size": entry["size"]}).encode()
         try:
             saved = self.client.request("PUT", "/api/v1/playback/" + version, body,
@@ -668,7 +724,7 @@ class LocalPlayback:
             raise CloudError("Cloud sürüm kaydını doğrulamadı.")
         self.save_pending_clips({key: value for key, value in self.pending_clips.items() if key != version})
         if not self.pending_clips:
-            self.registration_problem = ""
+            self._registration_problem = ""
 
     def serve_clip_registrations(self, stop):
         while not stop.is_set():
@@ -682,34 +738,18 @@ class LocalPlayback:
                             if version in self.pending_clips:
                                 self.send_clip_registration(version)
                     except CloudError as error:
-                        problem = problem or str(error)
+                        if version not in self.registration_files:
+                            problem = problem or str(error)
                         if error.status != 409:
                             break
                     except OSError:
                         problem = "Bekleyen kliplerin kaydı güncellenemedi. Disk durumunu kontrol et."
                         break
-                self.registration_problem = problem
+                self._registration_problem = problem
             stop.wait(5)
 
     def index(self, file, version=None, *, expected_digest=None, expected_artifacts=None):
-        file = Path(file).resolve()
-        if file.suffix.lower() != ".mp4":
-            raise CloudError("Bilgisayarından geçerli bir MP4 seç.")
-        try:
-            with file.open("rb") as clip:
-                entry = indexed_file_entry(file, clip)
-                if not 16 <= entry["size"] <= 2 * 1024**3 or clip.read(8)[4:8] != b"ftyp":
-                    raise CloudError("Bilgisayarından geçerli bir MP4 seç.")
-                if expected_digest is None:
-                    digest = current_clip_digest(file, clip)
-                    if not indexed_file_matches(clip, entry):
-                        raise OSError("File changed during import")
-                elif not indexed_digest_matches(file, clip, entry, expected_digest):
-                    raise CloudError(VIDEO_VERIFICATION_DETAIL)
-                else:
-                    digest = expected_digest
-        except OSError as error:
-            raise CloudError("Dosya okunamadı. Bilgisayarından yeniden seç.") from error
+        file, entry, digest = inspect_mp4(file, expected_digest)
         if version is not None:
             for asset, name in VERSION_FILES.items():
                 expected = expected_artifacts.get(asset) if expected_artifacts is not None else None
@@ -2763,7 +2803,7 @@ def run(*, sign_in=False):
         stop_playback.set()
         server = local
         if not keep_editor:
-            clip_sync.pack_forget()
+            clip_sync_box.pack_forget()
             pending_clips = local.pending_clips
             if isinstance(pending_clips, dict):
                 for version in reversed(pending_clips):
@@ -2823,10 +2863,11 @@ def run(*, sign_in=False):
                 update_clip_controls()
                 count = len(server.pending_clips)
                 if count:
-                    clip_sync.configure(text=server.registration_problem or f"{count} klip Cloud bağlantısını bekliyor.")
-                    if not clip_sync.winfo_manager():
-                        clip_sync.pack(fill="x", pady=(8, 0), before=library_links)
-                elif clip_sync.winfo_manager():
+                    issue = server.registration_files.get(clip_to_locate())
+                    clip_sync.configure(text=issue or server.registration_problem or f"{count} klip Cloud bağlantısını bekliyor.")
+                    if not clip_sync_box.winfo_manager():
+                        clip_sync_box.pack(fill="x", pady=(8, 0), before=library_links)
+                elif clip_sync_box.winfo_manager():
                     clip_sync.configure(text="Bekleyen klipler Cloud’daki Projeler listesine eklendi.")
             if agent:
                 job_name.configure(text=f"{agent.current} · {agent.message}" if agent.current else agent.message)
@@ -2891,7 +2932,9 @@ def run(*, sign_in=False):
     title_field = entry(library, "Klip adı", title)
     clip_actions = tk.Frame(library, bg=surface)
     clip_actions.pack(fill="x", pady=(14, 0))
-    clip_sync = label(library, "", color=muted, wraplength=420)
+    clip_sync_box = tk.Frame(library, bg=surface)
+    clip_sync = label(clip_sync_box, "", color=muted, wraplength=420)
+    clip_sync.pack(fill="x")
     library_links = tk.Frame(library, bg=surface)
     library_links.pack(fill="x", pady=(10, 0))
 
@@ -3110,6 +3153,17 @@ def run(*, sign_in=False):
     windows_release = None
     update_downloading = False
 
+    def clip_to_locate():
+        if server is None:
+            return None
+        pending = server.pending_clips
+        problems = server.registration_files
+        if problems:
+            return next((item for item in problems if item in pending and server.can_locate_clip(item)), None)
+        if not server.online.is_set() and clip_version in pending and server.can_locate_clip(clip_version):
+            return clip_version
+        return None
+
     def update_clip_controls():
         saved = clip_version is not None
         pending = saved and clip_version in server.pending_clips
@@ -3119,6 +3173,12 @@ def run(*, sign_in=False):
         enabled(title_field, not busy and source is not None and not saved)
         enabled(send_button, not busy and not pending and not (server and server.pairing_required) and
                 (saved or (source is not None and bool(title.get().strip()))))
+        if clip_to_locate():
+            if not locate_clip_button.winfo_manager():
+                locate_clip_button.pack(anchor="w", pady=(5, 0))
+        else:
+            locate_clip_button.pack_forget()
+        enabled(locate_clip_button, not busy)
 
     def update_controls(*_):
         ready = bool(origin.get().strip()) and not busy
@@ -3998,10 +4058,39 @@ def run(*, sign_in=False):
             selected = Path(path)
             show_clip_file(selected, selected.stem[:120])
             if server and not server.pending_clips:
-                clip_sync.pack_forget()
+                clip_sync_box.pack_forget()
             message()
             update_controls()
             send_button.focus_set()
+
+    def locate_pending_clip():
+        local = server
+        version = clip_to_locate()
+        if not version:
+            return
+        clip_title = local.pending_clips.get(version)
+        if clip_title is None:
+            return
+        path = filedialog.askopenfilename(parent=window, title=f"“{clip_title}” klibinin MP4 dosyasını seç",
+                                          filetypes=[("MP4 video", "*.mp4")])
+        if not path:
+            return
+
+        def complete(found):
+            nonlocal clip_version
+            if local is not server:
+                return
+            message(f"“{clip_title}” klibinin dosyası bulundu.", success)
+            if source is not None and clip_version is None:
+                return
+            clip_version = version
+            show_clip_file(found, clip_title)
+            if version in local.pending_clips:
+                browse_button.focus_set()
+            else:
+                send_button.focus_set()
+
+        start(lambda: local.locate_clip(version, path), complete, "Klip doğrulanıyor…")
 
     def add_clip():
         if clip_version is not None:
@@ -4712,6 +4801,7 @@ def run(*, sign_in=False):
     browse_button.pack(side="right")
     send_button = button(clip_actions, "Klip ekle", add_clip, primary=True)
     send_button.pack(side="right")
+    locate_clip_button = button(clip_sync_box, "Dosyayı bul", locate_pending_clip)
     storage_button = button(clip_actions, "Depolama", show_storage)
     storage_button.pack(side="left")
     storage_back = button(storage_actions, "Klipler", lambda: show("library"))
