@@ -2291,9 +2291,8 @@ class LocalPlaybackTests(unittest.TestCase):
         agent.python = Mock(return_value=sys.executable)
         job = {"id": str(uuid4()), "project": None, "kind": "ideas", "topic": "Tork",
                "language": "tr", "concept": "Yeni başlayanlara aletler",
-               "channel_name": "Atölye", "idea_performance": {"goal": "balanced", "examples": [
+               "channel_name": "Atölye", "idea_performance": {"goal": "watch", "examples": [
                    {"title": "Anahtarın kolu", "opening": "Bir kolu yaklaştır.", "watch_percent": 40.0},
-                   {"title": "Kısa kol", "opening": "Farkı göster.", "platform": "tiktok", "interactions_per_100_views": 1.5},
                ]}}
 
         def local_process(args, *, env, **_kwargs):
@@ -2309,10 +2308,8 @@ class LocalPlaybackTests(unittest.TestCase):
             definition = agent.job_paths(job)[0] / "job.json"
             self.assertNotIn("idea_performance", json.loads(definition.read_text(encoding="utf-8"))["job"])
             agent.execute(empty)
-        self.assertIn("views, watch time, engagement and originality together", first_prompt)
+        self.assertIn("longer viewing", first_prompt)
         self.assertIn('"watch_percent": 40.0', first_prompt)
-        self.assertIn('"interactions_per_100_views": 1.5', first_prompt)
-        self.assertIn("only within the same platform", first_prompt)
         self.assertIn("Bir kolu yaklaştır.", first_prompt)
         self.assertIn("too little comparable publication data", provider.call_args.args[1])
 
@@ -4269,6 +4266,9 @@ class PreparationTests(unittest.TestCase):
         nodes["CLIPLoader"] = {"input": {"required": {"type": [["flux2", "wan"]]}}}
         models = {"/models/" + folder: list(names) for folder, names in REQUIRED_MODELS.items()}
         stats = {"system": {"argv": ["private-user-path"]}, "devices": []}
+        individual = True
+        lookups = ["/object_info/" + name for name in sorted(nodes)]
+        legacy_lookup = [lookups[0], "/object_info"]
         calls = []
 
         class Catalog(BaseHTTPRequestHandler):
@@ -4277,7 +4277,11 @@ class PreparationTests(unittest.TestCase):
 
             def do_GET(self):
                 calls.append(self.path)
-                payload = stats if self.path == "/system_stats" else nodes if self.path == "/object_info" else models.get(self.path)
+                if individual and self.path.startswith("/object_info/") and nodes is not None:
+                    name = self.path.rsplit("/", 1)[1]
+                    payload = {name: nodes[name]} if name in nodes else {}
+                else:
+                    payload = stats if self.path == "/system_stats" else nodes if self.path == "/object_info" else models.get(self.path)
                 if payload is None:
                     self.send_error(404)
                     return
@@ -4295,17 +4299,17 @@ class PreparationTests(unittest.TestCase):
                 with patch.object(readiness.config, "COMFY_URL", f"http://127.0.0.1:{server.server_port}"):
                     node = nodes.pop("Wan22ImageToVideoLatent")
                     result = readiness.check_comfy()
-                    self.assertEqual((result["ready"], result["problem"], calls), (False, "workflow_incompatible", ["/object_info"]))
+                    self.assertEqual((result["ready"], result["problem"], calls), (False, "workflow_incompatible", lookups))
                     self.assertIn("Wan22ImageToVideoLatent", result["detail"])
                     nodes["Wan22ImageToVideoLatent"] = node
                     clip_types = nodes["CLIPLoader"]["input"]["required"]["type"][0]
                     clip_types.remove("flux2")
                     self.assertIn("CLIPLoader", readiness.check_comfy()["detail"])
-                    self.assertEqual(calls, ["/object_info", "/object_info"])
+                    self.assertEqual(calls, lookups * 2)
                     clip_types.append("flux2")
                     calls.clear()
                     self.assertTrue(readiness.check_comfy()["ready"])
-                    self.assertEqual(calls, ["/object_info", *models])
+                    self.assertEqual(calls, [*lookups, *models])
                     calls.clear()
                     stats["devices"] = [{"type": "cpu", "name": "CPU"}, {"type": "cuda", "name": "NVIDIA"}]
                     result = readiness.check_comfy(check_device=True)
@@ -4316,7 +4320,7 @@ class PreparationTests(unittest.TestCase):
                     result = readiness.check_comfy(check_device=True)
                     self.assertTrue(result["ready"])
                     self.assertEqual(result["device"], {"type": "cuda", "name": "NVIDIA"})
-                    self.assertEqual(calls, ["/system_stats", "/object_info", *models])
+                    self.assertEqual(calls, ["/system_stats", *lookups, *models])
                     self.assertNotIn("private-user-path", json.dumps(result))
                     for unavailable in (None, {"devices": []}, {"devices": [{"type": "unknown"}]}):
                         with self.subTest(stats=unavailable):
@@ -4325,9 +4329,12 @@ class PreparationTests(unittest.TestCase):
                             result = readiness.check_comfy(check_device=True)
                             self.assertFalse(result["ready"])
                             self.assertEqual(result["problem"], "device_unverified")
-                            self.assertEqual(calls, ["/system_stats", "/object_info"])
+                            self.assertEqual(calls, ["/system_stats", *lookups])
                     stats = {"devices": [{"type": "cuda", "name": "NVIDIA"}]}
+                    calls.clear()
+                    individual = False
                     self.assertTrue(readiness.check_comfy(check_device=True)["ready"])
+                    self.assertEqual(calls, ["/system_stats", *legacy_lookup, *models])
                     models["/models/vae"].clear()
                     result = readiness.check_comfy()
                     self.assertFalse(result["ready"])
@@ -4337,6 +4344,16 @@ class PreparationTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join(3)
+
+    def test_comfy_workflow_queries_share_a_timeout(self):
+        from sahnevi import readiness
+
+        with (patch.object(readiness, "monotonic", side_effect=[0, 0, 3]),
+              patch.object(readiness, "read_json", return_value={"BasicGuider": {}}) as read):
+            result = readiness.check_comfy()
+        self.assertEqual((result["ready"], result["problem"]), (False, "workflow_check"))
+        read.assert_called_once()
+        self.assertTrue(read.call_args.args[0].endswith("/object_info/BasicGuider"))
 
     def test_writer_download_reports_progress_and_requires_a_success_event(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

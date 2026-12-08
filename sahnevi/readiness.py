@@ -3,8 +3,9 @@
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
+from time import monotonic
 from urllib.error import HTTPError
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from urllib.request import ProxyHandler, build_opener
 
 from . import config
@@ -12,9 +13,11 @@ from . import config
 COMFY_CPU_DETAIL = "ComfyUI işlemci modunda. Video üretimi için ComfyUI’ı ekran kartıyla yeniden aç."
 
 
-def read_json(url, *, limit=2_000_000):
+def read_json(url, *, limit=2_000_000, timeout=2.5, opener=None):
+    if opener is None:
+        opener = build_opener(ProxyHandler({}))
     try:
-        with build_opener(ProxyHandler({})).open(url, timeout=2.5) as response:
+        with opener.open(url, timeout=timeout) as response:
             return json.loads(response.read(limit))
     except HTTPError as error:
         error.close()
@@ -48,6 +51,35 @@ def comfy_device():
     return device
 
 
+def workflow_nodes(required):
+    endpoint = config.COMFY_URL + "/object_info"
+    deadline = monotonic() + 2.5
+    opener = build_opener(ProxyHandler({}))
+
+    def fetch(url, limit):
+        time_left = deadline - monotonic()
+        if time_left <= 0:
+            raise TimeoutError("ComfyUI workflow check timed out")
+        data = read_json(url, limit=limit, timeout=time_left, opener=opener)
+        if not isinstance(data, dict):
+            raise ValueError("Invalid ComfyUI node information")
+        return data
+
+    nodes = {}
+    for name in sorted(required):
+        try:
+            data = fetch(f"{endpoint}/{quote(name, safe='')}", 2_000_000)
+        except HTTPError as error:
+            if error.code not in (404, 405):
+                raise
+            return fetch(endpoint, 12_000_000)
+        if data.keys() - {name}:
+            raise ValueError("ComfyUI returned information for another node")
+        if name in data:
+            nodes[name] = data[name] if name == "CLIPLoader" else None
+    return nodes
+
+
 def check_comfy(*, check_device=False):
     status = {"name": "ComfyUI", "reachable": True}
     if check_device and (device := comfy_device()):
@@ -56,22 +88,19 @@ def check_comfy(*, check_device=False):
             return {**status, "ready": False, "problem": "cpu_mode", "detail": COMFY_CPU_DETAIL}
     from .engine.media import REQUIRED_MODELS, image_graph, wan_workflow
 
-    # Check the graphs we ship before asking a user to download their weights.
+    image = image_graph("", 0, (480, 832), "reference.png")
+    motion = wan_workflow("reference.png", "", 0, "readiness", (480, 832))
+    workflow = [*image.values(), *motion.values()]
+    required = {node["class_type"] for node in workflow}
     try:
-        nodes = read_json(config.COMFY_URL + "/object_info", limit=12_000_000)
-        if not isinstance(nodes, dict):
-            raise ValueError("Invalid ComfyUI node catalogue")
-    except (HTTPError, ValueError):
+        nodes = workflow_nodes(required)
+    except (HTTPError, TimeoutError, ValueError):
         return {**status, "ready": False, "problem": "workflow_check",
                 "detail": "ComfyUI iş akışı bilgisi alınamadı. ComfyUI’ı güncelle, aç ve tekrar denetle."}
     if check_device and "device" not in status:
         return {**status, "ready": False, "problem": "device_unverified",
                 "detail": "ComfyUI’ın kullandığı ekran kartı doğrulanamadı. ComfyUI’ı ekran kartıyla aç ve yeniden denetle."}
 
-    image = image_graph("", 0, (480, 832), "reference.png")
-    motion = wan_workflow("reference.png", "", 0, "readiness", (480, 832))
-    workflow = [*image.values(), *motion.values()]
-    required = {node["class_type"] for node in workflow}
     unsupported = sorted(required.difference(nodes))
     if "CLIPLoader" not in unsupported:
         try:
