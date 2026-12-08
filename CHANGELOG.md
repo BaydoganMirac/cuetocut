@@ -4,15 +4,17 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.92 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0292-önizlemesi) |
+| Windows | 0.2.93 önizlemesi indirilebilir. | [Son Windows sürüm notları](#9-aralık-2026--windows-0293-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.92’ı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.92-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.93’ı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.93-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
-## Windows · Sıradaki yenilikler
+## 9 Aralık 2026 · Windows 0.2.93 önizlemesi
 
-- **Yerel stüdyoda kaldığın taslağa dön.** Windows’ta konu, kullandığın senaryo, süre, görsel tarz ve seçtiğin dosyalar otomatik kaydedilir. CueToCut’u yeniden açınca **Yerel stüdyo** aynı taslağı gösterir. Kuyruğa ekleme yarıda kesilirse uygulama aynı işin kaydını kontrol eder.
+- **Yerel stüdyoda kaldığın taslağa dön.** Windows’ta konu, kullandığın senaryo, süre, görsel tarz ve dosya seçimlerin otomatik kaydedilir. CueToCut’u yeniden açınca **Yerel stüdyo** aynı taslağı gösterir. Kuyruğa ekleme yarıda kesilirse uygulama aynı işin kaydını kontrol eder.
+
+Çevrimdışı taslak, kapanış, kesilen dosya kopyası ve kuyruk kaydı sınandı. Temiz kurulum, 0.2.92’den yükseltme ve geri dönüş doğrulandı. Kurulum paketi imzasızdır. [Windows 0.2.93 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.93-preview)
 
 ## 8 Aralık 2026 · Windows 0.2.92 önizlemesi
 
