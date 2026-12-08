@@ -1,8 +1,10 @@
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, call, patch
 
-from sahnevi.engine import google_images, source_api, video_catalogs
+from sahnevi.engine import google_images, primary_sources, research, source_api, video_catalogs
 
 
 def response(status, data, retry_after=None):
@@ -77,3 +79,55 @@ class SourceApiTests(unittest.TestCase):
         self.assertEqual(catalog.call_args_list, [call("search", "fixture", part="snippet", q="Fixture product",
                                                       type="video", videoLicense="creativeCommon", maxResults=5,
                                                       fields="items(id/videoId,snippet/title)")])
+
+    def test_linked_catalog_images_must_match_the_requested_variant(self):
+        project = {"title": "Model M 2025", "brief": "Gerçek görüntü göster.", "language": "tr"}
+        requested = {"queries": ["Model M 2025"], "visual_query": project["title"], "original_request": "Gerçek görüntü"}
+        different = {
+            "title": "Model M 2024", "description": "The previous model year.", "license": "CC0",
+            "source": "https://commons.wikimedia.org/wiki/File:Model_M_2024.jpg",
+        }
+        exact = {**different, "title": "Model M 2025", "description": "The requested model year.",
+                 "source": "https://commons.wikimedia.org/wiki/File:Model_M_2025.jpg"}
+        specs = {"title": exact["title"], "url": "https://maker.example/model-m-2025", "excerpt": "2025 specifications."}
+        for cached, linked, options in ((False, different, [exact]), (True, different, []), (False, exact, [])):
+            linked_matches = linked is exact
+            query = {**requested, "visual_query": ""} if cached else requested
+            answers = [query, {"ids": ["S2"]}, {"indices": [0] if linked_matches else []}]
+            if cached:
+                answers.insert(0, {"indices": []})
+            if options:
+                answers.append({"indices": [0]})
+            reference = {"title": linked["title"], "url": linked["source"], "excerpt": linked["description"]}
+            with (self.subTest(cached=cached, linked_matches=linked_matches), tempfile.TemporaryDirectory() as folder,
+                  patch.object(research, "linked_works", return_value=[(reference, linked)]),
+                  patch.object(research, "evidence", return_value=[specs]),
+                  patch.object(research, "commons_candidates", return_value=options) as commons,
+                  patch.object(research, "openverse_candidates", return_value=[]),
+                  patch.object(primary_sources, "media_leads", return_value=([], None)),
+                  patch("sahnevi.engine.wikidata.discover", return_value=[]),
+                  patch.object(video_catalogs, "discover", return_value=([], [])),
+                  patch.object(google_images, "discover", return_value=([], {"state": "not_configured"})),
+                  patch("sahnevi.engine.providers.generate", side_effect=answers)):
+                current = project.copy()
+                receipt = Path(folder) / "sources.json"
+                if cached:
+                    receipt.write_text(json.dumps({
+                        "topic": [project["title"], project["brief"], project["language"]],
+                        "sources": [specs], "assets": [different],
+                        "visual_search_version": 9,
+                        "footage_search": {"query": project["title"], "state": "matched", "requested_scenes": [0]},
+                    }), encoding="utf-8")
+                sources, assets = research.project_evidence(current, "ollama", receipt)
+                matched = bool(options) or linked_matches
+                self.assertEqual([asset["source"] for asset in assets], [exact["source"]] if matched else [])
+                self.assertEqual([source["url"] for source in sources], [specs["url"]])
+                coverage = current["footage_search"]
+                self.assertEqual(coverage["query"], project["title"])
+                self.assertEqual(coverage["requested_scenes"], [0])
+                self.assertEqual(coverage["state"], "matched" if matched else "no_match")
+                if linked_matches:
+                    commons.assert_not_called()
+                else:
+                    commons.assert_called()
+                self.assertEqual(research.project_evidence(project.copy(), "ollama", receipt)[1], assets)

@@ -82,8 +82,20 @@ class WikidataSourceTests(unittest.TestCase):
             self.assertEqual(assets[0]["source"], original["source"])
             self.assertTrue(assets[0]["license_checked_on"])
             saved = json.loads(receipt.read_text(encoding="utf-8"))
-            self.assertEqual((saved["visual_search_version"], saved["footage_search"]["state"]), (9, "matched"))
-            receipt.write_text(json.dumps({**saved, "visual_search_version": 8}), encoding="utf-8")
-            with patch("sahnevi.engine.providers.generate") as generate:
+            self.assertEqual(saved["visual_search_version"], research.VISUAL_SEARCH_VERSION)
+            self.assertEqual(saved["footage_search"]["state"], "matched")
+            different_url = "https://commons.wikimedia.org/wiki/File:Reference_L.jpg"
+            wrong_source = {"url": different_url, "title": "Reference L", "excerpt": "Another device.", "media_license": "CC0"}
+            wrong_asset = {**original, "source": different_url, "title": "Reference L"}
+            receipt.write_text(json.dumps({
+                **saved, "visual_search_version": 8, "sources": [*saved["sources"], wrong_source], "assets": [*assets, wrong_asset],
+            }), encoding="utf-8")
+            with (patch("sahnevi.engine.providers.generate", return_value={"indices": [0]}) as generate,
+                  patch.object(research, "evidence", side_effect=AssertionError("Do not fetch the verified sources again"))):
+                sources, accepted = research.project_evidence(project.copy(), "ollama", receipt)
+                self.assertEqual(accepted, assets)
+                self.assertNotIn("media_license", next(row for row in sources if row["url"] == different_url))
                 self.assertEqual(research.project_evidence(project.copy(), "ollama", receipt)[1], assets)
-            generate.assert_not_called()
+            generate.assert_called_once()
+            self.assertEqual(json.loads(receipt.read_text(encoding="utf-8"))["visual_search_version"],
+                             research.VISUAL_SEARCH_VERSION)
