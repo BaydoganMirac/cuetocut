@@ -57,6 +57,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Üretimden önce bilgisayarın hazırlığını gör.** **Yeni video → Üretecek bilgisayar**, seçtiğin bilgisayarda veya otomatik seçimde işin neden bekleyeceğini gösterir. Eksik anlatım dili, telaffuz veya yayın sınırı desteğini görüp başka bir bilgisayar seçebilir ya da işi sıraya alabilirsin.
+
 - **Revizyon raporundan kaynak yoruma dön.** **Ayrıntılar → Sürüm farkları → Kaynak yoruma git**, yorumun yazıldığı sürümü doğru oynatma konumunda açar. Raporda yorumun başlangıç ve bitiş zamanları milisaniye hassasiyetiyle görünür.
 
 - **İlk klibini kanal açmadan izle.** Windows’ta **Klip ekle** ile bir dosya eklediğinde Cloud ana ekranındaki **Klibi aç** düğmesi seni doğrudan o klibe götürür. Bilgisayar çevrimdışıysa aynı kartta bağlantıyı nasıl kontrol edeceğini görebilirsin.
