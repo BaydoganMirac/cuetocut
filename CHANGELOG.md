@@ -65,6 +65,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Takılan üretim planlarının nedenini gör.** **Projeler**, **Haftalık plan** ve taslak ekranı, seçilen bilgisayar kaldırıldığında veya yerel dosyalar yeniden bağlanmayı beklediğinde bunu gösterir. Uygun bir bilgisayar seçerek aynı taslağı sıraya alabilir veya yeniden planlayabilirsin.
+
 - **Ek sürede duran işin son raporunu gör.** **15 dakika ekle ve devam et** sonrasında iş yeniden durursa proje ekranı yeni süreyi ve son aşamaları gösterir. İlk duruşun raporu **Üretim geçmişi** bölümünden açılabilir.
 
 - **Başlamış üretim yeniden bağlantıda korunur.** Bilgisayar eski bir CueToCut sürümüyle bağlanırsa **Üretim sırası** ve proje ekranı, kanalın yayın sınırını denetleyebilmek için ne zaman güncelleme gerektiğini gösterir. Uyumlu sürüm bağlandığında aynı iş kaldığı yerden devam eder.
