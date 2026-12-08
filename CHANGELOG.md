@@ -42,6 +42,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Paylaşım kayıtları ayrı ayrı güncellenir.** Bir sürümde **Paylaşım kaydı** açıp TikTok’u veya Instagram’ı düzenlediğinde, diğer platformda bu sırada kaydedilen paylaşım ve yayın planı korunur.
+
 - **İlk kurulumda doğrulanabilir Windows paketine ulaş.** Giriş ve cihaz kurulumundaki indirme bağlantıları, kurulum EXE’si ve taşınabilir ZIP’i birlikte doğrulanabilen son önizlemeye gider.
 
 - **Fark raporu eksikse yorumlarını yeniden ele al.** **Yorumları uygula** sonrasında değişiklik raporu gelmediyse yorumların açık kalır. **Ayrıntılar → Sürüm farkları** bölümünde raporun durumunu görüp aynı yorumu yeni sürümde taslağa alabilirsin.
