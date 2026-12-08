@@ -69,6 +69,8 @@ VISUAL_CLEANUP_PENDING = "comfy-cleanup.json"
 VISUAL_CLEANUP_RETRY_SECONDS = 30
 FREE_MEMORY_RESERVE = 1024**3
 IDLE_WORK_MINUTES = 5
+WORK_MODE_RECORDS = {"automatic": b"automatic\n", "idle": b"idle\n", "playback": b"playback-only\n"}
+PAUSED_WORK_MODE_PREFIX = b"paused\n"
 DEVICE_STATUS_RETRY_SECONDS = 10
 SETUP_PROBE_RETRY_SECONDS = 300
 PREPARATION_STOPPED = "Hazırlık durduruldu. Hazır olduğunda yeniden başlatabilirsin."
@@ -1180,13 +1182,20 @@ class JobAgent:
         self.local_queue_revision = 0
         self.starting_local_job = None
         self.work_mode_file = local.path.parent / "playback-only"
-        # Older installers treat any existing marker as playback-only.
         try:
-            self.work_mode = "idle" if self.work_mode_file.read_bytes() == b"idle\n" else "playback"
+            record = self.work_mode_file.read_bytes()
         except FileNotFoundError:
             self.work_mode = "automatic"
         except OSError:
             self.work_mode = "playback"
+        else:
+            if record.startswith(PAUSED_WORK_MODE_PREFIX):
+                saved_mode = record.removeprefix(PAUSED_WORK_MODE_PREFIX)
+                self.work_mode = next((mode for mode, value in WORK_MODE_RECORDS.items() if value == saved_mode),
+                                      "playback")
+                self.paused.set()
+            else:
+                self.work_mode = "idle" if record == WORK_MODE_RECORDS["idle"] else "playback"
         self.scope = str(uuid5(NAMESPACE_URL, local.path.stem))
         self.storage_error = None
         try:
@@ -2246,13 +2255,25 @@ class JobAgent:
         return True
 
     def set_work_mode(self, mode):
-        if mode == "automatic":
-            self.work_mode_file.unlink(missing_ok=True)
-        elif mode in ("idle", "playback"):
-            write_local(self.work_mode_file, b"idle\n" if mode == "idle" else b"playback-only\n")
-        else:
-            raise ValueError("Unknown work mode")
+        self._save_work_settings(mode, self.paused.is_set())
         self.work_mode = mode
+
+    def set_paused(self, paused):
+        if paused:
+            self.paused.set()
+        self._save_work_settings(self.work_mode, paused)
+        if not paused:
+            self.paused.clear()
+
+    def _save_work_settings(self, mode, paused):
+        if mode not in WORK_MODE_RECORDS:
+            raise ValueError("Unknown work mode")
+        if mode == "automatic" and not paused:
+            self.work_mode_file.unlink(missing_ok=True)
+        else:
+            # Previous releases open any record other than the idle marker in playback mode.
+            prefix = PAUSED_WORK_MODE_PREFIX if paused else b""
+            write_local(self.work_mode_file, prefix + WORK_MODE_RECORDS[mode])
 
     def work_hold(self):
         if problem := self.storage_problem():
@@ -4533,10 +4554,15 @@ def run(*, sign_in=False):
     def pause_work():
         if not agent:
             return
-        if agent.paused.is_set():
-            agent.paused.clear()
+        paused = not agent.paused.is_set()
+        try:
+            agent.set_paused(paused)
+        except OSError:
+            message("Üretim şu an duraklatıldı. Ayar kaydedilemediği için yeniden açılınca üretim başlayabilir."
+                    if paused else "Üretim hâlâ duraklatılmış durumda. Devam etmek için tekrar dene.", error_color)
         else:
-            agent.paused.set()
+            message("Üretim duraklatıldı. Bu seçim uygulamayı yeniden açınca da korunur." if paused else "")
+        pause_button.configure(text="Üretime devam et" if agent.paused.is_set() else "Üretimi duraklat")
 
     def save_work_mode():
         try:

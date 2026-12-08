@@ -3297,7 +3297,7 @@ class LocalPlaybackTests(unittest.TestCase):
         def first_poll():
             if first.poll.call_count == 2:
                 clock.return_value = 1030.
-                agent.paused.set()
+                agent.set_paused(True)
             return None
 
         first.poll.side_effect = first_poll
@@ -3310,7 +3310,10 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertEqual(paused["stage"], "Windows’ta duraklatıldı")
         self.assertEqual(paused["timing"], {"elapsed_seconds": 30, "limit_seconds": desktop.JOB_LIMIT})
 
-        agent.paused.clear()
+        agent = JobAgent(agent.local, stop)
+        self.assertTrue(agent.paused.is_set())
+        agent.set_paused(False)
+        agent.python = Mock(return_value=sys.executable)
         clock.return_value = 1150.
         second = Mock(returncode=0, poll=Mock(side_effect=[None, 0, 0]))
 
@@ -3322,7 +3325,7 @@ class LocalPlaybackTests(unittest.TestCase):
                 final.mkdir(parents=True)
                 production_runner.save(final / "receipt.json", {"summary": {"quality_passed": True}})
 
-        agent.send.side_effect = report_then_finish
+        agent.send = Mock(side_effect=report_then_finish)
         job["paused_seconds"] = 40.
         with patch.object(desktop.time, "time", clock), patch.object(subprocess, "Popen", return_value=second):
             agent.execute(job)
@@ -4489,6 +4492,66 @@ child.wait()
         execute.assert_not_called()
         restarted.set_work_mode("automatic")
         self.assertEqual(JobAgent(local, threading.Event()).work_mode, "automatic")
+
+    def test_production_pauses_even_when_settings_cannot_be_saved(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        local = LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json")
+        worker = JobAgent(local, threading.Event())
+        with (patch.object(desktop, "write_local", side_effect=PermissionError),
+              self.assertRaises(PermissionError)):
+            worker.set_paused(True)
+        self.assertTrue(worker.paused.is_set())
+        self.assertEqual(worker.work_mode, "automatic")
+        self.assertIn("duraklatıldı", worker.work_hold())
+
+    @unittest.skipUnless(os.name == "nt", "Windows desktop required")
+    def test_desktop_keeps_production_paused_when_reopened(self):
+        import tkinter as tk
+        from tkinter import ttk
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        connection = {"origin": "http://127.0.0.1:8765", "token": "a" * 43}
+
+        def buttons(widget):
+            for child in widget.winfo_children():
+                if isinstance(child, ttk.Button):
+                    yield child
+                yield from buttons(child)
+
+        def open_desktop(caption, *, toggle=False):
+            try:
+                window = tk.Tk()
+            except tk.TclError:
+                self.skipTest("Tk desktop unavailable")
+            window.withdraw()
+            failures = []
+
+            def check_pause_button():
+                try:
+                    control = next((button for button in buttons(window) if button.cget("text") == caption), None)
+                    self.assertIsNotNone(control, f"Reopened CueToCut did not show {caption}.")
+                    if toggle:
+                        control.invoke()
+                except Exception as error:
+                    failures.append(error)
+                finally:
+                    for callback in window.tk.splitlist(window.tk.call("after", "info")):
+                        window.after_cancel(callback)
+                    window.tk.eval(window.protocol("WM_DELETE_WINDOW"))
+
+            with patch.object(tk, "Tk", return_value=window):
+                window.after(50, check_pause_button)
+                desktop.run()
+            if failures:
+                raise failures[0]
+
+        with (patch.dict(os.environ, {"CUETOCUT_CLIENT_DATA": str(root)}),
+              patch.object(desktop, "load_connection", return_value=connection),
+              patch.object(LocalPlayback, "serve"), patch.object(LocalPlayback, "serve_clip_registrations"),
+              patch.object(JobAgent, "serve")):
+            open_desktop("Üretimi duraklat", toggle=True)
+            open_desktop("Üretime devam et", toggle=True)
+            open_desktop("Üretimi duraklat")
 
     def test_idle_work_mode_defers_cloud_claims_and_local_starts_until_the_session_is_idle(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

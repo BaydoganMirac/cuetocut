@@ -18,6 +18,10 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 Temiz kurulum, 0.2.89’dan yükseltme, geri dönüş, kaldırma ve mevcut klibi canlı HTTPS panelinde oynatma sınandı. Kurulum paketi imzasızdır. [Windows 0.2.90 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.90-preview)
 
+## Windows · Sıradaki yenilikler
+
+- **Duraklatma yeniden açılışta korunur.** Windows’ta **Üretimi duraklat**’ı seçtiğinde bu bilgisayar, CueToCut’u yeniden açsan da sıradan iş almaz. **Üretime devam et** ile sıraya dönebilirsin. Bilgisayar bağlıyken mevcut klipler Cloud’da izlenebilir.
+
 ## 8 Aralık 2026 · Windows 0.2.89 önizlemesi
 
 - **Kurulum hatasını hazırlık ekranında gör.** Bir bileşen veya model kurulamadığında **Üretim hazırlığı** sorunu ve yeniden deneme adımını gösterir. Yeniden başlattığında kart o anki ilerlemeyi gösterir.
