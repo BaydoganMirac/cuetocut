@@ -85,6 +85,8 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Bağlantı kesilirse yorum taslağını koru.** **Yorumlar → Yorum ekle** ile yeniden denediğinde CueToCut önceki gönderimi kontrol eder. Önceki metin kaydedilmişse ikinci bir yorum oluşmaz. Düzenlediğin metin, yorum türü ve seçtiğin zaman taslakta kalır.
+
 - **İlk videonu rehberden aç.** Video hazır olduğunda ana paneldeki **Klibi aç** düğmesi doğru sürüme götürür. Cihaz çevrimdışıysa rehber ne yapacağını söyler. İlk oynatma hesabına kaydedilir ve yeni bir tarayıcıda rehber tekrar açılmaz.
 
 - **Kanal dosyalarını Cloud taslağına ekle.** Güncel Windows istemcisinde **Taslak dosyaları → Kanal dosyaları** ile fotoğraf, klip ve anlatım kayıtlarını tekrar seç. Dosya bu bilgisayarda kalır. Taslak başka kanala taşınırsa listeyi yenileyip o kanalın dosyalarından devam edebilirsin.
