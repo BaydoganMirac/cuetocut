@@ -4,16 +4,20 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.81 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0281-önizlemesi) · [Sıradaki Windows yenilikleri](#windows--sıradaki-yenilikler) |
+| Windows | 0.2.82 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0282-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.81’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.81-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.82’yi indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.82-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
-## Windows · Sıradaki yenilikler
+<a name="windows--sıradaki-yenilikler"></a>
+
+## 8 Aralık 2026 · Windows 0.2.82 önizlemesi
 
 - **Üretilen sürümün dosyası değiştiğinde oynatma uyarısı.** Windows diskteki değişiklik bilgisini okuyamadığında kayıtlı video özetini kullanır. İçerik değişmişse Cloud oynatıcı dosyaya erişilemediğini bildirir.
 - **Yayın paketi ve arşiv dosyalarının doğrulanması.** Projedeki **Yayın paketi**, kalite onayından sonra içeriği değişmiş bir altyazı, kapak veya platform videosu içeren indirmeyi durdurur. Sağlam ana video izlenebilir. Aynı yayın dosyaları, **Bu bilgisayar → Depolama → Proje arşivi** ekranından alınan yedeklerde ve geri yükleme sırasında kontrol edilir.
+
+0.2.81’den yükseltme, geri dönüş, temiz kurulum, tarayıcıda cihazdan klip oynatma ve kesintiden sonra arşiv kurtarma sınandı. Kurulum dosyası imzasızdır. [Windows 0.2.82 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.82-preview)
 
 ## 8 Aralık 2026 · Windows 0.2.81 önizlemesi
 
