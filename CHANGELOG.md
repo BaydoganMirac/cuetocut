@@ -4,13 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.77 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0277-önizlemesi) · [Sıradaki Windows yenilikleri](#windows--sıradaki-yenilikler) |
+| Windows | 0.2.78 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0278-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.77’yi indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.77-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.78’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.78-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
-## Windows · Sıradaki yenilikler
+<a name="windows--sıradaki-yenilikler"></a>
+
+## 8 Aralık 2026 · Windows 0.2.78 önizlemesi
 
 - **Çalışan bir iş varken pencereyi güvenle kapat.** CueToCut kapanış durumunu ekranda gösterir ve çalışan üretim işleminin durmasını bekler. Yeniden açtığında iş son kayıtlı aşamadan devam edebilir.
 - **Boş üretim sırası daha az bağlantı isteği kullanır.** Windows, çalışmaya hazırken boş sırayı daha seyrek kontrol eder. Bağlantı döndüğünde veya **Üretime devam et** seçildiğinde sırayı yeniden kontrol eder.
