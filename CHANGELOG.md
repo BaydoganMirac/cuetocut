@@ -4,13 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.78 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0278-önizlemesi) · [Sıradaki Windows yenilikleri](#windows--sıradaki-yenilikler) |
+| Windows | 0.2.79 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0279-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.78’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.78-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.79’u indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.79-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
-## Windows · Sıradaki yenilikler
+<a name="windows--sıradaki-yenilikler"></a>
+
+## 8 Aralık 2026 · Windows 0.2.79 önizlemesi
 
 - **Çevrimdışı eklediğin klibi bağlantı dönünce aynı ekrandan izle.** **Bu bilgisayar → Klip ekle** sonrasında **Klip sırada** görünür. Cloud kaydı tamamlanınca aynı düğme **Cloud’da izle** olur ve ilgili sürümü açar.
 - **Windows’u yeniden açtığında bekleyen klibe dön.** **Bu bilgisayar** ekranı sıradaki son klibin dosya adını ve başlığını geri getirir. Bağlantı döndüğünde o klibi aynı yerden izleyebilirsin.
