@@ -1630,6 +1630,90 @@ class CloudCompatibilityTests(unittest.TestCase):
 
 
 class LocalPlaybackTests(unittest.TestCase):
+    def test_imported_clip_can_be_found_and_played_offline_after_sync(self):
+        import tkinter as tk
+        from tkinter import filedialog, ttk
+
+        try:
+            window = tk.Tk()
+        except tk.TclError:
+            self.skipTest("Tk desktop unavailable")
+        window.withdraw()
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        clip = root / "before.mp4"
+        clip.write_bytes(b"\x00\x00\x00\x18ftypisom" + bytes(24))
+        origin = "http://127.0.0.1:8765"
+        connection = {"origin": origin, "token": "a" * 43}
+        title = "Kaydedilen saha klibi"
+        with patch.dict(os.environ, {"CUETOCUT_CLIENT_DATA": str(root)}):
+            previous = LocalPlayback(Client(origin, connection["token"]))
+            version, _ = previous.register_clip(clip, title, defer=True)
+            with patch.object(previous.client, "request", return_value={"id": version}):
+                previous.send_clip_registration(version)
+        moved = clip.with_name("moved.mp4")
+        clip.rename(moved)
+
+        def widgets(parent):
+            for widget in parent.winfo_children():
+                yield widget
+                yield from widgets(widget)
+
+        def close():
+            for callback in window.tk.splitlist(window.tk.call("after", "info")):
+                window.after_cancel(callback)
+            window.tk.eval(window.protocol("WM_DELETE_WINDOW"))
+
+        def check_flow():
+            form = list(widgets(window))
+            controls = {widget.cget("text"): widget for widget in form if isinstance(widget, ttk.Button)}
+            controls["Yerel stüdyo"].invoke()
+            listing = next(widget for widget in form if isinstance(widget, ttk.Treeview) and widget.exists(version))
+            listing.selection_set(version)
+            listing.event_generate("<<TreeviewSelect>>")
+            observations.append((listing.item(version, "text"), listing.item(version, "values")))
+            controls["Klip dosyasını bul"].invoke()
+
+            def watch_when_ready():
+                watch = controls["Klibi bu bilgisayarda izle"]
+                if watch.winfo_manager() and not watch.instate(("disabled",)):
+                    observations.append((listing.item(version, "text"), listing.item(version, "values")))
+                    watch.invoke()
+                else:
+                    window.after(50, watch_when_ready)
+
+            window.after(20, watch_when_ready)
+
+        observations = []
+
+        def open_file(_):
+            window.after(0, close)
+
+        window.after(30, check_flow)
+        window.after(5000, close)
+        with (patch.dict(os.environ, {"CUETOCUT_CLIENT_DATA": str(root)}),
+              patch.object(tk, "Tk", return_value=window),
+              patch.object(desktop, "load_connection", return_value=connection),
+              patch.object(filedialog, "askopenfilename", return_value=str(moved)),
+              patch.object(LocalPlayback, "serve"),
+              patch.object(JobAgent, "serve"),
+              patch.object(Client, "request", side_effect=AssertionError("No Cloud request expected")),
+              patch.object(os, "startfile", side_effect=open_file, create=True) as launch):
+            desktop.run(sign_in=True)
+
+        self.assertEqual(observations, [(title, ("Dosya bulunamadı",)), (title, ("Hazır",))])
+        launch.assert_called_once_with(desktop.explorer_path(moved))
+        reopened = LocalPlayback(previous.client, previous.path)
+        self.assertEqual(reopened.imported_title(version), title)
+        self.assertEqual(reopened.imported_clip(version), moved)
+        self.assertFalse(reopened.pending_clips)
+        self.assertEqual(list(reopened.files), [version])
+        moved.write_bytes(b"\x00\x00\x00\x18ftypisom" + bytes([1]) * 24)
+        self.assertEqual(moved.stat().st_size, reopened.files[version]["size"])
+        with self.assertRaisesRegex(CloudError, "taşınmış veya değişmiş"):
+            reopened.imported_clip(version)
+        with self.assertRaisesRegex(CloudError, "kayıtlı kliple eşleşmiyor"):
+            reopened.locate_clip(version, moved)
+
     def test_offline_clip_becomes_watchable_without_registering_again(self):
         self.exercise_offline_clip(reopened=False)
 
@@ -3079,7 +3163,7 @@ class LocalPlaybackTests(unittest.TestCase):
 
         imported = root / "imported.mp4"
         write_local(imported, clip.read_bytes())
-        playback.index(imported)
+        imported_id, _ = playback.index(imported)
         playback.online.set()
         with patch.object(client, "request", return_value={"id": identifier, "state": "done"}):
             self.assertTrue(agent.sync_local(job, {"state": "done"}))
@@ -3087,10 +3171,15 @@ class LocalPlaybackTests(unittest.TestCase):
 
         restarted = JobAgent(LocalPlayback(client, playback.path), threading.Event())
         self.assertFalse(restarted.local.online.is_set())
-        self.assertEqual(restarted.studio_rows(), [(identifier, job["title"], "Hazır")])
+        self.assertEqual(restarted.studio_rows(), [
+            (imported_id, imported.stem, "Hazır"),
+            (identifier, job["title"], "Hazır"),
+        ])
         self.assertEqual(restarted.studio_clip(identifier), clip)
         clip.unlink()
-        self.assertEqual(restarted.studio_rows(), [])
+        self.assertEqual(restarted.studio_rows(), [(imported_id, imported.stem, "Hazır")])
+        with patch.object(restarted, "storage_problem", return_value="Üretim diski bağlı değil."):
+            self.assertEqual(restarted.studio_rows(), [(imported_id, imported.stem, "Hazır")])
 
     def test_local_sync_problem_survives_restart_and_another_jobs_success(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

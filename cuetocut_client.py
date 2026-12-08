@@ -658,7 +658,7 @@ class LocalPlayback:
         if not 1 <= len(title) <= 120 or not title.isprintable():
             raise CloudError("Klip adı 1–120 karakter arasında olmalı.")
         with self.registration_lock:
-            version, _ = self.index(file)
+            version, _ = self.index(file, import_title=title)
             self.save_pending_clips({**self.pending_clips, version: title})
             if defer:
                 return version, False
@@ -678,11 +678,13 @@ class LocalPlayback:
         expected = previous.get("import_sha256") if isinstance(previous, dict) else None
         if not expected:
             raise CloudError("Bu klibi doğrulamak için dosyayı önceki konumuna geri koy.")
-        path, entry, _ = inspect_mp4(file, expected, mismatch="Bu MP4 sıradaki kliple eşleşmiyor. Aynı dosyayı seç.")
+        path, entry, _ = inspect_mp4(file, expected, mismatch="Bu MP4 kayıtlı kliple eşleşmiyor. Aynı dosyayı seç.")
         entry["import_sha256"] = expected
         with self.registration_lock, self.library_lock:
             if self.files.get(version) != previous:
                 raise CloudError("Klibin dosya konumu değişti. Güncel kaydı kontrol edip tekrar dene.")
+            if "import_title" in previous:
+                entry["import_title"] = previous["import_title"]
             files = {**self.files, version: entry}
             write_local(self.path, json.dumps(files).encode())
             self.files = files
@@ -693,6 +695,25 @@ class LocalPlayback:
     def can_locate_clip(self, version):
         entry = self.files.get(version)
         return isinstance(entry, dict) and bool(entry.get("import_sha256"))
+
+    def imported_title(self, version):
+        entry = self.files.get(version)
+        if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
+            return None
+        if not entry.get("import_sha256") and version not in self.pending_clips:
+            return None
+        return self.pending_clips.get(version) or entry.get("import_title") or Path(entry["path"]).stem
+
+    def imported_clip(self, version):
+        entry = self.files.get(version)
+        try:
+            path = Path(entry["path"])
+            with path.open("rb") as clip:
+                if indexed_file_matches(clip, entry):
+                    return path
+        except (KeyError, OSError, TypeError, ValueError):
+            pass
+        raise CloudError("Klibin dosyası taşınmış veya değişmiş. Klip dosyasını bul ile aynı MP4’ü seç.")
 
     def save_pending_clips(self, clips):
         if clips:
@@ -753,7 +774,7 @@ class LocalPlayback:
                 self._registration_problem = problem
             stop.wait(5)
 
-    def index(self, file, version=None, *, expected_digest=None, expected_artifacts=None):
+    def index(self, file, version=None, *, expected_digest=None, expected_artifacts=None, import_title=None):
         file, entry, video_digest = inspect_mp4(file, expected_digest)
         if version is not None:
             for asset, name in VERSION_FILES.items():
@@ -784,6 +805,9 @@ class LocalPlayback:
                     isinstance(value, dict) and value.get("path") == entry["path"]
                     and value.get("import_sha256") == entry["import_sha256"]
                 )), str(uuid4()))
+                title = import_title or self.files.get(version, {}).get("import_title")
+                if title:
+                    entry["import_title"] = title
             else:
                 previous = self.files.get(version)
                 if isinstance(previous, dict):
@@ -1844,9 +1868,8 @@ class JobAgent:
             pass
 
     def studio_rows(self):
-        if self.storage_problem():
-            return []
-        pending = {job["id"]: job for job in self.local_jobs(include_held=True)}
+        storage_available = not self.storage_problem()
+        pending = {job["id"]: job for job in self.local_jobs(include_held=True)} if storage_available else {}
         rows = []
         for identifier, job in pending.items():
             directory, _ = self.job_paths(job)
@@ -1868,8 +1891,22 @@ class JobAgent:
             rows.append((identifier, job["title"], stage))
 
         history = []
-        for identifier in self.local.files:
+        for identifier, entry in self.local.files.items():
             if identifier in pending:
+                continue
+            if title := self.local.imported_title(identifier):
+                try:
+                    available = Path(entry["path"]).is_file()
+                except (OSError, ValueError):
+                    available = False
+                stage = "Hazır"
+                if not available:
+                    stage = "Dosya bulunamadı"
+                elif identifier in self.local.pending_clips:
+                    stage = "Hazır · Eşitleme bekliyor"
+                rows.append((identifier, title, stage))
+                continue
+            if not storage_available:
                 continue
             try:
                 if not self.studio_clip(identifier):
@@ -3061,7 +3098,7 @@ def run(*, sign_in=False):
     studio_scroll = ttk.Scrollbar(studio_list_panel, orient="vertical", command=studio_list.yview)
     studio_list.configure(yscrollcommand=studio_scroll.set)
     studio_list.pack(side="left", fill="x", expand=True)
-    studio_list.heading("#0", text="Yerel işler", anchor="w")
+    studio_list.heading("#0", text="Yerel işler ve klipler", anchor="w")
     studio_list.heading("state", text="Durum", anchor="w")
     studio_list.column("#0", width=202, stretch=True)
     studio_list.column("state", width=185, stretch=True)
@@ -3333,7 +3370,7 @@ def run(*, sign_in=False):
             source_radios[0].focus_set()
         elif target == "studio":
             heading.configure(text="Yerel stüdyo")
-            hint.configure(text="Videonu burada hazırla. Bağlantı dönünce Cloud’da izle.")
+            hint.configure(text="Yeni bir video hazırla veya bu bilgisayardaki klipleri izle.")
             studio.pack(fill="x")
             studio_topic.focus_set()
         elif target == "draft-files":
@@ -4425,15 +4462,20 @@ def run(*, sign_in=False):
         selected = studio_list.selection()
         playable = selected and any(identifier == selected[0] and state_name.startswith("Hazır")
                                     for identifier, _, state_name in rows)
+        locatable = selected and server.can_locate_clip(selected[0])
         removable = selected and agent.can_remove_local_job(selected[0])
         held = removable and agent.is_held_local_job({"id": selected[0], "project": selected[0]})
         first_waiting = next((identifier for identifier, _, stage in rows if stage == "Sırada"), None)
         needs_setup = (any(stage == "Sırada" for _, _, stage in rows)
                        and (not agent.readiness or not agent.readiness["ready"]))
         if playable:
-            studio_watch.pack(side="left")
+            studio_watch.pack(side="left", before=studio_locate if studio_locate.winfo_manager() else None)
         else:
             studio_watch.pack_forget()
+        if locatable:
+            studio_locate.pack(side="left", padx=(6 if playable else 0, 0))
+        else:
+            studio_locate.pack_forget()
         if removable:
             studio_remove.pack(side="left")
             studio_hold.configure(text="Devam et" if held else "Beklet")
@@ -4449,11 +4491,13 @@ def run(*, sign_in=False):
             studio_setup.pack(side="right")
         else:
             studio_setup.pack_forget()
-        if playable or removable or needs_setup:
+        if playable or locatable or removable or needs_setup:
             studio_job_actions.pack(fill="x", pady=(4, 0), after=studio_list_panel)
         else:
             studio_job_actions.pack_forget()
         enabled(studio_remove, not busy)
+        enabled(studio_watch, not busy)
+        enabled(studio_locate, not busy)
         enabled(studio_hold, not busy)
         enabled(studio_prioritize, not busy)
         selected_stage = next((stage for identifier, _, stage in rows if selected and identifier == selected[0]), "")
@@ -4463,7 +4507,7 @@ def run(*, sign_in=False):
                            else "Klip bu bilgisayarda. Cloud bağlantısı dönünce otomatik eşitlenecek.")
         if not explanation and not selected and any(stage != "Hazır" for _, _, stage in rows):
             explanation = agent.local_problem
-        if not explanation and not studio_channels:
+        if not explanation and not studio_channels and not playable and not locatable:
             explanation = "Cloud’a bağlanıp bir kanal oluştur. Kanalın bu bilgisayarda saklanınca çevrimdışı kullanabilirsin."
         studio_feedback.configure(text=explanation)
         if explanation:
@@ -4498,13 +4542,40 @@ def run(*, sign_in=False):
         start(lambda: agent.create_local_job(channel, topic, seconds, media, script=script),
               complete, "Yerel proje kaydediliyor…")
 
+    def open_studio_clip(clip):
+        try:
+            os.startfile(explorer_path(clip))
+            message()
+        except OSError:
+            message("Klip açılamadı. Bu bilgisayarda bir video oynatıcı seçip yeniden dene.", error_color)
+
     def watch_studio_job(_=None):
         selected = studio_list.selection()
-        if selected and (clip := agent.studio_clip(selected[0])):
-            try:
-                os.startfile(explorer_path(clip))
-            except OSError:
-                message("Klip açılamadı. Bu bilgisayarda bir video oynatıcı seçip yeniden dene.", error_color)
+        if not selected or busy:
+            return
+        identifier = selected[0]
+        if server.imported_title(identifier):
+            start(lambda: server.imported_clip(identifier), open_studio_clip, "Klip doğrulanıyor…")
+        elif clip := agent.studio_clip(identifier):
+            open_studio_clip(clip)
+
+    def locate_studio_clip():
+        selected = studio_list.selection()
+        if not selected or not server.can_locate_clip(selected[0]):
+            return
+        identifier = selected[0]
+        clip_title = server.imported_title(identifier)
+        path = filedialog.askopenfilename(parent=window, title=f"“{clip_title}” klibinin MP4 dosyasını seç",
+                                          filetypes=[("MP4 video", "*.mp4")])
+        if path:
+            def complete(found):
+                if clip_version == identifier:
+                    show_clip_file(found, clip_title)
+                render_studio()
+                message(f"“{clip_title}” klibinin dosyası bulundu.", success)
+                studio_watch.focus_set()
+
+            start(lambda: server.locate_clip(identifier, path), complete, "Klip doğrulanıyor…")
 
     def remove_studio_job():
         selected = studio_list.selection()
@@ -4921,6 +4992,7 @@ def run(*, sign_in=False):
     studio_submit = button(studio_actions, "Yerelde üret", queue_studio_job, primary=True)
     studio_submit.pack(side="right")
     studio_watch = button(studio_job_actions, "Klibi bu bilgisayarda izle", watch_studio_job)
+    studio_locate = button(studio_job_actions, "Klip dosyasını bul", locate_studio_clip)
     studio_remove = button(studio_job_actions, "Sıradan çıkar", remove_studio_job)
     studio_hold = button(studio_job_actions, "Beklet", toggle_studio_job_hold)
     studio_prioritize = button(studio_job_actions, "Öne al", prioritize_studio_job)

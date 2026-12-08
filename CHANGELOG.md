@@ -12,6 +12,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Eklediğin klipleri çevrimdışı izle.** **Yerel stüdyo**, **Klip ekle** ile kaydettiğin MP4’leri uygulamayı yeniden açtığında da gösterir. Dosya taşınmışsa **Klip dosyasını bul** ile aynı MP4’ü seçip yeniden açabilirsin.
+
 - **Yeni işin neden beklediğini Üretim hazırlığı’nda gör.** Bilgisayarın boş belleği veya çalışma diskindeki boş alan yetersizse Windows, Cloud kuyruğuyla aynı nedeni gösterir. Disk alanı için bu ekrandan **Depolamayı aç** adımına geçebilirsin.
 
 ## 8 Aralık 2026 · Windows 0.2.82 önizlemesi
