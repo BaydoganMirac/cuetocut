@@ -4107,12 +4107,15 @@ child.wait()
         connection = {"origin": "http://127.0.0.1:8765", "token": "a" * 43}
         started, stopped, failures = [], [], []
         voice_cleanup = threading.Event()
+        setup_error = "Bileşen kurulumu tamamlanamadı. Disk alanını ve interneti kontrol edip yeniden dene."
 
         def initialize(agent):
             agent.readiness = states
 
         def setup(kind, stop):
             started.append(kind)
+            if started == ["engine"]:
+                raise CloudError(setup_error)
             wait = threading.Event()
             deadline = time.monotonic() + 5
             while not stop() and time.monotonic() < deadline:
@@ -4127,6 +4130,11 @@ child.wait()
             for child in parent.winfo_children():
                 yield child
                 yield from widgets(child)
+
+        def preparation_feedback(value):
+            return any(isinstance(widget, tk.Label) and widget.cget("text") == value
+                       and widget.winfo_manager() and widget.master.winfo_manager()
+                       for widget in widgets(window))
 
         def select_voice():
             panel = next(widget for widget in widgets(window) if isinstance(widget, ttk.Treeview) and widget.exists("voice"))
@@ -4143,10 +4151,11 @@ child.wait()
         actions = [
             ("Üretim hazırlığı", lambda: True, None),
             ("Bileşenleri kur", lambda: True, None),
-            ("Kurulumu durdur", lambda: started == ["engine"], None),
+            ("Bileşenleri kur", lambda: preparation_feedback(setup_error), None),
+            ("Kurulumu durdur", lambda: started == ["engine", "engine"] and not preparation_feedback(setup_error), None),
             ("Bileşenleri kur", lambda: stopped == ["engine"], select_voice),
             ("Türkçe ses modelini indir", lambda: True, None),
-            ("İndirmeyi durdur", lambda: started == ["engine", "voice"], close_during_download),
+            ("İndirmeyi durdur", lambda: started == ["engine", "engine", "voice"], close_during_download),
         ]
         deadline = time.monotonic() + 10
 

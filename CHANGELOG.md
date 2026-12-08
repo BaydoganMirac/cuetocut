@@ -30,6 +30,8 @@ Bu üç yenilik güncel Cloud dağıtımıyla etkinleşir. 0.2.86’dan yükselt
 
 ## Windows · Sıradaki yenilikler
 
+- **Kurulum hatasını hazırlık ekranında gör.** Bir bileşen veya model kurulamadığında **Üretim hazırlığı** sorunu ve yeniden deneme adımını gösterir. Yeniden başlattığında kart o anki ilerlemeyi gösterir.
+
 - **Türkçe ses modelini üretim diskinde sakla.** **Üretim hazırlığı → Türkçe ses modelini indir** seçeneği yaklaşık 35 MB’lık EMA Lightning dosyalarını **Depolama** ekranında seçtiğin diske kaydeder ve doğrular. Üretim klasörünü taşıdığında model dosyaları da taşınır. Daha önce indirdiğin model dosyaları doğrulanabiliyorsa tekrar kullanılır.
 
 ## 8 Aralık 2026 · Windows 0.2.86 önizlemesi

@@ -3483,6 +3483,7 @@ def run(*, sign_in=False):
             return
         card.configure(pady={"preparation": 10, "archives": 11}.get(target, 16))
         if target == "preparation":
+            message()
             footer.pack_forget()
         elif not footer.winfo_manager():
             footer.pack(fill="x", pady=(10, 0))
@@ -5058,12 +5059,12 @@ def run(*, sign_in=False):
             for key, name in SETUP_NAMES.items():
                 if item := checks.get(key):
                     if item["ready"]:
-                        status = "Hazır"
+                        step_status = "Hazır"
                     elif language_ready and key in ("voice", "voice_en"):
-                        status = "İsteğe bağlı"
+                        step_status = "İsteğe bağlı"
                     else:
-                        status = "İşlem gerekiyor"
-                    readiness_list.insert("", "end", iid=key, text=name, values=(status,))
+                        step_status = "İşlem gerekiyor"
+                    readiness_list.insert("", "end", iid=key, text=name, values=(step_status,))
             children = readiness_list.get_children()
             rows = min(4, max(1, len(children)))
             readiness_list.configure(height=rows)
@@ -5085,6 +5086,7 @@ def run(*, sign_in=False):
 
         progress = agent.setup_progress if agent else None
         summary = "Hazırlık denetleniyor…" if current is None else current["message"]
+        summary_color = text
         if progress:
             done, size, *checking = progress
             if setup_download in ("ffmpeg", "python"):
@@ -5105,7 +5107,10 @@ def run(*, sign_in=False):
             summary = setup_work[setup_download][1]
         if setup_download and stop_download.is_set():
             summary = "Kurulum durduruluyor…" if setup_download == "engine" else "İndirme durduruluyor…"
-        readiness_summary.configure(text=summary)
+        elif not setup_download and (feedback := status.get()):
+            summary = feedback
+            summary_color = notice.cget("fg")
+        readiness_summary.configure(text=summary, fg=summary_color)
 
         item = selected_check()
         selected_detail = item.get("detail", "Bir hazırlık adımını seç.")
@@ -5275,7 +5280,6 @@ def run(*, sign_in=False):
                       setup_work[action][1], download=action)
 
     def prepare_work():
-        message()
         show("preparation")
         if not agent.readiness:
             run_setup()
