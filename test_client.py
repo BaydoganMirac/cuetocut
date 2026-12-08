@@ -565,6 +565,35 @@ class ArchiveTests(unittest.TestCase):
             agent.sync_archive_status()
             request.assert_not_called()
 
+    def test_automatic_archive_checks_its_target_only_when_needed(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:1", "a" * 43)
+        agent = JobAgent(LocalPlayback(client, root / "videos.json"), threading.Event())
+        project, run = str(uuid4()), str(uuid4())
+        task = {"project": project, "run": run, "title": "Sınama", "mode": "backup", "state": "running"}
+        check = {"state": "check"}
+        receipts = [{"archive": archive} for archive in (None, check, None, check, task)]
+        target, receipt = Mock(), {"project": project}
+
+        with patch.object(client, "request", side_effect=receipts) as request, patch.object(
+            archives, "archive_helper", return_value="rclone.exe",
+        ) as helper, patch.object(
+            archives, "transfer_target", side_effect=[archives.ArchiveError("Konumu seç.", code="location"), target],
+        ) as transfer, patch.object(agent, "archive_project", return_value=receipt) as archive, patch.object(
+            agent, "send_archive_receipt",
+        ) as send:
+            agent.sync_archive_schedule()
+            helper.assert_not_called()
+            agent.sync_archive_schedule()
+            archive.assert_not_called()
+            agent.sync_archive_schedule()
+
+        self.assertEqual([json.loads(probe.args[2]) for probe in request.call_args_list],
+                         [{"target": status} for status in ("check", "check", "location", "check", "ready")])
+        self.assertEqual(transfer.call_count, 2)
+        archive.assert_called_once_with(project, target, free_space=False, schedule=run)
+        send.assert_called_once_with(receipt, schedule=run)
+
     def test_resumed_scheduled_cleanup_preserves_changed_local_files(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         workspace = root / "workspaces" / "paired"

@@ -1651,16 +1651,34 @@ class JobAgent:
                 return
 
     def sync_archive_schedule(self):
-        task = self.local.client.request("POST", "/api/v1/archive-schedules/next", b"{}", JOB_HEADERS).get("archive")
+        def claim(status):
+            body = json.dumps({"target": status}).encode()
+            return self.local.client.request("POST", "/api/v1/archive-schedules/next", body, JOB_HEADERS).get("archive")
+
+        task = claim("check")
         if not task or self.stop.is_set():
             return
+        executable = archives.archive_helper(self.data)
+        target = None
+        if task["state"] == "check":
+            waiting = "setup"
+            if executable:
+                try:
+                    target = archives.transfer_target(self.workspace, executable)
+                except archives.ArchiveError as error:
+                    if error.code == "location":
+                        waiting = "location"
+                except (OSError, ValueError):
+                    pass
+            task = claim("ready" if target else waiting)
+            if not task or self.stop.is_set():
+                return
         identifier, run = str(UUID(task["project"])), str(UUID(task["run"]))
         previous_message = self.message
         self.current, self.message = task["title"], "Proje Drive’a arşivleniyor."
         free_space = task["mode"] == "space"
         problem = None
         try:
-            executable = archives.archive_helper(self.data)
             if not executable:
                 raise archives.ArchiveError("Google Drive bağlantısını hazırla.", code="setup")
             if task["state"] == "cleanup":
@@ -1671,7 +1689,7 @@ class JobAgent:
                 archives.finish_scheduled_cleanup(self.data, self.workspace, receipt, target,
                                                   lambda record: self.confirm_archive_release(record, schedule=run))
             else:
-                target = archives.transfer_target(self.workspace, executable)
+                target = target or archives.transfer_target(self.workspace, executable)
                 receipt = self.archive_project(identifier, target, free_space=free_space, schedule=run)
                 if not free_space:
                     self.send_archive_receipt(receipt, schedule=run)
