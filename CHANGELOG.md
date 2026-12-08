@@ -12,6 +12,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Planlı taslağın hangi dosyaları kullanacağını gör.** **Taslak dosyaları** ekranı dosyaları listeler ve üretim planı varken düzenleme seçeneğini kapatır. Cloud’da **Planı kaldır** düğmesini seçip Windows listesini yenilediğinde dosyaları tekrar düzenleyebilirsin.
+
 - **Gerçek görüntülerde model ve yıl eşleşmesi.** Bir projede veya sahne yorumunda belirli bir modelin gerçek görüntüsünü istediğinde, kaynak bağlantısındaki görüntü de konu ve varyant denetiminden geçer. Farklı bir model yılı elenirse CueToCut diğer açık arşivlerde aramaya devam eder.
 
 ## 8 Aralık 2026 · Windows 0.2.83 önizlemesi
@@ -64,6 +66,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Bağlantı dönünce doğrulanmış sonucu eşitle.** Windows, eski bir sürümün dosyası değişirse o sürümü oynatmadan önce değişikliği yakalar ve aynı sürüm kimliğine farklı bir video kaydetmez. Tamamlanan videonun dosya özetini Cloud’a gönderir. Cloud denetimi için güncel Cloud gerekir.
 
 ## Cloud · Dağıtım bekleyen yenilikler
+
+- **Üretim planı kaydedilen dosyaları korur.** Taslağın üretimi planlandığında, aynı dosya listesi plan kaldırılana kadar korunur. **Taslağı düzenle → Görsel, ses veya klip ekle** alanı dosyaları değiştirmek için gereken adımı gösterir.
 
 - **Takılan üretim planlarının nedenini gör.** **Projeler**, **Haftalık plan** ve taslak ekranı, seçilen bilgisayar kaldırıldığında veya yerel dosyalar yeniden bağlanmayı beklediğinde bunu gösterir. Uygun bir bilgisayar seçerek aynı taslağı sıraya alabilir veya yeniden planlayabilirsin.
 

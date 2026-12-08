@@ -1918,6 +1918,10 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertTrue(project["use_local_media"])
         self.assertEqual([(project_root / asset["relpath"]).read_bytes() for asset in assets],
                          [image.read_bytes(), audio.read_bytes()])
+        with patch.object(desktop, "stage_project_media") as stage:
+            with self.assertRaisesRegex(CloudError, "Planı kaldır"):
+                worker.set_draft_media({**saved, "production_at": "2026-12-08T19:00:00+00:00"}, [image])
+            stage.assert_not_called()
         with patch.object(client, "request", side_effect=CloudError("Draft changed", 409)):
             with self.assertRaisesRegex(CloudError, "Draft changed"):
                 worker.set_draft_media(saved, [image])
@@ -1934,6 +1938,71 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertEqual([asset["kind"] for asset in assets], ["audio"])
         self.assertTrue(image.is_file())
         self.assertTrue(audio.is_file())
+
+    def test_planned_draft_files_are_read_only_until_the_list_is_refreshed(self):
+        import tkinter as tk
+        from tkinter import ttk
+
+        try:
+            window = tk.Tk()
+        except tk.TclError:
+            self.skipTest("Tk desktop unavailable")
+        window.withdraw()
+        root = self.enterContext(tempfile.TemporaryDirectory())
+        connection = {"origin": "http://127.0.0.1:8765", "token": "a" * 43}
+        planned = {"id": str(uuid4()), "title": "Atölye planı", "channel": "Atölye",
+                   "media_items": [{"kind": "image", "name": "Sahne.png", "size": 128}],
+                   "production_at": "2026-12-08T19:00:00+00:00"}
+        drafts = [planned]
+        observed = []
+
+        def widgets(parent):
+            for widget in parent.winfo_children():
+                yield widget
+                yield from widgets(widget)
+
+        def controls(parent):
+            return {widget.cget("text"): widget for widget in widgets(parent) if isinstance(widget, ttk.Button)}
+
+        def close():
+            for callback in window.tk.splitlist(window.tk.call("after", "info")):
+                window.after_cancel(callback)
+            window.tk.eval(window.protocol("WM_DELETE_WINDOW"))
+
+        def inspect(planned_state):
+            buttons = controls(window)
+            replace = buttons.get("Dosyaları değiştir")
+            if not replace:
+                window.after(30, lambda: inspect(planned_state))
+                return
+            panel = replace.master.master
+            panel_buttons = controls(panel)
+            if panel_buttons["Yenile"].instate(("disabled",)):
+                window.after(30, lambda: inspect(planned_state))
+                return
+            hint = any(desktop.DRAFT_MEDIA_PLANNED in widget.cget("text")
+                       for widget in widgets(panel) if isinstance(widget, tk.Label))
+            observed.append((replace.instate(("disabled",)), panel_buttons["Kaldır"].instate(("disabled",)), hint))
+            if planned_state:
+                drafts[0] = {**planned, "production_at": None}
+                panel_buttons["Yenile"].invoke()
+                window.after(30, lambda: inspect(False))
+            else:
+                close()
+
+        def open_drafts():
+            controls(window)["Taslak dosyaları"].invoke()
+            window.after(30, lambda: inspect(True))
+
+        window.after(20, open_drafts)
+        window.after(5000, close)
+        with (patch.dict(os.environ, {"CUETOCUT_CLIENT_DATA": root}),
+              patch.object(tk, "Tk", return_value=window),
+              patch.object(desktop, "load_connection", return_value=connection),
+              patch.object(LocalPlayback, "serve"), patch.object(JobAgent, "serve"),
+              patch.object(JobAgent, "media_drafts", side_effect=lambda: list(drafts))):
+            desktop.run(sign_in=True)
+        self.assertEqual(observed, [(True, True, True), (False, False, False)])
 
     def test_offline_studio_stages_multiple_inputs_for_the_original_and_revision(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

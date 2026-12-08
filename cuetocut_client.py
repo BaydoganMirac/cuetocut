@@ -90,6 +90,7 @@ RECORDED_VOICE_HEADER = "X-CueToCut-Recorded-Voice-Ready"
 LOCAL_MEDIA = {".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "image", ".mp4": "video",
                ".wav": "audio", ".mp3": "audio", ".m4a": "audio"}
 MEDIA_FILE_TYPES = [("Görsel, ses veya video", " ".join("*" + suffix for suffix in LOCAL_MEDIA))]
+DRAFT_MEDIA_PLANNED = "Dosyaları değiştirmek için Cloud’da Planı kaldır düğmesini seç. Ardından bu listeyi yenile."
 VISUAL_SOURCES = {
     "google_images": ("Google Görseller", "Serper hesabındaki anahtarla fotoğraf adaylarını ara.", "https://serper.dev/"),
     "youtube": ("YouTube", "YouTube Data API anahtarıyla video adaylarını ve lisans bilgilerini ara.",
@@ -1974,6 +1975,8 @@ class JobAgent:
         return self.local.client.request("GET", "/api/v1/drafts")["drafts"]
 
     def set_draft_media(self, draft, sources):
+        if draft.get("production_at"):
+            raise CloudError(DRAFT_MEDIA_PLANNED, 409)
         version = str(uuid4())
         prefix = disk_key(version) + "-"
         previous = draft.get("media_version")
@@ -4354,14 +4357,17 @@ def run(*, sign_in=False):
     def render_draft_files():
         draft = selected_draft()
         items = draft["media_items"] if draft else []
+        planned = bool(draft and draft.get("production_at"))
         names = "\n".join(item["name"] for item in items)
         if not cloud_drafts:
             names = "Cloud’da bir taslak kaydet ve listeyi yenile."
         elif not names:
             names = "Bu taslağa henüz dosya eklenmedi."
+        if planned:
+            names += "\n\n" + DRAFT_MEDIA_PLANNED
         draft_files_text.configure(text=names)
-        enabled(draft_add, not busy and draft is not None)
-        enabled(draft_clear, not busy and bool(items))
+        enabled(draft_add, not busy and draft is not None and not planned)
+        enabled(draft_clear, not busy and bool(items) and not planned)
         enabled(draft_check_audio, not busy)
         enabled(draft_refresh, not busy)
         enabled(draft_back, not busy)
@@ -4390,7 +4396,7 @@ def run(*, sign_in=False):
 
     def choose_draft_files(clear=False):
         draft = selected_draft()
-        if not draft:
+        if not draft or draft.get("production_at"):
             return
         paths = () if clear else filedialog.askopenfilenames(parent=window, title="Taslağa eklenecek dosyaları seç",
                                                               filetypes=MEDIA_FILE_TYPES)
