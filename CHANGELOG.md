@@ -55,6 +55,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Revizyon raporundan kaynak yoruma dön.** **Ayrıntılar → Sürüm farkları → Kaynak yoruma git**, yorumun yazıldığı sürümü doğru oynatma konumunda açar. Raporda yorumun başlangıç ve bitiş zamanları milisaniye hassasiyetiyle görünür.
+
 - **İlk klibini kanal açmadan izle.** Windows’ta **Klip ekle** ile bir dosya eklediğinde Cloud ana ekranındaki **Klibi aç** düğmesi seni doğrudan o klibe götürür. Bilgisayar çevrimdışıysa aynı kartta bağlantıyı nasıl kontrol edeceğini görebilirsin.
 
 - **Paylaşım kayıtları ayrı ayrı güncellenir.** Bir sürümde **Paylaşım kaydı** açıp TikTok’u veya Instagram’ı düzenlediğinde, diğer platformda bu sırada kaydedilen paylaşım ve yayın planı korunur.
