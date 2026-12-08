@@ -529,7 +529,7 @@ class ArchiveTests(unittest.TestCase):
         agent = JobAgent(LocalPlayback(client, data), threading.Event())
         identifier, version = str(uuid4()), str(uuid4())
         receipt = {"project": identifier, "title": "Sınama", "target": "Private Drive:CueToCut",
-                   "sha256": "b" * 64, "size": 2048}
+                   "sha256": "b" * 64, "size": 2048, "records_sha256": "d" * 64}
         folder = agent.workspace / "archives"
         path = folder / (disk_key(identifier) + ".json")
         write_local(path, json.dumps(receipt).encode())
@@ -544,9 +544,10 @@ class ArchiveTests(unittest.TestCase):
             restarted = JobAgent(LocalPlayback(client, data), threading.Event())
             restarted.sync_archive_status()
             self.assertEqual(request.call_count, 2)
-            method, endpoint, body, _ = request.call_args.args
+            method, endpoint, body, headers = request.call_args.args
             self.assertEqual((method, endpoint), ("PUT", f"/api/v1/archive-projects/{identifier}"))
             self.assertEqual(json.loads(body), {"sha256": "b" * 64, "size": 2048, "versions": [version]})
+            self.assertEqual(headers["X-CueToCut-Archive-Records-SHA256"], "d" * 64)
             restarted.sync_archive_status()
             self.assertEqual(request.call_count, 2)
             write_local(path, json.dumps({**receipt, "sha256": "c" * 64, "versions": [version]}).encode())

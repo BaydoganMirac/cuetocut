@@ -1578,12 +1578,15 @@ class JobAgent:
 
     def send_archive_receipt(self, receipt, *, free_local=False, schedule=None):
         payload = {key: receipt[key] for key in ("sha256", "size", "versions")}
+        headers = JOB_HEADERS
+        if isinstance(records_sha256 := receipt.get("records_sha256"), str) and archives.DIGEST.fullmatch(records_sha256):
+            headers = {**JOB_HEADERS, "X-CueToCut-Archive-Records-SHA256": records_sha256}
         if free_local:
             payload["free_local"] = True
         if schedule:
             payload["schedule"] = schedule
         return self.local.client.request("PUT", f"/api/v1/archive-projects/{receipt['project']}",
-                                         json.dumps(payload).encode(), JOB_HEADERS)
+                                         json.dumps(payload).encode(), headers)
 
     def archive_local_marker(self, identifier):
         return self.workspace / "archives" / (disk_key(identifier) + ".local")

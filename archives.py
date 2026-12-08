@@ -558,6 +558,8 @@ def archive_project(root, workspace, snapshot, target, *, free_local=None, sched
                 raise ArchiveError("Uzak arşivin doğrulaması başarısız. Yerel dosyalar korundu.", code="integrity")
         receipt = {"project": identifier, "title": snapshot["project"]["title"], "sha256": digest, "size": size,
                    "target": target.address, "versions": [version["id"] for version in snapshot["versions"]]}
+        if isinstance(records_sha256 := snapshot.get("records_sha256"), str) and DIGEST.fullmatch(records_sha256):
+            receipt["records_sha256"] = records_sha256
         if free_local is not None:
             receipt["full_project"] = True
         if schedule:

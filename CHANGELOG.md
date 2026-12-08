@@ -12,6 +12,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Arşiv hazırlanırken proje kayıtları değişirse dosyalarını koru.** **Depolama → Proje arşivi** üzerinden yer açarken, Cloud yeni yorumlar veya tercihler geldiyse işlemi durdurur. Güncel yedeği aldıktan sonra yeniden yer açabilirsin.
+
 - **Drive ayarını tamamlayınca otomatik arşive devam et.** **Depolama → Proje arşivi** ekranında Drive’ı bağladığında veya klasörü kaydettiğinde bekleyen arşiv otomatik başlar. Bu akış için güncel Cloud gerekir.
 
 ## 8 Aralık 2026 · Windows 0.2.86 önizlemesi
@@ -88,6 +90,10 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 - **Bağlantı dönünce doğrulanmış sonucu eşitle.** Windows, eski bir sürümün dosyası değişirse o sürümü oynatmadan önce değişikliği yakalar ve aynı sürüm kimliğine farklı bir video kaydetmez. Tamamlanan videonun dosya özetini Cloud’a gönderir. Cloud denetimi için güncel Cloud gerekir.
 
 ## Cloud · Dağıtım bekleyen yenilikler
+
+- **Drive yedeğinin proje kayıtlarını kontrol et.** Proje ekranındaki arşiv durumu, yorumlar veya yayın tercihleri değiştiğinde yedeği güncellemen gerektiğini gösterir. Arşivdeki video sürümleri **Geri yükle** ile açılabilir.
+
+- **Drive ayarını tamamladığında arşiv sırası devam eder.** **Otomatik arşiv**, Drive uzun süre kurulmayı beklese bile Windows’un düzenli durum kontrolünü kabul eder.
 
 - **Drive ayarı eksikse hangi bilgisayarda ne yapacağını gör.** **Proje seçenekleri → Otomatik arşiv**, projeyi tutan bilgisayarı ve eksik Drive bağlantısını veya klasör seçimini gösterir. Güncel Windows istemcisi ayar hazır olunca arşivi kendiliğinden başlatır.
 
