@@ -4,13 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.75 önizlemesi indirilebilir. | [Son Windows sürüm notları](#7-aralık-2026--windows-0275-önizlemesi) |
+| Windows | 0.2.76 önizlemesi indirilebilir. | [Son Windows sürüm notları](#8-aralık-2026--windows-0276-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.75’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.75-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.76’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.76-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
-## Windows · Sıradaki yenilikler
+<a name="windows--sıradaki-yenilikler"></a>
+
+## 8 Aralık 2026 · Windows 0.2.76 önizlemesi
 
 - **Dosya kullanımdayken güvenli güncelleme.** Kurulum, değiştireceği CueToCut dosyalarını önceden denetler. Bir dosyaya erişemiyorsa Windows’taki mevcut sürüme dokunmadan durur ve tekrar denemeden önce neyi kontrol edeceğini açıklar.
 - **Bağlantı dönünce doğrulanmış sonucu eşitle.** Windows, eski bir sürümün dosyası değişirse o sürümü oynatmadan önce değişikliği yakalar ve aynı sürüm kimliğine farklı bir video kaydetmez. Tamamlanan videonun dosya özetini Cloud’a gönderir. Cloud denetimi için güncel Cloud gerekir.
