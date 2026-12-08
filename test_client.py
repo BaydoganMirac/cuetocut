@@ -1939,6 +1939,128 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertTrue(image.is_file())
         self.assertTrue(audio.is_file())
 
+    def test_channel_file_list_persists_without_copying_media_or_sharing_between_channels(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        profile = root / "library.json"
+        worker = JobAgent(LocalPlayback(client, profile), threading.Event())
+        workshop, garden = str(uuid4()), str(uuid4())
+        image, recording = root / "Tezgâh.png", root / "Anlatım.wav"
+        image.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(24))
+        recording.write_bytes(b"RIFF" + bytes(4) + b"WAVE" + bytes(24))
+        expected = tuple(map(device_path, (image, recording)))
+        with patch.object(client, "request") as network:
+            self.assertEqual(worker.update_channel_files(workshop, add=[image, recording, image]), expected)
+            self.assertEqual(worker.update_channel_files(garden, add=[image]), expected[:1])
+            with self.assertRaisesRegex(CloudError, "geçerli bir görsel"):
+                worker.update_channel_files(workshop, add=[root / "moved.mp4"])
+            network.assert_not_called()
+        self.assertEqual([path.suffix for path in worker.workspace.rglob("*") if path.is_file()], [".json", ".json"])
+        reopened = JobAgent(LocalPlayback(client, profile), threading.Event())
+        other = JobAgent(LocalPlayback(client, root / "other.json"), threading.Event())
+        self.assertEqual(reopened.channel_files(workshop), expected)
+        self.assertEqual(other.channel_files(workshop), ())
+        image.rename(root / "new-name.png")
+        self.assertEqual(reopened.channel_files(workshop), expected)
+        self.assertEqual(reopened.update_channel_files(workshop, remove=expected[:1]), expected[1:])
+        self.assertEqual(reopened.channel_files(garden), expected[:1])
+        self.assertTrue(recording.is_file())
+        self.assertTrue((root / "new-name.png").is_file())
+
+    def test_channel_file_picker_adds_and_applies_saved_sources_from_the_selected_draft(self):
+        import tkinter as tk
+        from tkinter import filedialog, ttk
+
+        try:
+            window = tk.Tk()
+        except tk.TclError:
+            self.skipTest("Tk desktop unavailable")
+        window.withdraw()
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        channel = str(uuid4())
+        image = root / "Atölye.png"
+        image.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(24))
+        connection = {"origin": "http://127.0.0.1:8765", "token": "a" * 43}
+        draft = {"id": str(uuid4()), "title": "Tezgâh", "channel": "Atölye", "channel_id": channel, "media_items": []}
+        uploads = []
+        findings = []
+
+        def widgets(parent):
+            for widget in parent.winfo_children():
+                yield widget
+                yield from widgets(widget)
+
+        def controls(parent):
+            return {widget.cget("text"): widget for widget in widgets(parent) if isinstance(widget, ttk.Button)}
+
+        def close():
+            for callback in window.tk.splitlist(window.tk.call("after", "info")):
+                window.after_cancel(callback)
+            window.tk.eval(window.protocol("WM_DELETE_WINDOW"))
+
+        def attach(worker, selected, paths, *, expected_channel):
+            uploads.append((selected["id"], paths, expected_channel, worker.channel_files(channel)))
+            return {**selected, "media_items": [{"name": image.name}]}
+
+        def picker():
+            audio_action = controls(window)["Anlatım kaydını hazırla"]
+            controls(audio_action.master)["Kanal dosyaları"].invoke()
+            popup, = [child for child in window.winfo_children() if isinstance(child, tk.Toplevel)]
+            popup.update_idletasks()
+            fields = controls(popup)
+            entries, = [widget for widget in widgets(popup) if isinstance(widget, tk.Listbox)]
+            findings.append((popup.title(), fields["Seçilenleri kullan"].instate(("disabled",))))
+            fields["Listeye ekle"].invoke()
+            findings.append(entries.get(0))
+            def choose():
+                entries.event_generate("<Button-1>", x=5, y=7)
+                entries.event_generate("<ButtonRelease-1>", x=5, y=7)
+                findings.append(entries.curselection())
+                findings.append(fields["Seçilenleri kullan"].instate(("!disabled",)))
+                fields["Seçilenleri kullan"].invoke()
+                window.after(70, finish)
+
+            window.after(30, choose)
+
+        def finish():
+            if not uploads:
+                window.after(70, finish)
+                return
+            names = [widget.cget("text") for widget in widgets(window) if isinstance(widget, tk.Label)]
+            if image.name not in names:
+                window.after(70, finish)
+                return
+            findings.append("Taslak dosyası görünüyor")
+            close()
+
+        def wait_for_draft():
+            buttons = controls(window)
+            audio_action = buttons["Anlatım kaydını hazırla"]
+            library = controls(audio_action.master)["Kanal dosyaları"]
+            if not library.winfo_manager() or library.instate(("disabled",)):
+                window.after(30, wait_for_draft)
+                return
+            picker()
+
+        def open_drafts():
+            window.deiconify()
+            controls(window)["Taslak dosyaları"].invoke()
+            window.after(30, wait_for_draft)
+
+        window.after(20, open_drafts)
+        window.after(5000, close)
+        with (patch.dict(os.environ, {"CUETOCUT_CLIENT_DATA": str(root)}),
+              patch.object(tk, "Tk", return_value=window),
+              patch.object(desktop, "load_connection", return_value=connection),
+              patch.object(LocalPlayback, "serve"), patch.object(JobAgent, "serve"),
+              patch.object(JobAgent, "media_drafts", return_value=[draft]),
+              patch.object(JobAgent, "set_draft_media", autospec=True, side_effect=attach),
+              patch.object(filedialog, "askopenfilenames", return_value=(str(image),))):
+            desktop.run(sign_in=True)
+        self.assertEqual(findings, [("Kanal dosyaları", True), f"{image.name} · {root.name}", (0,), True,
+                                    "Taslak dosyası görünüyor"])
+        self.assertEqual(uploads, [(draft["id"], (device_path(image),), channel, (device_path(image),))])
+
     def test_planned_draft_files_are_read_only_until_the_list_is_refreshed(self):
         import tkinter as tk
         from tkinter import ttk
@@ -1950,7 +2072,7 @@ class LocalPlaybackTests(unittest.TestCase):
         window.withdraw()
         root = self.enterContext(tempfile.TemporaryDirectory())
         connection = {"origin": "http://127.0.0.1:8765", "token": "a" * 43}
-        planned = {"id": str(uuid4()), "title": "Atölye planı", "channel": "Atölye",
+        planned = {"id": str(uuid4()), "title": "Atölye planı", "channel": "Atölye", "channel_id": str(uuid4()),
                    "media_items": [{"kind": "image", "name": "Sahne.png", "size": 128}],
                    "production_at": "2026-12-08T19:00:00+00:00"}
         drafts = [planned]
@@ -1982,7 +2104,8 @@ class LocalPlaybackTests(unittest.TestCase):
                 return
             hint = any(desktop.DRAFT_MEDIA_PLANNED in widget.cget("text")
                        for widget in widgets(panel) if isinstance(widget, tk.Label))
-            observed.append((replace.instate(("disabled",)), panel_buttons["Kaldır"].instate(("disabled",)), hint))
+            observed.append((replace.instate(("disabled",)), panel_buttons["Kaldır"].instate(("disabled",)),
+                             panel_buttons["Kanal dosyaları"].instate(("disabled",)), hint))
             if planned_state:
                 drafts[0] = {**planned, "production_at": None}
                 panel_buttons["Yenile"].invoke()
@@ -2002,7 +2125,7 @@ class LocalPlaybackTests(unittest.TestCase):
               patch.object(LocalPlayback, "serve"), patch.object(JobAgent, "serve"),
               patch.object(JobAgent, "media_drafts", side_effect=lambda: list(drafts))):
             desktop.run(sign_in=True)
-        self.assertEqual(observed, [(True, True, True), (False, False, False)])
+        self.assertEqual(observed, [(True, True, True, True), (False, False, False, False)])
 
     def test_offline_studio_stages_multiple_inputs_for_the_original_and_revision(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

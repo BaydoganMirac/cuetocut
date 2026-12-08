@@ -1929,6 +1929,36 @@ class JobAgent:
         write_local(self.workspace / "channels.json", json.dumps(channels, ensure_ascii=False).encode())
         self.channels = channels
 
+    def channel_files(self, channel):
+        record = self.workspace / "channel-files" / (disk_key(channel) + ".json")
+        try:
+            paths = read_json(record)
+            if paths is None:
+                return ()
+            if not isinstance(paths, list) or any(
+                not isinstance(path, str) or not Path(path).is_absolute()
+                or Path(path).suffix.lower() not in LOCAL_MEDIA for path in paths
+            ):
+                raise ValueError("Invalid channel files")
+            return tuple(map(Path, paths))
+        except (OSError, ValueError) as error:
+            raise CloudError("Bu kanalın dosya listesi açılamadı. Diskin bağlı olduğunu kontrol et.") from error
+
+    def update_channel_files(self, channel, *, add=(), remove=()):
+        files = self.channel_files(channel)
+        added = tuple(device_path(Path(path).absolute()) for path in add)
+        try:
+            if any(path.suffix.lower() not in LOCAL_MEDIA or not path.is_file() for path in added):
+                raise CloudError("Bu kanal için bilgisayarından geçerli bir görsel, klip veya anlatım kaydı seç.")
+            remaining = [path for path in files if path not in remove]
+            updated = tuple(dict.fromkeys((*remaining, *added)))
+            if updated != files:
+                record = self.workspace / "channel-files" / (disk_key(channel) + ".json")
+                write_local(record, json.dumps(list(map(str, updated)), ensure_ascii=False).encode())
+        except OSError as error:
+            raise CloudError("Dosya listesi kaydedilemedi. Diskin bağlı olduğunu kontrol et.") from error
+        return updated
+
     def create_local_job(self, channel, topic, seconds, source=None, *, script=""):
         topic = topic.strip()
         script = script.strip()
@@ -1977,7 +2007,7 @@ class JobAgent:
     def media_drafts(self):
         return self.local.client.request("GET", "/api/v1/drafts")["drafts"]
 
-    def set_draft_media(self, draft, sources):
+    def set_draft_media(self, draft, sources, *, expected_channel=None):
         if draft.get("production_at"):
             raise CloudError(DRAFT_MEDIA_PLANNED, 409)
         version = str(uuid4())
@@ -1987,7 +2017,10 @@ class JobAgent:
         manifest = draft_media_manifest(project, version)
         assets = stage_project_media(project, manifest, prefix, sources)
         items = draft_media_metadata(assets)
-        body = json.dumps({"previous": previous, "version": version, "items": items}, ensure_ascii=False).encode()
+        payload = {"previous": previous, "version": version, "items": items}
+        if expected_channel is not None:
+            payload["expected_channel"] = expected_channel
+        body = json.dumps(payload, ensure_ascii=False).encode()
         path = f"/api/v1/drafts/{draft['id']}/media"
         try:
             try:
@@ -2887,6 +2920,7 @@ def run(*, sign_in=False):
     archive_entries = []
     archive_executable = None
     studio_media = ()
+    studio_channel_media = (None, ())
     studio_script = ""
     studio_channels = []
     studio_jobs = []
@@ -3096,9 +3130,11 @@ def run(*, sign_in=False):
     studio_style = label(studio_options, color=muted, size=9)
     studio_style.pack(side="left", padx=(12, 0))
     studio_media_hint = "En fazla altı görsel, ses veya video dosyası ekleyebilirsin."
-    studio_filename = label(studio, studio_media_hint, color=muted,
-                            wraplength=457, size=9)
-    studio_filename.pack(fill="x")
+    studio_media_row = tk.Frame(studio, bg=surface)
+    studio_media_row.pack(fill="x")
+    studio_filename = label(studio_media_row, studio_media_hint, color=muted,
+                            wraplength=295, size=9)
+    studio_filename.pack(side="left", fill="x", expand=True, padx=(0, 8))
     studio_actions = tk.Frame(studio, bg=surface)
     studio_actions.pack(fill="x", pady=(3, 3))
     studio_list_panel = tk.Frame(studio, bg=surface)
@@ -4273,10 +4309,10 @@ def run(*, sign_in=False):
                 message(str(error) if isinstance(error, CloudError) else "Üretim klasörü açılamadı.", error_color)
 
     def clear_studio_media():
-        nonlocal studio_media
+        nonlocal studio_media, studio_channel_media
         studio_media = ()
-        studio_filename.configure(text=studio_media_hint)
-        studio_clear.pack_forget()
+        studio_channel_media = (None, ())
+        render_studio_media()
 
     def set_studio_script(script):
         nonlocal studio_script
@@ -4335,25 +4371,152 @@ def run(*, sign_in=False):
         editor.grab_set()
         content.focus_set()
 
+    def studio_input_paths():
+        index = studio_channel.current()
+        channel, saved_files = studio_channel_media
+        if index < 0 or studio_channels[index]["id"] != channel:
+            return studio_media
+        return tuple(dict.fromkeys((*studio_media, *saved_files)))
+
+    def render_studio_media():
+        files = studio_input_paths()
+        caption = (studio_media_hint if not files else
+                   files[0].name[:100] if len(files) == 1 else f"{len(files)} dosya seçildi")
+        studio_filename.configure(text=caption)
+        if files:
+            studio_clear.pack(side="left")
+        else:
+            studio_clear.pack_forget()
+
     def select_studio_media():
         nonlocal studio_media
         selected = filedialog.askopenfilenames(parent=window, title="Videoda kullanılacak dosyaları seç",
                                                filetypes=MEDIA_FILE_TYPES)
         if not selected:
             return
-        combined = tuple(dict.fromkeys((*studio_media, *(Path(path) for path in selected))))
+        paths = tuple(device_path(path) for path in selected)
         try:
-            check_media_selection(combined)
+            check_media_selection(tuple(dict.fromkeys((*studio_input_paths(), *paths))))
         except CloudError as error:
             message(str(error), error_color)
             return
-        studio_media = combined
-        if len(studio_media) == 1:
-            studio_filename.configure(text=studio_media[0].name[:100])
-        else:
-            studio_filename.configure(text=f"{len(studio_media)} dosya seçildi")
-        studio_clear.pack(side="left")
+        studio_media = tuple(dict.fromkeys((*studio_media, *paths)))
+        render_studio_media()
         message()
+
+    def show_channel_files(channel, name, apply_files, *, selected=(), replacing=False):
+        try:
+            files = agent.channel_files(channel)
+        except CloudError as error:
+            message(str(error), error_color)
+            return
+        picker = tk.Toplevel(window, bg=surface, padx=18, pady=15)
+        picker.title("Kanal dosyaları")
+        picker.transient(window)
+        label(picker, name, weight="bold", wraplength=430).pack(fill="x")
+        guidance = ("Seçtiklerin taslaktaki dosyaların yerini alır." if replacing else
+                    "Bu kanalda tekrar kullanacağın dosyaları seç.")
+        label(picker, guidance, color=muted, wraplength=430).pack(fill="x", pady=(3, 8))
+        file_list = tk.Frame(picker, bg=surface)
+        file_list.pack(fill="both", expand=True)
+        entries = tk.Listbox(file_list, height=6, width=48, selectmode="multiple", exportselection=False,
+                             bg=field, fg=text, selectbackground=accent, selectforeground=on_accent,
+                             highlightthickness=1, highlightbackground=border, highlightcolor=accent)
+        entries.pack(side="left", fill="both", expand=True)
+        scroll = ttk.Scrollbar(file_list, orient="vertical", command=entries.yview)
+        scroll.pack(side="right", fill="y")
+        entries.configure(yscrollcommand=scroll.set)
+        status = label(picker, color=muted, wraplength=430)
+        status.pack(fill="x", pady=(6, 8))
+        actions = tk.Frame(picker, bg=surface)
+        actions.pack(fill="x")
+
+        def selection():
+            return tuple(files[index] for index in entries.curselection())
+
+        def enable_actions(_event=None):
+            chosen = bool(entries.curselection())
+            enabled(remove, chosen)
+            enabled(use, chosen)
+
+        def file_available(path):
+            try:
+                return path.is_file()
+            except OSError:
+                return False
+
+        def render(checked):
+            entries.delete(0, "end")
+            for index, path in enumerate(files):
+                caption = f"{path.name} · {path.parent.name}" if path.parent.name else path.name
+                entries.insert("end", caption if file_available(path) else f"{caption} · Dosya bulunamadı")
+                if path in checked:
+                    entries.selection_set(index)
+            status.configure(
+                text="Dosyalar bilgisayarında kalır." if files else "Kanalın listesi boş. Bilgisayarından dosya ekle.",
+                fg=muted,
+            )
+            enable_actions()
+
+        def change(*, additions=(), removals=()):
+            nonlocal files
+            checked = selection()
+            try:
+                files = agent.update_channel_files(channel, add=additions, remove=removals)
+            except CloudError as error:
+                status.configure(text=str(error), fg=error_color)
+                return
+            render(checked)
+            entries.focus_set()
+
+        def add_files():
+            paths = filedialog.askopenfilenames(parent=picker, title="Kanal dosyalarını seç", filetypes=MEDIA_FILE_TYPES)
+            if paths:
+                change(additions=paths)
+
+        def use_files():
+            chosen = selection()
+            if not chosen:
+                return
+            try:
+                if any(not file_available(path) for path in chosen):
+                    raise CloudError("Bir dosya bulunamadı. Dosyayı listeden çıkar ve yeni konumundan ekle.")
+                check_media_selection(chosen)
+                apply_files(chosen)
+            except CloudError as error:
+                status.configure(text=str(error), fg=error_color)
+                return
+            picker.destroy()
+
+        add = button(actions, "Listeye ekle", add_files)
+        add.pack(side="left")
+        remove = button(actions, "Listeden çıkar", lambda: change(removals=selection()))
+        remove.pack(side="left", padx=6)
+        use = button(actions, "Seçilenleri kullan", use_files, primary=True)
+        use.pack(side="right")
+        entries.bind("<<ListboxSelect>>", enable_actions)
+        picker.bind("<Escape>", lambda _: picker.destroy())
+        render(selected)
+        picker.grab_set()
+        (entries if files else add).focus_set()
+
+    def select_studio_channel_files():
+        index = studio_channel.current()
+        if index < 0:
+            return
+        channel = studio_channels[index]
+
+        def apply_files(paths):
+            nonlocal studio_channel_media
+            if studio_channel.current() != index or studio_channels[index]["id"] != channel["id"]:
+                raise CloudError("Kanal değişti. Seçmek için kanal dosyalarını yeniden aç.")
+            check_media_selection(tuple(dict.fromkeys((*studio_media, *paths))))
+            studio_channel_media = (channel["id"], paths)
+            render_studio_media()
+            message()
+
+        selected = studio_channel_media[1] if studio_channel_media[0] == channel["id"] else ()
+        show_channel_files(channel["id"], channel["name"], apply_files, selected=selected)
 
     def selected_draft():
         index = draft_picker.current()
@@ -4372,6 +4535,12 @@ def run(*, sign_in=False):
             names += "\n\n" + DRAFT_MEDIA_PLANNED
         draft_files_text.configure(text=names)
         enabled(draft_add, not busy and draft is not None and not planned)
+        if draft and draft.get("channel_id"):
+            if not draft_channel_files.winfo_manager():
+                draft_channel_files.pack(side="right")
+            enabled(draft_channel_files, not busy and not planned)
+        else:
+            draft_channel_files.pack_forget()
         enabled(draft_clear, not busy and bool(items) and not planned)
         enabled(draft_check_audio, not busy)
         enabled(draft_refresh, not busy)
@@ -4407,20 +4576,34 @@ def run(*, sign_in=False):
                                                               filetypes=MEDIA_FILE_TYPES)
         if not clear and not paths:
             return
+        save_draft_files(draft, paths)
 
+    def select_draft_channel_files():
+        draft = selected_draft()
+        if draft and draft.get("channel_id") and not draft.get("production_at"):
+            show_channel_files(draft["channel_id"], draft["channel"],
+                               lambda paths: save_draft_files(draft, paths, expected_channel=draft["channel_id"]),
+                               replacing=bool(draft["media_items"]))
+
+    def save_draft_files(draft, paths, *, expected_channel=None):
         def complete(saved):
             index = next(i for i, row in enumerate(cloud_drafts) if row["id"] == saved["id"])
             cloud_drafts[index] = saved
             message("Taslağın dosyaları güncellendi. Cloud panelinden devam edebilirsin.", success)
 
-        start(lambda: agent.set_draft_media(draft, paths), complete, "Dosyalar bu bilgisayarda hazırlanıyor…")
+        start(lambda: agent.set_draft_media(draft, paths, expected_channel=expected_channel),
+              complete, "Dosyalar bu bilgisayarda hazırlanıyor…")
 
     def prepare_recording():
         start(agent.prepare_draft_audio, lambda _: message("Anlatım kayıtları için hazırlık tamamlandı.", success),
               "Anlatım kaydı hazırlığı denetleniyor…")
 
     def render_studio_channel(reset_duration):
+        nonlocal studio_channel_media
         index = studio_channel.current()
+        if index < 0 or studio_channel_media[0] != studio_channels[index]["id"]:
+            studio_channel_media = (None, ())
+        render_studio_media()
         if index < 0:
             studio_style.configure(text="")
             return
@@ -4527,6 +4710,7 @@ def run(*, sign_in=False):
             studio_feedback.pack_forget()
         enabled(studio_submit, bool(studio_channels) and not busy)
         enabled(studio_asset, not busy)
+        enabled(studio_files, bool(studio_channels) and not busy)
         enabled(studio_script_button, not busy)
         enabled(studio_clear, not busy)
         enabled(studio_back, not busy)
@@ -4538,7 +4722,7 @@ def run(*, sign_in=False):
         channel = studio_channels[channel_index]["id"]
         topic = studio_topic.get("1.0", "end-1c")
         seconds = int(studio_duration.get().split()[0])
-        media = studio_media
+        media = studio_input_paths()
         script = studio_script
 
         def complete(job):
@@ -4999,6 +5183,8 @@ def run(*, sign_in=False):
     studio_script_button.pack(side="right")
     studio_asset = button(studio_actions, "Dosya ekle", select_studio_media)
     studio_asset.pack(side="left", padx=6)
+    studio_files = button(studio_media_row, "Kanal dosyaları", select_studio_channel_files)
+    studio_files.pack(side="right")
     studio_clear = button(studio_actions, "Seçimi temizle", clear_studio_media)
     studio_submit = button(studio_actions, "Yerelde üret", queue_studio_job, primary=True)
     studio_submit.pack(side="right")
@@ -5022,6 +5208,7 @@ def run(*, sign_in=False):
     draft_clear.pack(side="right", padx=6)
     draft_check_audio = button(draft_audio_actions, "Anlatım kaydını hazırla", prepare_recording)
     draft_check_audio.pack(side="left")
+    draft_channel_files = button(draft_audio_actions, "Kanal dosyaları", select_draft_channel_files)
     draft_picker.bind("<<ComboboxSelected>>", lambda _: render_draft_files())
     prep_back = button(setup_actions_row, "Klipler", lambda: show("library"))
     prep_back.pack(side="left")

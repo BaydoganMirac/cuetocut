@@ -12,6 +12,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Sıradaki yenilikler
 
+- **Kanalında kullandığın dosyaları tekrar seç.** **Yerel stüdyo → Kanal dosyaları** altında fotoğraf, klip ve anlatım kayıtlarını kanala kaydet. Yeni projede listeden seç. Liste, dosyayı bulunduğu yerden açar ve yerini değiştirdiğinde bunu gösterir.
+
 - **Google Görseller’den gelen Commons fotoğraflarının lisansını bul.** **Üretim hazırlığı → Görsel kaynakları** üzerinden Google Görseller bağlıysa, CueToCut sonuçtaki Commons küçük resmini veya dosya bağlantısını asıl arşiv kaydıyla eşleştirir. Kullanım izni ve atıf o dosyadan okunur. Seçimden önce fotoğrafın istenen konuyu, modeli ve yılı gösterdiği denetlenir.
 
 ## 8 Aralık 2026 · Windows 0.2.85 önizlemesi
@@ -80,6 +82,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Bağlantı dönünce doğrulanmış sonucu eşitle.** Windows, eski bir sürümün dosyası değişirse o sürümü oynatmadan önce değişikliği yakalar ve aynı sürüm kimliğine farklı bir video kaydetmez. Tamamlanan videonun dosya özetini Cloud’a gönderir. Cloud denetimi için güncel Cloud gerekir.
 
 ## Cloud · Dağıtım bekleyen yenilikler
+
+- **Kanal dosyalarını Cloud taslağına ekle.** Güncel Windows istemcisinde **Taslak dosyaları → Kanal dosyaları** ile fotoğraf, klip ve anlatım kayıtlarını tekrar seç. Dosya bu bilgisayarda kalır. Taslak başka kanala taşınırsa listeyi yenileyip o kanalın dosyalarından devam edebilirsin.
 
 - **TikTok altyazısının nerede taştığını gör.** **Yayın görünümü → TikTok** sorunlu anı gösterir. Taşan TikTok videosu paket dışında kalırken **Yayın paketi** ana MP4’ü ve ayrı altyazıyı sunmaya devam eder.
 
