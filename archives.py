@@ -43,16 +43,62 @@ RCLONE_ZIP_HASH = "8b4fd2737ade4e70c057ef4a49deb7cffe94b0fb9d7587c189d149823f21a
 VERSION_ARTIFACTS = {"cover_size": "cover.jpg", "package_size": "publish.zip", "captions_size": "captions.srt",
                      "production_size": "production.json"}
 PLATFORM_FILES = {"reels_cover": "reels-cover.jpg", "tiktok_video": "tiktok-video.mp4", "tiktok_cover": "tiktok-cover.jpg"}
+VERSION_FILES = {**{field.removesuffix("_size"): name for field, name in VERSION_ARTIFACTS.items()}, **PLATFORM_FILES}
 WINDOWS_RESERVED = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\..*)?", re.I)
 REMOTE_ALIAS = re.compile(r"[A-Za-z0-9][A-Za-z0-9_. -]{0,63}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 VIDEO_MISMATCH = "Bir sürümün videosu kaydedilen dosyayla eşleşmiyor."
+PUBLICATION_MISMATCH = "Bir yayın dosyası eksik veya kalite kaydıyla eşleşmiyor."
 
 
 class ArchiveError(RuntimeError):
     def __init__(self, message, *, code="transfer"):
         super().__init__(message)
         self.code = code
+
+
+class PublicationVerificationError(ValueError):
+    pass
+
+
+def publication_file_sizes(summary):
+    return {**{field.removesuffix("_size"): summary[field] for field in VERSION_ARTIFACTS if field in summary},
+            **summary.get("platform_assets", {})}
+
+
+def production_integrity(saved):
+    summary = saved["summary"]
+    digest = saved.get("video_sha256")
+    if (not isinstance(summary, dict) or summary.get("quality_passed") is not True
+            or ("video_sha256" in saved and not (isinstance(digest, str) and DIGEST.fullmatch(digest)))):
+        raise ValueError("Invalid production receipt")
+    if "artifact_sha256" not in saved:
+        return summary, digest, None
+    digests = saved["artifact_sha256"]
+    sizes = publication_file_sizes(summary)
+    if (not isinstance(digests, dict) or digests.keys() != sizes.keys() or any(
+        asset not in VERSION_FILES or type(size) is not int or size <= 0
+        or not isinstance(digests[asset], str) or not DIGEST.fullmatch(digests[asset])
+        for asset, size in sizes.items()
+    )):
+        raise PublicationVerificationError(PUBLICATION_MISMATCH)
+    return summary, digest, {asset: (size, digests[asset]) for asset, size in sizes.items()}
+
+
+def read_production_receipt(path):
+    if not os.path.lexists(path):
+        return None, None
+    info = file_stat(path)
+    if not info or not stat.S_ISREG(info.st_mode):
+        raise ValueError("Invalid production receipt")
+    with path.open("rb") as source:
+        data = source.read(RECORD_LIMIT + 1)
+    if len(data) > RECORD_LIMIT:
+        raise ValueError("Production receipt is too large")
+    saved = json.loads(data)
+    if not isinstance(saved, dict):
+        raise ValueError("Invalid production receipt")
+    return saved, data
 
 
 class RcloneTarget:
@@ -428,26 +474,30 @@ def check_versions(base, snapshot, *, problem="integrity", hashes=None, for_arch
                                                        if details.get(field)}}
         platform_assets = details.get("platform_assets") or {}
         required.update({name: platform_assets[key] for key, name in PLATFORM_FILES.items() if key in platform_assets})
+        digest = details.get("video_sha256")
+        proof = folder / "receipt.json"
+        try:
+            saved, data = read_production_receipt(proof)
+            if saved is not None:
+                approved_digest = saved.get("video_sha256")
+                if "artifact_sha256" in saved:
+                    _, approved_digest, artifacts = production_integrity(saved)
+                    for asset, (size, artifact_digest) in artifacts.items():
+                        name = VERSION_FILES[asset]
+                        if required.setdefault(name, size) != size:
+                            raise ArchiveError(PUBLICATION_MISMATCH, code=problem)
+                        expected_hashes[(folder / name).relative_to(base).as_posix()] = artifact_digest
+                if digest is not None and approved_digest is not None and digest != approved_digest:
+                    raise ArchiveError(VIDEO_MISMATCH, code=problem)
+                if digest is None:
+                    digest = approved_digest
+                expected_hashes[proof.relative_to(base).as_posix()] = hashlib.sha256(data).hexdigest()
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise ArchiveError("Bir sürümün doğrulama kaydı okunamadı.", code=problem) from error
         for name, size in required.items():
             info = file_stat(folder / name)
             if not info or not stat.S_ISREG(info.st_mode) or info.st_size != size:
                 raise ArchiveError("Bir sürümün video veya yayın dosyası eksik ya da değişmiş.", code=problem)
-        digest = details.get("video_sha256")
-        proof = folder / "receipt.json"
-        if digest is None and os.path.lexists(proof):
-            try:
-                info = file_stat(proof)
-                if not info or not stat.S_ISREG(info.st_mode):
-                    raise ValueError("Invalid production receipt")
-                with proof.open("rb") as source:
-                    data = source.read(RECORD_LIMIT + 1)
-                if len(data) > RECORD_LIMIT:
-                    raise ValueError("Production receipt is too large")
-                digest = json.loads(data).get("video_sha256")
-            except (OSError, ValueError, AttributeError) as error:
-                raise ArchiveError("Bir sürümün doğrulama kaydı okunamadı.", code=problem) from error
-            if digest is not None:
-                expected_hashes[proof.relative_to(base).as_posix()] = hashlib.sha256(data).hexdigest()
         if digest is not None:
             if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
                 raise ArchiveError(VIDEO_MISMATCH, code=problem)
@@ -455,6 +505,7 @@ def check_versions(base, snapshot, *, problem="integrity", hashes=None, for_arch
     if for_archive:
         return expected_hashes
     for relative, digest in expected_hashes.items():
+        mismatch = VIDEO_MISMATCH if relative.endswith("/video.mp4") else PUBLICATION_MISMATCH
         try:
             if hashes is not None:
                 actual = hashes.get(relative)
@@ -463,9 +514,9 @@ def check_versions(base, snapshot, *, problem="integrity", hashes=None, for_arch
                 info = path.stat()
                 actual = verify_file_digest(path, file_identity(info), info.st_ctime_ns)
         except OSError as error:
-            raise ArchiveError(VIDEO_MISMATCH, code=problem) from error
+            raise ArchiveError(mismatch, code=problem) from error
         if actual != digest:
-            raise ArchiveError(VIDEO_MISMATCH, code=problem)
+            raise ArchiveError(mismatch, code=problem)
 
 
 def remote_key(target, identifier, digest):
@@ -493,7 +544,8 @@ def archive_project(root, workspace, snapshot, target, *, free_local=None, sched
         try:
             digest, size = archive_stream.write_bundle(base, files, records, expected_hashes=expected_hashes)
         except archive_stream.MemberDigestMismatch as error:
-            raise ArchiveError(VIDEO_MISMATCH, code="files") from error
+            message = VIDEO_MISMATCH if str(error).endswith("/video.mp4") else PUBLICATION_MISMATCH
+            raise ArchiveError(message, code="files") from error
         key = remote_key(target, identifier, digest)
         parent, name = key.rsplit("/", 1)
         target.run("mkdir", parent)

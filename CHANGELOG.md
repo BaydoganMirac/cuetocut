@@ -13,6 +13,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 ## Windows · Sıradaki yenilikler
 
 - **Üretilen sürümün dosyası değiştiğinde oynatma uyarısı.** Windows diskteki değişiklik bilgisini okuyamadığında kayıtlı video özetini kullanır. İçerik değişmişse Cloud oynatıcı dosyaya erişilemediğini bildirir.
+- **Yayın paketi ve arşiv dosyalarının doğrulanması.** Projedeki **Yayın paketi**, kalite onayından sonra içeriği değişmiş bir altyazı, kapak veya platform videosu içeren indirmeyi durdurur. Sağlam ana video izlenebilir. Aynı yayın dosyaları, **Bu bilgisayar → Depolama → Proje arşivi** ekranından alınan yedeklerde ve geri yükleme sırasında kontrol edilir.
 
 ## 8 Aralık 2026 · Windows 0.2.81 önizlemesi
 

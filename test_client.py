@@ -433,6 +433,49 @@ class ArchiveTests(unittest.TestCase):
                         restored, _ = archives.restore_files(reader, root / "good", project)
                         self.assertEqual(restored, snapshot)
 
+    def test_archiving_and_restoring_check_publication_artifacts(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        workspace = root / "workspaces" / "paired"
+        project, version = str(uuid4()), str(uuid4())
+        base = archives.project_location(root, workspace, project)
+        folder = base / "versions" / disk_key(version)
+        clip, captions = b"video", b"original"
+        details = {"video_sha256": hashlib.sha256(clip).hexdigest(), "captions_size": len(captions)}
+        snapshot = {"schema_version": 1, "project": {"id": project, "title": "Atölye"},
+                    "versions": [{"id": version, "size": len(clip), "details": details}]}
+        proof = json.dumps({"summary": {"quality_passed": True, "captions_size": len(captions)},
+                            "video_sha256": details["video_sha256"],
+                            "artifact_sha256": {"captions": hashlib.sha256(captions).hexdigest()}}).encode()
+        write_local(folder / "receipt.json", proof)
+        write_local(folder / "video.mp4", clip)
+        write_local(folder / "captions.srt", b"modified")
+        confirm = Mock()
+        target = Mock(address="Drive:Atölye", target="Drive:Atölye")
+        with self.assertRaisesRegex(archives.ArchiveError, "yayın dosyası") as failure:
+            archives.archive_project(root, workspace, snapshot, target, free_local=confirm)
+        self.assertEqual(failure.exception.code, "files")
+        self.assertEqual((folder / "captions.srt").read_bytes(), b"modified")
+        target.run.assert_not_called()
+        confirm.assert_not_called()
+
+        for data in (b"modified", captions):
+            with self.subTest(data=data):
+                bundle = io.BytesIO()
+                prefix = f"media/versions/{disk_key(version)}"
+                with zipfile.ZipFile(bundle, "w") as writer:
+                    writer.writestr("studio-records.json", json.dumps(snapshot))
+                    writer.writestr(f"{prefix}/receipt.json", proof)
+                    writer.writestr(f"{prefix}/video.mp4", clip)
+                    writer.writestr(f"{prefix}/captions.srt", data)
+                with zipfile.ZipFile(bundle) as reader:
+                    if data == captions:
+                        restored, _ = archives.restore_files(reader, root / "good", project)
+                        self.assertEqual(restored, snapshot)
+                    else:
+                        with self.assertRaisesRegex(archives.ArchiveError, "yayın dosyası") as failure:
+                            archives.restore_files(reader, root / "bad", project)
+                        self.assertEqual(failure.exception.code, "integrity")
+
     def test_restore_uses_the_receipt_for_the_requested_digest(self):
         workspace = device_path(self.enterContext(tempfile.TemporaryDirectory()))
         project, version = str(uuid4()), str(uuid4())
@@ -471,7 +514,7 @@ class ArchiveTests(unittest.TestCase):
               patch.object(local, "index") as index,
               patch.object(client, "request", side_effect=[{"restore": task}, {}, {"restore": task}, {}]) as cloud):
             retry.sync_archive_restore()
-            index.assert_called_once_with(video, version)
+            index.assert_called_once_with(video, version, expected_digest=None, expected_artifacts=None)
             self.assertEqual(json.loads(cloud.call_args.args[2]), {"problem": None})
             video.unlink()
             retry.sync_archive_restore()
@@ -2293,6 +2336,21 @@ class LocalPlaybackTests(unittest.TestCase):
                     self.assertNotIn(identifier, playback.files)
                     self.assertEqual((final / "video.mp4").read_bytes(), clip)
                 else:
+                    with patch.object(desktop, "file_change_stamp", return_value=None):
+                        self.assertEqual(agent.saved_update(job)["state"], "done")
+                        reopened = LocalPlayback(client, playback.path)
+                        self.assertEqual(reopened.files[identifier]["video_sha256"], hashlib.sha256(clip).hexdigest())
+                        self.assertEqual(reopened.read({"version": identifier, "offset": 0, "length": len(clip)}), clip)
+                        track = final / "captions.srt"
+                        metadata = track.stat()
+                        original = track.read_bytes()
+                        track.write_bytes(original[:-1] + b"!")
+                        os.utime(track, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+                        caption = {"version": identifier, "artifact": "captions", "offset": 0, "length": len(original)}
+                        self.assertEqual(reopened.read(caption), "missing")
+                        track.write_bytes(original)
+                        os.utime(track, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+                        self.assertEqual(reopened.read(caption), original)
                     self.assertEqual(agent.saved_update(job)["state"], "done")
                     request = {"version": identifier, "artifact": "tiktok_video", "offset": 0, "length": len(clip)}
                     self.assertEqual(playback.read(request), clip)
@@ -2302,6 +2360,83 @@ class LocalPlaybackTests(unittest.TestCase):
                     os.utime(artifact, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
                     self.assertEqual(desktop.file_identity(artifact.stat()), desktop.file_identity(metadata))
                     self.assertEqual(playback.read(request), "missing")
+                    receipt = final / "receipt.json"
+                    saved = desktop.read_json(receipt)
+                    saved["artifact_sha256"]["tiktok_video"] = hashlib.sha256(artifact.read_bytes()).hexdigest()
+                    production_runner.save(receipt, saved)
+                    self.assertEqual(agent.saved_update(job)["error"], desktop.PUBLICATION_VERIFICATION_DETAIL)
+                    self.assertEqual(playback.read(request), "missing")
+
+    def test_legacy_publication_index_recovers_its_video_and_checks_each_artifact(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        playback = LocalPlayback(client, root / "index.json")
+        agent = JobAgent(playback, threading.Event())
+        identifier = str(uuid4())
+        job = {"id": identifier, "project": identifier, "kind": "produce"}
+        _, final = agent.job_paths(job)
+        clip = b"\x00\x00\x00\x18ftypisom" + bytes(24)
+        captions = b"Onaylanan altyazi."
+        video_hash = hashlib.sha256(clip).hexdigest()
+        caption_hash = hashlib.sha256(captions).hexdigest()
+        write_local(final / "video.mp4", clip)
+        write_local(final / "captions.srt", captions)
+        production_runner.save(final / "receipt.json", {
+            "summary": {"quality_passed": True, "duration_ms": 15000, "captions_size": len(captions)},
+            "video_sha256": video_hash, "artifact_sha256": {"captions": caption_hash},
+        })
+        with patch.object(desktop, "file_change_stamp", return_value=None):
+            playback.index(final / "video.mp4", identifier)
+            entry = playback.files[identifier]
+            entry["video_sha256"] = caption_hash
+            write_local(playback.path, json.dumps(playback.files).encode())
+            reopened = LocalPlayback(client, playback.path)
+            video = {"version": identifier, "offset": 0, "length": len(clip)}
+            subtitle = {"version": identifier, "artifact": "captions", "offset": 0, "length": len(captions)}
+            self.assertEqual(reopened.read(video), clip)
+            self.assertEqual(reopened.read(subtitle), captions)
+
+            track = final / "captions.srt"
+            metadata = track.stat()
+            track.write_bytes(captions[:-1] + b"!")
+            os.utime(track, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+            self.assertEqual(reopened.read(subtitle), "missing")
+            self.assertEqual(reopened.read(video), clip)
+            track.write_bytes(captions)
+            self.assertEqual(JobAgent(reopened, threading.Event()).saved_update(job)["state"], "done")
+            self.assertEqual(reopened.files[identifier]["video_sha256"], video_hash)
+
+    def test_restored_publication_keeps_the_quality_digests(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        playback = LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json")
+        agent = JobAgent(playback, threading.Event())
+        identifier = str(uuid4())
+        _, final = agent.job_paths({"id": identifier, "project": identifier})
+        clip = b"\x00\x00\x00\x18ftypisom" + bytes(24)
+        captions = b"Onaylanan altyazi."
+        digest = hashlib.sha256(clip).hexdigest()
+        snapshot = {"project": {"id": identifier}, "versions": [{"id": identifier, "details": {"video_sha256": digest}}]}
+        write_local(final / "video.mp4", clip)
+        track = final / "captions.srt"
+        write_local(track, captions)
+        proof = final / "receipt.json"
+        production_runner.save(proof, {
+            "summary": {"quality_passed": True, "duration_ms": 15000, "captions_size": len(captions)},
+            "video_sha256": digest, "artifact_sha256": {"captions": hashlib.sha256(captions).hexdigest()},
+        })
+        self.enterContext(patch.object(desktop, "file_change_stamp", return_value=None))
+        self.enterContext(patch.object(archives, "restore_project", return_value=snapshot))
+        self.assertEqual(agent.restore_archived_project({"project": identifier}), snapshot)
+        proof.unlink()
+        video = {"version": identifier, "offset": 0, "length": len(clip)}
+        subtitle = {"version": identifier, "artifact": "captions", "offset": 0, "length": len(captions)}
+        self.assertEqual(playback.read(video), clip)
+        self.assertEqual(playback.read(subtitle), captions)
+        before = track.stat()
+        track.write_bytes(captions[:-1] + b"!")
+        os.utime(track, ns=(before.st_atime_ns, before.st_mtime_ns))
+        self.assertEqual(playback.read(subtitle), "missing")
+        self.assertEqual(playback.read(video), clip)
 
     def test_finished_review_records_only_observations_for_saved_preferences(self):
         from sahnevi.engine import editorial

@@ -58,8 +58,7 @@ else:
 BLOCK = 512 * 1024
 DEVICE_API = 1
 PLAYBACK_API = 1
-VERSION_FILES = {"cover": "cover.jpg", "package": "publish.zip", "captions": "captions.srt", "production": "production.json",
-                 **archives.PLATFORM_FILES}
+VERSION_FILES = archives.VERSION_FILES
 JOB_LIMIT = 3450
 VIDEO_VERIFICATION_FAILED = "Video doğrulanamadı"
 VIDEO_VERIFICATION_DETAIL = "Video kalite kaydıyla eşleşmedi veya okunamadı. Üretim dosyaları bu bilgisayarda saklandı."
@@ -534,13 +533,16 @@ class Client:
                     raise CloudError("Bağlantı onayı alınamadı. İnternet geri geldiğinde aynı kodla tekrar dene.", error.status) from error
 
 
-def publication_file_sizes(summary):
-    return {**{field.removesuffix("_size"): summary[field] for field in archives.VERSION_ARTIFACTS if field in summary},
-            **summary.get("platform_assets", {})}
-
-
-class PublicationVerificationError(ValueError):
-    pass
+def legacy_publication_digest(entry, artifacts):
+    if not artifacts:
+        return None
+    for asset, (size, _) in artifacts.items():
+        indexed = entry.get(asset)
+        if not isinstance(indexed, dict) or indexed.get("size") != size or "sha256" in indexed:
+            return None
+    # Older clients wrote the last checked publication file's digest into the video entry.
+    last = next(asset for asset in reversed(VERSION_FILES) if asset in artifacts)
+    return artifacts[last][1]
 
 
 def indexed_file_entry(path, stream):
@@ -575,7 +577,7 @@ def indexed_file_matches(stream, entry):
     if info.st_size != entry["size"]:
         return False
     stamp = entry.get("change_stamp")
-    expected = entry.get("import_sha256") or entry.get("video_sha256")
+    expected = entry.get("sha256") or entry.get("import_sha256") or entry.get("video_sha256")
     if (info.st_mtime_ns == entry["modified"]
             and ("identity" not in entry or file_identity(info) == tuple(entry["identity"]))
             and (stamp is None or file_change_stamp(stream) == stamp)
@@ -752,7 +754,7 @@ class LocalPlayback:
             stop.wait(5)
 
     def index(self, file, version=None, *, expected_digest=None, expected_artifacts=None):
-        file, entry, digest = inspect_mp4(file, expected_digest)
+        file, entry, video_digest = inspect_mp4(file, expected_digest)
         if version is not None:
             for asset, name in VERSION_FILES.items():
                 expected = expected_artifacts.get(asset) if expected_artifacts is not None else None
@@ -765,16 +767,18 @@ class LocalPlayback:
                     with related.open("rb") as artifact:
                         indexed = indexed_file_entry(related, artifact)
                         if expected is not None:
-                            size, digest = expected
-                            if indexed["size"] != size or not indexed_digest_matches(related, artifact, indexed, digest):
-                                raise PublicationVerificationError(PUBLICATION_VERIFICATION_DETAIL)
+                            size, artifact_digest = expected
+                            if (indexed["size"] != size
+                                    or not indexed_digest_matches(related, artifact, indexed, artifact_digest)):
+                                raise archives.PublicationVerificationError
+                            indexed["sha256"] = artifact_digest
                     entry[asset] = indexed
                 except OSError as error:
                     if expected is not None:
-                        raise PublicationVerificationError(PUBLICATION_VERIFICATION_DETAIL) from error
+                        raise archives.PublicationVerificationError from error
         with self.library_lock:
             if version is None:
-                entry["import_sha256"] = digest
+                entry["import_sha256"] = video_digest
                 legacy_entry = {key: entry[key] for key in ("path", "size", "modified")}
                 version = next((key for key, value in self.files.items() if value == legacy_entry or (
                     isinstance(value, dict) and value.get("path") == entry["path"]
@@ -782,20 +786,50 @@ class LocalPlayback:
                 )), str(uuid4()))
             else:
                 previous = self.files.get(version)
-                if isinstance(previous, dict) and previous.get("video_sha256", digest) != digest:
-                    raise CloudError(VIDEO_VERIFICATION_DETAIL)
-                entry["video_sha256"] = digest
+                if isinstance(previous, dict):
+                    previous_digest = previous.get("video_sha256", video_digest)
+                    if previous_digest != video_digest and not (
+                        expected_digest and previous_digest == legacy_publication_digest(previous, expected_artifacts)
+                    ):
+                        raise CloudError(VIDEO_VERIFICATION_DETAIL)
+                    for asset in VERSION_FILES:
+                        previous_asset_digest = previous.get(asset, {}).get("sha256")
+                        if previous_asset_digest and entry.get(asset, {}).get("sha256") != previous_asset_digest:
+                            raise archives.PublicationVerificationError
+                entry["video_sha256"] = video_digest
             if self.files.get(version) != entry:
                 files = {**self.files, version: entry}
                 write_local(self.path, json.dumps(files).encode())
                 self.files = files
         return version, entry["size"]
 
+    def media_entry(self, entry, artifact):
+        indexed = entry if artifact == "video" else entry[artifact]
+        video_digest = entry.get("video_sha256")
+        if not video_digest or "sha256" in indexed:
+            return indexed
+        if artifact == "video" and all("sha256" in entry[asset] for asset in VERSION_FILES if asset in entry):
+            return indexed
+        saved, _ = archives.read_production_receipt(Path(entry["path"]).with_name("receipt.json"))
+        if saved is None or "artifact_sha256" not in saved:
+            return indexed
+        _, approved_digest, artifacts = archives.production_integrity(saved)
+        if approved_digest and approved_digest != video_digest:
+            if video_digest != legacy_publication_digest(entry, artifacts):
+                raise ValueError(VIDEO_VERIFICATION_DETAIL)
+            if artifact == "video":
+                return {**indexed, "video_sha256": approved_digest, "change_stamp": None}
+        if artifact in artifacts:
+            size, digest = artifacts[artifact]
+            if indexed["size"] != size:
+                raise archives.PublicationVerificationError
+            return {**indexed, "sha256": digest, "change_stamp": None}
+        return indexed
+
     def cover_frame(self, entry, artifact, frame_ms):
         if type(frame_ms) is not int or not 0 <= frame_ms < 3_600_000 or artifact not in ("reels_cover", "tiktok_cover"):
             return "missing"
-        if artifact == "tiktok_cover":
-            entry = entry["tiktok_video"]
+        entry = self.media_entry(entry, "tiktok_video" if artifact == "tiktok_cover" else "video")
         path = Path(entry["path"])
         with path.open("rb") as clip:
             if not indexed_file_matches(clip, entry):
@@ -829,10 +863,9 @@ class LocalPlayback:
             artifact = request.get("artifact", "video")
             if "frame_ms" in request:
                 return self.cover_frame(entry, artifact, request["frame_ms"])
-            if artifact != "video":
-                if artifact not in VERSION_FILES:
-                    return "missing"
-                entry = entry[artifact]
+            if artifact != "video" and artifact not in VERSION_FILES:
+                return "missing"
+            entry = self.media_entry(entry, artifact)
             offset, length = request["offset"], request["length"]
             if type(offset) is not int or type(length) is not int or not (
                 0 <= offset and 1 <= length <= BLOCK and offset + length <= entry["size"]
@@ -1640,7 +1673,18 @@ class JobAgent:
             return None
         for version in snapshot["versions"]:
             _, final = self.job_paths({"id": version["id"], "project": snapshot["project"]["id"]})
-            self.local.index(final / "video.mp4", version["id"])
+            try:
+                digest = (version.get("details") or {}).get("video_sha256")
+                artifacts = None
+                proof, _ = archives.read_production_receipt(final / "receipt.json")
+                if proof is not None and "artifact_sha256" in proof:
+                    _, approved_digest, artifacts = archives.production_integrity(proof)
+                    if digest and approved_digest and digest != approved_digest:
+                        raise ValueError(VIDEO_VERIFICATION_DETAIL)
+                    digest = digest or approved_digest
+                self.local.index(final / "video.mp4", version["id"], expected_digest=digest, expected_artifacts=artifacts)
+            except (CloudError, OSError, KeyError, TypeError, ValueError) as error:
+                raise archives.ArchiveError("Geri yüklenen video veya yayın dosyası doğrulanamadı.", code="integrity") from error
         if receipt.get("full_project") is True:
             write_local(self.archive_local_marker(receipt["project"]), receipt["sha256"].encode("ascii"))
         return snapshot
@@ -1930,28 +1974,14 @@ class JobAgent:
                 update = previous
             else:
                 try:
-                    saved = read_json(receipt)
-                    summary = saved["summary"]
-                    digest = saved.get("video_sha256")
-                    if (not isinstance(summary, dict) or summary.get("quality_passed") is not True
-                            or ("video_sha256" in saved and not (isinstance(digest, str) and archives.DIGEST.fullmatch(digest)))):
-                        raise ValueError("Invalid production receipt")
-                    expected_artifacts = None
-                    if "artifact_sha256" in saved:
-                        digests = saved["artifact_sha256"]
-                        sizes = publication_file_sizes(summary)
-                        if (not isinstance(digests, dict) or digests.keys() != sizes.keys() or any(
-                            asset not in VERSION_FILES or type(size) is not int or size <= 0
-                            or not isinstance(digests[asset], str) or not archives.DIGEST.fullmatch(digests[asset])
-                            for asset, size in sizes.items()
-                        )):
-                            raise PublicationVerificationError(PUBLICATION_VERIFICATION_DETAIL)
-                        expected_artifacts = {asset: (size, digests[asset]) for asset, size in sizes.items()}
+                    saved, _ = archives.read_production_receipt(receipt)
+                    summary, digest, expected_artifacts = archives.production_integrity(saved)
                     _, size = self.local.index(final / "video.mp4", job["id"], expected_digest=digest,
                                                expected_artifacts=expected_artifacts)
                 except (CloudError, OSError, KeyError, TypeError, ValueError) as error:
                     update = {"state": "failed", "stage": VIDEO_VERIFICATION_FAILED, "progress": 99,
-                              "error": str(error) if isinstance(error, PublicationVerificationError) else VIDEO_VERIFICATION_DETAIL,
+                              "error": (PUBLICATION_VERIFICATION_DETAIL if isinstance(error, archives.PublicationVerificationError)
+                                        else VIDEO_VERIFICATION_DETAIL),
                               "quality_findings": ["technical"]}
                     try:
                         write_local(status, json.dumps(update, ensure_ascii=False).encode())
