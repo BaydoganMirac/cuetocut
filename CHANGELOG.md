@@ -30,6 +30,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Paylaşılan projede revizyonun neden beklediğini gör.** **Yorumları uygula** sonrasında proje ekranı ve **Projeler → Benimle paylaşılanlar** listesi, ilgili bilgisayar çevrimdışıysa bunu gösterir. Bilgisayar yeniden bağlanınca aynı revizyon sıradan devam eder.
 - **Açık tarayıcı oturumlarını güncel gör.** **Hesap → Açık oturumlar** listesi pencere açıkken yenilenir. Parola değişikliği, hesap kurtarma veya oturum kapatma sonrasında ilgili tarayıcı yeniden giriş ekranına döner.
 - **Ekip izinleri değişince açık proje ekranı da güncellenir.** Proje sahibi erişimini kaldırdığında panel projeyi kapatır, oynatmayı durdurur ve nedenini gösterir. Üreticiden inceleyiciye geçtiğinde üretim düğmeleri kapanır ve yorum düzenlemeye devam edebilirsin.
 - **Açılamayan bildirimi aynı yerden yeniden dene.** **Bildirimler**, proje, sürüm veya durma raporu açılamazsa gerekçeyi ilgili satırda gösterir. Bağlantı açıldığında bildirim okundu olarak kaydedilir.
