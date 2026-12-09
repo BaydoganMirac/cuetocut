@@ -1604,6 +1604,12 @@ class JobAgent:
             headers["X-CueToCut-Quality-Findings"] = ",".join(findings)
         if timeout := update.get("timeout_report"):
             headers["X-CueToCut-Timeout-Report"] = json.dumps(timeout, ensure_ascii=True, separators=(",", ":"))
+        elif update.get("state") == "failed" and isinstance(recent := update.get("recent_stages"), list):
+            steps = [step.strip() for step in recent if isinstance(step, str) and 0 < len(step.strip()) <= 120][-6:]
+            if steps:
+                encoded = json.dumps({"recent_stages": steps}, ensure_ascii=True, separators=(",", ":"))
+                if len(encoded) <= 5000:
+                    headers["X-CueToCut-Failure-Report"] = encoded
         if update.get("can_continue"):
             headers["X-CueToCut-Continue-Job"] = "1"
         if extension := update.get("extension_seconds"):

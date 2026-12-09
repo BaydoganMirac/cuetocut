@@ -12,6 +12,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Paket bekleyen yenilikler
 
+- **Üretim durduğunda son adımları kaybetme.** Windows, son denenen üretim adımlarını kaydeder ve bağlantı geldiğinde Cloud’a iletir. Güncel Cloud panelinde proje ekranından ve **Üretim geçmişi** bölümünden okuyabilirsin.
+
 - **Kurulu üretim araçlarını CueToCut’tan aç.** **Üretim hazırlığı**, Başlat menüsünde bulduğu Ollama ve ComfyUI için açma düğmesi gösterir. Uygulama hazır olduğunda **Yeniden denetle** ile kuruluma devam edebilirsin. Kısayol bulunamazsa kurulum bağlantısı görünür.
 
 ## 9 Aralık 2026 · Windows 0.2.93 önizlemesi
@@ -142,6 +144,8 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 - **Bağlantı dönünce doğrulanmış sonucu eşitle.** Windows, eski bir sürümün dosyası değişirse o sürümü oynatmadan önce değişikliği yakalar ve aynı sürüm kimliğine farklı bir video kaydetmez. Tamamlanan videonun dosya özetini Cloud’a gönderir. Cloud denetimi için güncel Cloud gerekir.
 
 ## Cloud · Dağıtım bekleyen yenilikler
+
+- **Duran işte son denenen adımları gör.** Proje ekranındaki **Son denenen adımlar** bölümünde Windows’un kaydettiği aşamaları inceleyebilirsin. Yeni bir deneme başlattığında önceki rapor **Üretim geçmişi** bölümünde ve proje dışa aktarımında kalır.
 
 - **Açık yorumları proje listesinden bul.** **Projeler → Durum → Açık yorumu olanlar**, kendi projelerini ve erişimin olan paylaşılan projeleri gösterir. Satırdaki **Açık yorumlar** bağlantısı yorumların bulunduğu en yeni sürümü açar. Bilgisayar çevrimdışıyken de yorumları okuyabilirsin.
 

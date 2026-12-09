@@ -740,6 +740,7 @@ def run(path):
             "state": "failed", "stage": "Bilgisayarda işlem gerekiyor", "progress": current.get("progress", 0),
             "error": concise(" · ".join(info), 1400),
             "quality_findings": sorted(findings),
+            "recent_stages": current.get("recent_stages", []),
         }
         if isinstance(error, MissingOriginal):
             failure["source_report"] = error.source_report

@@ -271,7 +271,14 @@ class ProductionCleanupTests(unittest.TestCase):
         definition.write_text(json.dumps({"job": job, "scope": agent.scope, "started": 0}), encoding="utf-8")
         failure = MissingOriginal(2, {"commons_check": "partial", "google_images": {"state": "quota"},
                                       "video_catalogs": [{"name": "YouTube", "state": "authorization"}]})
-        producer = Mock(produce=Mock(side_effect=failure))
+        steps = ["Sahne planı hazırlanıyor", "Sahne 2 · Görüntü aranıyor"]
+
+        def produce(_job, *, local):
+            for step in steps:
+                local.notify(step, 30)
+            raise failure
+
+        producer = Mock(produce=produce)
         with (patch.dict(sys.modules, {"sahnevi.engine.production": producer}),
               patch.object(production_runner, "local_services", return_value=True),
               patch.object(production_runner.shutil, "which", return_value="found"),
@@ -289,6 +296,10 @@ class ProductionCleanupTests(unittest.TestCase):
         self.assertIn("2. sahne", body["error"])
         self.assertIn("arama kotası", body["error"])
         self.assertNotIn("source_report", body)
+        self.assertNotIn("recent_stages", body)
+        self.assertEqual(production_runner.read_json(definition.with_name("status.json"))["recent_stages"], steps)
+        self.assertEqual(json.loads(headers["X-CueToCut-Failure-Report"]), {"recent_stages": steps})
+        self.assertTrue(legacy_headers["X-CueToCut-Failure-Report"].isascii())
         self.assertEqual(json.loads(legacy_headers["X-CueToCut-Source-Report"]), {
             "scene": 2, "checks": {"commons": "partial", "google_images": "unavailable", "youtube": "unavailable"},
         })
@@ -3718,12 +3729,14 @@ class LocalPlaybackTests(unittest.TestCase):
         body = {"state": "failed", "stage": "Süre doldu", "progress": 56}
         summary = {"limit_seconds": 3450, "recent_stages": ["Sahne 2 · Görüntü"]}
         timing = {"elapsed_seconds": 3450, "limit_seconds": 3450}
-        agent.send("PUT", "job", {**body, "timeout_report": summary, "timing": timing})
+        agent.send("PUT", "job", {**body, "timeout_report": summary, "timing": timing,
+                                  "recent_stages": summary["recent_stages"]})
         _, _, payload, headers = client.request.call_args.args
         self.assertEqual(json.loads(payload), body)
         report = headers["X-CueToCut-Timeout-Report"]
         self.assertTrue(report.isascii())
         self.assertEqual(json.loads(report), summary)
+        self.assertNotIn("X-CueToCut-Failure-Report", headers)
         self.assertEqual(json.loads(headers["X-CueToCut-Job-Timing"]), timing)
         agent.send("PUT", "job", {**body, "timeout_report": summary, "can_continue": True})
         _, _, payload, headers = client.request.call_args.args
