@@ -4,17 +4,19 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.93 önizlemesi indirilebilir. | [Yayımlanan sürüm](#9-aralık-2026--windows-0293-önizlemesi) · [Paket bekleyen yenilikler](#windows--paket-bekleyen-yenilikler) |
+| Windows | 0.2.94 önizlemesi indirilebilir. | [Son Windows sürüm notları](#9-aralık-2026--windows-0294-önizlemesi) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.93’ı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.93-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.94’ü indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.94-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
-## Windows · Paket bekleyen yenilikler
+## 9 Aralık 2026 · Windows 0.2.94 önizlemesi
 
 - **Üretim durduğunda son adımları kaybetme.** Windows, son denenen üretim adımlarını kaydeder ve bağlantı geldiğinde Cloud’a iletir. Güncel Cloud panelinde proje ekranından ve **Üretim geçmişi** bölümünden okuyabilirsin.
 
 - **Kurulu üretim araçlarını CueToCut’tan aç.** **Üretim hazırlığı**, Başlat menüsünde bulduğu Ollama ve ComfyUI için açma düğmesi gösterir. Uygulama hazır olduğunda **Yeniden denetle** ile kuruluma devam edebilirsin. Kısayol bulunamazsa kurulum bağlantısı görünür.
+
+Temiz kurulum, 0.2.93’ten yükseltme, geri dönüş ve geçici Cloud’da mevcut klibi cihazdan izleme doğrulandı. Kurulum paketi imzasızdır. Duruş adımlarının tarayıcıda görünmesi güncel Cloud dağıtımını gerektirir. [Windows 0.2.94 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.94-preview)
 
 ## 9 Aralık 2026 · Windows 0.2.93 önizlemesi
 
