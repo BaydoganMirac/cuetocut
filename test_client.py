@@ -1422,6 +1422,107 @@ class ProductionLocationTests(unittest.TestCase):
             ({"engine": "Hazır", "disk": "Hazır", "voice_en": "İsteğe bağlı"}, 560, 570),
         ])
 
+    @unittest.skipUnless(os.name == "nt", "Windows desktop required")
+    def test_preparation_opens_installed_apps_and_keeps_installation_help(self):
+        import tkinter as tk
+        from tkinter import ttk
+
+        try:
+            window = tk.Tk()
+        except tk.TclError:
+            self.skipTest("Tk desktop unavailable")
+        window.withdraw()
+        folder = Path("Microsoft/Windows/Start Menu/Programs")
+        user, shared = self.root / "User", self.root / "Shared"
+        ollama = user / folder / "Ollama" / "Ollama.lnk"
+        comfy = shared / folder / "Comfy Desktop.lnk"
+        ollama.parent.mkdir(parents=True)
+        ollama.touch()
+        comfy.parent.mkdir(parents=True)
+        connection = {"origin": self.client.origin, "token": "a" * 43}
+        readiness = {"ready": False, "message": "Üretim hazırlığı gerekiyor.", "checks": {
+            "writer": {"ready": False, "detail": "Ollama’yı kurup aç.", "action": "ollama"},
+            "graphics": {"ready": False, "detail": "ComfyUI’ı aç.", "action": "comfy"},
+        }}
+        calls = []
+        errors = []
+
+        def probe(agent):
+            agent.readiness = readiness
+            return False, readiness["message"]
+
+        def widgets(parent):
+            for child in parent.winfo_children():
+                yield child
+                yield from widgets(child)
+
+        def button(caption):
+            return next((widget for widget in widgets(window) if isinstance(widget, ttk.Button)
+                         and widget.cget("text") == caption and widget.winfo_manager()), None)
+
+        def invoke(caption):
+            control = button(caption)
+            if not control or not control.instate(("!disabled",)):
+                return False
+            control.invoke()
+            return True
+
+        def launch(path):
+            calls.append(Path(path))
+            if calls.count(comfy) == 2:
+                raise OSError("Broken installed shortcut")
+
+        def close():
+            for callback in window.tk.splitlist(window.tk.call("after", "info")):
+                window.after_cancel(callback)
+            window.tk.eval(window.protocol("WM_DELETE_WINDOW"))
+
+        phase = "setup"
+        deadline = time.monotonic() + 8
+
+        def drive():
+            nonlocal phase
+            try:
+                if phase == "setup" and invoke("Üretim hazırlığı"):
+                    phase = "ollama"
+                elif phase == "ollama" and invoke("Ollama’yı aç"):
+                    panel = next(widget for widget in widgets(window)
+                                 if isinstance(widget, ttk.Treeview) and widget.exists("graphics"))
+                    panel.selection_set("graphics")
+                    panel.event_generate("<<TreeviewSelect>>")
+                    phase = "download"
+                elif phase == "download" and invoke("ComfyUI kurulumunu aç"):
+                    comfy.touch()
+                    self.assertTrue(invoke("Yeniden denetle"))
+                    phase = "comfy"
+                elif phase == "comfy" and invoke("ComfyUI’ı aç"):
+                    self.assertTrue(invoke("ComfyUI’ı aç"))
+                    self.assertIsNotNone(button("ComfyUI kurulumunu aç"))
+                    close()
+                    return
+                if time.monotonic() >= deadline:
+                    raise AssertionError(f"Preparation never reached {phase}. Opened: {calls}")
+                window.after(75, drive)
+            except Exception as error:
+                errors.append(error)
+                close()
+
+        window.after(50, drive)
+        with (patch.dict(os.environ, {"CUETOCUT_CLIENT_DATA": str(self.profile), "APPDATA": str(user),
+                                      "PROGRAMDATA": str(shared)}),
+              patch.object(tk, "Tk", return_value=window),
+              patch.object(desktop, "load_connection", return_value=connection),
+              patch.object(LocalPlayback, "serve"), patch.object(LocalPlayback, "serve_clip_registrations"),
+              patch.object(JobAgent, "serve", probe), patch.object(JobAgent, "check_runtime", probe),
+              patch.object(JobAgent, "check_work_resources", return_value=None),
+              patch.object(os, "startfile", side_effect=launch), patch("webbrowser.open") as guide):
+            desktop.run(sign_in=True)
+
+        if errors:
+            raise errors[0]
+        self.assertEqual(calls, [ollama, comfy, comfy])
+        guide.assert_called_once_with("https://docs.comfy.org/installation/desktop/overview")
+
     def test_move_reopens_queued_work_and_same_clip_version(self):
         source = select_production_location(self.profile, self.folder)
         secondary_parent = os.environ.get("CUETOCUT_TEST_PRODUCTION_MOVE_DIR")

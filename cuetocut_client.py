@@ -163,6 +163,21 @@ def preparation_selection(checks, selected, previous_checks, ready):
     return selected if selected in checks else next((key for key in SETUP_NAMES if key in checks), None)
 
 
+def preparation_app_shortcut(names):
+    if os.name != "nt":
+        return None
+    for folder in ("APPDATA", "PROGRAMDATA"):
+        base = Path(os.environ.get(folder, ""))
+        if not base.is_absolute():
+            continue
+        programs = base / "Microsoft" / "Windows" / "Start Menu" / "Programs"
+        for name in names:
+            for shortcut in (programs / f"{name}.lnk", programs / name / f"{name}.lnk"):
+                if shortcut.is_file():
+                    return shortcut
+    return None
+
+
 def registered_python_paths():
     import winreg
 
@@ -3677,6 +3692,7 @@ def run(*, sign_in=False):
         elif target == "preparation":
             heading.configure(text="Üretim hazırlığı")
             hint.configure(text="Gereken adımı tamamladığında sıradaki adım açılır.")
+            refresh_setup_shortcuts()
             preparation.pack(fill="x")
             readiness_list.focus_set()
         elif target == "sources":
@@ -5401,6 +5417,19 @@ def run(*, sign_in=False):
         "guide": ("Kurulum kılavuzunu aç", guide),
         "disk": ("Depolamayı aç", None),
     }
+    setup_apps = {
+        "ollama": (("Ollama",), "Ollama’yı aç", "Ollama açıldıktan sonra Yeniden denetle’yi seç."),
+        "comfy": (("ComfyUI", "Comfy Desktop"), "ComfyUI’ı aç",
+                  "ComfyUI’da bu bilgisayardaki kurulumu aç. Ardından Yeniden denetle’yi seç."),
+    }
+    setup_shortcuts = {}
+
+    def refresh_setup_shortcuts():
+        setup_shortcuts.clear()
+        for action, (names, _, _) in setup_apps.items():
+            if shortcut := preparation_app_shortcut(names):
+                setup_shortcuts[action] = shortcut
+
     setup_work = {
         "engine": ("Bileşenleri kur", "Üretim bileşenleri indiriliyor…"),
         "pull-writer": ("Yazım modelini indir", "Yazım modeli indiriliyor…"),
@@ -5486,14 +5515,15 @@ def run(*, sign_in=False):
         readiness_summary.configure(text=summary, fg=summary_color)
 
         item = selected_check()
-        selected_detail = item.get("detail", "Bir hazırlık adımını seç.")
+        action = item.get("action")
+        app = setup_apps[action] if action in setup_shortcuts else None
+        selected_detail = app[2] if app else item.get("detail", "Bir hazırlık adımını seç.")
         if detail.get("1.0", "end-1c") != selected_detail:
             detail.configure(state="normal")
             detail.delete("1.0", "end")
             detail.insert("1.0", selected_detail)
             detail.configure(state="disabled")
-        action = item.get("action")
-        caption = (setup_work.get(action) or setup_links.get(action) or ("",))[0]
+        caption = app[1] if app else (setup_work.get(action) or setup_links.get(action) or ("",))[0]
         if caption or setup_download:
             if not preparation_primary.winfo_manager():
                 preparation_primary.pack(fill="x", pady=(0, 5), before=preparation_options)
@@ -5524,6 +5554,7 @@ def run(*, sign_in=False):
         nonlocal setup_download, download_thread
         if not agent or busy or (work and agent.current is not None):
             return
+        refresh_setup_shortcuts()
         current = agent
         if work:
             current.preparing.set()
@@ -5639,6 +5670,15 @@ def run(*, sign_in=False):
             stop_worker = agent.stop
             run_setup(lambda: prepare(lambda: stop_download.is_set() or stop_worker.is_set()),
                       setup_work[action][1], download=action)
+        elif action in setup_shortcuts:
+            try:
+                os.startfile(str(setup_shortcuts[action]))
+            except OSError:
+                setup_shortcuts.pop(action, None)
+                show_setup_feedback("Uygulama açılamadı. Windows Başlat menüsünden açabilir veya kurulum adımına dönebilirsin.",
+                                    error_color)
+            else:
+                show_setup_feedback()
         elif action in setup_links:
             url = setup_links[action][1]
             if action == "windows-speech":

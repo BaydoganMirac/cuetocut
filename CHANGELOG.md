@@ -4,11 +4,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.93 önizlemesi indirilebilir. | [Son Windows sürüm notları](#9-aralık-2026--windows-0293-önizlemesi) |
+| Windows | 0.2.93 önizlemesi indirilebilir. | [Yayımlanan sürüm](#9-aralık-2026--windows-0293-önizlemesi) · [Paket bekleyen yenilikler](#windows--paket-bekleyen-yenilikler) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.93’ı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.93-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+
+## Windows · Paket bekleyen yenilikler
+
+- **Kurulu üretim araçlarını CueToCut’tan aç.** **Üretim hazırlığı**, Başlat menüsünde bulduğu Ollama ve ComfyUI için açma düğmesi gösterir. Uygulama hazır olduğunda **Yeniden denetle** ile kuruluma devam edebilirsin. Kısayol bulunamazsa kurulum bağlantısı görünür.
 
 ## 9 Aralık 2026 · Windows 0.2.93 önizlemesi
 
