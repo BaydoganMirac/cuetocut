@@ -147,6 +147,8 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Üretimde kullanılacak dosyaları onayla.** **Üretim özeti → Yerel dosyalar**, taslağa bağlı görselleri, klipleri ve anlatım kaydını adıyla gösterir. Onay verirken bir dosya Windows’ta değişmişse CueToCut güncel listeyi açar ve aynı taslakta yeniden onay ister. Bu kontrol hemen başlatılan ve planlanan üretimlerde çalışır.
+
 - **Eşleme sırasında bilgisayarının güncel bağlantısını gör.** **Bilgisayar bağla** penceresi Windows uygulaması kapanırsa ve yeniden açılırsa durumu günceller. Bağlantı kodu isteği yanıtsız kalırsa **Yeni kod al** ile aynı pencerede yeniden deneyebilirsin.
 
 - **Yetersiz kalan düzeltmeyi yeni sürümde yeniden iste.** **Ayrıntılar → Sürüm farkları → Bu sürümde yeniden yorumla**, ilgili sahnede değişiklik bulunmuş olsa bile önceki yorumu yeni sürüme taslak olarak taşır. Metni düzenleyebilir, doğru sahneyi veya zamanı kontrol edip **Yorumları uygula** ile sonraki revizyonu başlatabilirsin. Kaynak yorumun geçmişi korunur.
