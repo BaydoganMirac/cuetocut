@@ -147,6 +147,8 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Yetersiz kalan düzeltmeyi yeni sürümde yeniden iste.** **Ayrıntılar → Sürüm farkları → Bu sürümde yeniden yorumla**, ilgili sahnede değişiklik bulunmuş olsa bile önceki yorumu yeni sürüme taslak olarak taşır. Metni düzenleyebilir, doğru sahneyi veya zamanı kontrol edip **Yorumları uygula** ile sonraki revizyonu başlatabilirsin. Kaynak yorumun geçmişi korunur.
+
 - **Değişen proje kayıtlarını Drive yedeğine ekle.** **Proje seçenekleri → Otomatik arşiv** altında **Drive yedeğini güncelle**, yeni yorumları ve proje bilgilerini bağlı Windows bilgisayarından yedeğe ekleme işini sıraya alır. **Drive’a yedekle** ayarı açıkken kullanılabilir. İşlem yerel dosyaları korur.
 
 - **Duran işte son denenen adımları gör.** Proje ekranındaki **Son denenen adımlar** bölümünde Windows’un kaydettiği aşamaları inceleyebilirsin. Yeni bir deneme başlattığında önceki rapor **Üretim geçmişi** bölümünde ve proje dışa aktarımında kalır.
