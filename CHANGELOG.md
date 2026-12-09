@@ -139,6 +139,8 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Reels planlamasında yayın izninin ne zamana kadar geçerli olduğunu gör.** **Yayın paketi → Instagram’da paylaş** seçtiğin saati kontrol eder. İzin bitişinden önce bir saat seçebilir veya Instagram hesabını yeniden bağlayabilirsin. Saati düzeltirken açıklama formda kalır ve geçersiz bir değişiklik mevcut planı değiştirmez.
+
 - **Yorumun değiştiği anı iki sürümde izle.** Projeyi açıp **Ayrıntılar → Sürüm farkları → Bu yorumu karşılaştır** seç. Uygun revizyonlarda oynatıcılar aynı sahneyi kendi zamanlarına göre açar. **Eşleştirme** menüsünden aynı saniyeye dönebilirsin. Kısalan bir sahnede diğer sürümün karşılık gelen anı yoksa panel bunu gösterir.
 
 - **Kullanmadığın taslağı kaldır.** **Projeler** ekranında taslağı aç, **Taslağı sil** seçeneğini genişlet ve işlemi onayla. Üretim planlanmışsa önce **Planı kaldır**’ı seç. Kaldırılan taslak Cloud’da ve Windows’un taslak listesinde görünmez.
