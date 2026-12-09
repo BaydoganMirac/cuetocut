@@ -507,7 +507,7 @@ class Client:
         try:
             connection.request(method, path, body=body, headers=request_headers)
             response = connection.getresponse()
-            limit = 2_000_000 if path in ("/api/v1/jobs/claim", "/api/v1/channels", "/api/v1/drafts") else 16_384
+            limit = 2_000_000 if path.partition("?")[0] in ("/api/v1/jobs/claim", "/api/v1/channels", "/api/v1/drafts") else 16_384
             raw = response.read(limit + 1)
             payload = json.loads(raw) if len(raw) <= limit else {}
             if response.status < 200 or response.status >= 300:
@@ -2197,7 +2197,45 @@ class JobAgent:
         return job
 
     def media_drafts(self):
-        return self.local.client.request("GET", "/api/v1/drafts")["drafts"]
+        return self.local.client.request("GET", "/api/v1/drafts?repairable=true")["drafts"]
+
+    def repair_draft_file(self, draft, source):
+        project = self.workspace / "projects" / disk_key(draft["id"])
+        inputs = project / "inputs"
+        manifest = draft_media_manifest(project, draft["media_version"])
+        try:
+            if (project.resolve() != project.parent.resolve() / project.name
+                    or inputs.resolve() != project.resolve() / "inputs" or manifest.resolve().parent != project.resolve()):
+                raise ValueError("Unexpected project directory")
+            assets = read_json(manifest)
+            if not assets or draft_media_metadata(assets) != draft["media_items"]:
+                raise ValueError("Missing or outdated media manifest")
+        except (OSError, KeyError, TypeError, ValueError):
+            raise CloudError("Dosyanın ilk kaydı bulunamadı. Projeyi yedekten geri yükle veya yeni bir taslakta dosyaları ekle.") from None
+
+        reserve = max(0, int(os.environ.get("STUDIO_DISK_RESERVE_MIB", "1024"))) * 1024**2
+        candidate = copy_input(source, project, "repair-" + uuid4().hex, reserve)
+        staged = project / candidate["relpath"]
+        try:
+            matches = [asset for asset in assets if asset.get("fingerprint") == candidate["fingerprint"]
+                       and asset["kind"] == candidate["kind"] and asset["size"] == candidate["size"]]
+            if not matches:
+                raise CloudError("Seçilen dosya, üretim için onaylanan dosyalardan biriyle eşleşmedi.")
+            for asset in matches:
+                target = project / asset["relpath"]
+                if target.resolve().parent != inputs.resolve():
+                    raise CloudError("Kayıtlı dosyanın konumu geçersiz. Projeyi yedekten geri yükle.")
+                try:
+                    with target.open("rb") as existing:
+                        matches_original = hashlib.file_digest(existing, "sha256").hexdigest() == asset["fingerprint"]
+                except FileNotFoundError:
+                    matches_original = False
+                if not matches_original:
+                    os.replace(staged, target)
+                    return asset["filename"]
+            return None
+        finally:
+            staged.unlink(missing_ok=True)
 
     def set_draft_media(self, draft, sources, *, expected_channel=None):
         if draft.get("production_at"):
@@ -5028,22 +5066,31 @@ def run(*, sign_in=False):
         draft = selected_draft()
         items = draft["media_items"] if draft else []
         planned = bool(draft and draft.get("production_at"))
+        repair_only = bool(draft and draft.get("repair_only"))
         names = "\n".join(item["name"] for item in items)
         if not cloud_drafts:
             names = "Cloud’da bir taslak kaydet ve listeyi yenile."
         elif not names:
             names = "Bu taslağa henüz dosya eklenmedi."
-        if planned:
+        if repair_only:
+            names += "\n\nOnaylanan dosyanın aynı kopyasını seç. Ardından Cloud’da Yeniden dene’yi kullan."
+        elif planned:
             names += "\n\n" + DRAFT_MEDIA_PLANNED
         draft_files_text.configure(text=names)
-        enabled(draft_add, not busy and draft is not None and not planned)
-        if draft and draft.get("channel_id"):
+        enabled(draft_add, not busy and draft is not None and not planned and not repair_only)
+        if draft and draft.get("channel_id") and not repair_only:
             if not draft_channel_files.winfo_manager():
                 draft_channel_files.pack(side="right")
             enabled(draft_channel_files, not busy and not planned)
         else:
             draft_channel_files.pack_forget()
-        enabled(draft_clear, not busy and bool(items) and not planned)
+        enabled(draft_clear, not busy and bool(items) and not planned and not repair_only)
+        if repair_only:
+            if not draft_repair.winfo_manager():
+                draft_repair.pack(side="right")
+            enabled(draft_repair, not busy)
+        else:
+            draft_repair.pack_forget()
         enabled(draft_check_audio, not busy)
         enabled(draft_refresh, not busy)
         enabled(draft_back, not busy)
@@ -5056,7 +5103,8 @@ def run(*, sign_in=False):
         def complete(rows):
             nonlocal cloud_drafts
             cloud_drafts = rows
-            draft_picker.configure(values=[f"{row['title']} · {row['channel'] or ''}" for row in rows])
+            draft_picker.configure(values=[row["title"] + (" · Üretim durdu" if row.get("repair_only") else f" · {row['channel'] or ''}")
+                                           for row in rows])
             if rows:
                 draft_picker.current(next((i for i, row in enumerate(rows) if previous and row["id"] == previous["id"]), 0))
             else:
@@ -5072,7 +5120,7 @@ def run(*, sign_in=False):
 
     def choose_draft_files(clear=False):
         draft = selected_draft()
-        if not draft or draft.get("production_at"):
+        if not draft or draft.get("production_at") or draft.get("repair_only"):
             return
         paths = () if clear else filedialog.askopenfilenames(parent=window, title="Taslağa eklenecek dosyaları seç",
                                                               filetypes=MEDIA_FILE_TYPES)
@@ -5082,7 +5130,7 @@ def run(*, sign_in=False):
 
     def select_draft_channel_files():
         draft = selected_draft()
-        if draft and draft.get("channel_id") and not draft.get("production_at"):
+        if draft and draft.get("channel_id") and not draft.get("production_at") and not draft.get("repair_only"):
             show_channel_files(draft["channel_id"], draft["channel"],
                                lambda paths: save_draft_files(draft, paths, expected_channel=draft["channel_id"]),
                                replacing=bool(draft["media_items"]))
@@ -5099,6 +5147,17 @@ def run(*, sign_in=False):
     def prepare_recording():
         start(agent.prepare_draft_audio, lambda _: message("Anlatım kayıtları için hazırlık tamamlandı.", success),
               "Anlatım kaydı hazırlığı denetleniyor…")
+
+    def repair_draft_file():
+        draft = selected_draft()
+        if not draft or not draft.get("repair_only"):
+            return
+        source = filedialog.askopenfilename(parent=window, title="Onaylanan dosyanın sağlam kopyasını seç", filetypes=MEDIA_FILE_TYPES)
+        if source:
+            start(lambda: agent.repair_draft_file(draft, source),
+                  lambda name: message(f"{name} onarıldı. Cloud’da yeniden deneyebilirsin." if name
+                                       else "Bu dosya zaten sağlam.", success),
+                  "Dosyanın içeriği doğrulanıyor…")
 
     def render_studio_channel(reset_duration):
         nonlocal studio_channel_media, studio_style_override
@@ -5849,6 +5908,7 @@ def run(*, sign_in=False):
     draft_check_audio = button(draft_audio_actions, "Anlatım kaydını hazırla", prepare_recording)
     draft_check_audio.pack(side="left")
     draft_channel_files = button(draft_audio_actions, "Kanal dosyaları", select_draft_channel_files)
+    draft_repair = button(draft_audio_actions, "Dosyayı onar", repair_draft_file, primary=True)
     draft_picker.bind("<<ComboboxSelected>>", lambda _: render_draft_files())
     prep_back = button(setup_actions_row, "Klipler", lambda: show("library"))
     prep_back.pack(side="left")

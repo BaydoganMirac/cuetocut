@@ -2413,6 +2413,29 @@ class LocalPlaybackTests(unittest.TestCase):
         project, _, _, assets, _, _ = local.inputs()
         self.assertNotIn("use_local_media", project)
         self.assertEqual([asset["kind"] for asset in assets], ["audio"])
+        local_copy = project_root / assets[0]["relpath"]
+        manifest = desktop.draft_media_manifest(project_root, replaced["media_version"])
+        saved_manifest = manifest.read_bytes()
+        wrong = root / "different.wav"
+        wrong.write_bytes(audio.read_bytes()[:-1] + b"x")
+        local_copy.write_bytes(wrong.read_bytes())
+        with self.assertRaisesRegex(ValueError, "voice.wav.*Dosyayı onar"):
+            local.inputs()
+        with patch.object(client, "request") as network:
+            with self.assertRaisesRegex(CloudError, "eşleşmedi"):
+                worker.repair_draft_file(replaced, wrong)
+            self.assertEqual(local_copy.read_bytes(), wrong.read_bytes())
+            self.assertEqual(worker.repair_draft_file(replaced, audio), audio.name)
+            self.assertIsNone(worker.repair_draft_file(replaced, audio))
+            local_copy.unlink()
+            with self.assertRaisesRegex(ValueError, "voice.wav.*bulunamadı.*Dosyayı onar"):
+                local.inputs()
+            self.assertEqual(worker.repair_draft_file(replaced, audio), audio.name)
+            network.assert_not_called()
+        self.assertEqual(local_copy.read_bytes(), audio.read_bytes())
+        self.assertEqual(manifest.read_bytes(), saved_manifest)
+        self.assertEqual(list((project_root / "inputs").iterdir()), [local_copy])
+        local.inputs()
         self.assertTrue(image.is_file())
         self.assertTrue(audio.is_file())
 
@@ -2540,7 +2563,7 @@ class LocalPlaybackTests(unittest.TestCase):
 
     def test_planned_draft_files_are_read_only_until_the_list_is_refreshed(self):
         import tkinter as tk
-        from tkinter import ttk
+        from tkinter import filedialog, ttk
 
         try:
             window = tk.Tk()
@@ -2554,6 +2577,8 @@ class LocalPlaybackTests(unittest.TestCase):
                    "production_at": "2026-12-08T19:00:00+00:00"}
         drafts = [planned]
         observed = []
+        repair_source = str(Path(root) / "original.png")
+        repaired = False
 
         def widgets(parent):
             for widget in parent.winfo_children():
@@ -2568,31 +2593,47 @@ class LocalPlaybackTests(unittest.TestCase):
                 window.after_cancel(callback)
             window.tk.eval(window.protocol("WM_DELETE_WINDOW"))
 
-        def inspect(planned_state):
+        def inspect(state):
+            nonlocal repaired
             buttons = controls(window)
             replace = buttons.get("Dosyaları değiştir")
             if not replace:
-                window.after(30, lambda: inspect(planned_state))
+                window.after(30, lambda: inspect(state))
                 return
             panel = replace.master.master
             panel_buttons = controls(panel)
             if panel_buttons["Yenile"].instate(("disabled",)):
-                window.after(30, lambda: inspect(planned_state))
+                window.after(30, lambda: inspect(state))
                 return
             hint = any(desktop.DRAFT_MEDIA_PLANNED in widget.cget("text")
                        for widget in widgets(panel) if isinstance(widget, tk.Label))
             observed.append((replace.instate(("disabled",)), panel_buttons["Kaldır"].instate(("disabled",)),
-                             panel_buttons["Kanal dosyaları"].instate(("disabled",)), hint))
-            if planned_state:
+                             panel_buttons["Kanal dosyaları"].winfo_manager() and panel_buttons["Kanal dosyaları"].instate(("disabled",)),
+                             hint, bool(panel_buttons["Dosyayı onar"].winfo_manager())))
+            if state == "planned":
                 drafts[0] = {**planned, "production_at": None}
                 panel_buttons["Yenile"].invoke()
-                window.after(30, lambda: inspect(False))
+                window.after(30, lambda: inspect("draft"))
+            elif state == "draft":
+                drafts[0] = {**drafts[0], "repair_only": True}
+                panel_buttons["Yenile"].invoke()
+                window.after(30, lambda: inspect("repair"))
             else:
+                panel_buttons["Dosyayı onar"].invoke()
+                window.after(30, wait_for_repair)
+
+        def wait_for_repair():
+            nonlocal repaired
+            repaired = any("Sahne.png onarıldı" in widget.cget("text")
+                           for widget in widgets(window) if isinstance(widget, tk.Label))
+            if repaired:
                 close()
+            else:
+                window.after(30, wait_for_repair)
 
         def open_drafts():
             controls(window)["Taslak dosyaları"].invoke()
-            window.after(30, lambda: inspect(True))
+            window.after(30, lambda: inspect("planned"))
 
         window.after(20, open_drafts)
         window.after(5000, close)
@@ -2600,9 +2641,14 @@ class LocalPlaybackTests(unittest.TestCase):
               patch.object(tk, "Tk", return_value=window),
               patch.object(desktop, "load_connection", return_value=connection),
               patch.object(LocalPlayback, "serve"), patch.object(JobAgent, "serve"),
-              patch.object(JobAgent, "media_drafts", side_effect=lambda: list(drafts))):
+              patch.object(JobAgent, "media_drafts", side_effect=lambda: list(drafts)),
+              patch.object(filedialog, "askopenfilename", return_value=repair_source),
+              patch.object(JobAgent, "repair_draft_file", return_value="Sahne.png") as repair):
             desktop.run(sign_in=True)
-        self.assertEqual(observed, [(True, True, True, True), (False, False, False, False)])
+        self.assertEqual(observed, [(True, True, True, True, False), (False, False, False, False, False),
+                                    (True, True, "", False, True)])
+        self.assertTrue(repaired)
+        repair.assert_called_once_with(drafts[0], repair_source)
 
     def test_offline_studio_stages_multiple_inputs_for_the_original_and_revision(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

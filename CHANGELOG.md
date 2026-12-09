@@ -4,7 +4,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.94 önizlemesi indirilebilir. | [Son Windows sürüm notları](#9-aralık-2026--windows-0294-önizlemesi) |
+| Windows | 0.2.94 önizlemesi indirilebilir. | [Son Windows sürüm notları](#9-aralık-2026--windows-0294-önizlemesi) · [Paket bekleyen yenilikler](#windows--paket-bekleyen-yenilikler) |
 | Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
@@ -145,7 +145,13 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 - **Dosya kullanımdayken güvenli güncelleme.** Kurulum, değiştireceği CueToCut dosyalarını önceden denetler. Bir dosyaya erişemiyorsa Windows’taki mevcut sürüme dokunmadan durur ve tekrar denemeden önce neyi kontrol edeceğini açıklar.
 - **Bağlantı dönünce doğrulanmış sonucu eşitle.** Windows, eski bir sürümün dosyası değişirse o sürümü oynatmadan önce değişikliği yakalar ve aynı sürüm kimliğine farklı bir video kaydetmez. Tamamlanan videonun dosya özetini Cloud’a gönderir. Cloud denetimi için güncel Cloud gerekir.
 
+## Windows · Paket bekleyen yenilikler
+
+- **Eksik üretim dosyasını aynı kopyadan onar.** **Taslak dosyaları** ekranında duran projeyi seçip **Dosyayı onar** ile dosyanın sağlam bir kopyasını göster. CueToCut içeriğin onaylanan dosyayla birebir eşleştiğini doğrular. Ardından Cloud’da **Yeniden dene** ile aynı projeden devam edebilirsin. Güncel Cloud dağıtımı gerekir.
+
 ## Cloud · Dağıtım bekleyen yenilikler
+
+- **Duran projede hangi dosyanın onarım istediğini gör.** Onaylanan yerel dosya eksikse veya değişmişse proje ekranı dosyanın adını ve onarım adımını gösterir. Duran proje yalnızca dosyaları tutan Windows bilgisayarındaki **Taslak dosyaları** ekranına eklenir. Onarım için güncel Windows paketi gerekir.
 
 - **Üretimde kullanılacak dosyaları onayla.** **Üretim özeti → Yerel dosyalar**, taslağa bağlı görselleri, klipleri ve anlatım kaydını adıyla gösterir. Onay verirken bir dosya Windows’ta değişmişse CueToCut güncel listeyi açar ve aynı taslakta yeniden onay ister. Bu kontrol hemen başlatılan ve planlanan üretimlerde çalışır.
 

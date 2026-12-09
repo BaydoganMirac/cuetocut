@@ -462,13 +462,19 @@ class LocalProduction:
                 raise ValueError("Taslağa eklenen dosyalar bu bilgisayarda bulunamadı. Yerel taslak dosyalarını kontrol et.")
         else:
             assets = read_json(self.project_dir / "inputs.json") or []
+        repair_hint = " Windows’ta Taslak dosyaları → Dosyayı onar ile sağlam kopyayı seç." if media else ""
         for asset in assets:
             path = (self.project_dir / asset["relpath"]).resolve()
+            label = f"{concise(asset['filename'], 140)} dosyası" if media else "Bu projeye eklenen yerel medya"
             if path.parent != (self.project_dir / "inputs").resolve() or not path.is_file():
-                raise ValueError("Bu projeye eklenen yerel medya bulunamadı.")
-            with path.open("rb") as source:
-                if hashlib.file_digest(source, "sha256").hexdigest() != asset["fingerprint"]:
-                    raise ValueError("Bu projeye eklenen yerel medya değişmiş veya bozulmuş.")
+                raise ValueError(f"{label} bulunamadı.{repair_hint}")
+            try:
+                with path.open("rb") as source:
+                    intact = hashlib.file_digest(source, "sha256").hexdigest() == asset["fingerprint"]
+            except FileNotFoundError:
+                raise ValueError(f"{label} bulunamadı.{repair_hint}") from None
+            if not intact:
+                raise ValueError(f"{label} değişmiş veya bozulmuş.{repair_hint}")
         if any(asset["kind"] in ("image", "video") for asset in assets):
             project["use_local_media"] = True
         return project, profile, self.job.get("preferences", []), assets, previous, notes
