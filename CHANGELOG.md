@@ -143,6 +143,8 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Açık yorumları proje listesinden bul.** **Projeler → Durum → Açık yorumu olanlar**, kendi projelerini ve erişimin olan paylaşılan projeleri gösterir. Satırdaki **Açık yorumlar** bağlantısı yorumların bulunduğu en yeni sürümü açar. Bilgisayar çevrimdışıyken de yorumları okuyabilirsin.
+
 - **Yorum düzenlerken bağlantı kesilse de kaydın durumunu gör.** Projedeki **Yorumlar → Düzenle**, yanıt gelmezse değişikliğin kaydedilip kaydedilmediğini kontrol eder. Aynı yorum başka bir oturumda değiştiyse kayıtlı metni gösterir ve senin düzenlemeni formda tutar. İkisini gördükten sonra düzenlemene devam edip kaydedebilirsin.
 
 - **Reels planlamasında yayın izninin ne zamana kadar geçerli olduğunu gör.** **Yayın paketi → Instagram’da paylaş** seçtiğin saati kontrol eder. İzin bitişinden önce bir saat seçebilir veya Instagram hesabını yeniden bağlayabilirsin. Saati düzeltirken açıklama formda kalır ve geçersiz bir değişiklik mevcut planı değiştirmez.
