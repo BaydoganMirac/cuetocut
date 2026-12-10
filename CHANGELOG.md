@@ -157,6 +157,8 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Bir izleyici ayrıldığında cihazdan izlemeye devam et.** Proje ekranında veya inceleme bağlantısında videoyu kapatan izleyicinin aktarım hakkı hemen boşalır. Aynı bilgisayardan izleyen kişiler videoya devam edebilir ve sıradaki izleyici bağlanabilir.
+
 - **Otomatik üretim kesildiğinde doğru işi aç.** **Kanallarım → Değerlendirme → Otomatik üretim**, bağlı bilgisayardan ilerleme bildirimi gelmediğinde bunu gösterir. **Sırada göster** ile aynı fikir veya video işine gidip durumunu inceleyebilir ve kuyruk kontrollerini kullanabilirsin.
 
 - **Hazırlık bekleyen iş sırada kalır.** **Üretim sırası**, bilgisayarın son hazırlık durumuna göre ilerler. Disk alanı, anlatım dili veya bir üretim bileşeni eksikse aynı kuyruk kaydı korunur. Bilgisayar hazır olunca aynı işi alabilir. Fikir üretimine veya kayıtlı anlatımla video hazırlamaya hazır olan bilgisayarlar bu işleri alabilir.
