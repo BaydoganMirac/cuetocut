@@ -49,9 +49,12 @@ class GoogleImagesTest(unittest.TestCase):
         preview = "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a3/Model_M_V2_S_2025.jpg/480px-Model_M_V2_S_2025.jpg"
 
         def metadata(name, url, licence):
+            license_url = ("https://creativecommons.org/publicdomain/zero/1.0/" if licence == "CC0"
+                           else "https://creativecommons.org/licenses/by/4.0")
             return {"title": "File:" + name.replace("_", " "), "imageinfo": [{
                 "url": url, "mime": "image/jpeg", "descriptionurl": "https://commons.wikimedia.org/wiki/File:" + name,
-                "extmetadata": {"LicenseShortName": {"value": licence}, "Artist": {"value": "Fotoğrafçı"}},
+                "extmetadata": {"LicenseShortName": {"value": licence}, "Artist": {"value": "Fotoğrafçı"},
+                                 "LicenseUrl": {"value": license_url}},
             }]}
 
         records = [

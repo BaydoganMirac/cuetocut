@@ -147,6 +147,8 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 
 ## Windows · Paket bekleyen yenilikler
 
+- **Wikimedia görsellerinin izin kaydını doğrula.** Otomatik arama, görseli kendi dosya sayfasına bağlar ve lisans adını bağlantısıyla karşılaştırır. Dosyada özel bir atıf varsa o atıf **Ayrıntılar → Kaynaklar** bölümüne aktarılır. Eski bir üretime devam ederken kayıtlı Wikimedia izinleri yeniden denetlenir.
+
 - **Kalite denetiminde takılan sahneleri gör.** Windows, duruş ve süre sınırı raporlarında üretimi engelleyen bulguları sahne numarası ve varsa ölçülen zaman aralığıyla Cloud’a iletir. Proje ekranında neden durduğunu okuyup sonraki denemeye karar verebilirsin.
 
 - **Eksik üretim dosyasını aynı kopyadan onar.** **Taslak dosyaları** ekranında duran projeyi seçip **Dosyayı onar** ile dosyanın sağlam bir kopyasını göster. CueToCut içeriğin onaylanan dosyayla birebir eşleştiğini doğrular. Ardından Cloud’da **Yeniden dene** ile aynı projeden devam edebilirsin. Güncel Cloud dağıtımı gerekir.

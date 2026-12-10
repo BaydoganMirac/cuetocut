@@ -101,6 +101,7 @@ class SourceApiTests(unittest.TestCase):
             reference = {"title": linked["title"], "url": linked["source"], "excerpt": linked["description"]}
             with (self.subTest(cached=cached, linked_matches=linked_matches), tempfile.TemporaryDirectory() as folder,
                   patch.object(research, "linked_works", return_value=[(reference, linked)]),
+                  patch.object(research, "media_link", return_value=different),
                   patch.object(research, "evidence", return_value=[specs]),
                   patch.object(research, "commons_candidates", return_value=options) as commons,
                   patch.object(research, "openverse_candidates", return_value=[]),

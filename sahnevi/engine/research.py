@@ -17,7 +17,7 @@ from . import primary_sources
 from .source_api import SOURCE_CONNECTION_STATES
 
 
-VISUAL_SEARCH_VERSION = 10
+VISUAL_SEARCH_VERSION = 11
 
 
 class NoEvidence(ValueError):
@@ -212,7 +212,8 @@ def reuse_license(value):
     if not isinstance(value, str):
         return None
     cc = re.fullmatch(
-        r"https?://(?:www\.)?creativecommons\.org/(licenses/by/([1-4]\.0)(/us)?|publicdomain/(zero|mark)/1\.0)/?",
+        r"https?://(?:www\.)?creativecommons\.org/(licenses/by/([1-4]\.0)(/us)?|publicdomain/(zero|mark)/1\.0)"
+        r"(?:/deed(?:\.[A-Za-z0-9-]+)?)?/?",
         value,
     )
     if not cc:
@@ -379,7 +380,7 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
         saved = json.loads(receipt.read_text(encoding="utf-8"))
         search = saved.get("footage_search") or {}
         version = saved.get("visual_search_version")
-        current_search = (not search or version in {9, VISUAL_SEARCH_VERSION}
+        current_search = (not search or version in {9, 10, VISUAL_SEARCH_VERSION}
                           or (version in {2, 3, 4, 5, 6, 7, 8} and not search.get("requested_scenes"))
                           or (version in {4, 5, 6, 7, 8} and search.get("state") in {"matched", "supplied"}))
         unverified_match = (search.get("requested_scenes") and search.get("state") == "matched"
@@ -390,13 +391,24 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
                 and not (saved_links and receipt.stat().st_mtime < search_since)):
             assets = saved["assets"]
             sources = saved["sources"]
+            commons_links = []
+            if version != VISUAL_SEARCH_VERSION:
+                commons_links = list(dict.fromkeys(
+                    a["source"] for a in assets if a.get("source", "").startswith("https://commons.wikimedia.org/")
+                ))
+            if commons_links:
+                refreshed, _ = resolve_media_leads(commons_links, fresh=True)
+                by_source = {a["source"]: dated_catalog_license(a) for a in refreshed}
+                assets = [by_source.get(a["source"]) if a.get("source") in commons_links else a for a in assets]
+                assets = [a for a in assets if a is not None]
             if unverified_match:
                 assets = identify(assets, search.get("query") or project["title"], sources)
+            if unverified_match or commons_links:
                 sources = [{key: value for key, value in source.items() if key not in {"media_license", "media_license_url"}}
                            for source in sources]
-            if assets or not unverified_match:
+            if assets or not (unverified_match or commons_links):
                 sources = catalog_rights(sources, assets)
-                if unverified_match:
+                if unverified_match or commons_links:
                     save_receipt(sources, assets, search)
                 if search:
                     project["footage_search"] = search
@@ -669,19 +681,46 @@ def commons_media(pages):
     for page in pages:
         info = (page.get("imageinfo") or [{}])[0]
         meta = info.get("extmetadata", {})
-        value = lambda key, fields=meta: plain(fields.get(key, {}).get("value", ""))
+        if not isinstance(meta, dict):
+            continue
+
+        def value(key):
+            field = meta.get(key)
+            raw = field.get("value") if isinstance(field, dict) else None
+            return plain(raw) if isinstance(raw, str) else ""
+
         license_name = value("LicenseShortName")
-        artist = value("Artist")
-        eligible = license_name in {"CC0", "Public domain", "PDM", "CC0 1.0"} or re.fullmatch(
-            r"CC BY [1-4]\.0", license_name
-        )
+        license_url = value("LicenseUrl")
+        license_key = {"CC0 1.0": "CC0", "Public domain": "PDM"}.get(license_name, license_name)
+        copyright_flag = value("Copyrighted").casefold()
+        if value("NonFree").casefold() in {"true", "1"} or (license_key == "PDM" and copyright_flag == "true"):
+            continue
+        if license_url:
+            verified = reuse_license(license_url)
+            if not verified or verified[0] != license_key:
+                continue
+            license_url = verified[1]
+        elif license_key != "PDM" or copyright_flag != "false":
+            continue
+        artist = value("Attribution") or value("Artist")
         video = info.get("mime") in {"video/webm", "video/ogg", "video/mp4"}
-        if video and not 0 < info.get("size", 0) <= 40 * 1024 * 1024:
+        size = info.get("size")
+        if video and (type(size) is not int or not 0 < size <= 40 * 1024 * 1024):
             continue
         url = info.get("url", "") if video else info.get("thumburl", info.get("url", ""))
+        source = info.get("descriptionurl", "")
+        if not isinstance(source, str) or not isinstance(url, str):
+            continue
+        try:
+            file_page, download_url = urlsplit(source), urlsplit(url)
+        except ValueError:
+            continue
+        file_name = COMMONS_FILE.fullmatch(file_page.path)
+        title = page.get("title", "")
         if (
-            not eligible
-            or not allowed(url)
+            file_page.scheme != "https" or file_page.netloc != "commons.wikimedia.org" or not file_name
+            or not isinstance(title, str) or unquote(file_name[1]).replace("_", " ") != title.replace("_", " ")
+            or download_url.scheme != "https" or download_url.netloc not in {"upload.wikimedia.org", "thumb.wikimedia.org"}
             or not (video or info.get("mime") in {"image/jpeg", "image/png"})
         ):
             continue
@@ -693,9 +732,9 @@ def commons_media(pages):
                 "description": value("ImageDescription")[:1100],
                 "artist": artist[:900],
                 "license": license_name,
-                "license_url": value("LicenseUrl"),
+                "license_url": license_url,
                 "license_proof": "wikimedia_imageinfo",
-                "source": info.get("descriptionurl", ""),
+                "source": source,
                 "download": url,
                 "media_type": "video" if video else "photo",
                 "changes": "Cropped and scaled for vertical video.",

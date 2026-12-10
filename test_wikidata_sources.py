@@ -8,10 +8,12 @@ from urllib.parse import parse_qs, urlsplit
 from sahnevi.engine import research, wikidata
 
 
-def file_page(name, license_name="CC BY 4.0", artist="Photo creator"):
+def file_page(name, license_name="CC BY 4.0", artist="Photo creator", license_url=None, **fields):
+    if license_url is None:
+        license_url = ("https://creativecommons.org/publicdomain/zero/1.0/" if license_name == "CC0"
+                       else "https://creativecommons.org/licenses/by/4.0/")
     metadata = {"LicenseShortName": license_name, "Artist": artist,
-                "LicenseUrl": "https://creativecommons.org/licenses/by/4.0/",
-                "ImageDescription": "The subject as recorded by the archive."}
+                "LicenseUrl": license_url, "ImageDescription": "The subject as recorded by the archive.", **fields}
     return {"title": f"File:{name}", "imageinfo": [{"mime": "image/jpeg",
             "descriptionurl": f"https://commons.wikimedia.org/wiki/File:{name}",
             "url": f"https://upload.wikimedia.org/wikipedia/commons/a/ab/{name}",
@@ -23,6 +25,24 @@ def claim(value, rank="normal"):
 
 
 class WikidataSourceTests(unittest.TestCase):
+    def test_commons_keeps_matching_rights_and_catalogue_attribution(self):
+        public = file_page("Public.jpg", "Public domain", license_url="", Copyrighted="False")
+        zero = file_page("Waived.jpg", "CC0", artist="", Copyrighted="True",
+                         license_url="http://creativecommons.org/publicdomain/zero/1.0/deed.en")
+        credited = file_page("Credited.jpg", artist="Uploader", Attribution="<b>Catalogue credit</b>")
+        mismatch = file_page("Restricted.jpg", license_url="https://creativecommons.org/licenses/by-nc/4.0/")
+        mixed = file_page("Mismatched.jpg", "CC0", license_url="https://creativecommons.org/licenses/by/4.0/")
+        unknown = file_page("Unknown.jpg", license_url="")
+        conflicting = file_page("Copyright.jpg", "Public domain", license_url="", Copyrighted="True")
+        wrong_page = file_page("WrongPage.jpg")
+        wrong_page["imageinfo"][0]["descriptionurl"] = "https://commons.wikimedia.org/wiki/File:Different.jpg"
+        unrelated = file_page("OtherHost.jpg")
+        unrelated["imageinfo"][0]["url"] = "https://images.metmuseum.org/unrelated.jpg"
+        assets = research.commons_media([public, zero, credited, mismatch, mixed, unknown, conflicting, wrong_page, unrelated])
+        self.assertEqual([asset["title"] for asset in assets], ["File:Public.jpg", "File:Waived.jpg", "File:Credited.jpg"])
+        self.assertEqual(assets[1]["license_url"], "https://creativecommons.org/publicdomain/zero/1.0/")
+        self.assertEqual(assets[2]["artist"], "Catalogue credit")
+
     def test_exact_item_finds_files_and_category_but_only_accepts_verified_license(self):
         responses = [
             {"search": [{"id": "Q9", "label": "Model family"}]},
@@ -91,11 +111,14 @@ class WikidataSourceTests(unittest.TestCase):
                 **saved, "visual_search_version": 8, "sources": [*saved["sources"], wrong_source], "assets": [*assets, wrong_asset],
             }), encoding="utf-8")
             with (patch("sahnevi.engine.providers.generate", return_value={"indices": [0]}) as generate,
+                  patch.object(research, "media_link", side_effect=[original, ValueError("Licence no longer verified")]) as catalogue,
                   patch.object(research, "evidence", side_effect=AssertionError("Do not fetch the verified sources again"))):
                 sources, accepted = research.project_evidence(project.copy(), "ollama", receipt)
                 self.assertEqual(accepted, assets)
                 self.assertNotIn("media_license", next(row for row in sources if row["url"] == different_url))
                 self.assertEqual(research.project_evidence(project.copy(), "ollama", receipt)[1], assets)
             generate.assert_called_once()
+            self.assertEqual([row.args for row in catalogue.call_args_list], [(original["source"],), (different_url,)])
+            self.assertTrue(all(row.kwargs == {"fresh": True} for row in catalogue.call_args_list))
             self.assertEqual(json.loads(receipt.read_text(encoding="utf-8"))["visual_search_version"],
                              research.VISUAL_SEARCH_VERSION)
