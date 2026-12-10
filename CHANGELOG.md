@@ -4,11 +4,29 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.94 önizlemesi indirilebilir. | [Son Windows sürüm notları](#9-aralık-2026--windows-0294-önizlemesi) · [Paket bekleyen yenilikler](#windows--paket-bekleyen-yenilikler) |
-| Cloud | Panel açık. Aşağıdaki yenilikler dağıtım bekliyor. | [Sıradaki Cloud yenilikleri](#cloud--dağıtım-bekleyen-yenilikler) |
+| Windows | 0.2.95 önizlemesi indirilebilir. | [Son Windows sürüm notları](#10-aralık-2026--windows-0295-önizlemesi) |
+| Cloud | Stüdyo Kütüphanesi açık. | [Cloud güncellemesi](#10-aralık-2026--cloud-güncellemesi) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.94’ü indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.94-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.95’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.95-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+
+## 10 Aralık 2026 · Windows 0.2.95 önizlemesi
+
+- **Yerel klibi eklemeden önce gör.** **Klipler → MP4 seç** ile dosyayı seçtiğinde, video araçları hazırsa CueToCut ilk kareyi bilgisayarda gösterir. Klip ekleme ve yerel üretim durumu aynı ekranda ayrı bölümlerde görünür. Üst menü ikonları kliplere, stüdyoya, hazırlığa ve taslak dosyalarına ulaşmayı kolaylaştırır.
+
+- **Windows’ta sıradaki adımı kolayca bul.** İlk açılışta tarayıcıdan bağlantı kodu alabilir ve kodu aynı ekranda doğrulayabilirsin. Bağlandıktan sonra üst menüden **Klipler**, **Yerel stüdyo**, **Üretim hazırlığı** ve **Taslak dosyaları** arasında geç. **Klipler**, dosya seçtiğinde ad alanını açar. Küçük pencerelerde klavyeyle geçilen denetimler kaydırılarak görünür kalır.
+
+- **Yerel sırada Cloud’un onaylamadığı işi gör.** **Yerel stüdyo**, Cloud’un neden reddettiğini ilgili işin altında gösterir. Proje dosyaları korunur ve sıradaki uygun iş ilerleyebilir. Tamamlanmış klibin kaydı sırasında bağlantı kesilirse klip eşitleme sırasını korur.
+
+- **Dosya kaydı bitene kadar güvenle kapat.** **Taslak dosyaları** ekranında dosya eklerken veya **Dosyayı onar** işlemi sürerken CueToCut sonucu bekler. İşlem tamamlanınca pencere kapanır. Bir sorun çıkarsa açıklamayı görüp aynı ekrandan yeniden deneyebilirsin.
+
+- **Wikimedia görsellerinin izin kaydını doğrula.** Otomatik arama, görseli kendi dosya sayfasına bağlar ve lisans adını bağlantısıyla karşılaştırır. Dosyada özel bir atıf varsa o atıf **Ayrıntılar → Kaynaklar** bölümüne aktarılır. Eski bir üretime devam ederken kayıtlı Wikimedia izinleri yeniden denetlenir.
+
+- **Kalite denetiminde takılan sahneleri gör.** Windows, duruş ve süre sınırı raporlarında üretimi engelleyen bulguları sahne numarası ve varsa ölçülen zaman aralığıyla Cloud’a iletir. Proje ekranında neden durduğunu okuyup sonraki denemeye karar verebilirsin.
+
+- **Eksik üretim dosyasını aynı kopyadan onar.** **Taslak dosyaları** ekranında duran projeyi seçip **Dosyayı onar** ile dosyanın sağlam bir kopyasını göster. CueToCut içeriğin onaylanan dosyayla birebir eşleştiğini doğrular. Ardından Cloud’da **Yeniden dene** ile aynı projeden devam edebilirsin. Güncel Cloud dağıtımı gerekir.
+
+Temiz kurulum, 0.2.94’ten yükseltme, geri dönüş ve geçici Cloud’a hazır klip aktarımı doğrulandı. Kurulum paketi imzasızdır. [Windows 0.2.95 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.95-preview)
 
 ## 9 Aralık 2026 · Windows 0.2.94 önizlemesi
 
@@ -145,23 +163,9 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 - **Dosya kullanımdayken güvenli güncelleme.** Kurulum, değiştireceği CueToCut dosyalarını önceden denetler. Bir dosyaya erişemiyorsa Windows’taki mevcut sürüme dokunmadan durur ve tekrar denemeden önce neyi kontrol edeceğini açıklar.
 - **Bağlantı dönünce doğrulanmış sonucu eşitle.** Windows, eski bir sürümün dosyası değişirse o sürümü oynatmadan önce değişikliği yakalar ve aynı sürüm kimliğine farklı bir video kaydetmez. Tamamlanan videonun dosya özetini Cloud’a gönderir. Cloud denetimi için güncel Cloud gerekir.
 
-## Windows · Paket bekleyen yenilikler
+## 10 Aralık 2026 · Cloud güncellemesi
 
-- **Yerel klibi eklemeden önce gör.** **Klipler → MP4 seç** ile dosyayı seçtiğinde, video araçları hazırsa CueToCut ilk kareyi bilgisayarda gösterir. Klip ekleme ve yerel üretim durumu aynı ekranda ayrı bölümlerde görünür. Üst menü ikonları kliplere, stüdyoya, hazırlığa ve taslak dosyalarına ulaşmayı kolaylaştırır.
-
-- **Windows’ta sıradaki adımı kolayca bul.** İlk açılışta tarayıcıdan bağlantı kodu alabilir ve kodu aynı ekranda doğrulayabilirsin. Bağlandıktan sonra üst menüden **Klipler**, **Yerel stüdyo**, **Üretim hazırlığı** ve **Taslak dosyaları** arasında geç. **Klipler**, dosya seçtiğinde ad alanını açar. Küçük pencerelerde klavyeyle geçilen denetimler kaydırılarak görünür kalır.
-
-- **Yerel sırada Cloud’un onaylamadığı işi gör.** **Yerel stüdyo**, Cloud’un neden reddettiğini ilgili işin altında gösterir. Proje dosyaları korunur ve sıradaki uygun iş ilerleyebilir. Tamamlanmış klibin kaydı sırasında bağlantı kesilirse klip eşitleme sırasını korur.
-
-- **Dosya kaydı bitene kadar güvenle kapat.** **Taslak dosyaları** ekranında dosya eklerken veya **Dosyayı onar** işlemi sürerken CueToCut sonucu bekler. İşlem tamamlanınca pencere kapanır. Bir sorun çıkarsa açıklamayı görüp aynı ekrandan yeniden deneyebilirsin.
-
-- **Wikimedia görsellerinin izin kaydını doğrula.** Otomatik arama, görseli kendi dosya sayfasına bağlar ve lisans adını bağlantısıyla karşılaştırır. Dosyada özel bir atıf varsa o atıf **Ayrıntılar → Kaynaklar** bölümüne aktarılır. Eski bir üretime devam ederken kayıtlı Wikimedia izinleri yeniden denetlenir.
-
-- **Kalite denetiminde takılan sahneleri gör.** Windows, duruş ve süre sınırı raporlarında üretimi engelleyen bulguları sahne numarası ve varsa ölçülen zaman aralığıyla Cloud’a iletir. Proje ekranında neden durduğunu okuyup sonraki denemeye karar verebilirsin.
-
-- **Eksik üretim dosyasını aynı kopyadan onar.** **Taslak dosyaları** ekranında duran projeyi seçip **Dosyayı onar** ile dosyanın sağlam bir kopyasını göster. CueToCut içeriğin onaylanan dosyayla birebir eşleştiğini doğrular. Ardından Cloud’da **Yeniden dene** ile aynı projeden devam edebilirsin. Güncel Cloud dağıtımı gerekir.
-
-## Cloud · Dağıtım bekleyen yenilikler
+Stüdyo Kütüphanesi dağıtıldı. Windows gerektiren özellikler 0.2.95 ile kullanılabilir.
 
 - **Son izlenebilir sürümü projelerden aç.** **Projeler**, bağlı bilgisayardan izlenebilen ilk sonucu kapağı ve sürüm bilgisiyle öne çıkarır. Buradan doğrudan incelemeye veya açık yorumlara gidebilirsin. İnceleme ekranındaki sahne şeridi seçili sahneyi ve zaman aralığını gösterir.
 
