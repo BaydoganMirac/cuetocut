@@ -2245,6 +2245,116 @@ class LocalPlaybackTests(unittest.TestCase):
                         self.assertEqual(title, clip.stem)
                         self.assertEqual(playback.read({"version": version, "offset": 4, "length": 4}), b"ftyp")
 
+    @unittest.skipUnless(os.name == "nt", "Windows desktop required")
+    def test_close_waits_for_draft_media_and_keeps_an_on_screen_error(self):
+        import tkinter as tk
+        from tkinter import filedialog, ttk
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        clip = root / "Kaynak.mp4"
+        clip.write_bytes(b"\x00\x00\x00\x18ftypisom" + bytes(24))
+        connection = {"origin": "http://127.0.0.1:8765", "token": "a" * 43}
+        problem = "Seçilen dosya onaylanan dosyayla eşleşmedi."
+
+        def widgets(parent):
+            for widget in parent.winfo_children():
+                yield widget
+                yield from widgets(widget)
+
+        for repair, failed in ((False, False), (True, False), (True, True)):
+            with self.subTest(repair=repair, failed=failed):
+                try:
+                    window = tk.Tk()
+                except tk.TclError:
+                    self.skipTest("Tk desktop unavailable")
+                window.withdraw()
+                started, release, saved = threading.Event(), threading.Event(), threading.Event()
+                errors, closed = [], []
+                window.bind("<Destroy>", lambda event: closed.append(True) if event.widget is window else None)
+                draft = {"id": str(uuid4()), "title": "Atölye taslağı", "channel": "Atölye", "repair_only": repair,
+                         "media_items": [{"name": clip.name, "kind": "video", "size": clip.stat().st_size}] if repair else []}
+                action = "Dosyayı onar" if repair else "Dosya ekle"
+                waiting = ("Dosya onarımı tamamlanınca CueToCut kapanacak." if repair
+                           else "Taslak dosyaları kaydedilince CueToCut kapanacak.")
+
+                def control(name):
+                    return next(w for w in widgets(window) if isinstance(w, ttk.Button) and w.cget("text") == name)
+
+                def has_notice(text):
+                    return any(isinstance(w, tk.Label) and w.cget("text") == text for w in widgets(window))
+
+                def work(*_arguments, **_options):
+                    started.set()
+                    if not release.wait(5) or failed:
+                        raise CloudError(problem)
+                    saved.set()
+                    return clip.name if repair else draft
+
+                def request_close():
+                    if not started.is_set():
+                        window.after(20, request_close)
+                        return
+                    window.tk.eval(window.protocol("WM_DELETE_WINDOW"))
+                    self.assertEqual(window.title(), "CueToCut kapanıyor")
+                    self.assertTrue(has_notice(waiting))
+                    if failed:
+                        window.after(20, check_error)
+                    release.set()
+
+                def check_error():
+                    if not has_notice(problem):
+                        window.after(20, check_error)
+                        return
+                    self.assertEqual(window.title(), "CueToCut")
+                    self.assertTrue(control(action).instate(("!disabled",)))
+                    window.tk.eval(window.protocol("WM_DELETE_WINDOW"))
+
+                def select_file():
+                    item = control(action)
+                    if not item.winfo_manager() or not item.instate(("!disabled",)):
+                        window.after(25, select_file)
+                        return
+                    item.invoke()
+                    window.after(20, request_close)
+
+                def open_drafts():
+                    control("Taslak dosyaları").invoke()
+                    window.after(25, select_file)
+
+                def fail(_type, value, trace):
+                    errors.append(value.with_traceback(trace))
+                    release.set()
+                    try:
+                        window.destroy()
+                    except tk.TclError:
+                        pass
+
+                window.report_callback_exception = fail
+                window.after(30, open_drafts)
+                watchdog = window.after(6000, window.quit)
+                with (patch.dict(os.environ, {"CUETOCUT_CLIENT_DATA": str(root)}),
+                      patch.object(tk, "Tk", return_value=window),
+                      patch.object(desktop, "load_connection", return_value=connection),
+                      patch.object(filedialog, "askopenfilename", return_value=str(clip)),
+                      patch.object(filedialog, "askopenfilenames", return_value=(str(clip),)),
+                      patch.object(LocalPlayback, "serve"), patch.object(LocalPlayback, "serve_clip_registrations"),
+                      patch.object(JobAgent, "serve"), patch.object(JobAgent, "media_drafts", return_value=[draft]),
+                      patch.object(JobAgent, "repair_draft_file", side_effect=work),
+                      patch.object(JobAgent, "set_draft_media", side_effect=work)):
+                    try:
+                        desktop.run()
+                    finally:
+                        release.set()
+                        window.after_cancel(watchdog)
+                if errors:
+                    raise errors[0]
+                self.assertEqual(closed, [True], "The test window did not close.")
+                self.assertEqual(saved.is_set(), not failed)
+                self.assertFalse(window.tk.call("after", "info"), "Application timers survived the window.")
+                variables = window.tk.splitlist(window.tk.call("info", "globals", "PY_VAR*"))
+                self.assertFalse(any(window.tk.call("trace", "info", "variable", name) for name in variables),
+                                 "Form callbacks survived the window.")
+
     def exercise_offline_clip(self, *, reopened, relocated=False):
         import tkinter as tk
         from tkinter import filedialog, ttk
@@ -3997,7 +4107,8 @@ class LocalPlaybackTests(unittest.TestCase):
                 window.after(20, close_when_started)
 
         window.after(20, close_when_started)
-        window.after(5000, window.quit)
+        watchdog = window.after(5000, window.quit)
+        self.addCleanup(window.after_cancel, watchdog)
         with (patch.dict(os.environ, {"CUETOCUT_CLIENT_DATA": str(root)}),
               patch.object(tk, "Tk", return_value=window),
               patch.object(desktop, "load_connection", return_value=connection),

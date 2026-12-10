@@ -3114,6 +3114,31 @@ def run(*, sign_in=False):
     window.title("CueToCut")
     window.geometry("660x610")
     window.minsize(560, 570)
+    window_timers = set()
+    window_traces = []
+
+    def schedule(delay, callback):
+        def invoke():
+            window_timers.discard(timer)
+            callback()
+
+        timer = window.after(delay, invoke)
+        window_timers.add(timer)
+        return timer
+
+    def cancel_timer(timer):
+        window.after_cancel(timer)
+        window_timers.discard(timer)
+
+    def watch_value(variable, callback):
+        window_traces.append((variable, variable.trace_add("write", callback)))
+
+    def clear_window_callbacks():
+        for timer in tuple(window_timers):
+            cancel_timer(timer)
+        for variable, trace in window_traces:
+            variable.trace_remove("write", trace)
+        window_traces.clear()
 
     light = windows_light_theme()
     background, surface, border, text, muted, accent, success, error_color = (
@@ -3228,9 +3253,8 @@ def run(*, sign_in=False):
     cloud_drafts = []
     busy = 0
     closing = False
-    saving_clip = False
-    close_after_clip = False
-    clip_close_notice = "Klip kaydı tamamlanınca CueToCut kapanacak."
+    media_close_notice = None
+    close_after_media = False
 
     def message(value="", color=muted):
         notice.configure(fg=color)
@@ -3335,7 +3359,7 @@ def run(*, sign_in=False):
         if moving_storage and storage_move_progress:
             done, total = storage_move_progress
             message(f"Dosyalar taşınıyor ve doğrulanıyor · {size_label(done)} / {size_label(total)}", accent)
-        window.after(600, update_connection)
+        schedule(600, update_connection)
 
     def entry(parent, caption, value):
         label(parent, caption, weight="bold").pack(fill="x", pady=(7, 4))
@@ -3621,7 +3645,7 @@ def run(*, sign_in=False):
         return None
 
     def clip_controls_available():
-        return not (closing or close_after_clip) and (not busy or (busy == 1 and setup_download is not None))
+        return not (closing or close_after_media) and (not busy or (busy == 1 and setup_download is not None))
 
     def update_clip_controls():
         saved = clip_version is not None
@@ -3652,7 +3676,7 @@ def run(*, sign_in=False):
         enabled(change_button, not busy)
         enabled(reconnect_button, not busy)
         enabled(back_button, not busy)
-        enabled(prepare_button, not (closing or close_after_clip) and (not busy or setup_download is not None))
+        enabled(prepare_button, not (closing or close_after_media) and (not busy or setup_download is not None))
         enabled(mode_button, not busy)
         enabled(studio_button, not busy)
         enabled(draft_media_button, not busy)
@@ -3810,7 +3834,7 @@ def run(*, sign_in=False):
             try:
                 result, error = responses.get_nowait()
             except Empty:
-                window.after(80, check)
+                schedule(80, check)
                 return
             busy -= 1
             try:
@@ -3827,18 +3851,18 @@ def run(*, sign_in=False):
 
         thread = threading.Thread(target=task, daemon=True)
         thread.start()
-        window.after(80, check)
+        schedule(80, check)
         return thread
 
-    def save_clip(work, complete, pending):
-        nonlocal saving_clip
-        saving_clip = True
+    def save_media(work, complete, pending, *, close_notice="Klip kaydı tamamlanınca CueToCut kapanacak."):
+        nonlocal media_close_notice
+        media_close_notice = close_notice
 
         def finished(error):
-            nonlocal saving_clip, close_after_clip
-            saving_clip = False
-            if close_after_clip:
-                close_after_clip = False
+            nonlocal media_close_notice, close_after_media
+            media_close_notice = None
+            if close_after_media:
+                close_after_media = False
                 if error:
                     window.title("CueToCut")
                     if preparation.winfo_manager():
@@ -3996,7 +4020,7 @@ def run(*, sign_in=False):
                 "Doğrulanan paket kaydediliyor…" if verified else f"İndiriliyor · {size_label(done)} / {size_label(size)}"
             )
             update_summary.configure(text=status, fg=muted)
-            window.after(150, show_progress)
+            schedule(150, show_progress)
 
         thread = start(download, display, "")
         download_thread = thread
@@ -4065,7 +4089,7 @@ def run(*, sign_in=False):
             if closing or pending_installer is not request:
                 return
             if agent_thread and agent_thread.is_alive() and not agent.update_idle.is_set():
-                window.after(100, wait_for_installer)
+                schedule(100, wait_for_installer)
                 return
             pending_installer = None
             busy = 0
@@ -4673,7 +4697,7 @@ def run(*, sign_in=False):
             else:
                 send_button.focus_set()
 
-        save_clip(lambda: local.locate_clip(version, path), complete, "Klip doğrulanıyor…")
+        save_media(lambda: local.locate_clip(version, path), complete, "Klip doğrulanıyor…")
 
     def add_clip():
         local = server
@@ -4695,7 +4719,7 @@ def run(*, sign_in=False):
             else:
                 message()
 
-        save_clip(lambda: local.register_clip(path, clip_title, defer=not local.online.is_set()), complete, "Klip kaydediliyor…")
+        save_media(lambda: local.register_clip(path, clip_title, defer=not local.online.is_set()), complete, "Klip kaydediliyor…")
 
     def change():
         if busy or closing:
@@ -4773,7 +4797,7 @@ def run(*, sign_in=False):
     def save_studio_draft(*, submitting=False):
         nonlocal studio_save_timer, studio_draft_id, studio_draft_dirty
         if studio_save_timer is not None:
-            window.after_cancel(studio_save_timer)
+            cancel_timer(studio_save_timer)
             studio_save_timer = None
         if not agent or not studio_draft_loaded:
             return False
@@ -4834,8 +4858,8 @@ def run(*, sign_in=False):
             return
         studio_draft_dirty = True
         if studio_save_timer is not None:
-            window.after_cancel(studio_save_timer)
-        studio_save_timer = window.after(350, save_studio_draft)
+            cancel_timer(studio_save_timer)
+        studio_save_timer = schedule(350, save_studio_draft)
 
     def studio_topic_changed(_):
         if studio_topic.edit_modified():
@@ -5141,8 +5165,9 @@ def run(*, sign_in=False):
             cloud_drafts[index] = saved
             message("Taslağın dosyaları güncellendi. Cloud panelinden devam edebilirsin.", success)
 
-        start(lambda: agent.set_draft_media(draft, paths, expected_channel=expected_channel),
-              complete, "Dosyalar bu bilgisayarda hazırlanıyor…")
+        save_media(lambda: agent.set_draft_media(draft, paths, expected_channel=expected_channel),
+                   complete, "Dosyalar bu bilgisayarda hazırlanıyor…",
+                   close_notice="Taslak dosyaları kaydedilince CueToCut kapanacak.")
 
     def prepare_recording():
         start(agent.prepare_draft_audio, lambda _: message("Anlatım kayıtları için hazırlık tamamlandı.", success),
@@ -5154,10 +5179,10 @@ def run(*, sign_in=False):
             return
         source = filedialog.askopenfilename(parent=window, title="Onaylanan dosyanın sağlam kopyasını seç", filetypes=MEDIA_FILE_TYPES)
         if source:
-            start(lambda: agent.repair_draft_file(draft, source),
-                  lambda name: message(f"{name} onarıldı. Cloud’da yeniden deneyebilirsin." if name
-                                       else "Bu dosya zaten sağlam.", success),
-                  "Dosyanın içeriği doğrulanıyor…")
+            save_media(lambda: agent.repair_draft_file(draft, source),
+                       lambda name: message(f"{name} onarıldı. Cloud’da yeniden deneyebilirsin." if name
+                                            else "Bu dosya zaten sağlam.", success),
+                       "Dosyanın içeriği doğrulanıyor…", close_notice="Dosya onarımı tamamlanınca CueToCut kapanacak.")
 
     def render_studio_channel(reset_duration):
         nonlocal studio_channel_media, studio_style_override
@@ -5424,7 +5449,7 @@ def run(*, sign_in=False):
                 message(f"“{clip_title}” klibinin dosyası bulundu.", success)
                 studio_watch.focus_set()
 
-            save_clip(lambda: local.locate_clip(identifier, path), complete, "Klip doğrulanıyor…")
+            save_media(lambda: local.locate_clip(identifier, path), complete, "Klip doğrulanıyor…")
 
     def remove_studio_job():
         selected = studio_list.selection()
@@ -5571,8 +5596,8 @@ def run(*, sign_in=False):
             summary = "Yazım modeli hazırlanıyor…"
         elif setup_download in ("engine", "pull-voice"):
             summary = setup_work[setup_download][1]
-        if close_after_clip:
-            summary, summary_color = clip_close_notice, accent
+        if close_after_media:
+            summary, summary_color = media_close_notice, accent
         elif setup_download and stop_download.is_set():
             summary = "Kurulum durduruluyor…" if setup_download == "engine" else "İndirme durduruluyor…"
         elif not setup_download and preparation_feedback[0]:
@@ -5599,7 +5624,7 @@ def run(*, sign_in=False):
                 readiness_list.focus_set()
             preparation_primary.pack_forget()
         can_start = bool(action) and not busy and (action in setup_links or agent.current is None)
-        enabled(setup_action, not close_after_clip and (not stop_download.is_set() if setup_download else can_start))
+        enabled(setup_action, not close_after_media and (not stop_download.is_set() if setup_download else can_start))
         if os.name == "nt" and readiness_list.selection() == ("ffmpeg",):
             if not video_tools_button.winfo_manager():
                 video_tools_button.pack(side="left")
@@ -5613,7 +5638,7 @@ def run(*, sign_in=False):
         else:
             model_folder_button.pack_forget()
         enabled(recheck_button, not busy)
-        enabled(prep_back, not (closing or close_after_clip) and (not busy or setup_download is not None))
+        enabled(prep_back, not (closing or close_after_media) and (not busy or setup_download is not None))
 
     def run_setup(work=None, pending="Üretim hazırlığı denetleniyor…", download=None):
         nonlocal setup_download, download_thread
@@ -5854,7 +5879,7 @@ def run(*, sign_in=False):
     archive_save_location.pack(side="left", padx=6)
     archive_project_picker.bind("<<ComboboxSelected>>", lambda _: update_archive_controls())
     archive_drive.bind("<<ComboboxSelected>>", lambda _: update_archive_controls())
-    archive_folder.trace_add("write", lambda *_: update_archive_controls())
+    watch_value(archive_folder, lambda *_: update_archive_controls())
     pause_button = button(worker_actions, "Üretimi duraklat", pause_work)
     pause_button.pack(side="left")
     prepare_button = button(worker_actions, "Üretim hazırlığı", prepare_work)
@@ -5924,7 +5949,7 @@ def run(*, sign_in=False):
     source_remove.pack(side="left", padx=6)
     source_connect = button(source_actions, "Doğrula ve bağla", connect_source, primary=True)
     source_connect.pack(side="right")
-    source_secret.trace_add("write", update_controls)
+    watch_value(source_secret, update_controls)
     source_entry.bind("<Return>", lambda _: source_connect.invoke())
     video_tools_button = button(preparation_options, "Video araçlarının klasörünü seç", choose_video_tools)
     model_folder_button = button(preparation_options, "Model klasörünü değiştir",
@@ -5932,7 +5957,7 @@ def run(*, sign_in=False):
     hardware_button = button(preparation_options, "Bilgisayar bilgileri", show_computer_information)
     readiness_list.bind("<<TreeviewSelect>>", lambda _: render_preparation())
     for value in (origin, code, title):
-        value.trace_add("write", update_controls)
+        watch_value(value, update_controls)
     code_entry.bind("<Return>", lambda _: pair_button.invoke())
     title_field.bind("<Return>", lambda _: send_button.invoke())
 
@@ -5962,21 +5987,22 @@ def run(*, sign_in=False):
 
     def finish_close():
         if (agent and agent.engine_active.is_set()) or (download_thread and download_thread.is_alive()):
-            window.after(100, finish_close)
+            schedule(100, finish_close)
         else:
+            clear_window_callbacks()
             window.destroy()
 
     def close_window():
-        nonlocal busy, closing, close_after_clip, close_after_studio
-        if closing or close_after_clip or close_after_studio:
+        nonlocal busy, closing, close_after_media, close_after_studio
+        if closing or close_after_media or close_after_studio:
             return
         if moving_storage:
             message("Dosyalar doğrulanırken CueToCut açık kalmalı.", accent)
             return
-        if saving_clip:
-            close_after_clip = True
+        if media_close_notice:
+            close_after_media = True
             window.title("CueToCut kapanıyor")
-            message(clip_close_notice, accent)
+            message(media_close_notice, accent)
             update_controls()
             return
         if saving_studio_job:
@@ -6006,6 +6032,7 @@ def run(*, sign_in=False):
     try:
         window.mainloop()
     finally:
+        clear_window_callbacks()
         if not closing:
             cancel_setup_download()
             stop_playback.set()
