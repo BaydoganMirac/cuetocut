@@ -153,6 +153,8 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Hazırlık bekleyen iş sırada kalır.** **Üretim sırası**, bilgisayarın son hazırlık durumuna göre ilerler. Disk alanı, anlatım dili veya bir üretim bileşeni eksikse aynı kuyruk kaydı korunur. Bilgisayar hazır olunca aynı işi alabilir. Fikir üretimine veya kayıtlı anlatımla video hazırlamaya hazır olan bilgisayarlar bu işleri alabilir.
+
 - **Önceki denemenin sahne bulgularını oku.** Proje ekranı Windows’tan gelen rapordaki bulguları ayrı satırlarda gösterir. Ek süreyle devam ettiğinde ilk duruşun raporunu **Üretim geçmişi → Ek süreden önceki duruş** altında yeniden açabilirsin.
 
 - **Yayın paketinde dosyaların ne zaman indirilebildiğini gör.** **Yayın paketi → Dosyalar**, kaynak Windows bilgisayarı çevrimdışıysa veya proje arşivdeyse gereken adımı gösterir. Bağlantı veya geri yükleme tamamlandığında dosya düğmeleri aynı pencerede açılır. Paylaşım metnindeki düzenlemeleri sürdürebilir ve **Kayıtları indir** ile Cloud’daki proje kayıtlarını alabilirsin.
