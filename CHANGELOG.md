@@ -157,6 +157,8 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Duran revizyonu Yorumlar’dan yeniden başlat.** Proje ekranındaki **Yorumlar** sekmesi duruş nedenini gösterir. **Aynı yorumlarla yeniden dene** önceki işi oluşturan yorumları yeniden sıraya alır. Yeni eklenen yorumları da işlemek için **Güncel yorumları uygula** seçeneğini kullanabilirsin.
+
 - **Bir izleyici ayrıldığında cihazdan izlemeye devam et.** Proje ekranında veya inceleme bağlantısında videoyu kapatan izleyicinin aktarım hakkı hemen boşalır. Aynı bilgisayardan izleyen kişiler videoya devam edebilir ve sıradaki izleyici bağlanabilir.
 
 - **Otomatik üretim kesildiğinde doğru işi aç.** **Kanallarım → Değerlendirme → Otomatik üretim**, bağlı bilgisayardan ilerleme bildirimi gelmediğinde bunu gösterir. **Sırada göster** ile aynı fikir veya video işine gidip durumunu inceleyebilir ve kuyruk kontrollerini kullanabilirsin.
