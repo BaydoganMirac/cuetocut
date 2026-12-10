@@ -151,6 +151,8 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 
 ## Cloud · Dağıtım bekleyen yenilikler
 
+- **Yayın paketinde dosyaların ne zaman indirilebildiğini gör.** **Yayın paketi → Dosyalar**, kaynak Windows bilgisayarı çevrimdışıysa veya proje arşivdeyse gereken adımı gösterir. Bağlantı veya geri yükleme tamamlandığında dosya düğmeleri aynı pencerede açılır. Paylaşım metnindeki düzenlemeleri sürdürebilir ve **Kayıtları indir** ile Cloud’daki proje kayıtlarını alabilirsin.
+
 - **Duran projede hangi dosyanın onarım istediğini gör.** Onaylanan yerel dosya eksikse veya değişmişse proje ekranı dosyanın adını ve onarım adımını gösterir. Duran proje yalnızca dosyaları tutan Windows bilgisayarındaki **Taslak dosyaları** ekranına eklenir. Onarım için güncel Windows paketi gerekir.
 
 - **Üretimde kullanılacak dosyaları onayla.** **Üretim özeti → Yerel dosyalar**, taslağa bağlı görselleri, klipleri ve anlatım kaydını adıyla gösterir. Onay verirken bir dosya Windows’ta değişmişse CueToCut güncel listeyi açar ve aynı taslakta yeniden onay ister. Bu kontrol hemen başlatılan ve planlanan üretimlerde çalışır.
