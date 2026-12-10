@@ -3134,12 +3134,31 @@ def clean_pairing_code(value):
     return re.sub(r"[\s-]", "", value).upper()
 
 
+def local_clip_frame(path, configuration):
+    directory = configured_video_tools(configuration)
+    ffmpeg = str(directory / "ffmpeg.exe") if directory else shutil.which("ffmpeg")
+    if not ffmpeg:
+        return None
+    try:
+        result = subprocess.run(
+            [ffmpeg, "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", str(path),
+             "-map", "0:v:0", "-frames:v", "1", "-filter_threads", "1",
+             "-vf", "scale=284:144:force_original_aspect_ratio=decrease,pad=284:144:(ow-iw)/2:(oh-ih)/2:0x101820",
+             "-threads", "1", "-c:v", "ppm", "-f", "image2pipe", "pipe:1"],
+            capture_output=True, check=True, timeout=4, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout if result.stdout.startswith(b"P6\n") and len(result.stdout) < 130_000 else None
+
+
 def run(*, sign_in=False):
     import tkinter as tk
     import webbrowser
     from queue import Empty, Queue
     from tkinter import filedialog, messagebox, ttk
     from tkinter.scrolledtext import ScrolledText
+    from studio_icons import load_icon
 
     window = tk.Tk()
     if sign_in:
@@ -3175,15 +3194,15 @@ def run(*, sign_in=False):
 
     light = windows_light_theme()
     background, surface, border, text, muted, accent, success, error_color = (
-        ("#f5f3ee", "#fffdfa", "#dad3c8", "#25231f", "#605a51", "#8b460e", "#1e654d", "#983b33")
+        ("#edf2f4", "#ffffff", "#c6d3d9", "#17272e", "#4f606a", "#075d57", "#17654e", "#983b33")
         if light else
-        ("#17181b", "#222327", "#3d3e45", "#f2f0eb", "#bdbac3", "#f2be79", "#90dcb6", "#ffb5ae")
+        ("#121923", "#19232f", "#374653", "#f0f5fa", "#b1bfcf", "#ace8d8", "#a5e4c8", "#ffb5ae")
     )
     field = background
-    on_accent = "#ffffff" if light else "#2a1a0c"
-    masthead = "#202126"
+    on_accent = "#ffffff" if light else "#102d27"
+    masthead = "#151e27"
     masthead_text = "#f2f0eb"
-    selection = "#f4e8d7" if light else "#372b20"
+    selection = "#dcefea" if light else "#263e3d"
     window.configure(background=background)
     window.option_add("*Font", ("Segoe UI", 10))
 
@@ -3191,7 +3210,7 @@ def run(*, sign_in=False):
     style.theme_use("clam")
     style.configure("Action.TButton", padding=(17, 9), font=("Segoe UI", 10, "bold"), anchor="center")
     for role, fill, foreground, outline, hover in (
-        ("Primary", accent, on_accent, accent, "#723604" if light else "#ffd096"),
+        ("Primary", accent, on_accent, accent, "#064d47" if light else "#c5f6e9"),
         ("Secondary", surface, text, border, selection),
     ):
         key = role + ".Action.TButton"
@@ -3226,9 +3245,18 @@ def run(*, sign_in=False):
         return tk.Label(parent, text=caption, fg=color, bg=bg, font=("Segoe UI", size, weight),
                         anchor="w", justify="left", **options)
 
-    def button(parent, caption, action, *, primary=False):
+    icon_cache = {}
+
+    def button(parent, caption, action, *, primary=False, icon=None):
         scheme = "Primary" if primary else "Secondary"
-        return ttk.Button(parent, text=caption, command=action, style=scheme + ".Action.TButton")
+        options = {}
+        if icon:
+            color = on_accent if primary else text
+            key = (icon, color)
+            if key not in icon_cache:
+                icon_cache[key] = load_icon(window, icon, color)
+            options.update(image=icon_cache[key], compound="left")
+        return ttk.Button(parent, text=caption, command=action, style=scheme + ".Action.TButton", **options)
 
     def enabled(widget, active):
         widget.state(["!disabled" if active else "disabled"])
@@ -3236,7 +3264,7 @@ def run(*, sign_in=False):
     header = tk.Frame(window, bg=masthead, padx=26, pady=11)
     header.pack(fill="x")
     mark = tk.Canvas(header, width=30, height=30, bg=masthead, highlightthickness=0)
-    mark.create_rectangle(2, 2, 28, 28, fill="#f2be79", outline="")
+    mark.create_rectangle(2, 2, 28, 28, fill="#ace8d8", outline="")
     mark.create_polygon(12, 8, 22, 15, 12, 22, fill=masthead)
     mark.pack(side="left", padx=(0, 10))
     label(header, "CueToCut", bg=masthead, color=masthead_text, size=16, weight="bold").pack(side="left")
@@ -3497,12 +3525,16 @@ def run(*, sign_in=False):
             origin_entry.focus_set()
 
     library = tk.Frame(card, bg=surface)
-    work_summary = tk.Frame(library, bg=surface)
-    work_summary.pack(fill="x", pady=(0, 8))
+    clip_heading = label(library, "Yerel klip", size=13, weight="bold")
+    clip_heading.pack(fill="x", pady=(0, 7))
+    clip_preview = tk.Label(library, background="#101820", borderwidth=0)
+    library_status = tk.Frame(library, bg=surface)
+    work_summary = tk.Frame(library_status, bg=surface)
+    work_summary.pack(fill="x", pady=(7, 5))
     job_name = label(work_summary, "Üretim durumu yükleniyor", color=muted, wraplength=315)
     job_name.pack(side="left", fill="x", expand=True, padx=(0, 12))
-    worker_actions = tk.Frame(library, bg=surface)
-    worker_actions.pack(fill="x", pady=(0, 12))
+    worker_actions = tk.Frame(library_status, bg=surface)
+    worker_actions.pack(fill="x", pady=(0, 2))
     file_row = tk.Frame(library, bg=field, padx=13, pady=11, highlightthickness=1, highlightbackground=border)
     file_row.pack(fill="x", pady=(1, 9))
     file_text = tk.Frame(file_row, bg=field)
@@ -3516,6 +3548,10 @@ def run(*, sign_in=False):
     clip_hint.pack(fill="x")
     clip_actions = tk.Frame(library, bg=surface)
     clip_actions.pack(fill="x", pady=(14, 0))
+    library_status.pack(fill="x", pady=(12, 0))
+    status_title = label(library_status, "Yerel üretim", size=12, weight="bold")
+    status_title.pack(fill="x", before=work_summary, pady=(8, 0))
+    ttk.Separator(library_status).pack(fill="x", before=status_title)
     clip_sync_box = tk.Frame(library, bg=surface)
     clip_sync = label(clip_sync_box, "", color=muted, wraplength=420)
     clip_sync.pack(fill="x")
@@ -4792,6 +4828,30 @@ def run(*, sign_in=False):
         width = file_row.winfo_width()
         file_name.configure(text=filename, wraplength=max(180, width - 175) if width > 1 else 295)
         title.set(clip_title)
+        clip_preview.pack_forget()
+        clip_preview.configure(image="")
+        clip_preview.image = None
+        responses = Queue()
+        configuration = connection_path().parent / "video-tools.json"
+
+        def check_frame():
+            if closing or source != path or clip_preview.image:
+                return
+            try:
+                frame = responses.get_nowait()
+            except Empty:
+                schedule(90, check_frame)
+                return
+            if frame:
+                try:
+                    clip_preview.image = tk.PhotoImage(data=frame, format="PPM")
+                except tk.TclError:
+                    return
+                clip_preview.configure(image=clip_preview.image)
+                clip_preview.pack(fill="x", before=file_row, pady=(0, 5))
+
+        threading.Thread(target=lambda: responses.put(local_clip_frame(path, configuration)), daemon=True).start()
+        schedule(90, check_frame)
 
     def browse():
         nonlocal clip_version
@@ -5983,12 +6043,12 @@ def run(*, sign_in=False):
     reconnect_button = button(reconnect_banner, "Yeniden bağla", change)
     reconnect_button.pack(side="right", padx=(8, 0))
     back_button = button(setup_actions, "Vazgeç", lambda: show("library"))
-    browse_button = button(file_row, "MP4 seç", browse)
+    browse_button = button(file_row, "MP4 seç", browse, icon="folder")
     browse_button.pack(side="right")
-    send_button = button(clip_actions, "Klip ekle", add_clip, primary=True)
+    send_button = button(clip_actions, "Klip ekle", add_clip, primary=True, icon="plus")
     send_button.pack(side="right")
     locate_clip_button = button(clip_sync_box, "Dosyayı bul", locate_pending_clip)
-    storage_button = button(clip_actions, "Depolama", show_storage)
+    storage_button = button(clip_actions, "Depolama", show_storage, icon="disk")
     storage_button.pack(side="left")
     storage_back = button(storage_actions, "Klipler", lambda: show("library"))
     storage_back.pack(side="left")
@@ -6025,25 +6085,25 @@ def run(*, sign_in=False):
     pause_button.pack(side="left")
     navigation_buttons = {}
 
-    def navigation_button(destination, caption, action):
-        control = button(navigation, caption, action)
+    def navigation_button(destination, caption, action, icon):
+        control = button(navigation, caption, action, icon=icon)
         control.configure(style="Navigation.Secondary.Action.TButton")
         control.grid(row=0, column=len(navigation_buttons), sticky="ew", padx=(0, 5))
         navigation_buttons[destination] = control
         return control
 
-    navigation_button("library", "Klipler", lambda: show("library"))
-    studio_button = navigation_button("studio", "Yerel stüdyo", lambda: show("studio"))
-    prepare_button = navigation_button("preparation", "Üretim hazırlığı", prepare_work)
-    draft_media_button = navigation_button("draft-files", "Taslak dosyaları", show_draft_files)
+    navigation_button("library", "Klipler", lambda: show("library"), "clips")
+    studio_button = navigation_button("studio", "Yerel stüdyo", lambda: show("studio"), "studio")
+    prepare_button = navigation_button("preparation", "Üretim hazırlığı", prepare_work, "preparation")
+    draft_media_button = navigation_button("draft-files", "Taslak dosyaları", show_draft_files, "folder")
     mode_button = button(work_summary, "Çalışma ayarları", lambda: show("work-mode"))
     mode_button.pack(side="right")
     button(mode_actions, "Geri dön", lambda: show("library")).pack(side="left")
     button(mode_actions, "Çalışma ayarını kaydet", save_work_mode, primary=True).pack(side="right")
     startup_check.configure(command=save_startup_setting)
     button(worker_actions, "Çıktıları aç", open_outputs).pack(side="right")
-    button(library_links, "Cloud panelini aç", lambda: panel(connection["origin"])).pack(side="left")
-    change_button = button(library_links, "Bağlantıyı değiştir", change)
+    button(library_links, "Cloud panelini aç", lambda: panel(connection["origin"]), icon="external").pack(side="left")
+    change_button = button(library_links, "Bağlantıyı değiştir", change, icon="link")
     change_button.pack(side="right")
     studio_back = button(studio_actions, "Klipler", lambda: show("library"))
     studio_back.pack(side="left")

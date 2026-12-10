@@ -147,6 +147,8 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 
 ## Windows · Paket bekleyen yenilikler
 
+- **Yerel klibi eklemeden önce gör.** **Klipler → MP4 seç** ile dosyayı seçtiğinde, video araçları hazırsa CueToCut ilk kareyi bilgisayarda gösterir. Klip ekleme ve yerel üretim durumu aynı ekranda ayrı bölümlerde görünür. Üst menü ikonları kliplere, stüdyoya, hazırlığa ve taslak dosyalarına ulaşmayı kolaylaştırır.
+
 - **Windows’ta sıradaki adımı kolayca bul.** İlk açılışta tarayıcıdan bağlantı kodu alabilir ve kodu aynı ekranda doğrulayabilirsin. Bağlandıktan sonra üst menüden **Klipler**, **Yerel stüdyo**, **Üretim hazırlığı** ve **Taslak dosyaları** arasında geç. **Klipler**, dosya seçtiğinde ad alanını açar. Küçük pencerelerde klavyeyle geçilen denetimler kaydırılarak görünür kalır.
 
 - **Yerel sırada Cloud’un onaylamadığı işi gör.** **Yerel stüdyo**, Cloud’un neden reddettiğini ilgili işin altında gösterir. Proje dosyaları korunur ve sıradaki uygun iş ilerleyebilir. Tamamlanmış klibin kaydı sırasında bağlantı kesilirse klip eşitleme sırasını korur.
@@ -160,6 +162,8 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 - **Eksik üretim dosyasını aynı kopyadan onar.** **Taslak dosyaları** ekranında duran projeyi seçip **Dosyayı onar** ile dosyanın sağlam bir kopyasını göster. CueToCut içeriğin onaylanan dosyayla birebir eşleştiğini doğrular. Ardından Cloud’da **Yeniden dene** ile aynı projeden devam edebilirsin. Güncel Cloud dağıtımı gerekir.
 
 ## Cloud · Dağıtım bekleyen yenilikler
+
+- **Son izlenebilir sürümü projelerden aç.** **Projeler**, bağlı bilgisayardan izlenebilen ilk sonucu kapağı ve sürüm bilgisiyle öne çıkarır. Buradan doğrudan incelemeye veya açık yorumlara gidebilirsin. İnceleme ekranındaki sahne şeridi seçili sahneyi ve zaman aralığını gösterir.
 
 - **Projelerini bul, taslağına dön ve sahneye yorum yaz.** Çalışma alanından **Projeler**, **Üretim sırası**, **Kanallar** ve **Bilgisayarlar** bölümlerine geçebilirsin. **Yeni video** formu konuyu, görsel tarzı ve üretim ayarlarını adım adım gösterir. Formu **Kapat** ile geçici olarak kapatıp aynı adımdan sürdürebilirsin. Proje incelemesinde videonun zaman çizelgesinden **Yorum yaz** ile seçtiğin ana not bırakabilirsin.
 
