@@ -86,6 +86,7 @@ WINDOWS_INSTALLATION = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Cue
 WINDOWS_STARTUP = r"Software\Microsoft\Windows\CurrentVersion\Run"
 WINDOWS_PYTHON = r"Software\Python\PythonCore"
 STARTUP_OPTION = "--sign-in"
+PAIRING_CODE = re.compile(r"[A-HJ-NP-Z2-9]{12}")
 WINDOWS_VERSION = r"[0-9]{1,4}(?:\.[0-9]{1,4}){2}"
 RELEASES_PAGE = "https://github.com/BaydoganMirac/cuetocut/releases"
 CHANGELOG_PAGE = "https://github.com/BaydoganMirac/cuetocut/blob/main/CHANGELOG.md"
@@ -544,8 +545,8 @@ class Client:
         return health
 
     def pair(self, code, name, *, previous_token=None, attempt_path=None):
-        code = re.sub(r"[\s-]", "", code).upper()
-        if not re.fullmatch(r"[A-HJ-NP-Z2-9]{12}", code):
+        code = clean_pairing_code(code)
+        if not PAIRING_CODE.fullmatch(code):
             raise CloudError("Cloud panelindeki 12 karakterlik eşleme kodunu gir.")
         health = self.check_compatibility()
         payload = {"code": code, "name": name}
@@ -3129,6 +3130,10 @@ def windows_light_theme():
         return False
 
 
+def clean_pairing_code(value):
+    return re.sub(r"[\s-]", "", value).upper()
+
+
 def run(*, sign_in=False):
     import tkinter as tk
     import webbrowser
@@ -3140,7 +3145,7 @@ def run(*, sign_in=False):
     if sign_in:
         window.withdraw()
     window.title("CueToCut")
-    window.geometry("660x610")
+    window.geometry("710x650")
     window.minsize(560, 570)
     window_timers = set()
     window_traces = []
@@ -3170,14 +3175,15 @@ def run(*, sign_in=False):
 
     light = windows_light_theme()
     background, surface, border, text, muted, accent, success, error_color = (
-        ("#eef3f0", "#ffffff", "#c5d4ce", "#172c2c", "#475e5a", "#3549b5", "#176247", "#9f332c")
+        ("#f5f3ee", "#fffdfa", "#dad3c8", "#25231f", "#605a51", "#8b460e", "#1e654d", "#983b33")
         if light else
-        ("#18242a", "#233238", "#4a6064", "#edf5f2", "#b9cccc", "#acb8ff", "#9ee0bd", "#ffbdb6")
+        ("#17181b", "#222327", "#3d3e45", "#f2f0eb", "#bdbac3", "#f2be79", "#90dcb6", "#ffb5ae")
     )
     field = background
-    on_accent = "#ffffff" if light else "#172230"
-    masthead = "#17262c"
-    masthead_text = "#edf5f2"
+    on_accent = "#ffffff" if light else "#2a1a0c"
+    masthead = "#202126"
+    masthead_text = "#f2f0eb"
+    selection = "#f4e8d7" if light else "#372b20"
     window.configure(background=background)
     window.option_add("*Font", ("Segoe UI", 10))
 
@@ -3185,8 +3191,8 @@ def run(*, sign_in=False):
     style.theme_use("clam")
     style.configure("Action.TButton", padding=(17, 9), font=("Segoe UI", 10, "bold"), anchor="center")
     for role, fill, foreground, outline, hover in (
-        ("Primary", accent, on_accent, accent, "#273993" if light else "#c3cbff"),
-        ("Secondary", surface, text, border, "#e5eafc" if light else "#2b3659"),
+        ("Primary", accent, on_accent, accent, "#723604" if light else "#ffd096"),
+        ("Secondary", surface, text, border, selection),
     ):
         key = role + ".Action.TButton"
         style.configure(key, background=fill, foreground=foreground, bordercolor=outline,
@@ -3194,9 +3200,24 @@ def run(*, sign_in=False):
         style.map(key, background=[("disabled", surface), ("active", hover)],
                   foreground=[("disabled", muted)], bordercolor=[("focus", accent)])
         style.configure("Preview." + key, padding=(6, 5))
+    style.configure("Navigation.Secondary.Action.TButton", padding=(10, 7), anchor="w")
+    style.map("Navigation.Secondary.Action.TButton",
+              background=[("selected", selection), ("active", selection)],
+              foreground=[("disabled", muted), ("selected", accent)],
+              bordercolor=[("focus", accent), ("selected", accent)])
     style.configure("Studio.TEntry", padding=(11, 9), foreground=text, fieldbackground=field,
                     bordercolor=border, darkcolor=field, lightcolor=field, insertcolor=text)
     style.map("Studio.TEntry", bordercolor=[("focus", accent)], foreground=[("disabled", muted)])
+    style.configure("TCombobox", padding=(7, 5), foreground=text, fieldbackground=field,
+                    background=surface, bordercolor=border, arrowcolor=text)
+    style.map("TCombobox", fieldbackground=[("readonly", field)],
+              foreground=[("readonly", text)], bordercolor=[("focus", accent)])
+    window.option_add("*TCombobox*Listbox.background", surface)
+    window.option_add("*TCombobox*Listbox.foreground", text)
+    window.option_add("*TCombobox*Listbox.selectBackground", accent)
+    window.option_add("*TCombobox*Listbox.selectForeground", on_accent)
+    style.configure("Studio.Vertical.TScrollbar", troughcolor=background, background=border,
+                    bordercolor=background, darkcolor=border, lightcolor=border, arrowcolor=text)
     style.configure("Setup.Treeview", background=field, fieldbackground=field, foreground=text, rowheight=22)
     style.configure("Setup.Treeview.Heading", background=surface, foreground=text)
     style.map("Setup.Treeview", background=[("selected", accent)], foreground=[("selected", on_accent)])
@@ -3212,10 +3233,10 @@ def run(*, sign_in=False):
     def enabled(widget, active):
         widget.state(["!disabled" if active else "disabled"])
 
-    header = tk.Frame(window, bg=masthead, padx=26, pady=15)
+    header = tk.Frame(window, bg=masthead, padx=26, pady=11)
     header.pack(fill="x")
     mark = tk.Canvas(header, width=30, height=30, bg=masthead, highlightthickness=0)
-    mark.create_rectangle(2, 2, 28, 28, fill="#acb8ff", outline="")
+    mark.create_rectangle(2, 2, 28, 28, fill="#f2be79", outline="")
     mark.create_polygon(12, 8, 22, 15, 12, 22, fill=masthead)
     mark.pack(side="left", padx=(0, 10))
     label(header, "CueToCut", bg=masthead, color=masthead_text, size=16, weight="bold").pack(side="left")
@@ -3223,21 +3244,73 @@ def run(*, sign_in=False):
     badge.pack(side="right")
     tk.Frame(window, bg=border, height=1).pack(fill="x")
 
-    main = tk.Frame(window, bg=background, padx=28, pady=19)
+    main = tk.Frame(window, bg=background, padx=28, pady=14)
     main.pack(fill="both", expand=True)
+    navigation = tk.Frame(main, bg=background)
+    for column in range(4):
+        navigation.columnconfigure(column, weight=1, uniform="navigation")
     heading = label(main, bg=background, size=23, weight="bold")
-    heading.configure(font=("Bahnschrift", 24, "bold"))
+    heading.configure(font=("Segoe UI", 22, "bold"))
     heading.pack(fill="x")
     hint = label(main, bg=background, color=muted, size=11, wraplength=495)
-    hint.pack(fill="x", pady=(1, 16))
+    hint.pack(fill="x", pady=(1, 12))
     compatibility_banner = tk.Frame(main, bg=background)
     compatibility_notice = label(compatibility_banner, bg=background, color=error_color, wraplength=325)
     compatibility_notice.pack(side="left", fill="x", expand=True)
     reconnect_banner = tk.Frame(main, bg=background)
     label(reconnect_banner, "Cloud bağlantısı kaldırıldı. Yeni bağlantı koduyla devam et.",
           bg=background, color=error_color, wraplength=325).pack(side="left", fill="x", expand=True)
-    card = tk.Frame(main, bg=surface, highlightthickness=1, highlightbackground=border, padx=19, pady=16)
-    card.pack(fill="x")
+    body = tk.Frame(main, bg=background)
+    body.pack(fill="both", expand=True)
+    viewport = tk.Canvas(body, bg=background, borderwidth=0, highlightthickness=0, height=160)
+    viewport.grid(row=0, column=0, sticky="nsew")
+    body.rowconfigure(0, weight=1)
+    body.columnconfigure(0, weight=1)
+    scrollbar = ttk.Scrollbar(body, orient="vertical", command=viewport.yview, style="Studio.Vertical.TScrollbar")
+    viewport.configure(yscrollcommand=scrollbar.set)
+    card = tk.Frame(viewport, bg=surface, highlightthickness=1, highlightbackground=border, padx=19, pady=16)
+    card_window = viewport.create_window(0, 0, window=card, anchor="nw")
+
+    def fit_content(_=None):
+        height = card.winfo_reqheight()
+        viewport.configure(scrollregion=(0, 0, viewport.winfo_width(), height))
+        if height > viewport.winfo_height():
+            scrollbar.grid(row=0, column=1, sticky="ns")
+        else:
+            scrollbar.grid_remove()
+            viewport.yview_moveto(0)
+
+    def fit_width(event):
+        viewport.itemconfigure(card_window, width=event.width)
+        fit_content()
+
+    def card_contains(widget):
+        while widget is not None:
+            if widget is card:
+                return True
+            widget = getattr(widget, "master", None)
+        return False
+
+    def reveal_focus(event):
+        widget = event.widget
+        if not scrollbar.winfo_ismapped() or not card_contains(widget) or not widget.winfo_ismapped():
+            return
+        top = widget.winfo_rooty() - viewport.winfo_rooty()
+        bottom = top + widget.winfo_height()
+        if top < 6 or bottom > viewport.winfo_height() - 6:
+            adjustment = top - 6 if top < 6 else bottom - viewport.winfo_height() + 6
+            viewport.yview_moveto((viewport.canvasy(0) + adjustment) / max(1, card.winfo_reqheight()))
+
+    def scroll_content(event):
+        if (scrollbar.winfo_ismapped() and card_contains(event.widget)
+                and not isinstance(event.widget, (tk.Text, tk.Listbox, ttk.Treeview, ttk.Combobox))):
+            viewport.yview_scroll(-1 if event.delta > 0 else 1, "units")
+            return "break"
+
+    card.bind("<Configure>", fit_content)
+    viewport.bind("<Configure>", fit_width)
+    window.bind("<FocusIn>", reveal_focus, add="+")
+    window.bind("<MouseWheel>", scroll_content, add="+")
     footer = tk.Frame(main, bg=background)
     footer.pack(fill="x", pady=(10, 0))
 
@@ -3396,8 +3469,13 @@ def run(*, sign_in=False):
         return widget
 
     setup = tk.Frame(card, bg=surface)
-    label(setup, "Tarayıcıdan aldığın bağlantı kodunu buraya gir.", color=muted).pack(fill="x", pady=(0, 3))
+    setup_start = tk.Frame(setup, bg=surface)
+    setup_start.pack(fill="x", pady=(0, 12))
+    label(setup_start, "Cloud panelindeki cihaz bağlama ekranından kod al.",
+          color=muted, wraplength=275).pack(side="left", fill="x", expand=True, padx=(0, 10))
     code_entry = entry(setup, "Bağlantı kodu", code)
+    setup_code_hint = label(setup, "12 karakter · Kodu doğrudan yapıştırabilirsin.", color=muted)
+    setup_code_hint.pack(fill="x", pady=(4, 0))
     setup_address = tk.Frame(setup, bg=surface)
     origin_entry = entry(setup_address, "Cloud adresi", origin)
     setup_actions = tk.Frame(setup, bg=surface)
@@ -3428,11 +3506,14 @@ def run(*, sign_in=False):
     file_row = tk.Frame(library, bg=field, padx=13, pady=11, highlightthickness=1, highlightbackground=border)
     file_row.pack(fill="x", pady=(1, 9))
     file_text = tk.Frame(file_row, bg=field)
-    label(file_text, "MP4", bg=field, color=accent, size=9, weight="bold").pack(fill="x")
+    label(file_text, "Video dosyası", bg=field, color=muted, size=9, weight="bold").pack(fill="x")
     file_name = label(file_text, "Henüz klip seçilmedi", bg=field, weight="bold", wraplength=330)
     file_name.pack(fill="x", pady=(2, 0))
     file_text.pack(side="left", fill="x", expand=True, padx=(0, 10))
-    title_field = entry(library, "Klip adı", title)
+    clip_fields = tk.Frame(library, bg=surface)
+    title_field = entry(clip_fields, "Klip adı", title)
+    clip_hint = label(library, "Bilgisayardaki bir MP4 dosyası seç.", color=muted, wraplength=430)
+    clip_hint.pack(fill="x")
     clip_actions = tk.Frame(library, bg=surface)
     clip_actions.pack(fill="x", pady=(14, 0))
     clip_sync_box = tk.Frame(library, bg=surface)
@@ -3682,7 +3763,21 @@ def run(*, sign_in=False):
         if send_button.cget("text") != caption:
             send_button.configure(text=caption)
         available = clip_controls_available()
+        if source is not None and not saved:
+            if not clip_fields.winfo_manager():
+                clip_fields.pack(fill="x", before=clip_hint, pady=(0, 7))
+        else:
+            clip_fields.pack_forget()
+        clip_hint.configure(text=("Bu klip bağlantı gelince Cloud’da görünecek." if pending else
+                                  "Bu klibi Cloud panelinden açabilirsin." if saved else
+                                  "Klip adını kontrol edip Cloud’a ekle." if source is not None else
+                                  "Bilgisayardaki bir MP4 dosyası seç."))
         enabled(title_field, available and source is not None and not saved)
+        if source is not None or saved:
+            if not send_button.winfo_manager():
+                send_button.pack(side="right")
+        else:
+            send_button.pack_forget()
         enabled(send_button, available and not pending and not (server and server.pairing_required) and
                 (saved or (source is not None and bool(title.get().strip()))))
         if clip_to_locate():
@@ -3694,7 +3789,17 @@ def run(*, sign_in=False):
 
     def update_controls(*_):
         ready = bool(origin.get().strip()) and not busy
-        enabled(pair_button, ready and bool(code.get().strip()))
+        cleaned = clean_pairing_code(code.get())
+        valid_code = bool(PAIRING_CODE.fullmatch(cleaned))
+        enabled(pair_button, ready and valid_code)
+        pair_button.configure(style=("Primary" if valid_code else "Secondary") + ".Action.TButton")
+        panel_button.configure(style=("Secondary" if valid_code else "Primary") + ".Action.TButton")
+        invalid_code = bool(cleaned) and (len(cleaned) >= 12 and not valid_code or
+                                           any(character not in "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" for character in cleaned))
+        setup_code_hint.configure(text=("Cloud’daki 12 karakterlik kodu kontrol et." if invalid_code else
+                                        f"{len(cleaned)} / 12 karakter" if cleaned else
+                                        "12 karakter · Kodu doğrudan yapıştırabilirsin."),
+                                  fg=error_color if invalid_code else muted)
         enabled(panel_button, ready)
         enabled(setup_disk_button, not busy and not connection)
         enabled(origin_entry, not busy)
@@ -3748,7 +3853,14 @@ def run(*, sign_in=False):
     def show(target):
         if closing:
             return
-        card.configure(pady={"preparation": 10, "archives": 11}.get(target, 16))
+        viewport.yview_moveto(0)
+        if target != "setup" and connection:
+            navigation.pack(fill="x", before=heading, pady=(0, 10))
+        else:
+            navigation.pack_forget()
+        for destination, control in navigation_buttons.items():
+            control.state(["selected" if destination == target else "!selected"])
+        card.configure(pady={"preparation": 10, "archives": 11}.get(target, 14))
         if target == "preparation":
             footer.pack_forget()
         elif not footer.winfo_manager():
@@ -5840,14 +5952,15 @@ def run(*, sign_in=False):
             return
         notify("Tanılama raporu kaydedildi. Gerekirse destekle paylaşabilirsin.", success)
 
-    panel_button = button(setup_actions, "Tarayıcıdan kod al", lambda: panel(origin.get(), "#bilgisayari-bagla"))
-    panel_button.pack(side="left")
+    panel_button = button(setup_start, "Tarayıcıdan kod al", lambda: panel(origin.get(), "#bilgisayari-bagla"))
+    panel_button.pack(side="right")
     address_button = button(setup_tools, "Bağlantı ayarları", toggle_address)
     address_button.pack(side="left")
     button(setup_tools, "Destek raporu", save_diagnostics).pack(side="right")
     setup_disk_button = button(setup_disk, "Üretim diski seç", choose_setup_disk)
     setup_disk_button.pack(side="right")
     version_button = button(main, "Sürüm ve güncelleme", lambda: show("updates"))
+    version_button.configure(style="Preview.Secondary.Action.TButton")
     version_button.pack(in_=footer, side="right", pady=(4, 0))
     update_back = button(update_actions, "Geri dön", lambda: show("library" if connection else "setup"))
     update_back.pack(side="left")
@@ -5910,8 +6023,19 @@ def run(*, sign_in=False):
     watch_value(archive_folder, lambda *_: update_archive_controls())
     pause_button = button(worker_actions, "Üretimi duraklat", pause_work)
     pause_button.pack(side="left")
-    prepare_button = button(worker_actions, "Üretim hazırlığı", prepare_work)
-    prepare_button.pack(side="left", padx=6)
+    navigation_buttons = {}
+
+    def navigation_button(destination, caption, action):
+        control = button(navigation, caption, action)
+        control.configure(style="Navigation.Secondary.Action.TButton")
+        control.grid(row=0, column=len(navigation_buttons), sticky="ew", padx=(0, 5))
+        navigation_buttons[destination] = control
+        return control
+
+    navigation_button("library", "Klipler", lambda: show("library"))
+    studio_button = navigation_button("studio", "Yerel stüdyo", lambda: show("studio"))
+    prepare_button = navigation_button("preparation", "Üretim hazırlığı", prepare_work)
+    draft_media_button = navigation_button("draft-files", "Taslak dosyaları", show_draft_files)
     mode_button = button(work_summary, "Çalışma ayarları", lambda: show("work-mode"))
     mode_button.pack(side="right")
     button(mode_actions, "Geri dön", lambda: show("library")).pack(side="left")
@@ -5919,10 +6043,6 @@ def run(*, sign_in=False):
     startup_check.configure(command=save_startup_setting)
     button(worker_actions, "Çıktıları aç", open_outputs).pack(side="right")
     button(library_links, "Cloud panelini aç", lambda: panel(connection["origin"])).pack(side="left")
-    studio_button = button(library_links, "Yerel stüdyo", lambda: show("studio"))
-    studio_button.pack(side="left", padx=6)
-    draft_media_button = button(library_links, "Taslak dosyaları", show_draft_files)
-    draft_media_button.pack(side="left")
     change_button = button(library_links, "Bağlantıyı değiştir", change)
     change_button.pack(side="right")
     studio_back = button(studio_actions, "Klipler", lambda: show("library"))

@@ -147,6 +147,8 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 
 ## Windows · Paket bekleyen yenilikler
 
+- **Windows’ta sıradaki adımı kolayca bul.** İlk açılışta tarayıcıdan bağlantı kodu alabilir ve kodu aynı ekranda doğrulayabilirsin. Bağlandıktan sonra üst menüden **Klipler**, **Yerel stüdyo**, **Üretim hazırlığı** ve **Taslak dosyaları** arasında geç. **Klipler**, dosya seçtiğinde ad alanını açar. Küçük pencerelerde klavyeyle geçilen denetimler kaydırılarak görünür kalır.
+
 - **Yerel sırada Cloud’un onaylamadığı işi gör.** **Yerel stüdyo**, Cloud’un neden reddettiğini ilgili işin altında gösterir. Proje dosyaları korunur ve sıradaki uygun iş ilerleyebilir. Tamamlanmış klibin kaydı sırasında bağlantı kesilirse klip eşitleme sırasını korur.
 
 - **Dosya kaydı bitene kadar güvenle kapat.** **Taslak dosyaları** ekranında dosya eklerken veya **Dosyayı onar** işlemi sürerken CueToCut sonucu bekler. İşlem tamamlanınca pencere kapanır. Bir sorun çıkarsa açıklamayı görüp aynı ekrandan yeniden deneyebilirsin.
@@ -158,6 +160,8 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 - **Eksik üretim dosyasını aynı kopyadan onar.** **Taslak dosyaları** ekranında duran projeyi seçip **Dosyayı onar** ile dosyanın sağlam bir kopyasını göster. CueToCut içeriğin onaylanan dosyayla birebir eşleştiğini doğrular. Ardından Cloud’da **Yeniden dene** ile aynı projeden devam edebilirsin. Güncel Cloud dağıtımı gerekir.
 
 ## Cloud · Dağıtım bekleyen yenilikler
+
+- **Projelerini bul, taslağına dön ve sahneye yorum yaz.** Çalışma alanından **Projeler**, **Üretim sırası**, **Kanallar** ve **Bilgisayarlar** bölümlerine geçebilirsin. **Yeni video** formu konuyu, görsel tarzı ve üretim ayarlarını adım adım gösterir. Formu **Kapat** ile geçici olarak kapatıp aynı adımdan sürdürebilirsin. Proje incelemesinde videonun zaman çizelgesinden **Yorum yaz** ile seçtiğin ana not bırakabilirsin.
 
 - **Ekip yorumlarını sayfayı yenilemeden gör.** Proje ekranındaki **Yorumlar** sekmesi açıkken ekibin eklediği veya düzenlediği yorumlar kendiliğinden görünür. Yazdığın taslak ve izlediğin saniye korunur.
 
