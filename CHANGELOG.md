@@ -147,9 +147,13 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 
 ## Windows · Paket bekleyen yenilikler
 
+- **Kalite denetiminde takılan sahneleri gör.** Windows, duruş ve süre sınırı raporlarında üretimi engelleyen bulguları sahne numarası ve varsa ölçülen zaman aralığıyla Cloud’a iletir. Proje ekranında neden durduğunu okuyup sonraki denemeye karar verebilirsin.
+
 - **Eksik üretim dosyasını aynı kopyadan onar.** **Taslak dosyaları** ekranında duran projeyi seçip **Dosyayı onar** ile dosyanın sağlam bir kopyasını göster. CueToCut içeriğin onaylanan dosyayla birebir eşleştiğini doğrular. Ardından Cloud’da **Yeniden dene** ile aynı projeden devam edebilirsin. Güncel Cloud dağıtımı gerekir.
 
 ## Cloud · Dağıtım bekleyen yenilikler
+
+- **Önceki denemenin sahne bulgularını oku.** Proje ekranı Windows’tan gelen rapordaki bulguları ayrı satırlarda gösterir. Ek süreyle devam ettiğinde ilk duruşun raporunu **Üretim geçmişi → Ek süreden önceki duruş** altında yeniden açabilirsin.
 
 - **Yayın paketinde dosyaların ne zaman indirilebildiğini gör.** **Yayın paketi → Dosyalar**, kaynak Windows bilgisayarı çevrimdışıysa veya proje arşivdeyse gereken adımı gösterir. Bağlantı veya geri yükleme tamamlandığında dosya düğmeleri aynı pencerede açılır. Paylaşım metnindeki düzenlemeleri sürdürebilir ve **Kayıtları indir** ile Cloud’daki proje kayıtlarını alabilirsin.
 

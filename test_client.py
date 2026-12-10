@@ -305,6 +305,51 @@ class ProductionCleanupTests(unittest.TestCase):
         })
         self.assertEqual(json.loads(headers["X-CueToCut-Source-Report"]), failure.source_report)
 
+    def test_stopped_quality_report_keeps_the_blocking_scenes_in_the_cloud_update(self):
+        from sahnevi import storage
+        from sahnevi.engine.quality import QualityFailure
+
+        client = Client("http://127.0.0.1:8765")
+        agent = JobAgent(LocalPlayback(client, self.root / "index.json"), threading.Event())
+        job = {"id": str(uuid4()), "project": str(uuid4()), "kind": "revise"}
+        definition = agent.job_paths(job)[0] / "job.json"
+        write_local(definition, json.dumps({"job": job, "scope": agent.scope, "started": time.time()}).encode())
+        first = {"scene": 1, "category": "continuity", "severity": "blocking", "detail": "Nesne değişti."}
+        motion = {**first, "category": "motion", "detail": "4.5–8.0 sn aralığında görüntü sabit kaldı."}
+        sound = {**first, "scene": 4, "category": "sound", "detail": "Anlatım müziğin altında kalıyor."}
+        findings = [
+            {**first, "severity": "note", "detail": "Renk tercihi."}, first, first, motion,
+            {**first, "scene": 0, "category": "accuracy", "detail": "İddianın kaynağı eksik."}, sound,
+            {**first, "scene": 2, "category": "captions", "detail": "Altyazı kesildi."},
+        ]
+        message = json.dumps(findings, ensure_ascii=False)
+        expected = [
+            "Sahne 1 — Nesne değişti.", "Video geneli — İddianın kaynağı eksik.",
+            "Sahne 4 — Anlatım müziğin altında kalıyor.", "Sahne 2 — Altyazı kesildi.",
+            "Sahne 1 — 4.5–8.0 sn aralığında görüntü sabit kaldı.",
+        ]
+
+        def produce(_job, *, local):
+            local.notify("Kalite denetimi", 85)
+            local.report(message)
+            running = production_runner.read_json(definition.with_name("status.json"))
+            self.assertEqual(running["error"].splitlines(), expected)
+            raise QualityFailure(message)
+
+        with (patch.dict(sys.modules, {"sahnevi.engine.production": Mock(produce=produce)}),
+              patch.object(production_runner, "local_services", return_value=True),
+              patch.object(production_runner.shutil, "which", return_value="found"),
+              patch.object(storage, "require_space"), patch.object(self.comfy, "release"),
+              patch.object(self.comfy, "yield_idle_gpu"), patch.object(client, "request") as request):
+            production_runner.run(definition)
+            agent.execute(job, result_only=True)
+        _, _, payload, headers = request.call_args.args
+        body = json.loads(payload)
+        self.assertEqual((body["state"], body["progress"]), ("failed", 85))
+        self.assertEqual(body["error"], "Kalite denetimi · " + "\n".join(expected))
+        self.assertNotIn("video", body)
+        self.assertEqual(headers["X-CueToCut-Quality-Findings"], "accuracy,captions,continuity,sound,visual")
+
     @unittest.skipUnless(os.name == "nt", "Windows production profile")
     def test_worker_rechecks_comfy_device_before_starting_a_video(self):
         from sahnevi import storage
@@ -3363,6 +3408,20 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertNotIn("quality_findings", json.loads(body))
         self.assertEqual(headers["X-CueToCut-Quality-Findings"], "continuity,technical,visual")
         self.assertNotIn("private", headers["X-CueToCut-Quality-Findings"])
+
+    def test_long_quality_report_keeps_each_scene_under_the_cloud_error_limit(self):
+        findings = [
+            {"scene": scene, "category": "visual", "severity": "blocking", "detail": "Kamera hareketi eksik. " * 30}
+            for scene in range(9)
+        ]
+        findings.append({**findings[1], "detail": "İkinci bulgu."})
+        summary, _ = production_runner.summarize_quality_findings(json.dumps(findings))
+        lines = summary.splitlines()
+        self.assertLessEqual(len(summary) + 123, 1400)
+        self.assertTrue(lines[0].startswith("Video geneli — "))
+        for scene in range(1, 9):
+            self.assertTrue(lines[scene].startswith(f"Sahne {scene} — "))
+        self.assertEqual(lines[-1], "1 bulgu daha var.")
 
     def test_changed_production_file_is_not_replayed_as_a_completed_version(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

@@ -308,6 +308,46 @@ def recorded_quality_findings(categories):
     return normalized & QUALITY_FINDINGS
 
 
+def summarize_quality_findings(message):
+    try:
+        findings = json.loads(message)
+    except ValueError:
+        return None
+    if not isinstance(findings, list):
+        return None
+    categories = set()
+    lines = {}
+    for item in findings:
+        if not isinstance(item, dict) or item.get("severity") not in (None, "blocking"):
+            continue
+        scene, detail = item.get("scene"), item.get("detail")
+        if type(scene) is not int or scene < 0 or not isinstance(detail, str) or not detail.strip():
+            continue
+        if item.get("severity") == "blocking":
+            categories.update(recorded_quality_findings((item.get("category"),)))
+        label = f"Sahne {scene}" if scene else "Video geneli"
+        line = f"{label} — " + " ".join(detail.split())
+        lines.setdefault(line, scene)
+    # Show one finding per affected scene before listing further findings from the same scene.
+    first = {}
+    additional = []
+    for line, scene in lines.items():
+        if scene in first:
+            additional.append(line)
+        else:
+            first[scene] = line
+    details = list(first.values()) + additional
+    if not details:
+        return "Kalite denetimi bu aşamada tamamlanamadı.", categories
+    visible = details[:9]
+    # Leave room for the production stage and the extra findings count in the job error.
+    line_limit = 1240 // len(visible)
+    visible = [concise(line, line_limit) for line in visible]
+    if len(details) > len(visible):
+        visible.append(f"{len(details) - len(visible)} bulgu daha var.")
+    return "\n".join(visible), categories
+
+
 def source_link(value):
     if not isinstance(value, str) or len(value) > 500 or any(char.isspace() for char in value) or "\\" in value:
         return None
@@ -520,19 +560,11 @@ class LocalProduction:
 
     def report(self, message, *, category=None):
         self.quality_findings.update(recorded_quality_findings((category,)))
-        try:
-            findings = json.loads(message)
-        except ValueError:
-            findings = None
-        if isinstance(findings, list):
-            self.quality_findings.update(recorded_quality_findings(
-                item.get("category") for item in findings if isinstance(item, dict) and item.get("severity") == "blocking"
-            ))
-            details = [f"Sahne {item['scene']} — {item['detail']}" for item in findings[:3]
-                       if isinstance(item, dict) and type(item.get("scene")) is int and item.get("detail")]
-            if details:
-                message = " · ".join(details)
-        self.last_report = concise(message, 1000)
+        if summary := summarize_quality_findings(message):
+            self.last_report, categories = summary
+            self.quality_findings.update(categories)
+        else:
+            self.last_report = concise(message, 1000)
         if current := read_json(self.status):
             save(self.status, {**current, "error": self.last_report, "quality_findings": sorted(self.quality_findings)})
 
@@ -724,6 +756,7 @@ def run(path):
                       "stage": str(error) or "Bilgisayardaki etkin üretim bekleniyor."})
         raise SystemExit(75) from None
     except Exception as error:
+        from sahnevi.engine.quality import QualityFailure
         from sahnevi.engine.research import MissingOriginal
 
         write_local(path.with_name("error.log"), traceback.format_exc(limit=18).encode())
@@ -740,8 +773,13 @@ def run(path):
             useful = "Windows bu aşamada dosya yolunu açamadı. Çalışma klasörünü ve geçici disk alanını kontrol et."
         else:
             useful = "Bu aşamada yerel üretim durdu. Tekrar dene veya cihazdaki hata kaydını incele."
-        info = [part for part in (current.get("stage"), useful, current.get("error")) if part]
         findings = recorded_quality_findings([*current.get("quality_findings", []), getattr(error, "category", None)])
+        previous_issue = current.get("error")
+        if isinstance(error, QualityFailure) and (summary := summarize_quality_findings(useful)):
+            useful, categories = summary
+            findings.update(categories)
+            previous_issue = None
+        info = dict.fromkeys(part for part in (current.get("stage"), useful, previous_issue) if part)
         failure = {
             "state": "failed", "stage": "Bilgisayarda işlem gerekiyor", "progress": current.get("progress", 0),
             "error": concise(" · ".join(info), 1400),
