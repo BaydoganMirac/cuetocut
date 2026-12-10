@@ -147,6 +147,8 @@ Temiz kurulum, 0.2.85’ten yükseltme, geri dönüş ve kaldırma sınandı. Ca
 
 ## Windows · Paket bekleyen yenilikler
 
+- **Yerel sırada Cloud’un onaylamadığı işi gör.** **Yerel stüdyo**, Cloud’un neden reddettiğini ilgili işin altında gösterir. Proje dosyaları korunur ve sıradaki uygun iş ilerleyebilir. Tamamlanmış klibin kaydı sırasında bağlantı kesilirse klip eşitleme sırasını korur.
+
 - **Dosya kaydı bitene kadar güvenle kapat.** **Taslak dosyaları** ekranında dosya eklerken veya **Dosyayı onar** işlemi sürerken CueToCut sonucu bekler. İşlem tamamlanınca pencere kapanır. Bir sorun çıkarsa açıklamayı görüp aynı ekrandan yeniden deneyebilirsin.
 
 - **Wikimedia görsellerinin izin kaydını doğrula.** Otomatik arama, görseli kendi dosya sayfasına bağlar ve lisans adını bağlantısıyla karşılaştırır. Dosyada özel bir atıf varsa o atıf **Ayrıntılar → Kaynaklar** bölümüne aktarılır. Eski bir üretime devam ederken kayıtlı Wikimedia izinleri yeniden denetlenir.

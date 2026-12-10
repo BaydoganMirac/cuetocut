@@ -4389,6 +4389,10 @@ class LocalPlaybackTests(unittest.TestCase):
 
         playback.online.set()
         problem = "Kanalın yayın sınırları doğrulanmadı."
+        with patch.object(client, "request", side_effect=CloudError("Cloud yanıtı alınamadı.")):
+            agent.sync_local(first, completed)
+        self.assertTrue(agent.outbox(first).is_file())
+        self.assertIn((first["id"], first["title"], "Hazır · Eşitleme bekliyor"), agent.studio_rows())
         with patch.object(client, "request", side_effect=[CloudError(problem, 422), {"id": second["id"], "state": "done"}]):
             agent.sync_local(first, completed)
             agent.sync_local(second, completed)
@@ -4405,6 +4409,46 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertEqual(restarted.local_sync_problem(first["id"]), "")
         self.assertEqual(restarted.local_jobs(), [])
         self.assertIn((first["id"], first["title"], "Hazır"), restarted.studio_rows())
+
+    def test_a_rejected_start_waits_until_cloud_accepts_the_same_local_job(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        worker = JobAgent(LocalPlayback(client, root / "index.json"), threading.Event())
+        channel = str(uuid4())
+        worker.channels = [{"id": channel, "name": "Atölye", "concept": "Yerel işler", "language": "tr"}]
+        job = worker.create_local_job(channel, "Çevrimdışı hazırlanan iş", 15)
+        worker.local.online.set()
+        problem = "Yerel projenin bağlı olduğu kanal Cloud’da bulunamadı."
+        with (patch.object(client, "request", side_effect=CloudError(problem, 422)) as send,
+              patch.object(worker, "run_ready") as begin):
+            self.assertFalse(worker.start_local_job(job))
+            self.assertFalse(worker.start_local_job(job))
+            send.assert_called_once()
+            begin.assert_not_called()
+        self.assertTrue(worker.can_remove_local_job(job["id"]))
+        self.assertIn((job["id"], job["title"], "Cloud kaydı bekliyor"), worker.studio_rows())
+        self.assertEqual(worker.local_sync_problem(job["id"]), problem)
+
+        reopened = JobAgent(LocalPlayback(client, worker.local.path), threading.Event())
+        with (patch.object(client, "request") as send, patch.object(reopened, "run_ready") as begin):
+            self.assertFalse(reopened.start_local_job(job))
+            send.assert_not_called()
+            begin.assert_not_called()
+        reopened.local.online.set()
+        with (patch.object(client, "request", side_effect=CloudError("Bağlantı kesildi.")),
+              patch.object(reopened, "run_ready") as begin):
+            self.assertFalse(reopened.start_local_job(job))
+            begin.assert_not_called()
+        self.assertEqual(reopened.local_sync_problem(job["id"]), problem)
+
+        restored = JobAgent(LocalPlayback(client, worker.local.path), threading.Event())
+        restored.local.online.set()
+        with (patch.object(client, "request", return_value={"id": job["id"], "state": "running"}) as send,
+              patch.object(restored, "run_ready") as begin):
+            self.assertTrue(restored.start_local_job(job))
+            self.assertEqual(send.call_args.args[:2], ("PUT", "/api/v1/local-jobs/" + job["id"]))
+            begin.assert_called_once_with(job, local_job=True)
+        self.assertEqual(restored.local_sync_problem(job["id"]), "")
 
     def test_removing_a_waiting_job_preserves_its_files_and_invalidates_the_queue_snapshot(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

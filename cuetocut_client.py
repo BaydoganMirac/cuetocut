@@ -76,6 +76,8 @@ SETUP_PROBE_RETRY_SECONDS = 300
 PREPARATION_STOPPED = "Hazırlık durduruldu. Hazır olduğunda yeniden başlatabilirsin."
 # Cloud compares devices that have requested work within the last 12 seconds.
 IDLE_JOB_POLL_SECONDS = 6
+LOCAL_START_RETRY_SECONDS = 30
+LOCAL_START_REJECTED = frozenset({401, 403, 409, 422})
 PLAYBACK_RETRY_MIN_SECONDS = 2
 PLAYBACK_RETRY_MAX_SECONDS = 20
 GRAPHICS_MEMORY_HEADER = "X-CueToCut-Graphics-Free-MiB"
@@ -1196,6 +1198,7 @@ class JobAgent:
         self.local_queue_lock = threading.Lock()
         self.local_queue_revision = 0
         self.starting_local_job = None
+        self.local_start_retry_at = {}
         self.work_mode_file = local.path.parent / "playback-only"
         try:
             record = self.work_mode_file.read_bytes()
@@ -1942,6 +1945,8 @@ class JobAgent:
                 raise CloudError("Yerel işin iki sıra kaydı var. İşin durumunu yeniden kontrol et.")
             # Older clients only start .json entries, including after a rollback.
             source.rename(destination)
+            if not held:
+                self.local_start_retry_at.pop(identifier, None)
             self.local_queue_revision += 1
 
     def prioritize_local_job(self, identifier):
@@ -1964,12 +1969,19 @@ class JobAgent:
             queued = self.outbox(job)
             source = queued if queued.is_file() else self.held_local_job(job)
             source.rename(self.cancelled_local_job(job))
+            self.local_start_retry_at.pop(identifier, None)
+
+    def local_start_due(self, job):
+        identifier = job["id"]
+        if self.local.online.is_set():
+            return time.monotonic() >= self.local_start_retry_at.get(identifier, 0)
+        return not self.local_sync_problem(identifier)
 
     def start_local_job(self, job, *, queue_revision=None):
         with self.local_queue_lock:
             if queue_revision is not None and queue_revision != self.local_queue_revision:
                 return False
-            if self.starting_local_job is not None or not self.outbox(job).is_file():
+            if self.starting_local_job is not None or not self.outbox(job).is_file() or not self.local_start_due(job):
                 return False
             self.starting_local_job = job["id"]
         try:
@@ -2023,7 +2035,7 @@ class JobAgent:
             if self.studio_clip(identifier):
                 stage = "Hazır · Eşitleme sorunu" if sync_problem else "Hazır · Eşitleme bekliyor"
             elif sync_problem:
-                stage = "Eşitleme sorunu"
+                stage = "Eşitleme sorunu" if self.local_job_started(job) else "Cloud kaydı bekliyor"
             elif (directory / "cloud-hold").is_file():
                 stage = "Cloud’da duraklatıldı"
             elif self.is_held_local_job(job):
@@ -2318,7 +2330,7 @@ class JobAgent:
         state, _ = self.job_paths(job)
         hold = state / "cloud-hold"
         if not self.local.online.is_set():
-            return not hold.exists()
+            return not hold.exists() and (not starting or not self.local_sync_problem(job["id"]))
         terminal = update["state"] in ("done", "failed")
 
         def report(problem):
@@ -2328,7 +2340,8 @@ class JobAgent:
                 self.local_problem = problem
 
         cloud_start = state / "cloud-start"
-        if starting and not cloud_start.exists():
+        new_start = starting and not cloud_start.exists()
+        if new_start:
             # A restarted client must account for a start whose Cloud response was lost.
             write_local(cloud_start, b"pending\n")
         update, headers = self.job_update(update)
@@ -2340,10 +2353,25 @@ class JobAgent:
             if result.get("id") != job["id"]:
                 raise CloudError("Cloud yerel iş kaydını doğrulamadı.")
         except CloudError as error:
-            report(str(error))
+            temporary = error.status is None or error.status >= 500 or error.status in (408, 423, 429)
+            if not terminal or not temporary:
+                report(str(error))
             if starting and error.status == 423:
                 cloud_start.unlink(missing_ok=True)
-            return not hold.exists() and not (starting and error.status == 423)
+                return False
+            if starting:
+                rejected = error.status in LOCAL_START_REJECTED
+                if rejected:
+                    if new_start:
+                        cloud_start.unlink(missing_ok=True)
+                    self.save_local_sync_problem(job["id"], str(error))
+                if rejected or self.local_sync_problem(job["id"]):
+                    self.local_start_retry_at[job["id"]] = time.monotonic() + LOCAL_START_RETRY_SECONDS
+                    return False
+            return not hold.exists()
+        if starting and (result.get("control") in ("pause", "cancel") or result.get("state") == update["state"]):
+            self.local_start_retry_at.pop(job["id"], None)
+            self.save_local_sync_problem(job["id"], "")
         if result.get("control") == "pause":
             write_local(hold, b"paused")
             report("İş Cloud’da duraklatıldı. Üretim sırasından devam ettirince kayıt yeniden eşitlenir.")
@@ -2639,7 +2667,7 @@ class JobAgent:
                                 self.sync_local(job, result)
                             except CloudError:
                                 continue  # The Cloud paused or removed the queued record.
-                    elif first_local is None and not self.language_wait(job):
+                    elif first_local is None and self.local_start_due(job) and not self.language_wait(job):
                         first_local = job
                 if self.update_wait.is_set():
                     continue
