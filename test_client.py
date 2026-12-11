@@ -1,5 +1,6 @@
 """Windows client regression tests without a Cloud service or installed AI models."""
 
+import gc
 import hashlib
 import io
 import json
@@ -41,6 +42,12 @@ else:
     from local_storage import (PRODUCTION_LOCATION, PRODUCTION_UNREADABLE, DeviceBusy, clean_staging, device_slot, estimated_archive_space,
                                production_location, select_production_location, storage_report)
     import production_runner
+
+
+def new_test_window(case, tk):
+    # Collect Tcl objects on the UI thread, before the next test starts workers.
+    case.addCleanup(gc.collect)
+    return tk.Tk()
 
 
 class ProductionCleanupTests(unittest.TestCase):
@@ -371,13 +378,56 @@ class ProductionCleanupTests(unittest.TestCase):
 
 
 class WindowsReleaseTests(unittest.TestCase):
+    def test_pairing_works_at_small_and_large_widths_without_contacting_cloud(self):
+        import tkinter as tk
+        from tkinter import ttk
+
+        try:
+            window = new_test_window(self, tk)
+        except tk.TclError:
+            self.skipTest("Tk desktop unavailable")
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        failures = []
+        window.report_callback_exception = lambda _, err, trace: failures.append(err.with_traceback(trace))
+
+        def widgets(parent):
+            for item in parent.winfo_children():
+                yield item
+                yield from widgets(item)
+
+        def check():
+            for size in ("560x570", "1180x788", "760x610"):
+                window.geometry(size)
+                window.update_idletasks()
+                buttons = {w.cget("text"): w for w in widgets(window) if isinstance(w, ttk.Button) and w.winfo_ismapped()}
+                self.assertNotIn("Klipler", buttons)
+                self.assertIn("Tarayıcıdan kod al", buttons)
+                code = next(w for w in widgets(window) if isinstance(w, ttk.Entry) and w.winfo_ismapped())
+                code.delete(0, "end")
+                self.assertTrue(buttons["Cihazı bağla"].instate(["disabled"]))
+                code.insert(0, "ABCD-EFGH-2345")
+                self.assertFalse(buttons["Cihazı bağla"].instate(["disabled"]))
+                self.assertLessEqual(code.winfo_rootx()+code.winfo_width(), window.winfo_rootx()+window.winfo_width())
+            window.after_cancel(timeout)
+            window.tk.eval(window.protocol("WM_DELETE_WINDOW"))
+
+        window.after(200, check)
+        timeout = window.after(5000, lambda: window.tk.eval(window.protocol("WM_DELETE_WINDOW")))
+        with (patch.dict(os.environ, {"CUETOCUT_CLIENT_DATA": str(root)}),
+              patch.object(tk, "Tk", return_value=window),
+              patch.object(desktop, "load_connection", return_value=None),
+              patch.object(Client, "request", side_effect=AssertionError("Unexpected Cloud request"))):
+            desktop.run()
+        if failures:
+            raise failures[0]
+
     @unittest.skipUnless(os.name == "nt", "Windows desktop required")
     def test_install_handoff_can_wait_cancel_and_recheck_the_package(self):
         import tkinter as tk
         from tkinter import filedialog, ttk
 
         try:
-            window = tk.Tk()
+            window = new_test_window(self, tk)
         except tk.TclError:
             self.skipTest("Tk desktop unavailable")
         window.withdraw()
@@ -1398,7 +1448,7 @@ class ProductionLocationTests(unittest.TestCase):
         from tkinter import ttk
 
         try:
-            window = tk.Tk()
+            window = new_test_window(self, tk)
         except tk.TclError:
             self.skipTest("Tk desktop unavailable")
         window.withdraw()
@@ -1484,7 +1534,7 @@ class ProductionLocationTests(unittest.TestCase):
         from tkinter import ttk
 
         try:
-            window = tk.Tk()
+            window = new_test_window(self, tk)
         except tk.TclError:
             self.skipTest("Tk desktop unavailable")
         window.withdraw()
@@ -2057,7 +2107,7 @@ class LocalPlaybackTests(unittest.TestCase):
         from tkinter import filedialog, ttk
 
         try:
-            window = tk.Tk()
+            window = new_test_window(self, tk)
         except tk.TclError:
             self.skipTest("Tk desktop unavailable")
         window.withdraw()
@@ -2165,7 +2215,7 @@ class LocalPlaybackTests(unittest.TestCase):
         for failed in (False, True):
             with self.subTest(failed=failed):
                 try:
-                    window = tk.Tk()
+                    window = new_test_window(self, tk)
                 except tk.TclError:
                     self.skipTest("Tk desktop unavailable")
                 window.withdraw()
@@ -2264,7 +2314,7 @@ class LocalPlaybackTests(unittest.TestCase):
         for repair, failed in ((False, False), (True, False), (True, True)):
             with self.subTest(repair=repair, failed=failed):
                 try:
-                    window = tk.Tk()
+                    window = new_test_window(self, tk)
                 except tk.TclError:
                     self.skipTest("Tk desktop unavailable")
                 window.withdraw()
@@ -2360,7 +2410,7 @@ class LocalPlaybackTests(unittest.TestCase):
         from tkinter import filedialog, ttk
 
         try:
-            window = tk.Tk()
+            window = new_test_window(self, tk)
         except tk.TclError:
             self.skipTest("Tk desktop unavailable")
         window.withdraw()
@@ -2406,6 +2456,14 @@ class LocalPlaybackTests(unittest.TestCase):
                 reopened_labels.extend(widget.cget("text") for widget in form if isinstance(widget, tk.Label))
                 reopened_entries.extend(widget.get() for widget in form if isinstance(widget, ttk.Entry))
             else:
+                browse.invoke()
+                back = next(w for w in form if isinstance(w, ttk.Button) and w.cget("text") == "Kliplere dön"
+                            and w.master == controls["Klip ekle"].master)
+                self.assertTrue(back.master.winfo_manager())
+                back.invoke()
+                self.assertFalse(back.master.winfo_manager())
+                self.assertTrue(clip.is_file())
+                self.assertFalse(sent)
                 browse.invoke()
                 add = controls["Klip ekle"]
                 add.invoke()
@@ -2627,7 +2685,7 @@ class LocalPlaybackTests(unittest.TestCase):
         from tkinter import filedialog, ttk
 
         try:
-            window = tk.Tk()
+            window = new_test_window(self, tk)
         except tk.TclError:
             self.skipTest("Tk desktop unavailable")
         window.withdraw()
@@ -2721,7 +2779,7 @@ class LocalPlaybackTests(unittest.TestCase):
         from tkinter import filedialog, ttk
 
         try:
-            window = tk.Tk()
+            window = new_test_window(self, tk)
         except tk.TclError:
             self.skipTest("Tk desktop unavailable")
         window.withdraw()
@@ -3227,7 +3285,7 @@ class LocalPlaybackTests(unittest.TestCase):
         from tkinter import ttk
 
         try:
-            window = tk.Tk()
+            window = new_test_window(self, tk)
         except tk.TclError:
             self.skipTest("Tk desktop unavailable")
         window.withdraw()
@@ -3328,7 +3386,7 @@ class LocalPlaybackTests(unittest.TestCase):
         from tkinter import ttk
 
         try:
-            window = tk.Tk()
+            window = new_test_window(self, tk)
         except tk.TclError:
             self.skipTest("Tk desktop unavailable")
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -3400,6 +3458,17 @@ class LocalPlaybackTests(unittest.TestCase):
             window.update_idletasks()
             buttons = controls(window)
             self.assertIn("Görsel tarz · Mürekkep çizim", buttons)
+            files_button = buttons["Kanal dosyaları"]
+            self.assertGreaterEqual(files_button.winfo_width(), files_button.winfo_reqwidth())
+            file_label = next(w for w in files_button.master.winfo_children() if isinstance(w, tk.Label))
+            file_label.configure(text="UzunBirKlipDosyasıAdı" * 5 + ".mp4")
+            window.update_idletasks()
+            self.assertGreaterEqual(files_button.winfo_width(), files_button.winfo_reqwidth())
+            self.assertLessEqual(file_label.winfo_rootx() + file_label.winfo_width(), files_button.winfo_rootx())
+            file_label.configure(text="Dosya ekle")
+            window.update_idletasks()
+            self.assertTrue(any(isinstance(w, tk.Label) and w.winfo_ismapped() and w.cget("text") in ("Bağlı", "Bekliyor", "Eşlendi")
+                                for w in widgets(window)))
             submit_button = buttons["Yerelde üret"]
             self.assertLessEqual(submit_button.winfo_rooty() + submit_button.winfo_height(), window.winfo_rooty() + window.winfo_height())
             pick()["Guaj illüstrasyon"].invoke()
@@ -3417,11 +3486,38 @@ class LocalPlaybackTests(unittest.TestCase):
             channel_picker.event_generate("<<ComboboxSelected>>")
             submit("Guaj illüstrasyon", "gouache", "Guaj ile ilk konu")
 
+        def check_dock():
+            window.update_idletasks()
+            buttons = controls(window)
+            self.assertIn("Guaj", buttons, (window.geometry(), window.state(), list(buttons)))
+            self.assertIn("Bilgisayarım", buttons)
+            self.assertNotIn("Depolama", buttons)
+            buttons["Bilgisayarım"].invoke()
+            window.update_idletasks()
+            device = controls(window)
+            self.assertIn("Depolama", device)
+            self.assertIn("Proje arşivi", device)
+            self.assertTrue(device["Bilgisayarım"].instate(["selected"]))
+            device["Klipler"].invoke()
+            window.update_idletasks()
+            buttons = controls(window)
+            self.assertNotIn("Çalışma ayarını kaydet", buttons)
+            self.assertLess(buttons["Klipler"].winfo_rooty(), buttons["Bu tarzla devam et"].winfo_rooty())
+            buttons["Guaj"].invoke()
+            self.assertTrue(buttons["Guaj"].instate(["selected"]))
+            buttons["Bu tarzla devam et"].invoke()
+            window.update_idletasks()
+            self.assertIn("Görsel tarz · Guaj illüstrasyon", controls(window))
+            controls(window)["Çizim"].invoke()
+            self.assertIn("Görsel tarz · Mürekkep çizim", controls(window))
+            window.geometry("560x570")
+            window.after(60, check_studio)
+
         def open_studio():
             window.deiconify()
-            window.geometry("560x570")
-            controls(window, visible=False)["Yerel stüdyo"].invoke()
-            window.after(60, check_studio)
+            window.geometry("1180x760")
+            controls(window, visible=False)["Klipler"].invoke()
+            window.after(200, check_dock)
 
         window.report_callback_exception = fail
         window.after(20, open_studio)
@@ -3439,6 +3535,7 @@ class LocalPlaybackTests(unittest.TestCase):
                 desktop.run(sign_in=True)
         if failures:
             raise failures[0]
+        self.assertFalse(hasattr(window, "_cuetocut_drop_proc"))
         self.assertEqual(submitted, ["gouache", "auto"])
 
     @unittest.skipUnless(os.name == "nt", "Windows file sharing required")
@@ -4065,7 +4162,7 @@ class LocalPlaybackTests(unittest.TestCase):
         import tkinter as tk
 
         try:
-            window = tk.Tk()
+            window = new_test_window(self, tk)
         except tk.TclError:
             self.skipTest("Tk desktop unavailable")
         window.withdraw()
@@ -4900,7 +4997,7 @@ child.wait()
         from tkinter import filedialog, ttk
 
         try:
-            window = tk.Tk()
+            window = new_test_window(self, tk)
         except tk.TclError:
             self.skipTest("Tk desktop unavailable")
         window.withdraw()
@@ -5247,7 +5344,7 @@ child.wait()
 
         def open_desktop(caption, *, toggle=False):
             try:
-                window = tk.Tk()
+                window = new_test_window(self, tk)
             except tk.TclError:
                 self.skipTest("Tk desktop unavailable")
             window.withdraw()

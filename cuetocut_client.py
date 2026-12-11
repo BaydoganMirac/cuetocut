@@ -3143,13 +3143,109 @@ def local_clip_frame(path, configuration):
         result = subprocess.run(
             [ffmpeg, "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", str(path),
              "-map", "0:v:0", "-frames:v", "1", "-filter_threads", "1",
-             "-vf", "scale=284:144:force_original_aspect_ratio=decrease,pad=284:144:(ow-iw)/2:(oh-ih)/2:0x101820",
+             "-vf", "scale=340:172:force_original_aspect_ratio=decrease,pad=340:172:(ow-iw)/2:(oh-ih)/2:0x0b0d10",
              "-threads", "1", "-c:v", "ppm", "-f", "image2pipe", "pipe:1"],
             capture_output=True, check=True, timeout=4, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.SubprocessError):
         return None
-    return result.stdout if result.stdout.startswith(b"P6\n") and len(result.stdout) < 130_000 else None
+    return result.stdout if result.stdout.startswith(b"P6\n") and len(result.stdout) < 200_000 else None
+
+
+def configure_windows_dpi():
+    if os.name != "nt":
+        return
+    with suppress(Exception):
+        from ctypes import c_ssize_t, windll
+        user32 = windll.user32
+        user32.SetProcessDpiAwarenessContext.argtypes = [c_ssize_t]
+        if user32.SetProcessDpiAwarenessContext(c_ssize_t(-4)):
+            return
+    with suppress(Exception):
+        from ctypes import windll
+        windll.user32.SetProcessDPIAware()
+
+
+def apply_windows_chrome(target, *, dark_titlebar=True):
+    if os.name != "nt":
+        return
+    with suppress(Exception):
+        from ctypes import byref, c_int, sizeof, windll, wintypes
+        target.update_idletasks()
+        hwnd = windll.user32.GetParent(wintypes.HWND(target.winfo_id())) or target.winfo_id()
+        dark_val = c_int(1 if dark_titlebar else 0)
+        windll.dwmapi.DwmSetWindowAttribute(wintypes.HWND(hwnd), 20, byref(dark_val), sizeof(dark_val))
+        corner_val = c_int(2)
+        windll.dwmapi.DwmSetWindowAttribute(wintypes.HWND(hwnd), 33, byref(corner_val), sizeof(corner_val))
+
+
+def enable_windows_file_drop(window, on_files):
+    if os.name != "nt":
+        return lambda: None
+    try:
+        from ctypes import WINFUNCTYPE, c_int, c_size_t, c_ssize_t, c_uint, c_void_p, create_unicode_buffer, windll, wintypes
+        user32 = windll.user32
+        shell32 = windll.shell32
+        window.update_idletasks()
+        hwnd = user32.GetParent(wintypes.HWND(window.winfo_id())) or window.winfo_id()
+        if not hwnd:
+            return lambda: None
+
+        WNDPROC = WINFUNCTYPE(c_ssize_t, wintypes.HWND, c_uint, c_size_t, c_ssize_t)
+        set_long = getattr(user32, "SetWindowLongPtrW", user32.SetWindowLongW)
+        set_long.argtypes = [wintypes.HWND, c_int, c_void_p]
+        set_long.restype = c_void_p
+        call_proc = user32.CallWindowProcW
+        call_proc.argtypes = [c_void_p, wintypes.HWND, c_uint, c_size_t, c_ssize_t]
+        call_proc.restype = c_ssize_t
+        shell32.DragAcceptFiles.argtypes = [wintypes.HWND, wintypes.BOOL]
+        shell32.DragQueryFileW.argtypes = [c_void_p, c_uint, wintypes.LPWSTR, c_uint]
+        shell32.DragQueryFileW.restype = c_uint
+        shell32.DragFinish.argtypes = [c_void_p]
+
+        WM_DROPFILES = 0x0233
+        GWLP_WNDPROC = -4
+        previous_proc = None
+
+        @WNDPROC
+        def wndproc(h_wnd, msg, w_param, l_param):
+            if msg == WM_DROPFILES:
+                handle = c_void_p(w_param)
+                paths = []
+                try:
+                    count = shell32.DragQueryFileW(handle, 0xFFFFFFFF, None, 0)
+                    for idx in range(min(count, 24)):
+                        length = shell32.DragQueryFileW(handle, idx, None, 0)
+                        if length:
+                            buf = create_unicode_buffer(length + 1)
+                            shell32.DragQueryFileW(handle, idx, buf, length + 1)
+                            paths.append(buf.value)
+                finally:
+                    shell32.DragFinish(handle)
+                if paths and on_files:
+                    with suppress(Exception):
+                        on_files(tuple(paths))
+                return 0
+            return call_proc(previous_proc, h_wnd, msg, w_param, l_param)
+
+        previous_proc = set_long(wintypes.HWND(hwnd), GWLP_WNDPROC, wndproc)
+        if not previous_proc:
+            return lambda: None
+        shell32.DragAcceptFiles(wintypes.HWND(hwnd), True)
+        # Keep the callback alive only while Windows can dispatch messages to it.
+        window._cuetocut_drop_proc = wndproc
+
+        def cleanup():
+            nonlocal on_files
+            on_files = None
+            with suppress(Exception):
+                shell32.DragAcceptFiles(wintypes.HWND(hwnd), False)
+            if set_long(wintypes.HWND(hwnd), GWLP_WNDPROC, previous_proc) or not user32.IsWindow(wintypes.HWND(hwnd)):
+                del window._cuetocut_drop_proc
+
+        return cleanup
+    except Exception:
+        return lambda: None
 
 
 def run(*, sign_in=False):
@@ -3159,15 +3255,26 @@ def run(*, sign_in=False):
     from tkinter import filedialog, messagebox, ttk
     from tkinter.scrolledtext import ScrolledText
     from studio_icons import load_icon
+    from vitrin import ART, MINT, NIGHT, Stage, button_chrome, display_face
 
+    configure_windows_dpi()
     window = tk.Tk()
     if sign_in:
         window.withdraw()
     window.title("CueToCut")
-    window.geometry("710x650")
+    app_mark = tk.PhotoImage(master=window, width=32, height=32)
+    for y in range(6, 26):
+        x = (25 - y) // 2
+        for start in (x, x + 9):
+            app_mark.put(MINT, to=(start, y, start + 5, y + 1))
+        if 11 <= y <= 21:
+            app_mark.put(MINT, to=(x + 18, y, min(32, x + 19 + min(y - 11, 21 - y) * 2), y + 1))
+    window.iconphoto(True, app_mark)
+    window.geometry(f"{min(1180, window.winfo_screenwidth()-48)}x{min(788, window.winfo_screenheight()-88)}")
     window.minsize(560, 570)
     window_timers = set()
     window_traces = []
+    unhook_drop = lambda: None
 
     def schedule(delay, callback):
         def invoke():
@@ -3186,6 +3293,10 @@ def run(*, sign_in=False):
         window_traces.append((variable, variable.trace_add("write", callback)))
 
     def clear_window_callbacks():
+        nonlocal unhook_drop
+        cover.stop()
+        unhook_drop()
+        unhook_drop = lambda: None
         for timer in tuple(window_timers):
             cancel_timer(timer)
         for variable, trace in window_traces:
@@ -3193,42 +3304,77 @@ def run(*, sign_in=False):
         window_traces.clear()
 
     light = windows_light_theme()
-    background, surface, border, text, muted, accent, success, error_color = (
-        ("#edf2f4", "#ffffff", "#c6d3d9", "#17272e", "#4f606a", "#075d57", "#17654e", "#983b33")
+    motion = False
+    if os.name == "nt":
+        import ctypes
+        allowed = ctypes.c_int()
+        # SPI_GETCLIENTAREAANIMATION follows the Windows accessibility preference.
+        motion = bool(ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(allowed), 0) and allowed.value)
+    chrome_applied = False
+
+    def ensure_native_window_hooks(_event=None):
+        nonlocal chrome_applied, unhook_drop
+        if chrome_applied or closing:
+            return
+        chrome_applied = True
+        apply_windows_chrome(window, dark_titlebar=not light)
+        unhook_drop = enable_windows_file_drop(window, lambda dropped: schedule(0, lambda: handle_dropped_files(dropped)))
+
+    window.bind("<Map>", ensure_native_window_hooks, add="+")
+    background, surface, subtle, border, text, muted, accent, accent_hover, success, warning_color, error_color = (
+        ("#f3f6f7", "#ffffff", "#edf3f4", "#c8d5d8", "#101a22", "#50616c", "#126352", "#0c5244", "#15674a", "#8a5007", "#a12c25")
         if light else
-        ("#121923", "#19232f", "#374653", "#f0f5fa", "#b1bfcf", "#ace8d8", "#a5e4c8", "#ffb5ae")
+        (NIGHT, NIGHT, "#151e28", "#33414f", "#f5f8fa", "#afbdc9", MINT, "#cffcef", "#86ebca", "#f7c568", "#ffaaa2")
     )
-    field = background
-    on_accent = "#ffffff" if light else "#102d27"
-    masthead = "#151e27"
-    masthead_text = "#f2f0eb"
-    selection = "#dcefea" if light else "#263e3d"
+    field = subtle
+    on_accent = "#ffffff" if light else "#09251e"
+    selection = "#d6f5ec" if light else "#193a36"
+    masthead = NIGHT
+    masthead_text = "#f4f8f8"
+    rail_selected_fg = MINT
+    rail_muted = "#b1bfca"
+
     window.configure(background=background)
     window.option_add("*Font", ("Segoe UI", 10))
 
     style = ttk.Style(window)
     style.theme_use("clam")
-    style.configure("Action.TButton", padding=(17, 9), font=("Segoe UI", 10, "bold"), anchor="center")
-    for role, fill, foreground, outline, hover in (
-        ("Primary", accent, on_accent, accent, "#064d47" if light else "#c5f6e9"),
-        ("Secondary", surface, text, border, selection),
+    window.vitrin_buttons = []
+    style.configure("Action.TButton", padding=(15, 10), font=("Segoe UI", 10, "bold"), anchor="center")
+    for role, fill, ink, edge, hover, ring in (
+        ("Primary", accent, on_accent, accent, accent_hover, on_accent),
+        ("Secondary", surface, text, border, selection, accent),
+        ("Hero", MINT, "#09251e", MINT, "#d2fff0", "#146652"),
     ):
         key = role + ".Action.TButton"
-        style.configure(key, background=fill, foreground=foreground, bordercolor=outline,
-                        darkcolor=fill, lightcolor=fill, focuscolor=foreground, focusthickness=1)
-        style.map(key, background=[("disabled", surface), ("active", hover)],
-                  foreground=[("disabled", muted)], bordercolor=[("focus", accent)])
-        style.configure("Preview." + key, padding=(6, 5))
-    style.configure("Navigation.Secondary.Action.TButton", padding=(10, 7), anchor="w")
-    style.map("Navigation.Secondary.Action.TButton",
-              background=[("selected", selection), ("active", selection)],
-              foreground=[("disabled", muted), ("selected", accent)],
-              bordercolor=[("focus", accent), ("selected", accent)])
-    style.configure("Studio.TEntry", padding=(11, 9), foreground=text, fieldbackground=field,
+        button_chrome(window, style, role, (fill, edge), (hover, accent), (subtle, border), (hover, ring))
+        style.configure(key, foreground=ink, background=NIGHT if role == "Hero" else surface)
+        style.configure("Panel." + key, background=subtle)
+        style.map(key, foreground=[("disabled", muted)],
+                  background=[("disabled", NIGHT if role == "Hero" else surface), ("active", NIGHT if role == "Hero" else surface)])
+        style.map("Panel." + key, background=[("disabled", subtle), ("active", subtle)])
+        style.configure("Preview." + key, padding=(7, 6))
+    style.configure("Hero.Action.TButton", padding=(20, 12))
+    for scheme, pad in (("Navigation", (10, 10)), ("RailUtility", (10, 8))):
+        key = scheme + ".Secondary.Action.TButton"
+        style.layout(key, style.layout("TButton"))
+        style.configure(key, padding=pad, anchor="center", width=0, font=("Segoe UI", 10),
+                        background=masthead, foreground=rail_muted, bordercolor=masthead,
+                        darkcolor=masthead, lightcolor=masthead, focuscolor=MINT)
+        style.map(key, background=[("disabled", masthead), ("active", "#19252c")],
+                  foreground=[("disabled", "#74808a"), ("selected", MINT), ("active", "#ffffff")],
+                  bordercolor=[("focus", MINT)])
+
+    style.configure("Studio.TEntry", padding=(10, 8), foreground=text, fieldbackground=field,
                     bordercolor=border, darkcolor=field, lightcolor=field, insertcolor=text)
     style.map("Studio.TEntry", bordercolor=[("focus", accent)], foreground=[("disabled", muted)])
-    style.configure("TCombobox", padding=(7, 5), foreground=text, fieldbackground=field,
-                    background=surface, bordercolor=border, arrowcolor=text)
+    style.configure("Code.Studio.TEntry", padding=(12, 9), font=("Consolas", 12, "bold"),
+                    foreground=text, fieldbackground=field, bordercolor=border,
+                    darkcolor=field, lightcolor=field, insertcolor=text)
+    style.map("Code.Studio.TEntry", bordercolor=[("focus", accent)], foreground=[("disabled", muted)])
+
+    style.configure("TCombobox", padding=(8, 6), foreground=text, fieldbackground=field,
+                    background=surface, bordercolor=border, darkcolor=border, lightcolor=border, arrowcolor=text)
     style.map("TCombobox", fieldbackground=[("readonly", field)],
               foreground=[("readonly", text)], bordercolor=[("focus", accent)])
     window.option_add("*TCombobox*Listbox.background", surface)
@@ -3237,70 +3383,277 @@ def run(*, sign_in=False):
     window.option_add("*TCombobox*Listbox.selectForeground", on_accent)
     style.configure("Studio.Vertical.TScrollbar", troughcolor=background, background=border,
                     bordercolor=background, darkcolor=border, lightcolor=border, arrowcolor=text)
-    style.configure("Setup.Treeview", background=field, fieldbackground=field, foreground=text, rowheight=22)
-    style.configure("Setup.Treeview.Heading", background=surface, foreground=text)
-    style.map("Setup.Treeview", background=[("selected", accent)], foreground=[("selected", on_accent)])
+    style.configure("Setup.Treeview", background=field, fieldbackground=field, foreground=text,
+                    bordercolor=border, lightcolor=field, darkcolor=field, rowheight=34)
+    style.configure("Setup.Treeview.Heading", background=subtle, foreground=muted, darkcolor=border, lightcolor=border,
+                    bordercolor=border, font=("Segoe UI", 9, "bold"), padding=(6, 5))
+    style.map("Setup.Treeview.Heading", background=[("active", selection)])
+    style.configure("TSeparator", background=border)
+    style.map("Setup.Treeview", background=[("selected", selection)], foreground=[("selected", accent)])
 
     def label(parent, caption="", *, color=text, bg=surface, size=10, weight="normal", **options):
-        return tk.Label(parent, text=caption, fg=color, bg=bg, font=("Segoe UI", size, weight),
+        return tk.Label(parent, text=caption, fg=color, bg=bg, font=(display_face() if size >= 14 else "Segoe UI", size, weight),
                         anchor="w", justify="left", **options)
 
     icon_cache = {}
 
-    def button(parent, caption, action, *, primary=False, icon=None):
-        scheme = "Primary" if primary else "Secondary"
+    def cached_icon(name, color):
+        key = (name, color)
+        if key not in icon_cache:
+            icon_cache[key] = load_icon(window, name, color)
+        return icon_cache[key]
+
+    def button(parent, caption, action, *, primary=False, icon=None, rail=False, rail_utility=False):
+        scheme = "Navigation.Secondary" if rail else "RailUtility.Secondary" if rail_utility else ("Primary" if primary else "Secondary")
         options = {}
         if icon:
-            color = on_accent if primary else text
-            key = (icon, color)
-            if key not in icon_cache:
-                icon_cache[key] = load_icon(window, icon, color)
-            options.update(image=icon_cache[key], compound="left")
-        return ttk.Button(parent, text=caption, command=action, style=scheme + ".Action.TButton", **options)
+            if rail or rail_utility:
+                options.update(
+                    image=(
+                        cached_icon(icon, masthead_text),
+                        "selected", cached_icon(icon, rail_selected_fg),
+                        "disabled", cached_icon(icon, "#5c6473"),
+                    ),
+                    compound="left",
+                )
+            else:
+                color = on_accent if primary else text
+                options.update(image=cached_icon(icon, color), compound="left")
+        if not rail and not rail_utility and parent.cget("background") == subtle:
+            scheme = "Panel." + scheme
+        return ttk.Button(parent, text=caption, command=action, cursor="hand2", style=scheme + ".Action.TButton", **options)
 
     def enabled(widget, active):
         widget.state(["!disabled" if active else "disabled"])
 
-    header = tk.Frame(window, bg=masthead, padx=26, pady=11)
-    header.pack(fill="x")
-    mark = tk.Canvas(header, width=30, height=30, bg=masthead, highlightthickness=0)
-    mark.create_rectangle(2, 2, 28, 28, fill="#ace8d8", outline="")
-    mark.create_polygon(12, 8, 22, 15, 12, 22, fill=masthead)
-    mark.pack(side="left", padx=(0, 10))
-    label(header, "CueToCut", bg=masthead, color=masthead_text, size=16, weight="bold").pack(side="left")
-    badge = label(header, bg=masthead, color=masthead_text, size=10, weight="bold")
-    badge.pack(side="right")
-    tk.Frame(window, bg=border, height=1).pack(fill="x")
+    class StudioBar(tk.Canvas):
+        def __init__(self, parent, *, height=8, track=None):
+            super().__init__(parent, height=height, bg=track or subtle, highlightthickness=1,
+                             highlightbackground=border, bd=0)
+            self._segments = ()
+            self._height = height
+            self.bind("<Configure>", lambda _: self._draw())
 
-    main = tk.Frame(window, bg=background, padx=28, pady=14)
+        def set_fraction(self, fraction, color=accent):
+            clamped = max(0.0, min(1.0, float(fraction)))
+            self._segments = ((clamped, color),) if clamped > 0 else ()
+            self._draw()
+
+        def set_segments(self, segments):
+            self._segments = tuple((max(0.0, min(1.0, float(part))), color) for part, color in segments if part > 0)
+            self._draw()
+
+        def _draw(self):
+            self.delete("bar")
+            width = max(1, self.winfo_width())
+            cursor = 0.0
+            for part, color in self._segments:
+                span = max(2.0, width * part)
+                end = min(float(width), cursor + span)
+                if end > cursor:
+                    self.create_rectangle(cursor, 0, end, self._height, fill=color, outline="", tags="bar")
+                    cursor = end
+
+    shell = tk.Frame(window, bg=background)
+    shell.pack(fill="both", expand=True)
+    top = tk.Frame(shell, bg=masthead, padx=24, pady=9)
+    top.pack(fill="x")
+    brand_row = tk.Frame(top, bg=masthead)
+    brand_row.pack(side="left")
+    tk.Label(brand_row, image=app_mark, bg=masthead, bd=0).pack(side="left", padx=(0, 6))
+    tk.Label(brand_row, text="CueToCut", font=("Segoe UI", 15, "bold"), fg=masthead_text,
+             bg=masthead).pack(side="left")
+    tally = tk.Frame(top, bg=masthead)
+    tally_dot = tk.Canvas(tally, width=10, height=10, bg=masthead, highlightthickness=0)
+    tally_dot_item = tally_dot.create_oval(1, 1, 9, 9, fill="#f7c568", outline="")
+    tally_dot.pack(side="left", padx=(0, 6))
+    badge = label(tally, "Bağlantı bekleniyor", bg=masthead, color=masthead_text, size=9)
+    badge.pack(side="left")
+
+    tally_caption = "Bağlantı bekleniyor"
+
+    def connection_caption():
+        if shell.winfo_width() >= 760:
+            return tally_caption
+        return {"Cloud’a bağlı": "Bağlı", "Bu cihaz eşlendi": "Eşlendi", "Bağlantı bekleniyor": "Bekliyor",
+                "Yeni bağlantı kodu gerekiyor": "Kod gerekli", "Sürüm uyumu gerekiyor": "Sürümü kontrol et"}.get(
+                    tally_caption, tally_caption)
+
+    def set_tally(caption, dot_color, text_color=masthead_text, subtitle=None):
+        nonlocal tally_caption
+        tally_caption = caption
+        badge.configure(text=connection_caption(), fg=text_color)
+        tally_dot.itemconfigure(tally_dot_item, fill=dot_color)
+        if subtitle:
+            tally_origin.configure(text=subtitle)
+
+    navigation = tk.Frame(shell, bg=masthead)
+    secondary = tk.Frame(shell, bg=masthead)
+    secondary_row = tk.Frame(secondary, bg=masthead)
+    secondary_row.pack()
+    library_links = tk.Frame(top, bg=masthead)
+    rule = tk.Frame(shell, bg=border, height=1)
+    rule.pack(fill="x")
+    main = tk.Frame(shell, bg=background, padx=28, pady=12)
     main.pack(fill="both", expand=True)
-    navigation = tk.Frame(main, bg=background)
-    for column in range(4):
-        navigation.columnconfigure(column, weight=1, uniform="navigation")
-    heading = label(main, bg=background, size=23, weight="bold")
-    heading.configure(font=("Segoe UI", 22, "bold"))
+    header_area = tk.Frame(main, bg=background)
+    heading = label(header_area, bg=background, size=26, weight="bold")
     heading.pack(fill="x")
-    hint = label(main, bg=background, color=muted, size=11, wraplength=495)
-    hint.pack(fill="x", pady=(1, 12))
-    compatibility_banner = tk.Frame(main, bg=background)
-    compatibility_notice = label(compatibility_banner, bg=background, color=error_color, wraplength=325)
+    hint = label(header_area, bg=background, color=muted, size=10, wraplength=720)
+    hint.pack(fill="x", pady=(2, 12))
+
+    compatibility_banner = tk.Frame(main, bg=subtle, highlightthickness=1, highlightbackground=warning_color, padx=12, pady=9)
+    compatibility_notice = label(compatibility_banner, bg=subtle, color=warning_color, wraplength=480)
     compatibility_notice.pack(side="left", fill="x", expand=True)
-    reconnect_banner = tk.Frame(main, bg=background)
+
+    reconnect_banner = tk.Frame(main, bg=subtle, highlightthickness=1, highlightbackground=error_color, padx=12, pady=9)
     label(reconnect_banner, "Cloud bağlantısı kaldırıldı. Yeni bağlantı koduyla devam et.",
-          bg=background, color=error_color, wraplength=325).pack(side="left", fill="x", expand=True)
+          bg=subtle, color=error_color, wraplength=480).pack(side="left", fill="x", expand=True)
+
     body = tk.Frame(main, bg=background)
     body.pack(fill="both", expand=True)
-    viewport = tk.Canvas(body, bg=background, borderwidth=0, highlightthickness=0, height=160)
+    viewport = tk.Canvas(body, bg=background, borderwidth=0, highlightthickness=0, height=180)
     viewport.grid(row=0, column=0, sticky="nsew")
     body.rowconfigure(0, weight=1)
     body.columnconfigure(0, weight=1)
     scrollbar = ttk.Scrollbar(body, orient="vertical", command=viewport.yview, style="Studio.Vertical.TScrollbar")
     viewport.configure(yscrollcommand=scrollbar.set)
-    card = tk.Frame(viewport, bg=surface, highlightthickness=1, highlightbackground=border, padx=19, pady=16)
-    card_window = viewport.create_window(0, 0, window=card, anchor="nw")
+    spread = tk.Frame(viewport, bg=background)
+    spread.columnconfigure(0, weight=1)
+    card = tk.Frame(spread, bg=surface, padx=20, pady=14)
+    card.grid(row=0, column=0, sticky="new")
+    card_window = viewport.create_window(0, 0, window=spread, anchor="nw")
+    inspector = tk.Frame(spread, bg=background)
+    current_view = None
+    layout = None
+
+    def arrange_inspector():
+        nonlocal layout
+        width = viewport.winfo_width()
+        target = current_view
+        if not target:
+            return
+        picking = target == "library" and source is None and clip_version is None
+        paired_intro = target == "setup" and width >= 868
+        dock = target == "studio" and width >= 888
+        compact = width < 880
+        state = (target, picking, paired_intro, dock, compact)
+        if layout == state:
+            return
+        layout = state
+        inspector.grid_remove()
+        spread.columnconfigure(0, weight=1, uniform="intro" if paired_intro else "")
+        spread.columnconfigure(1, weight=int(paired_intro), uniform="intro" if paired_intro else "")
+        card.grid(row=0, column=0, sticky="new", padx=0, pady=0)
+        card.configure(padx=0 if target == "library" else 16, pady=0 if target == "library" else 14)
+        for part in (style_title, cover, choices, cover_caption, style_action):
+            part.pack_forget()
+        style_action.place_forget()
+        if picking:
+            inspector.grid(row=0, column=0, sticky="ew", padx=0, pady=0)
+            card.grid(row=1, column=0, pady=(18, 0))
+            cover.configure(height=240 if compact else 298)
+            cover.pack(fill="x")
+            style_action.configure(text="Bu tarzla devam et", image=cached_icon("studio", "#09251e"),
+                                   style="Hero.Action.TButton")
+            style_action.place(in_=cover, x=24 if compact else 36, rely=1, y=-32, anchor="sw")
+            style_title.configure(text="Görsel tarzlar")
+            style_title.pack(fill="x", pady=(12, 5))
+            choices.pack(fill="x")
+        elif paired_intro:
+            inspector.grid(row=0, column=0, sticky="nsew", padx=(0, 16), pady=0)
+            card.grid(row=0, column=1, sticky="new")
+            cover.configure(height=490)
+            cover.pack(fill="both", expand=True)
+        elif dock:
+            inspector.grid(row=0, column=1, sticky="ne", padx=(22, 0), pady=0)
+            style_title.pack(fill="x", pady=(8, 8))
+            cover.configure(width=306, height=195)
+            cover.pack(fill="x")
+            cover_caption.pack(fill="x", pady=(8, 8))
+            choices.pack(fill="x")
+            style_action.configure(text="Tüm tarzları gör", image=cached_icon("studio", text),
+                                   style="Secondary.Action.TButton")
+            style_action.pack(fill="x", pady=(10, 0))
+        if picking or dock:
+            columns = 5 if dock or compact else 10
+            for i in range(10):
+                choices.columnconfigure(i, weight=int(i < columns), uniform="looks" if i < columns else "")
+            for i, tile in enumerate(style_tiles):
+                pair = style_tile_images.get(style_order[i])
+                tile.configure(image=pair[int(dock)] if pair else "")
+                tile.grid(row=i // columns, column=i % columns, sticky="nsew", padx=2, pady=2)
+        if picking or dock or paired_intro:
+            display_style(look_key)
+        else:
+            cover.stop()
+        if picking or paired_intro:
+            header_area.pack_forget()
+        elif not header_area.winfo_manager():
+            header_area.pack(fill="x", before=body)
+        if target == "library" and not picking:
+            heading.configure(text="Klibi incele")
+            hint.configure(text="Önizlemeyi ve klip adını kontrol et. Dosya bu bilgisayarda kalır.")
+
+    def adapt_shell_layout(event=None):
+        if not current_view:
+            return
+        width = shell.winfo_width()
+        narrow = width < 830
+        main.configure(padx=14 if narrow else 28)
+        top.configure(padx=14 if narrow else 24)
+        short_studio = shell.winfo_height() < 675 and current_view == "studio"
+        if short_studio:
+            hint.pack_forget()
+        elif not hint.winfo_manager():
+            hint.pack(fill="x", pady=(2, 12))
+        heading.configure(font=(display_face(), 19 if short_studio else 26, "bold"))
+        studio_topic.configure(height=2 if short_studio else 6 if shell.winfo_height() >= 760 else 3)
+        if narrow:
+            telemetry_hint.pack_forget()
+        elif not telemetry_hint.winfo_manager():
+            telemetry_hint.pack(side="right", padx=(10, 0))
+        signed = connection and current_view != "setup"
+        if signed:
+            dock_at_top = width >= 1100
+            if navigation.winfo_manager() and navigation.pack_info()["in"] != (top if dock_at_top else shell):
+                navigation.pack_forget()
+            if dock_at_top:
+                navigation.pack(in_=top, side="left", padx=(18, 0), fill="none")
+            else:
+                navigation.pack(in_=shell, side="top", before=rule, padx=0, fill="x")
+            library_links.pack(side="right")
+        else:
+            navigation.pack_forget()
+            library_links.pack_forget()
+        tally.pack(side="right", padx=14)
+        devices = current_view in ("storage", "archives", "work-mode", "updates")
+        if devices or not signed:
+            secondary.pack_forget()
+            if signed:
+                secondary.pack(in_=shell, before=rule, fill="x")
+            else:
+                secondary.pack(in_=top, side="right")
+            for i, control in enumerate(device_controls):
+                if signed or control == version_button:
+                    cols = 3 if narrow else 5
+                    control.grid(row=i // cols if signed else 0, column=i % cols if signed else 0, padx=1)
+                else:
+                    control.grid_remove()
+        else:
+            secondary.pack_forget()
+        style.configure("Navigation.Secondary.Action.TButton", padding=(2 if width < 670 else 9, 8))
+        for i, control in enumerate(top_controls):
+            control.configure(compound="none" if width < 670 else "left", image="" if width < 670 else nav_images[i])
+            nav_lines[i].configure(bg=MINT if control.instate(["selected"]) else NIGHT)
+        badge.configure(text=connection_caption())
+        if not signed and width < 690:
+            tally.pack_forget()
+
+    shell.bind("<Configure>", adapt_shell_layout, add="+")
 
     def fit_content(_=None):
-        height = card.winfo_reqheight()
+        height = spread.winfo_reqheight()
         viewport.configure(scrollregion=(0, 0, viewport.winfo_width(), height))
         if height > viewport.winfo_height():
             scrollbar.grid(row=0, column=1, sticky="ns")
@@ -3309,12 +3662,17 @@ def run(*, sign_in=False):
             viewport.yview_moveto(0)
 
     def fit_width(event):
-        viewport.itemconfigure(card_window, width=event.width)
+        width = min(1320, event.width)
+        viewport.coords(card_window, max(0, (event.width - width) // 2), 0)
+        viewport.itemconfigure(card_window, width=width)
+        arrange_inspector()
+        header_area.configure(padx=max(0, (event.width - width) // 2))
+        hint.configure(wraplength=max(280, width - 16))
         fit_content()
 
     def card_contains(widget):
         while widget is not None:
-            if widget is card:
+            if widget is spread:
                 return True
             widget = getattr(widget, "master", None)
         return False
@@ -3327,7 +3685,7 @@ def run(*, sign_in=False):
         bottom = top + widget.winfo_height()
         if top < 6 or bottom > viewport.winfo_height() - 6:
             adjustment = top - 6 if top < 6 else bottom - viewport.winfo_height() + 6
-            viewport.yview_moveto((viewport.canvasy(0) + adjustment) / max(1, card.winfo_reqheight()))
+            viewport.yview_moveto((viewport.canvasy(0) + adjustment) / max(1, spread.winfo_reqheight()))
 
     def scroll_content(event):
         if (scrollbar.winfo_ismapped() and card_contains(event.widget)
@@ -3335,16 +3693,24 @@ def run(*, sign_in=False):
             viewport.yview_scroll(-1 if event.delta > 0 else 1, "units")
             return "break"
 
-    card.bind("<Configure>", fit_content)
+    spread.bind("<Configure>", fit_content)
     viewport.bind("<Configure>", fit_width)
     window.bind("<FocusIn>", reveal_focus, add="+")
     window.bind("<MouseWheel>", scroll_content, add="+")
+
     footer = tk.Frame(main, bg=background)
     footer.pack(fill="x", pady=(10, 0))
+    tk.Frame(footer, bg=border, height=1).pack(fill="x", pady=(0, 8))
+    footer_row = tk.Frame(footer, bg=background)
+    footer_row.pack(fill="x")
 
+    tally_origin = label(footer_row, "CueToCut Windows", bg=background, color=muted, size=9)
+    tally_origin.pack(side="left", padx=(0, 16))
     status = tk.StringVar()
-    notice = label(footer, bg=background, color=muted, textvariable=status, wraplength=490)
-    notice.pack(fill="x")
+    notice = label(footer_row, bg=background, color=muted, textvariable=status, wraplength=520)
+    notice.pack(side="left", fill="x", expand=True)
+    telemetry_hint = label(footer_row, "Sürükle-bırak etkin · Ctrl+1..7 hızlı geçiş", bg=background, color=muted, size=9)
+    telemetry_hint.pack(side="right", padx=(10, 0))
     origin = tk.StringVar(value=os.environ.get("CUETOCUT_CLOUD_URL", "https://cuetocut.baydoganmirac.net"))
     code = tk.StringVar()
     pair_attempt_path = connection_path().with_name("pairing.dpapi")
@@ -3440,27 +3806,27 @@ def run(*, sign_in=False):
         needs_pairing = server is not None and server.pairing_required
         if server:
             is_online = server.online.is_set()
+            host_label = "Yerel önizleme" if urlsplit(server.client.origin).hostname in ("127.0.0.1", "localhost") else "CueToCut Cloud"
             if needs_pairing:
-                connection_status = "Yeni bağlantı kodu gerekiyor"
+                set_tally("Yeni bağlantı kodu gerekiyor", "#fda49c", "#fda49c", host_label)
                 enabled(send_button, False)
+            elif problem:
+                set_tally("Sürüm uyumu gerekiyor", "#f7c568", "#f7c568", host_label)
+            elif is_online:
+                set_tally("Cloud’a bağlı", "#76e0b8", "#76e0b8", host_label)
             else:
-                connection_status = "Sürüm uyumu gerekiyor" if problem else "Cloud’a bağlı" if is_online else "Bağlantı bekleniyor"
-            badge.configure(text=connection_status, fg="#9ee0bd" if is_online else masthead_text)
+                set_tally("Bağlantı bekleniyor", "#f7c568", masthead_text, host_label)
         if needs_pairing and not setup.winfo_manager():
             if not reconnect_banner.winfo_manager():
-                reconnect_banner.pack(fill="x", pady=(0, 12), before=card)
+                reconnect_banner.pack(fill="x", pady=(0, 12), before=body)
         elif reconnect_banner.winfo_manager():
             reconnect_banner.pack_forget()
         if problem:
             compatibility_notice.configure(text=problem)
             if not compatibility_banner.winfo_manager():
-                compatibility_banner.pack(fill="x", pady=(0, 12), before=card)
-                version_button.pack_forget()
-                version_button.pack(in_=compatibility_banner, side="right", padx=(8, 0))
+                compatibility_banner.pack(fill="x", pady=(0, 12), before=body)
         elif compatibility_banner.winfo_manager():
             compatibility_banner.pack_forget()
-            version_button.pack_forget()
-            version_button.pack(in_=footer, side="right", pady=(4, 0))
         if (library.winfo_manager() or preparation.winfo_manager() or studio.winfo_manager() or storage.winfo_manager()
                 or archive_view.winfo_manager() or work_mode.winfo_manager()) and server:
             if library.winfo_manager():
@@ -3470,11 +3836,18 @@ def run(*, sign_in=False):
                     issue = server.registration_files.get(clip_to_locate())
                     clip_sync.configure(text=issue or server.registration_problem or f"{count} klip Cloud bağlantısını bekliyor.")
                     if not clip_sync_box.winfo_manager():
-                        clip_sync_box.pack(fill="x", pady=(8, 0), before=library_links)
+                        clip_sync_box.pack(fill="x", pady=(10, 0))
                 elif clip_sync_box.winfo_manager():
                     clip_sync.configure(text="Bekleyen klipler Cloud’daki Projeler listesine eklendi.")
             if agent:
                 job_name.configure(text=f"{agent.current} · {agent.message}" if agent.current else agent.message)
+                needs_setup = not agent.current and not (agent.readiness or {}).get("ready")
+                if needs_setup and not prepare_shortcut.winfo_manager():
+                    prepare_shortcut.pack(side="top" if library.winfo_width() < 790 else "right",
+                                          before=worker_actions, padx=8, pady=2)
+                elif not needs_setup:
+                    prepare_shortcut.pack_forget()
+                enabled(prepare_shortcut, not busy and not closing and not close_after_media)
                 pause_button.configure(text="Üretime devam et" if agent.paused.is_set() else "Üretimi duraklat")
                 if preparation.winfo_manager():
                     render_preparation()
@@ -3490,28 +3863,30 @@ def run(*, sign_in=False):
             message(f"Dosyalar taşınıyor ve doğrulanıyor · {size_label(done)} / {size_label(total)}", accent)
         schedule(600, update_connection)
 
-    def entry(parent, caption, value):
-        label(parent, caption, weight="bold").pack(fill="x", pady=(7, 4))
-        widget = ttk.Entry(parent, textvariable=value, style="Studio.TEntry")
+    def entry(parent, caption, value, *, entry_style="Studio.TEntry"):
+        label(parent, caption, weight="bold").pack(fill="x", pady=(8, 4))
+        widget = ttk.Entry(parent, textvariable=value, style=entry_style)
         widget.pack(fill="x")
         return widget
 
     setup = tk.Frame(card, bg=surface)
+    label(setup, "Cloud ile eşleştir", size=20, weight="bold").pack(fill="x", pady=(0, 4))
     setup_start = tk.Frame(setup, bg=surface)
     setup_start.pack(fill="x", pady=(0, 12))
-    label(setup_start, "Cloud panelindeki cihaz bağlama ekranından kod al.",
-          color=muted, wraplength=275).pack(side="left", fill="x", expand=True, padx=(0, 10))
-    code_entry = entry(setup, "Bağlantı kodu", code)
-    setup_code_hint = label(setup, "12 karakter · Kodu doğrudan yapıştırabilirsin.", color=muted)
+    label(setup_start, "Tarayıcıda hesabına giriş yap. Bilgisayarlar bölümünden tek kullanımlık kodunu al.",
+          color=muted, wraplength=368).pack(fill="x", pady=(0, 12))
+    code_entry = entry(setup, "Bağlantı kodu", code, entry_style="Code.Studio.TEntry")
+    code_entry.configure(font=("Consolas", 15, "bold"))
+    setup_code_hint = label(setup, color=muted, size=9, wraplength=370)
     setup_code_hint.pack(fill="x", pady=(4, 0))
     setup_address = tk.Frame(setup, bg=surface)
     origin_entry = entry(setup_address, "Cloud adresi", origin)
     setup_actions = tk.Frame(setup, bg=surface)
-    setup_actions.pack(fill="x", pady=(15, 0))
+    setup_actions.pack(fill="x", pady=(16, 0))
     setup_tools = tk.Frame(setup, bg=surface)
-    setup_tools.pack(fill="x", pady=(8, 0))
-    setup_disk = tk.Frame(setup, bg=surface)
-    setup_disk_path = label(setup_disk, color=muted, wraplength=245)
+    setup_tools.pack(fill="x", pady=(10, 0))
+    setup_disk = tk.Frame(setup, bg=subtle, highlightthickness=1, highlightbackground=border, padx=14, pady=10)
+    setup_disk_path = label(setup_disk, bg=subtle, color=muted, wraplength=390)
     setup_disk_path.pack(side="left", fill="x", expand=True)
 
     def toggle_address():
@@ -3525,38 +3900,36 @@ def run(*, sign_in=False):
             origin_entry.focus_set()
 
     library = tk.Frame(card, bg=surface)
-    clip_heading = label(library, "Yerel klip", size=13, weight="bold")
-    clip_heading.pack(fill="x", pady=(0, 7))
-    clip_preview = tk.Label(library, background="#101820", borderwidth=0)
     library_status = tk.Frame(library, bg=surface)
     work_summary = tk.Frame(library_status, bg=surface)
-    work_summary.pack(fill="x", pady=(7, 5))
-    job_name = label(work_summary, "Üretim durumu yükleniyor", color=muted, wraplength=315)
-    job_name.pack(side="left", fill="x", expand=True, padx=(0, 12))
+    work_summary.pack(side="left", fill="x", expand=True)
+    label(work_summary, "Yerel üretim", size=14, weight="bold").pack(fill="x")
+    job_name = label(work_summary, "Üretim durumu yükleniyor", color=muted, wraplength=420)
+    job_name.pack(fill="x")
     worker_actions = tk.Frame(library_status, bg=surface)
-    worker_actions.pack(fill="x", pady=(0, 2))
-    file_row = tk.Frame(library, bg=field, padx=13, pady=11, highlightthickness=1, highlightbackground=border)
-    file_row.pack(fill="x", pady=(1, 9))
-    file_text = tk.Frame(file_row, bg=field)
-    label(file_text, "Video dosyası", bg=field, color=muted, size=9, weight="bold").pack(fill="x")
-    file_name = label(file_text, "Henüz klip seçilmedi", bg=field, weight="bold", wraplength=330)
-    file_name.pack(fill="x", pady=(2, 0))
-    file_text.pack(side="left", fill="x", expand=True, padx=(0, 10))
+    worker_actions.pack(side="right")
+
+    clip_preview = tk.Label(library, background=NIGHT, borderwidth=0, highlightthickness=0)
+    file_row = tk.Frame(library, bg=subtle, padx=18, pady=12)
+    file_row.pack(fill="x", pady=(0, 7))
+    drop_art = tk.Label(file_row, image=cached_icon("clips", accent), bg=subtle)
+    drop_art.pack(side="left", padx=(0, 12))
+    file_text = tk.Frame(file_row, bg=subtle)
+    file_name = label(file_text, "MP4 dosyanı buraya bırak", bg=subtle, size=12, weight="bold", wraplength=320)
+    file_name.pack(fill="x")
+    label(file_text, "Klip bu bilgisayarda kalır. İzlemek için CueToCut açık olmalı.",
+          color=muted, bg=subtle, size=9, wraplength=410).pack(fill="x")
+    file_text.pack(side="left", fill="x", expand=True)
     clip_fields = tk.Frame(library, bg=surface)
     title_field = entry(clip_fields, "Klip adı", title)
-    clip_hint = label(library, "Bilgisayardaki bir MP4 dosyası seç.", color=muted, wraplength=430)
+    clip_hint = label(library, "Klip bu bilgisayarda kalır. İzlerken CueToCut açık olmalı.", color=muted, wraplength=540)
     clip_hint.pack(fill="x")
     clip_actions = tk.Frame(library, bg=surface)
-    clip_actions.pack(fill="x", pady=(14, 0))
-    library_status.pack(fill="x", pady=(12, 0))
-    status_title = label(library_status, "Yerel üretim", size=12, weight="bold")
-    status_title.pack(fill="x", before=work_summary, pady=(8, 0))
-    ttk.Separator(library_status).pack(fill="x", before=status_title)
-    clip_sync_box = tk.Frame(library, bg=surface)
-    clip_sync = label(clip_sync_box, "", color=muted, wraplength=420)
+    clip_actions.pack(fill="x", pady=(8, 0))
+    library_status.pack(fill="x", pady=(5, 0))
+    clip_sync_box = tk.Frame(library, bg=subtle, highlightthickness=1, highlightbackground=border, padx=14, pady=10)
+    clip_sync = label(clip_sync_box, "", bg=subtle, color=muted, wraplength=520)
     clip_sync.pack(fill="x")
-    library_links = tk.Frame(library, bg=surface)
-    library_links.pack(fill="x", pady=(10, 0))
 
     work_mode = tk.Frame(card, bg=surface)
     mode_choice = tk.StringVar()
@@ -3567,93 +3940,113 @@ def run(*, sign_in=False):
         ("playback", "Yalnızca izleme", "Önceki klipleri izleyebilirsin. Çalışan iş tamamlanır, yeni işler sırada bekler."),
     )
     for key, caption, explanation in mode_options:
-        control = tk.Radiobutton(work_mode, text=caption, value=key, variable=mode_choice, anchor="w",
-                                 bg=surface, fg=text, activebackground=surface, activeforeground=text,
-                                 selectcolor=field, highlightbackground=surface, highlightcolor=accent,
-                                 font=("Segoe UI", 10, "bold"), padx=2, pady=3)
-        control.pack(fill="x", pady=(0, 2))
-        label(work_mode, explanation, color=muted, wraplength=420).pack(anchor="w", padx=(25, 0), pady=(0, 14))
+        option_box = tk.Frame(work_mode, bg=subtle, highlightthickness=1, highlightbackground=border, padx=12, pady=10)
+        option_box.pack(fill="x", pady=(0, 10))
+        control = tk.Radiobutton(option_box, text=caption, value=key, variable=mode_choice, anchor="w",
+                                 bg=subtle, fg=text, activebackground=subtle, activeforeground=text,
+                                 selectcolor=surface, highlightbackground=subtle, highlightcolor=accent,
+                                 font=("Segoe UI", 10, "bold"), padx=2, pady=2)
+        control.pack(fill="x")
+        label(option_box, explanation, bg=subtle, color=muted, wraplength=540).pack(anchor="w", padx=(24, 0), pady=(2, 0))
         if key == "automatic":
             first_mode = control
     mode_actions = tk.Frame(work_mode, bg=surface)
-    mode_actions.pack(fill="x")
-    ttk.Separator(work_mode).pack(fill="x", pady=(18, 11))
+    mode_actions.pack(fill="x", pady=(4, 0))
+    tk.Frame(work_mode, height=1, bg=border).pack(fill="x", pady=(18, 12))
+    startup_box = tk.Frame(work_mode, bg=subtle, highlightthickness=1, highlightbackground=border, padx=12, pady=10)
+    startup_box.pack(fill="x")
     startup_choice = tk.BooleanVar()
-    startup_check = tk.Checkbutton(work_mode, text="Windows’ta oturum açınca başlat", variable=startup_choice,
-                                   bg=surface, fg=text, activebackground=surface, activeforeground=text,
-                                   selectcolor=field, highlightbackground=surface, highlightcolor=accent,
-                                   font=("Segoe UI", 10, "bold"), padx=2, pady=3)
+    startup_check = tk.Checkbutton(startup_box, text="Windows’ta oturum açınca başlat", variable=startup_choice,
+                                   bg=subtle, fg=text, activebackground=subtle, activeforeground=text,
+                                   selectcolor=surface, highlightbackground=subtle, highlightcolor=accent,
+                                   font=("Segoe UI", 10, "bold"), padx=2, pady=2)
     startup_check.pack(anchor="w")
-    startup_hint = label(work_mode, color=muted, wraplength=420)
-    startup_hint.pack(anchor="w", padx=(25, 0))
+    startup_hint = label(startup_box, bg=subtle, color=muted, wraplength=540)
+    startup_hint.pack(anchor="w", padx=(24, 0), pady=(2, 0))
 
     draft_files = tk.Frame(card, bg=surface)
     label(draft_files, "Cloud taslağı", weight="bold").pack(fill="x")
     draft_picker = ttk.Combobox(draft_files, state="readonly", height=8)
-    draft_picker.pack(fill="x", pady=(3, 8))
-    draft_files_text = label(draft_files, color=muted, wraplength=465)
-    draft_files_text.pack(fill="x", pady=(0, 8))
+    draft_picker.pack(fill="x", pady=(4, 10))
+    draft_drop_box = tk.Frame(draft_files, bg=subtle, highlightthickness=1, highlightbackground=border, padx=14, pady=12)
+    draft_drop_box.pack(fill="x", pady=(0, 10))
+    label(draft_drop_box, "Bağlı medya dosyaları · Pencereye dosya sürükleyip bırakabilirsin",
+          bg=subtle, color=muted, size=9, weight="bold").pack(fill="x", pady=(0, 4))
+    draft_files_text = label(draft_drop_box, bg=subtle, color=text, wraplength=540)
+    draft_files_text.pack(fill="x")
     draft_file_actions = tk.Frame(draft_files, bg=surface)
     draft_file_actions.pack(fill="x")
     draft_audio_actions = tk.Frame(draft_files, bg=surface)
-    draft_audio_actions.pack(fill="x", pady=(8, 0))
+    draft_audio_actions.pack(fill="x", pady=(10, 0))
 
     studio = tk.Frame(card, bg=surface)
-    label(studio, "Kanal", weight="bold").pack(fill="x")
-    studio_channel = ttk.Combobox(studio, state="readonly", height=8)
-    studio_channel.pack(fill="x", pady=(3, 6))
-    studio_topic_row = tk.Frame(studio, bg=surface)
-    studio_topic_row.pack(fill="x")
-    label(studio_topic_row, "Hikâyenin konusu", weight="bold").pack(side="left")
-    studio_topic = tk.Text(studio, height=2, wrap="word", bg=field, fg=text, padx=7, pady=4,
-                           highlightthickness=1, highlightbackground=border, highlightcolor=accent, insertbackground=text)
-    studio_topic.pack(fill="x", pady=(3, 5))
-    studio_options = tk.Frame(studio, bg=surface)
-    studio_options.pack(fill="x", pady=(2, 4))
-    label(studio_options, "Süre").pack(side="left", padx=(0, 8))
-    studio_duration = ttk.Combobox(studio_options, values=("30 saniye", "15 saniye"), state="readonly", width=10)
+    studio_top_grid = tk.Frame(studio, bg=surface)
+    studio_top_grid.pack(fill="x", pady=(0, 8))
+    studio_top_grid.columnconfigure(0, weight=3)
+    studio_top_grid.columnconfigure(1, weight=2)
+    studio_channel_box = tk.Frame(studio_top_grid, bg=surface)
+    studio_channel_box.grid(row=0, column=0, sticky="ew", padx=(0, 10))
+    label(studio_channel_box, "Kanal", weight="bold").pack(fill="x")
+    studio_channel = ttk.Combobox(studio_channel_box, state="readonly", height=8)
+    studio_channel.pack(fill="x", pady=(3, 0))
+    studio_duration_box = tk.Frame(studio_top_grid, bg=surface)
+    studio_duration_box.grid(row=0, column=1, sticky="ew")
+    label(studio_duration_box, "Hedef süre", weight="bold").pack(fill="x")
+    studio_duration = ttk.Combobox(studio_duration_box, values=("30 saniye", "15 saniye"), state="readonly", width=12)
     studio_duration.current(0)
-    studio_duration.pack(side="left")
-    studio_media_hint = "En fazla altı görsel, ses veya video dosyası ekleyebilirsin."
-    studio_media_row = tk.Frame(studio, bg=surface)
-    studio_media_row.pack(fill="x")
-    studio_filename = label(studio_media_row, studio_media_hint, color=muted,
-                            wraplength=295, size=9)
+    studio_duration.pack(fill="x", pady=(3, 0))
+
+    studio_topic_row = tk.Frame(studio, bg=surface)
+    studio_topic_row.pack(fill="x", pady=(2, 0))
+    label(studio_topic_row, "Hikâyenin konusu", weight="bold").pack(side="left")
+    studio_topic_count = label(studio_topic_row, "0 / 1600", color=muted, size=9)
+    studio_topic_count.pack(side="left", padx=(8, 0))
+    studio_topic = tk.Text(studio, height=3, wrap="word", undo=True, font=("Segoe UI", 11), bg=field, fg=text, bd=0, padx=12, pady=8,
+                           highlightthickness=1, highlightbackground=border, highlightcolor=accent, insertbackground=text)
+    studio_topic.pack(fill="x", pady=(4, 6))
+    studio_options = tk.Frame(studio, bg=surface)
+    studio_options.pack(fill="x", pady=(0, 6))
+    studio_media_hint = "Buraya en fazla altı görsel, ses veya klip bırak."
+    studio_media_row = tk.Frame(studio, bg=subtle, highlightthickness=1, highlightbackground=border, padx=12, pady=8)
+    studio_media_row.pack(fill="x", pady=(0, 8))
+    studio_filename = label(studio_media_row, studio_media_hint, bg=subtle, color=muted,
+                            wraplength=420, size=9)
     studio_filename.pack(side="left", fill="x", expand=True, padx=(0, 8))
     studio_actions = tk.Frame(studio, bg=surface)
-    studio_actions.pack(fill="x", pady=(3, 3))
+    studio_actions.pack(fill="x", pady=(2, 8))
     studio_list_panel = tk.Frame(studio, bg=surface)
-    studio_list = ttk.Treeview(studio_list_panel, height=2, columns=("state",), selectmode="browse", style="Setup.Treeview")
+    studio_list = ttk.Treeview(studio_list_panel, height=4, columns=("state",), selectmode="browse", style="Setup.Treeview")
     studio_scroll = ttk.Scrollbar(studio_list_panel, orient="vertical", command=studio_list.yview)
     studio_list.configure(yscrollcommand=studio_scroll.set)
     studio_list.pack(side="left", fill="x", expand=True)
     studio_list.heading("#0", text="Yerel işler ve klipler", anchor="w")
     studio_list.heading("state", text="Durum", anchor="w")
-    studio_list.column("#0", width=202, stretch=True)
-    studio_list.column("state", width=185, stretch=True)
+    studio_list.column("#0", width=310, stretch=True)
+    studio_list.column("state", width=210, stretch=True)
     studio_job_actions = tk.Frame(studio, bg=surface)
-    studio_feedback = label(studio, color=muted, size=9, wraplength=457)
+    studio_feedback = label(studio, color=muted, size=9, wraplength=580)
 
     preparation = tk.Frame(card, bg=surface)
     setup_actions_row = tk.Frame(preparation, bg=surface)
-    setup_actions_row.pack(side="bottom", fill="x", pady=(6, 0))
+    setup_actions_row.pack(side="bottom", fill="x", pady=(10, 0))
     preparation_top = tk.Frame(preparation, bg=surface)
-    preparation_top.pack(fill="x", pady=(0, 5))
-    readiness_summary = label(preparation_top, "Hazırlık denetleniyor…", weight="bold", wraplength=235)
+    preparation_top.pack(fill="x", pady=(0, 6))
+    readiness_summary = label(preparation_top, "Hazırlık denetleniyor…", weight="bold", wraplength=420)
     readiness_summary.pack(side="left", fill="x", expand=True, padx=(0, 8))
+    prep_progress = StudioBar(preparation, height=8)
     readiness_rows = tk.Frame(preparation, bg=surface)
     readiness_rows.pack(fill="x")
-    readiness_list = ttk.Treeview(readiness_rows, columns=("status",), height=4,
+    readiness_list = ttk.Treeview(readiness_rows, columns=("status",), height=6,
                                   selectmode="browse", style="Setup.Treeview")
     readiness_list.heading("#0", text="Gerekenler", anchor="w")
     readiness_list.heading("status", text="Durum", anchor="w")
-    readiness_list.column("#0", width=265, minwidth=190, stretch=True)
-    readiness_list.column("status", width=126, minwidth=110, stretch=False)
+    readiness_list.column("#0", width=360, minwidth=210, stretch=True)
+    readiness_list.column("status", width=150, minwidth=120, stretch=False)
     readiness_scroll = ttk.Scrollbar(readiness_rows, orient="vertical", command=readiness_list.yview)
     readiness_list.configure(yscrollcommand=readiness_scroll.set)
     readiness_list.pack(side="left", fill="x", expand=True)
-    detail_box = tk.Frame(preparation, bg=surface)
-    detail_box.pack(fill="x", pady=(7, 5))
+    detail_box = tk.Frame(preparation, bg=field, highlightthickness=1, highlightbackground=border, padx=4, pady=4)
+    detail_box.pack(fill="x", pady=(10, 8))
     detail = tk.Text(detail_box, height=2, bg=field, fg=text, wrap="word", borderwidth=0,
                      font=("Segoe UI", 10), padx=7, pady=3, state="disabled")
     detail_scroll = ttk.Scrollbar(detail_box, orient="vertical", command=detail.yview)
@@ -3671,95 +4064,100 @@ def run(*, sign_in=False):
     source_status = {}
     source_radios = []
     for provider, (caption, _, _) in VISUAL_SOURCES.items():
-        row = tk.Frame(sources_view, bg=surface)
-        row.pack(fill="x", pady=(0, 4))
+        row = tk.Frame(sources_view, bg=subtle, highlightthickness=1, highlightbackground=border, padx=12, pady=8)
+        row.pack(fill="x", pady=(0, 6))
         radio = tk.Radiobutton(row, text=caption, value=provider, variable=source_choice, anchor="w",
-                               bg=surface, fg=text, activebackground=surface, activeforeground=text,
-                               selectcolor=field, highlightbackground=surface, highlightcolor=accent,
+                               bg=subtle, fg=text, activebackground=subtle, activeforeground=text,
+                               selectcolor=surface, highlightbackground=subtle, highlightcolor=accent,
                                font=("Segoe UI", 10, "bold"), command=lambda: select_source())
         radio.pack(side="left", fill="x", expand=True)
         source_radios.append(radio)
-        source_status[provider] = label(row, color=muted, wraplength=185)
+        source_status[provider] = label(row, bg=subtle, color=muted, wraplength=210)
         source_status[provider].pack(side="right")
-    ttk.Separator(sources_view).pack(fill="x", pady=(7, 11))
-    source_help = label(sources_view, color=muted, wraplength=416)
+    ttk.Separator(sources_view).pack(fill="x", pady=(8, 12))
+    source_help = label(sources_view, color=muted, wraplength=540)
     source_help.pack(fill="x")
     source_entry = entry(sources_view, "Bağlantı anahtarı", source_secret)
     source_entry.configure(show="●")
     source_actions = tk.Frame(sources_view, bg=surface)
-    source_actions.pack(fill="x", pady=(10, 0))
+    source_actions.pack(fill="x", pady=(12, 0))
     source_back = button(sources_view, "Üretim hazırlığına dön", lambda: show("preparation"))
     source_back.pack(anchor="w", pady=(12, 0))
 
     storage = tk.Frame(card, bg=surface)
     storage_free = label(storage, "Boş alan hesaplanıyor…", size=20, weight="bold")
     storage_free.pack(fill="x")
+    storage_bar = StudioBar(storage, height=9)
+    storage_bar.pack(fill="x", pady=(6, 8))
     storage_folder = tk.Frame(storage, bg=surface)
-    storage_folder.pack(fill="x", pady=(3, 0))
-    storage_location = label(storage_folder, color=muted, wraplength=330)
+    storage_folder.pack(fill="x", pady=(2, 0))
+    storage_location = label(storage_folder, color=muted, wraplength=440)
     storage_location.pack(side="left", fill="x", expand=True)
-    storage_summary = label(storage, color=muted, wraplength=455)
-    storage_summary.pack(fill="x", pady=(3, 10))
+    storage_summary = label(storage, color=muted, wraplength=560)
+    storage_summary.pack(fill="x", pady=(4, 10))
     storage_table = tk.Frame(storage, bg=surface)
     storage_table.pack(fill="x")
-    storage_list = ttk.Treeview(storage_table, columns=("total", "cache", "staging", "protected"), selectmode="browse", height=5,
+    storage_list = ttk.Treeview(storage_table, columns=("total", "cache", "staging", "protected"), selectmode="browse", height=4,
                                 style="Setup.Treeview")
     storage_list.heading("#0", text="Proje", anchor="w")
-    storage_list.column("#0", width=143, minwidth=115, stretch=True)
+    storage_list.column("#0", width=210, minwidth=130, stretch=True)
     for key, caption in (("total", "Toplam"), ("cache", "Önbellek"), ("staging", "Geçici"), ("protected", "Korunan")):
         storage_list.heading(key, text=caption, anchor="e")
-        storage_list.column(key, width=73, minwidth=65, stretch=False, anchor="e")
+        storage_list.column(key, width=82, minwidth=68, stretch=False, anchor="e")
     storage_scroll = ttk.Scrollbar(storage_table, orient="vertical", command=storage_list.yview)
     storage_list.configure(yscrollcommand=storage_scroll.set)
     storage_scroll.pack(side="right", fill="y")
     storage_list.pack(side="left", fill="x", expand=True)
-    storage_hint = label(storage, color=muted, wraplength=455)
+    storage_hint = label(storage, color=muted, wraplength=560)
     storage_hint.pack(fill="x", pady=(8, 0))
-    storage_model_row = tk.Frame(storage, bg=surface)
-    storage_model_row.pack(fill="x", pady=(9, 0))
-    storage_model_hint = label(storage_model_row, color=muted, wraplength=256)
+    storage_model_row = tk.Frame(storage, bg=subtle, highlightthickness=1, highlightbackground=border, padx=12, pady=9)
+    storage_model_row.pack(fill="x", pady=(10, 0))
+    storage_model_hint = label(storage_model_row, bg=subtle, color=muted, wraplength=350)
     storage_model_hint.pack(side="left", fill="x", expand=True)
     storage_actions = tk.Frame(storage, bg=surface)
-    storage_actions.pack(fill="x", pady=(12, 0))
+    storage_actions.pack(fill="x", pady=(14, 0))
 
     archive_view = tk.Frame(card, bg=surface)
-    archive_feedback = label(archive_view, color=muted, wraplength=455)
-    archive_feedback.pack(fill="x", pady=(0, 3))
-    drive_actions = tk.Frame(archive_view, bg=surface)
-    drive_actions.pack(fill="x", pady=(0, 5))
+    archive_drive_box = tk.Frame(archive_view, bg=subtle, highlightthickness=1, highlightbackground=border, padx=14, pady=11)
+    archive_drive_box.pack(fill="x", pady=(0, 12))
+    archive_feedback = label(archive_drive_box, bg=subtle, color=muted, wraplength=540)
+    archive_feedback.pack(fill="x", pady=(0, 8))
+    drive_actions = tk.Frame(archive_drive_box, bg=subtle)
+    drive_actions.pack(fill="x")
     drive_cancel = threading.Event()
     linking_drive = False
     label(archive_view, "Proje", weight="bold").pack(fill="x")
-    archive_project_picker = ttk.Combobox(archive_view, state="readonly", style="Studio.TEntry")
-    archive_project_picker.pack(fill="x", pady=(3, 2))
+    archive_project_picker = ttk.Combobox(archive_view, state="readonly")
+    archive_project_picker.pack(fill="x", pady=(4, 4))
     archive_target_fields = tk.Frame(archive_view, bg=surface)
     archive_target_fields.pack(fill="x")
     archive_target_fields.columnconfigure((0, 1), weight=1, uniform="archive-target")
     archive_account_field = tk.Frame(archive_target_fields, bg=surface)
-    archive_account_field.grid(row=0, column=0, sticky="ew", padx=(0, 8))
+    archive_account_field.grid(row=0, column=0, sticky="ew", padx=(0, 10))
     archive_folder_field = tk.Frame(archive_target_fields, bg=surface)
     archive_folder_field.grid(row=0, column=1, sticky="ew")
-    label(archive_account_field, "Google Drive hesabı", weight="bold").pack(fill="x", pady=(7, 4))
-    archive_drive = ttk.Combobox(archive_account_field, state="readonly", style="Studio.TEntry")
+    label(archive_account_field, "Google Drive hesabı", weight="bold").pack(fill="x", pady=(8, 4))
+    archive_drive = ttk.Combobox(archive_account_field, state="readonly")
     archive_drive.pack(fill="x")
     archive_folder = tk.StringVar(value=archives.DEFAULT_FOLDER)
     entry(archive_folder_field, "Drive’daki arşiv klasörü", archive_folder)
-    archive_status_row = tk.Frame(archive_view, bg=surface)
-    archive_status_row.pack(fill="x", pady=(6, 0))
-    archive_state = label(archive_status_row, color=muted, wraplength=455)
+    archive_status_row = tk.Frame(archive_view, bg=subtle, highlightthickness=1, highlightbackground=border, padx=12, pady=9)
+    archive_status_row.pack(fill="x", pady=(10, 8))
+    archive_state = label(archive_status_row, bg=subtle, color=muted, wraplength=520)
     archive_state.pack(side="left", fill="x", expand=True)
     archive_actions = tk.Frame(archive_view, bg=surface)
-    archive_actions.pack(fill="x", pady=(5, 0))
+    archive_actions.pack(fill="x", pady=(4, 0))
     archive_controls = tk.Frame(archive_view, bg=surface)
-    archive_controls.pack(fill="x", pady=(4, 0))
+    archive_controls.pack(fill="x", pady=(8, 0))
 
     updates = tk.Frame(card, bg=surface)
     current_version = app_version()
     version_label = {"development": "Geliştirme sürümü", "unknown": "Sürüm bilgisi okunamadı"}.get(
         current_version, f"Bu bilgisayardaki sürüm · {current_version}")
-    label(updates, version_label, weight="bold").pack(fill="x")
-    update_summary = label(updates, "Yeni bir Windows önizlemesi olup olmadığını kontrol et.", color=muted, wraplength=450)
-    update_summary.pack(fill="x", pady=(6, 12))
+    label(updates, version_label, size=11, weight="bold").pack(fill="x")
+    update_summary = label(updates, "Yeni bir Windows önizlemesi olup olmadığını kontrol et.", color=muted, wraplength=560)
+    update_summary.pack(fill="x", pady=(6, 10))
+    update_progress = StudioBar(updates, height=8)
     update_actions = tk.Frame(updates, bg=surface)
     update_actions.pack(fill="x")
     update_files = tk.Frame(updates, bg=surface)
@@ -3767,12 +4165,12 @@ def run(*, sign_in=False):
     release_notes = tk.Frame(updates, bg=surface)
     release_notes_title = label(release_notes, weight="bold")
     release_notes_title.pack(fill="x", pady=(0, 5))
-    release_notes_text = ScrolledText(release_notes, width=1, height=4, wrap="word", bg=field, fg=text,
-                                      relief="flat", padx=8, pady=6, takefocus=True, state="disabled",
+    release_notes_text = ScrolledText(release_notes, width=1, height=6, wrap="word", bg=field, fg=text,
+                                      relief="flat", padx=10, pady=8, takefocus=True, state="disabled",
                                       highlightthickness=1, highlightbackground=border, highlightcolor=accent)
     release_notes_text.pack(fill="x")
     update_links = tk.Frame(updates, bg=surface)
-    update_links.pack(fill="x", pady=(10, 0))
+    update_links.pack(fill="x", pady=(12, 0))
     windows_release = None
     verified_update = None
     pending_installer = None
@@ -3799,15 +4197,24 @@ def run(*, sign_in=False):
         if send_button.cget("text") != caption:
             send_button.configure(text=caption)
         available = clip_controls_available()
+        arrange_inspector()
+        if source is None and not saved:
+            clip_hint.pack_forget()
+            clip_actions.pack_forget()
+            file_name.configure(text="MP4 dosyanı buraya bırak")
+        elif not clip_hint.winfo_manager():
+            clip_hint.pack(fill="x", before=library_status)
+            clip_actions.pack(fill="x", before=library_status, pady=(6, 12))
+        enabled(clear_clip_button, available)
         if source is not None and not saved:
             if not clip_fields.winfo_manager():
-                clip_fields.pack(fill="x", before=clip_hint, pady=(0, 7))
+                clip_fields.pack(fill="x", before=clip_hint, pady=(0, 8))
         else:
             clip_fields.pack_forget()
         clip_hint.configure(text=("Bu klip bağlantı gelince Cloud’da görünecek." if pending else
                                   "Bu klibi Cloud panelinden açabilirsin." if saved else
                                   "Klip adını kontrol edip Cloud’a ekle." if source is not None else
-                                  "Bilgisayardaki bir MP4 dosyası seç."))
+                                  "Klip bu bilgisayarda kalır. İzlerken CueToCut açık olmalı."))
         enabled(title_field, available and source is not None and not saved)
         if source is not None or saved:
             if not send_button.winfo_manager():
@@ -3818,7 +4225,7 @@ def run(*, sign_in=False):
                 (saved or (source is not None and bool(title.get().strip()))))
         if clip_to_locate():
             if not locate_clip_button.winfo_manager():
-                locate_clip_button.pack(anchor="w", pady=(5, 0))
+                locate_clip_button.pack(anchor="w", pady=(6, 0))
         else:
             locate_clip_button.pack_forget()
         enabled(locate_clip_button, available)
@@ -3832,10 +4239,13 @@ def run(*, sign_in=False):
         panel_button.configure(style=("Secondary" if valid_code else "Primary") + ".Action.TButton")
         invalid_code = bool(cleaned) and (len(cleaned) >= 12 and not valid_code or
                                            any(character not in "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" for character in cleaned))
-        setup_code_hint.configure(text=("Cloud’daki 12 karakterlik kodu kontrol et." if invalid_code else
-                                        f"{len(cleaned)} / 12 karakter" if cleaned else
-                                        "12 karakter · Kodu doğrudan yapıştırabilirsin."),
-                                  fg=error_color if invalid_code else muted)
+        setup_code_hint.configure(
+            text=("Cloud’daki 12 karakterlik kodu kontrol et." if invalid_code else
+                  "12 / 12 karakter · Eşlemeye hazır." if valid_code else
+                  f"{len(cleaned)} / 12 karakter" if cleaned else
+                  "12 karakter · Kodu boşluklu veya tireli yapıştırabilirsin."),
+            fg=error_color if invalid_code else success if valid_code else muted,
+        )
         enabled(panel_button, ready)
         enabled(setup_disk_button, not busy and not connection)
         enabled(origin_entry, not busy)
@@ -3845,12 +4255,18 @@ def run(*, sign_in=False):
         enabled(change_button, not busy)
         enabled(reconnect_button, not busy)
         enabled(back_button, not busy)
-        enabled(prepare_button, not (closing or close_after_media) and (not busy or setup_download is not None))
-        enabled(mode_button, not busy)
-        enabled(studio_button, not busy)
-        enabled(draft_media_button, not busy)
-        enabled(storage_button, not busy)
+        nav_available = not (closing or close_after_media) and not busy
+        for dest_key, nav_btn in navigation_buttons.items():
+            if dest_key in ("library", "preparation"):
+                enabled(nav_btn, not (closing or close_after_media) and (not busy or (busy == 1 and setup_download is not None)))
+            else:
+                enabled(nav_btn, nav_available)
+        enabled(prepare_shortcut, nav_available)
+        enabled(computer_button, nav_available)
         enabled(version_button, not busy)
+        enabled(style_action, nav_available)
+        for tile in style_tiles:
+            enabled(tile, nav_available)
         enabled(update_check, not busy)
         enabled(update_back, not busy)
         enabled(update_previous, not busy and bool(re.fullmatch(WINDOWS_VERSION, current_version)))
@@ -3859,7 +4275,7 @@ def run(*, sign_in=False):
         enabled(update_verify, not busy and verifiable)
         if verified_update and os.name == "nt":
             if not update_ready.winfo_manager():
-                update_ready.pack(fill="x", pady=(7, 0), after=update_files)
+                update_ready.pack(fill="x", pady=(8, 0), after=update_files)
             instruction = "Kurulum için kapat" if verified_update[0].suffix.lower() == ".exe" else "Paketin klasörünü aç"
             update_open.configure(text="Beklemeyi durdur" if pending_installer is not None else instruction)
             enabled(update_open, not closing and (pending_installer is not None or not busy))
@@ -3872,35 +4288,33 @@ def run(*, sign_in=False):
             refresh_source_controls()
         if storage.winfo_manager():
             enabled(storage_refresh, not busy)
-            enabled(storage_back, not busy)
             enabled(storage_cleanup, not busy and agent.current is None and storage_temporary > 0)
             enabled(storage_move, not busy and agent.current is None and not agent.storage_problem())
-            enabled(storage_archive, not busy)
             enabled(storage_model_button, not busy)
         if archive_view.winfo_manager():
             update_archive_controls()
         if preparation.winfo_manager():
             render_preparation()
-        if studio.winfo_manager():
-            render_studio()
         if draft_files.winfo_manager():
             render_draft_files()
 
     def show(target):
+        nonlocal current_view
         if closing:
             return
+        current_view = target
+        if target == "library" and look_key == "auto":
+            display_style("cinema")
+        arrange_inspector()
+        telemetry_hint.configure(text="Ctrl+1–7  Sekmeler     Ctrl+O  Cloud" if connection and target != "setup"
+                                 else "Bağlantı kodu tek kullanımlıktır.")
         viewport.yview_moveto(0)
-        if target != "setup" and connection:
-            navigation.pack(fill="x", before=heading, pady=(0, 10))
-        else:
-            navigation.pack_forget()
+        active_nav = "preparation" if target == "sources" else target
         for destination, control in navigation_buttons.items():
-            control.state(["selected" if destination == target else "!selected"])
-        card.configure(pady={"preparation": 10, "archives": 11}.get(target, 14))
-        if target == "preparation":
-            footer.pack_forget()
-        elif not footer.winfo_manager():
-            footer.pack(fill="x", pady=(10, 0))
+            control.state(["selected" if destination == active_nav else "!selected"])
+        version_button.state(["selected" if target == "updates" else "!selected"])
+        computer_button.state(["selected" if target in ("storage", "work-mode", "archives", "updates") else "!selected"])
+        adapt_shell_layout()
         setup.pack_forget()
         library.pack_forget()
         preparation.pack_forget()
@@ -3918,13 +4332,13 @@ def run(*, sign_in=False):
                 hint.configure(text="Cloud panelinden yeni bir bağlantı kodu al ve aşağıya gir.")
             else:
                 heading.configure(text="Bilgisayarını bağla")
-                hint.configure(text="Projelerini tarayıcıda görmek için bu bilgisayarı CueToCut hesabına bağla.")
-            badge.configure(text="Bağlantı gerekiyor", fg=masthead_text)
+                hint.configure(text="Kliplerini tarayıcıda izle ve videolarını bu bilgisayarda üret.")
+            set_tally("Bağlantı gerekiyor", "#f7c568", masthead_text, "Eşleme bekleniyor")
             setup.pack(fill="x")
             if connection:
                 setup_disk.pack_forget()
             else:
-                setup_disk.pack(fill="x", pady=(8, 0))
+                setup_disk.pack(fill="x", pady=(10, 0))
                 try:
                     path, marker = production_location(connection_path().parent)
                     setup_disk_path.configure(text=explorer_path(path) if marker else "Üretim klasörü · Bu bilgisayar")
@@ -3935,59 +4349,66 @@ def run(*, sign_in=False):
             (origin_entry if setup_address.winfo_manager() else code_entry).focus_set()
         elif target == "preparation":
             heading.configure(text="Üretim hazırlığı")
-            hint.configure(text="Gereken adımı tamamladığında sıradaki adım açılır.")
+            hint.configure(text="Bilgisayarında nelerin hazır olduğunu gör. Eksik bir bileşeni seçerek kurabilirsin.")
             refresh_setup_shortcuts()
             preparation.pack(fill="x")
             readiness_list.focus_set()
         elif target == "sources":
             heading.configure(text="Görsel kaynakları")
-            hint.configure(text="Açık arşivler otomatik taranır. Ek kaynakları istersen bu bilgisayara bağla.")
+            hint.configure(text="Açık arşivler otomatik taranır. Ek fotoğraf ve video kaynaklarını bu bilgisayara bağla.")
             sources_view.pack(fill="x")
             select_source()
             source_radios[0].focus_set()
         elif target == "studio":
             heading.configure(text="Yerel stüdyo")
-            hint.configure(text="Yeni bir video hazırla veya bu bilgisayardaki klipleri izle.")
+            hint.configure(text="Konunu yaz veya hazır senaryonu ekle. Taslağın bu bilgisayarda saklanır.")
             studio.pack(fill="x")
             load_studio_draft()
+            if studio_channel.current() >= 0:
+                render_studio_channel(False)
+            update_studio_topic_counter()
             studio_topic.focus_set()
         elif target == "draft-files":
             heading.configure(text="Taslak dosyaları")
-            hint.configure(text="Görsel, anlatım kaydı veya klip ekle. Dosyalar bu bilgisayarda kalır.")
+            hint.configure(text="Cloud taslaklarına bilgisayarından görsel, anlatım kaydı veya klip ekle.")
             draft_files.pack(fill="x")
             draft_picker.focus_set()
         elif target == "storage":
             heading.configure(text="Depolama")
-            hint.configure(text="Bu diskteki boş alanı ve projelerinin kullanımını gör.")
+            hint.configure(text="Üretim diskinin doluluk oranını, proje boyutlarını ve temizlenebilir önbelleği yönet.")
             storage.pack(fill="x")
             storage_list.focus_set()
         elif target == "archives":
             heading.configure(text="Proje arşivi")
-            hint.configure(text="Projelerini Google Drive’da yedekle veya geri yükle.")
+            hint.configure(text="Tamamlanan projeleri Google Drive’da doğrulanmış yedek olarak sakla veya geri yükle.")
             archive_view.pack(fill="x")
             archive_project_picker.focus_set()
         elif target == "work-mode":
             heading.configure(text="Çalışma ayarları")
-            hint.configure(text="Bu bilgisayarın sıradaki işleri ne zaman alacağını seç.")
+            hint.configure(text="Bu bilgisayarın sıradaki üretim işlerini hangi koşullarda üstleneceğini belirle.")
             mode_choice.set(agent.work_mode)
             show_startup_setting()
             work_mode.pack(fill="x")
             first_mode.focus_set()
         elif target == "updates":
             heading.configure(text="Sürüm ve güncelleme")
-            hint.configure(text="Kullandığın sürümü ve son Windows önizlemesinde nelerin değiştiğini gör.")
+            hint.configure(text="Kullandığın sürümü, doğrulanmış paket indirmelerini ve önizleme notlarını denetle.")
             updates.pack(fill="x")
             update_check.focus_set()
         else:
-            heading.configure(text="Bu bilgisayar")
-            hint.configure(text="Hazır bir klip ekle veya üretim sırasını tarayıcıdan aç.")
-            badge.configure(text="Bu cihaz eşlendi", fg="#9ee0bd")
+            heading.configure(text="Klibi incele")
+            hint.configure(text="Önizlemeyi ve klip adını kontrol et. Dosya bu bilgisayarda kalır.")
+            set_tally("Bu cihaz eşlendi", "#76e0b8", "#76e0b8")
             library.pack(fill="x")
-            browse_button.focus_set()
+            (style_action if inspector.winfo_manager() else browse_button).focus_set()
         if connection and not back_button.winfo_manager():
             back_button.pack(side="right", padx=(0, 8))
         elif not connection:
             back_button.pack_forget()
+        if connection:
+            update_back.pack_forget()
+        elif not update_back.winfo_manager():
+            update_back.pack(side="left", padx=(0, 6))
         update_controls()
 
     def start(work, complete, pending, *, notify=message, finished=None):
@@ -4181,6 +4602,8 @@ def run(*, sign_in=False):
         def display(result):
             nonlocal update_downloading
             update_downloading = False
+            update_progress.pack_forget()
+            update_progress.set_fraction(0)
             update_download.configure(text="İndir ve doğrula")
             path, problem = result
             if problem:
@@ -4192,6 +4615,9 @@ def run(*, sign_in=False):
             if not update_downloading or download_thread is not thread:
                 return
             done, size, verified = progress
+            if not update_progress.winfo_manager():
+                update_progress.pack(fill="x", pady=(0, 10), before=update_actions)
+            update_progress.set_fraction(1.0 if verified else (done / max(1, size)))
             status = "İndirme durduruluyor…" if stop_download.is_set() else (
                 "Doğrulanan paket kaydediliyor…" if verified else f"İndiriliyor · {size_label(done)} / {size_label(size)}"
             )
@@ -4325,8 +4751,9 @@ def run(*, sign_in=False):
     def render_storage(report, selected=()):
         nonlocal storage_temporary
         rows = report["projects"]
+        total_project_bytes = sum(row["bytes"] for row in rows)
         storage_free.configure(text=size_label(report["free"]) + " boş")
-        storage_summary.configure(text=(f"{len(rows)} yerel proje · {size_label(sum(row['bytes'] for row in rows))}" if rows
+        storage_summary.configure(text=(f"{len(rows)} yerel proje · {size_label(total_project_bytes)}" if rows
                                         else "Bu hesapta yerel proje dosyası yok."))
         storage_list.delete(*storage_list.get_children())
         for row in rows:
@@ -4336,12 +4763,16 @@ def run(*, sign_in=False):
             storage_list.selection_set(selected[0])
             storage_list.focus(selected[0])
         storage_temporary = sum(row["temporary"] for row in rows)
+        partial_bytes = report.get("model_partial_bytes")
+        reclaimable = storage_temporary + (partial_bytes or 0)
+        denom = max(1, report["free"] + total_project_bytes + (partial_bytes or 0))
+        active_bytes = max(0, total_project_bytes - storage_temporary)
+        storage_bar.set_segments(((active_bytes / denom, accent), (reclaimable / denom, warning_color)))
         help_text = (f"{size_label(storage_temporary)} geçici dosya var. Üretim boşta olduğunda temizlenebilir."
                      if storage_temporary else "Temizlenebilecek geçici render dosyası yok.")
         if any(row["protected"] for row in rows):
             help_text += " Korunan dosyalar, arşiv işlemlerinde saklanan eski yerel kopyalardır."
         storage_hint.configure(text=help_text)
-        partial_bytes = report.get("model_partial_bytes")
         model_hint = "Bir model klasörünü denetleyebilirsin."
         if partial_bytes is not None:
             model_hint = (f"Son model klasöründe {size_label(partial_bytes)} yarım indirme var."
@@ -5061,9 +5492,15 @@ def run(*, sign_in=False):
             cancel_timer(studio_save_timer)
         studio_save_timer = schedule(350, save_studio_draft)
 
+    def update_studio_topic_counter():
+        length = len(studio_topic.get("1.0", "end-1c"))
+        studio_topic_count.configure(text=f"{length} / 1600",
+                                     fg=error_color if length > 1600 else muted)
+
     def studio_topic_changed(_):
         if studio_topic.edit_modified():
             studio_topic.edit_modified(False)
+            update_studio_topic_counter()
             remember_studio_draft()
 
     def select_studio_channel(_):
@@ -5083,6 +5520,7 @@ def run(*, sign_in=False):
         editor = tk.Toplevel(window, bg=surface, padx=18, pady=15)
         editor.title("Hazır senaryo")
         editor.transient(window)
+        apply_windows_chrome(editor, dark_titlebar=not light)
         label(editor, "Seslendirilecek metin", weight="bold").pack(fill="x")
         label(editor, "Çekimler metnine göre planlanır.", color=muted).pack(fill="x", pady=(2, 7))
         content = tk.Text(editor, height=7, width=46, wrap="word", bg=field, fg=text, padx=8, pady=6,
@@ -5176,6 +5614,7 @@ def run(*, sign_in=False):
         picker = tk.Toplevel(window, bg=surface, padx=18, pady=15)
         picker.title("Kanal dosyaları")
         picker.transient(window)
+        apply_windows_chrome(picker, dark_titlebar=not light)
         label(picker, name, weight="bold", wraplength=430).pack(fill="x")
         guidance = ("Seçtiklerin taslaktaki dosyaların yerini alır." if replacing else
                     "Bu kanalda tekrar kullanacağın dosyaları seç.")
@@ -5384,6 +5823,80 @@ def run(*, sign_in=False):
                                             else "Bu dosya zaten sağlam.", success),
                        "Dosyanın içeriği doğrulanıyor…", close_notice="Dosya onarımı tamamlanınca CueToCut kapanacak.")
 
+    # Reuse the packaged gallery for the dock and the modal. The dock changes
+    # only the preview on the clips page and only the local draft in the studio.
+    previews = ART
+    style_images = {}
+    for key in LOCAL_STYLES:
+        if key != "auto":
+            try:
+                style_images[key] = tk.PhotoImage(master=window, file=previews / (key + ".png"))
+            except tk.TclError:
+                pass
+
+    style_order = ("cinema", "gouache", "clay", "noir", "documentary", "technical", "ink", "retro", "pastel", "collage")
+    style_titles = ("Sinema", "Guaj", "Kil", "Noir", "Belgesel", "Teknik", "Çizim", "Retro", "Pastel", "Kolaj")
+    style_tile_images = {key: (image.zoom(2).subsample(3), image.subsample(3)) for key, image in style_images.items()}
+    style_tiles = []
+    look_key = "cinema"
+    style_title = label(inspector, "Görsel tarzlar", bg=background, size=18, weight="bold")
+    cover = Stage(inspector, motion)
+    cover_caption = label(inspector, bg=background, color=accent, weight="bold", wraplength=292)
+    choices = tk.Frame(inspector, bg=background)
+
+    def display_style(key):
+        nonlocal look_key
+        look_key = key
+        example = "cinema" if key == "auto" else key
+        cover_caption.configure(text="Stüdyo seçsin · Örnek görünüm" if key == "auto" else LOCAL_STYLES[key])
+        for tile, value in zip(style_tiles, style_order):
+            tile.state(["selected" if value == key else "!selected"])
+        if inspector.winfo_manager():
+            cover.select(current_view, "aurora" if current_view == "setup" else example, LOCAL_STYLES[key])
+
+    def choose_inline(key):
+        nonlocal studio_style_override
+        if busy:
+            return
+        if current_view != "studio":
+            display_style(key)
+        elif studio_channel.current() >= 0 and studio_draft_loaded:
+            studio_style_override = key
+            render_studio_channel(False)
+            remember_studio_draft()
+
+    def open_look():
+        if current_view == "studio":
+            choose_studio_style()
+        elif current_view == "library" and not busy:
+            choice = look_key
+            show("studio")
+            if not studio_channels:
+                return
+            if studio_topic.get("1.0", "end-1c").strip() or studio_script or studio_media or studio_style_override:
+                message("Mevcut taslağın açıldı. Tarzı değiştirmek için sağdan bir görsel seç.", muted)
+            else:
+                choose_inline(choice)
+
+    style.configure("Look.TButton", padding=(2, 4), background=background, foreground=muted,
+                    font=("Segoe UI", 9), bordercolor=background, darkcolor=background, lightcolor=background,
+                    focuscolor=accent)
+    style.map("Look.TButton", bordercolor=[("focus", text), ("selected", accent), ("active", muted)],
+              background=[("selected", selection), ("active", subtle)], foreground=[("selected", accent)])
+    for index, (key, caption) in enumerate(zip(style_order, style_titles)):
+        tile = ttk.Button(choices, text=caption, command=lambda key=key: choose_inline(key), width=6, cursor="hand2",
+                          style="Look.TButton", compound="top")
+        style_tiles.append(tile)
+    style_action = button(inspector, "Bu tarzla devam et", open_look, icon="studio")
+    for i, tile in enumerate(style_tiles):
+        def step_style(event, index=i):
+            target = style_tiles[(index + (1 if event.keysym == "Right" else -1)) % len(style_tiles)]
+            target.focus_set()
+            target.invoke()
+            return "break"
+        tile.bind("<Right>", step_style)
+        tile.bind("<Left>", step_style)
+
     def render_studio_channel(reset_duration):
         nonlocal studio_channel_media, studio_style_override
         index = studio_channel.current()
@@ -5391,6 +5904,8 @@ def run(*, sign_in=False):
             studio_channel_media = (None, ())
         render_studio_media()
         if index < 0:
+            if current_view == "studio":
+                display_style("auto")
             studio_style_override = None
             studio_style.configure(text="Görsel tarz")
             return
@@ -5398,7 +5913,10 @@ def run(*, sign_in=False):
         if reset_duration:
             studio_style_override = None
             studio_duration.current(int(channel.get("default_seconds") == 15))
-        studio_style.configure(text=f"Görsel tarz · {LOCAL_STYLES[studio_style_override or channel_style(channel)]}")
+        selected_style = studio_style_override or channel_style(channel)
+        studio_style.configure(text=f"Görsel tarz · {LOCAL_STYLES[selected_style]}")
+        if current_view == "studio":
+            display_style(selected_style)
 
     def choose_studio_style():
         index = studio_channel.current()
@@ -5410,12 +5928,12 @@ def run(*, sign_in=False):
         picker.title("Görsel tarz seç")
         picker.transient(window)
         picker.resizable(False, False)
+        apply_windows_chrome(picker, dark_titlebar=not light)
         body = tk.Frame(picker, bg=surface, padx=18, pady=15)
         body.pack(fill="both", expand=True)
         label(body, "Aynı sahnenin farklı tarzları", size=14, weight="bold").pack(fill="x", pady=(0, 10))
         gallery = tk.Frame(body, bg=surface)
         gallery.pack(fill="x")
-        previews = Path(sys._MEIPASS if getattr(sys, "frozen", False) else Path(__file__).parent) / "style-previews"
 
         def dismiss():
             picker.destroy()
@@ -5437,8 +5955,8 @@ def run(*, sign_in=False):
             tile = button(gallery, caption, lambda key=key: choose(key), primary=key == current)
             tile.configure(style="Preview." + tile.cget("style"))
             try:
-                tile.preview = tk.PhotoImage(master=picker, file=previews / (key + ".png"))
-            except tk.TclError:
+                tile.preview = style_images[key]
+            except KeyError:
                 pass
             else:
                 tile.configure(image=tile.preview, compound="top")
@@ -5561,6 +6079,9 @@ def run(*, sign_in=False):
         studio_duration.configure(state="disabled" if saving_studio_job else "readonly")
         enabled(studio_submit, bool(studio_channels) and studio_draft_loaded and not busy)
         enabled(studio_style, bool(studio_channels) and not busy)
+        enabled(style_action, bool(studio_channels) and not busy)
+        for tile in style_tiles:
+            enabled(tile, bool(studio_channels) and not busy)
         enabled(studio_asset, not busy)
         enabled(studio_files, bool(studio_channels) and not busy)
         enabled(studio_script_button, not busy)
@@ -5757,7 +6278,7 @@ def run(*, sign_in=False):
                         step_status = "İşlem gerekiyor"
                     readiness_list.insert("", "end", iid=key, text=name, values=(step_status,))
             children = readiness_list.get_children()
-            rows = min(4, max(1, len(children)))
+            rows = min(6, max(1, len(children)))
             readiness_list.configure(height=rows)
             if len(children) > rows:
                 readiness_scroll.pack(side="right", fill="y")
@@ -5780,6 +6301,9 @@ def run(*, sign_in=False):
         summary_color = text
         if progress:
             done, size, *checking = progress
+            if not prep_progress.winfo_manager():
+                prep_progress.pack(fill="x", pady=(0, 8), before=readiness_rows)
+            prep_progress.set_fraction(1.0 if (checking and checking[0]) else (done / max(1, size)))
             if setup_download in ("ffmpeg", "python"):
                 tool = "Python" if setup_download == "python" else "Video araçları"
                 summary = f"{tool} doğrulanıyor ve açılıyor…" if checking and checking[0] else (
@@ -5792,10 +6316,14 @@ def run(*, sign_in=False):
                     f"Ses modeli indiriliyor · {size_label(done)} / {size_label(size)}")
             else:
                 summary = f"Model parçası indiriliyor · {done / 10**6:.0f} / {size / 10**6:.0f} MB"
-        elif setup_download == "pull-writer":
-            summary = "Yazım modeli hazırlanıyor…"
-        elif setup_download in ("engine", "pull-voice"):
-            summary = setup_work[setup_download][1]
+        else:
+            if prep_progress.winfo_manager():
+                prep_progress.pack_forget()
+            prep_progress.set_fraction(0)
+            if setup_download == "pull-writer":
+                summary = "Yazım modeli hazırlanıyor…"
+            elif setup_download in ("engine", "pull-voice"):
+                summary = setup_work[setup_download][1]
         if close_after_media:
             summary, summary_color = media_close_notice, accent
         elif setup_download and stop_download.is_set():
@@ -6013,19 +6541,18 @@ def run(*, sign_in=False):
         notify("Tanılama raporu kaydedildi. Gerekirse destekle paylaşabilirsin.", success)
 
     panel_button = button(setup_start, "Tarayıcıdan kod al", lambda: panel(origin.get(), "#bilgisayari-bagla"))
-    panel_button.pack(side="right")
+    panel_button.pack(anchor="w")
     address_button = button(setup_tools, "Bağlantı ayarları", toggle_address)
     address_button.pack(side="left")
     button(setup_tools, "Destek raporu", save_diagnostics).pack(side="right")
     setup_disk_button = button(setup_disk, "Üretim diski seç", choose_setup_disk)
     setup_disk_button.pack(side="right")
-    version_button = button(main, "Sürüm ve güncelleme", lambda: show("updates"))
-    version_button.configure(style="Preview.Secondary.Action.TButton")
-    version_button.pack(in_=footer, side="right", pady=(4, 0))
+
+    version_button = button(secondary_row, "Sürüm ve güncelleme", lambda: show("updates"), icon="refresh", rail_utility=True)
+
     update_back = button(update_actions, "Geri dön", lambda: show("library" if connection else "setup"))
-    update_back.pack(side="left")
     button(update_actions, "Sürüm sayfasını aç",
-           lambda: webbrowser.open(windows_release.page if windows_release else RELEASES_PAGE)).pack(side="left", padx=6)
+           lambda: webbrowser.open(windows_release.page if windows_release else RELEASES_PAGE)).pack(side="left", padx=(0, 6))
     update_check = button(update_actions, "Güncellemeyi denetle", check_for_update, primary=True)
     update_check.pack(side="right")
     update_download = button(update_files, "İndir ve doğrula", save_update)
@@ -6038,31 +6565,47 @@ def run(*, sign_in=False):
     changes_button.pack(side="left")
     update_previous = button(update_links, "Önceki sürümü bul", lambda: check_for_update(previous=True))
     update_previous.pack(side="right")
+
     pair_button = button(setup_actions, "Cihazı bağla", pair, primary=True)
-    pair_button.pack(side="right")
+    pair_button.pack(side="right", fill="x", expand=True)
     reconnect_button = button(reconnect_banner, "Yeniden bağla", change)
     reconnect_button.pack(side="right", padx=(8, 0))
     back_button = button(setup_actions, "Vazgeç", lambda: show("library"))
-    browse_button = button(file_row, "MP4 seç", browse, icon="folder")
-    browse_button.pack(side="right")
+    browse_button = button(file_row, "MP4 seç", browse, primary=True, icon="folder")
+    browse_button.pack(side="right", before=file_text)
+    for zone in (drop_art, file_row, file_text, *file_text.winfo_children()):
+        zone.configure(cursor="hand2")
+        zone.bind("<Button-1>", lambda _: browse_button.invoke())
+    def clear_clip():
+        nonlocal source, clip_version
+        if not clip_controls_available():
+            return
+        source = clip_version = None
+        title.set("")
+        clip_preview.pack_forget()
+        clip_preview.configure(image="")
+        clip_preview.image = None
+        update_clip_controls()
+        viewport.yview_moveto(0)
+        browse_button.focus_set()
+
+    clear_clip_button = button(clip_actions, "Kliplere dön", clear_clip)
+    clear_clip_button.pack(side="left")
     send_button = button(clip_actions, "Klip ekle", add_clip, primary=True, icon="plus")
     send_button.pack(side="right")
     locate_clip_button = button(clip_sync_box, "Dosyayı bul", locate_pending_clip)
-    storage_button = button(clip_actions, "Depolama", show_storage, icon="disk")
-    storage_button.pack(side="left")
-    storage_back = button(storage_actions, "Klipler", lambda: show("library"))
-    storage_back.pack(side="left")
+
     storage_refresh = button(storage_actions, "Yenile", refresh_storage)
-    storage_refresh.pack(side="left", padx=6)
+    storage_refresh.pack(side="left")
+    button(storage_actions, "Seçili projeyi arşivle", show_storage_archive).pack(side="left", padx=(8, 0))
     storage_cleanup = button(storage_actions, "Geçici dosyaları temizle", clear_temporary, primary=True)
     storage_cleanup.pack(side="right")
-    storage_archive = button(storage_actions, "Proje arşivi", show_storage_archive)
-    storage_archive.pack(side="left")
     storage_move = button(storage_folder, "Klasörü taşı", move_storage)
     storage_move.pack(side="right", padx=(6, 0))
     storage_model_button = button(storage_model_row, "Yarım indirmeleri yönet", manage_model_partials)
     storage_model_button.pack(side="right", padx=(6, 0))
-    archive_back = button(archive_actions, "Depolama", show_storage)
+
+    archive_back = button(archive_actions, "Depolama özeti", show_storage)
     archive_back.pack(side="left")
     archive_recovery = button(archive_status_row, "Yerel dosyaları aç", open_preserved_files)
     archive_make = button(archive_actions, "Arşivle", manage_archive, primary=True)
@@ -6081,59 +6624,88 @@ def run(*, sign_in=False):
     archive_project_picker.bind("<<ComboboxSelected>>", lambda _: update_archive_controls())
     archive_drive.bind("<<ComboboxSelected>>", lambda _: update_archive_controls())
     watch_value(archive_folder, lambda *_: update_archive_controls())
+
+    prepare_shortcut = button(library_status, "Üretim hazırlığını aç", prepare_work, icon="preparation")
     pause_button = button(worker_actions, "Üretimi duraklat", pause_work)
-    pause_button.pack(side="left")
+    pause_button.pack(side="left", padx=(0, 8))
+    button(worker_actions, "Çıktıları aç", open_outputs, icon="folder").pack(side="right")
+
+    def layout_work(event):
+        small = event.width < 790
+        work_summary.pack_configure(side="top" if small else "left")
+        worker_actions.pack_configure(side="bottom" if small else "right", pady=(6 if small else 0, 0))
+        if prepare_shortcut.winfo_manager():
+            prepare_shortcut.pack_configure(side="top" if small else "right", padx=8)
+        job_name.configure(wraplength=event.width - 12 if small else max(200, event.width - 520))
+    library.bind("<Configure>", layout_work)
+
+
     navigation_buttons = {}
 
     def navigation_button(destination, caption, action, icon):
-        control = button(navigation, caption, action, icon=icon)
-        control.configure(style="Navigation.Secondary.Action.TButton")
-        control.grid(row=0, column=len(navigation_buttons), sticky="ew", padx=(0, 5))
+        main_tab = len(navigation_buttons) < 4
+        control = button(navigation if main_tab else secondary_row, caption, action, icon=icon, rail=True)
         navigation_buttons[destination] = control
         return control
 
     navigation_button("library", "Klipler", lambda: show("library"), "clips")
     studio_button = navigation_button("studio", "Yerel stüdyo", lambda: show("studio"), "studio")
-    prepare_button = navigation_button("preparation", "Üretim hazırlığı", prepare_work, "preparation")
     draft_media_button = navigation_button("draft-files", "Taslak dosyaları", show_draft_files, "folder")
-    mode_button = button(work_summary, "Çalışma ayarları", lambda: show("work-mode"))
-    mode_button.pack(side="right")
-    button(mode_actions, "Geri dön", lambda: show("library")).pack(side="left")
+    prepare_button = navigation_button("preparation", "Üretim hazırlığı", prepare_work, "preparation")
+    storage_button = navigation_button("storage", "Depolama", show_storage, "disk")
+    storage_archive = navigation_button("archives", "Proje arşivi", lambda: show_archives(), "archive")
+    mode_button = navigation_button("work-mode", "Çalışma ayarları", lambda: show("work-mode"), "settings")
+
     button(mode_actions, "Çalışma ayarını kaydet", save_work_mode, primary=True).pack(side="right")
     startup_check.configure(command=save_startup_setting)
-    button(worker_actions, "Çıktıları aç", open_outputs).pack(side="right")
-    button(library_links, "Cloud panelini aç", lambda: panel(connection["origin"]), icon="external").pack(side="left")
-    change_button = button(library_links, "Bağlantıyı değiştir", change, icon="link")
-    change_button.pack(side="right")
-    studio_back = button(studio_actions, "Klipler", lambda: show("library"))
-    studio_back.pack(side="left")
+
+    button(library_links, "Cloud panelini aç", lambda: panel(connection["origin"]),
+           icon="external", rail_utility=True).pack(side="right")
+    change_button = button(secondary_row, "Bağlantıyı değiştir", change, icon="link", rail_utility=True)
+    computer_button = button(navigation, "Bilgisayarım", mode_button.invoke, icon="settings", rail=True)
+    top_controls = (*list(navigation_buttons.values())[:4], computer_button)
+    device_controls = (mode_button, storage_button, storage_archive, version_button, change_button)
+    nav_images = [control.cget("image") for control in top_controls]
+    nav_lines = []
+    for i, control in enumerate(top_controls):
+        control.grid(row=0, column=i, sticky="ew")
+        navigation.columnconfigure(i, weight=1)
+        line = tk.Frame(navigation, height=2, bg=NIGHT)
+        line.grid(row=1, column=i, sticky="ew", padx=10)
+        nav_lines.append(line)
+
+    studio_back = button(studio_actions, "Kliplere dön", lambda: show("library"))
     studio_script_button = button(studio_topic_row, "Hazır senaryom var", edit_studio_script)
     studio_script_button.pack(side="right")
     studio_style = button(studio_options, "Görsel tarz", choose_studio_style)
-    studio_style.pack(side="left", padx=(12, 0))
-    studio_asset = button(studio_actions, "Dosya ekle", select_studio_media)
-    studio_asset.pack(side="left", padx=6)
+    studio_style.pack(side="left")
+    studio_asset = button(studio_actions, "Dosya ekle", select_studio_media, icon="plus")
+    studio_asset.pack(side="left")
     studio_files = button(studio_media_row, "Kanal dosyaları", select_studio_channel_files)
-    studio_files.pack(side="right")
+    studio_files.pack(side="right", before=studio_filename)
+    studio_media_row.bind("<Configure>", lambda event: studio_filename.configure(
+        wraplength=max(120, event.width - studio_files.winfo_reqwidth() - 44)))
     studio_clear = button(studio_actions, "Seçimi temizle", clear_studio_selection)
-    studio_submit = button(studio_actions, "Yerelde üret", queue_studio_job, primary=True)
+    studio_submit = button(studio_actions, "Yerelde üret", queue_studio_job, primary=True, icon="studio")
     studio_submit.pack(side="right")
     studio_watch = button(studio_job_actions, "Klibi bu bilgisayarda izle", watch_studio_job)
     studio_locate = button(studio_job_actions, "Klip dosyasını bul", locate_studio_clip)
     studio_remove = button(studio_job_actions, "Sıradan çıkar", remove_studio_job)
     studio_hold = button(studio_job_actions, "Beklet", toggle_studio_job_hold)
     studio_prioritize = button(studio_job_actions, "Öne al", prioritize_studio_job)
-    studio_setup = button(studio_job_actions, "Üretim hazırlığı", prepare_work)
+    studio_setup = button(studio_job_actions, "Eksik hazırlığı aç", prepare_work)
     studio_list.bind("<<TreeviewSelect>>", lambda _: render_studio())
     studio_topic.bind("<<Modified>>", studio_topic_changed)
+    studio_topic.bind("<Tab>", lambda _: (studio_style.focus_set(), "break")[1])
+    studio_topic.bind("<Shift-Tab>", lambda _: (studio_script_button.focus_set(), "break")[1])
     studio_channel.bind("<<ComboboxSelected>>", select_studio_channel)
     studio_duration.bind("<<ComboboxSelected>>", remember_studio_draft)
     studio_list.bind("<Double-1>", watch_studio_job)
     studio_list.bind("<Return>", watch_studio_job)
-    draft_back = button(draft_file_actions, "Klipler", lambda: show("library"))
-    draft_back.pack(side="left")
+
+    draft_back = button(draft_file_actions, "Kliplere dön", lambda: show("library"))
     draft_refresh = button(draft_file_actions, "Yenile", refresh_draft_files)
-    draft_refresh.pack(side="left", padx=6)
+    draft_refresh.pack(side="left")
     draft_add = button(draft_file_actions, "Dosya ekle", choose_draft_files, primary=True)
     draft_add.pack(side="right")
     draft_clear = button(draft_file_actions, "Kaldır", lambda: choose_draft_files(True))
@@ -6143,11 +6715,11 @@ def run(*, sign_in=False):
     draft_channel_files = button(draft_audio_actions, "Kanal dosyaları", select_draft_channel_files)
     draft_repair = button(draft_audio_actions, "Dosyayı onar", repair_draft_file, primary=True)
     draft_picker.bind("<<ComboboxSelected>>", lambda _: render_draft_files())
-    prep_back = button(setup_actions_row, "Klipler", lambda: show("library"))
-    prep_back.pack(side="left")
+
+    prep_back = button(setup_actions_row, "Kliplere dön", lambda: show("library"))
     recheck_button = button(setup_actions_row, "Yeniden denetle", run_setup)
-    recheck_button.pack(side="left", padx=(7, 0))
-    button(setup_actions_row, "Destek raporu", lambda: save_diagnostics(show_setup_feedback)).pack(side="left", padx=(7, 0))
+    recheck_button.pack(side="left")
+    button(setup_actions_row, "Tanılama raporu", lambda: save_diagnostics(show_setup_feedback)).pack(side="left", padx=(8, 0))
     setup_action = button(preparation_primary, "Hazırlık adımı", choose_setup_action, primary=True)
     setup_action.pack(side="left")
     source_button = button(preparation_top, "Görsel kaynakları", lambda: show("sources"))
@@ -6168,6 +6740,66 @@ def run(*, sign_in=False):
         watch_value(value, update_controls)
     code_entry.bind("<Return>", lambda _: pair_button.invoke())
     title_field.bind("<Return>", lambda _: send_button.invoke())
+
+    def handle_dropped_files(raw_paths):
+        nonlocal clip_version, studio_media
+        if closing or busy or not connection:
+            return
+        resolved = tuple(device_path(p) for p in raw_paths if p)
+        if not resolved:
+            return
+        if studio.winfo_manager():
+            if not studio_channels:
+                return
+            try:
+                combined = tuple(dict.fromkeys((*studio_input_paths(), *resolved)))
+                check_media_selection(combined)
+            except CloudError as error:
+                message(str(error), error_color)
+                return
+            studio_media = tuple(dict.fromkeys((*studio_media, *resolved)))
+            render_studio_media()
+            remember_studio_draft()
+            message("Sürüklenen dosyalar yerel stüdyo taslağına eklendi.", success)
+            return
+        if draft_files.winfo_manager():
+            draft = selected_draft()
+            if draft and not draft.get("production_at") and not draft.get("repair_only"):
+                save_draft_files(draft, tuple(str(p) for p in resolved))
+            return
+        mp4 = next((Path(p) for p in raw_paths if Path(p).suffix.lower() == ".mp4"), None)
+        if mp4 and clip_controls_available():
+            if not library.winfo_manager():
+                show("library")
+            clip_version = None
+            show_clip_file(mp4, mp4.stem[:120])
+            if server and not server.pending_clips:
+                clip_sync_box.pack_forget()
+            message("MP4 dosyası alındı. Klip adını kontrol edip Cloud’a ekle.", accent)
+            update_controls()
+            send_button.focus_set()
+
+    if not sign_in:
+        ensure_native_window_hooks()
+
+    shortcut_Order = ("library", "studio", "draft-files", "preparation", "storage", "archives", "work-mode")
+    for idx, dest_name in enumerate(shortcut_Order, start=1):
+        def _jump(_event=None, target_name=dest_name):
+            if connection and not closing and not close_after_media and (not busy or (target_name in ("library", "preparation") and busy == 1 and setup_download is not None)):
+                if target_name == "draft-files":
+                    show_draft_files()
+                elif target_name == "preparation":
+                    prepare_work()
+                elif target_name == "storage":
+                    show_storage()
+                elif target_name == "archives":
+                    show_archives()
+                else:
+                    show(target_name)
+                return "break"
+        window.bind(f"<Control-Key-{idx}>", _jump, add="+")
+    window.bind("<Control-o>", lambda _: panel(connection["origin"]) if connection else None, add="+")
+    window.bind("<Control-O>", lambda _: panel(connection["origin"]) if connection else None, add="+")
 
     try:
         connection = load_connection()

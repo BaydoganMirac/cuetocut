@@ -1,4 +1,4 @@
-"""Monochrome toolbar icons in the same 16 px grid as the Cloud icons."""
+"""Monochrome 16 px studio icons harmonized with CueToCut Cloud's icon set."""
 
 from tkinter import BitmapImage
 
@@ -12,6 +12,9 @@ ICON_ROWS = {
     "link": "0000 0000 0018 007c 006e 0046 f067 9833 cc19 e60f 6200 7600 3e00 1800 0000 0000",
     "plus": "0000 0000 8001 8001 8001 8001 8001 fc3f fc3f 8001 8001 8001 8001 8001 0000 0000",
     "disk": "0000 0000 fe7f fe7f 0660 0660 0660 0660 fe7f fe7f 766e 766e fe7f fe7f 0000 0000",
+    "settings": "0000 8001 c003 381c 7c3e c663 0c30 0c30 0c30 0c30 c663 7c3e 381c c003 8001 0000",
+    "archive": "0000 fe7f fe7f 0240 fe7f 0c30 0c30 ec37 ec37 0c30 0c30 0c30 0c30 fc3f fc3f 0000",
+    "refresh": "0000 e007 f83f 1c38 0630 0670 0378 0000 1e60 0e30 0630 1c38 f81f e007 0000 0000",
 }
 
 
