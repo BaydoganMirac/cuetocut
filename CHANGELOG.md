@@ -5,10 +5,45 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
 | Windows | 0.2.95 önizlemesi indirilebilir. | [Son Windows sürüm notları](#10-aralık-2026--windows-0295-önizlemesi) |
-| Cloud | Stüdyo Kütüphanesi açık. | [Cloud güncellemesi](#10-aralık-2026--cloud-güncellemesi) |
+| Cloud | Vitrin yayında. | [Cloud güncellemesi](#12-aralık-2026--cloud-güncellemesi) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.95’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.95-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+
+## 12 Aralık 2026 · Cloud güncellemesi
+
+[Vitrin’i aç](https://cuetocut.baydoganmirac.net/)
+
+### Stüdyo ve yeni video
+
+- **Stüdyo’da sıradaki işini gör.** İlk girişte fikrini doğrudan yazabilirsin. Projen varsa kapaklar arasında gezerek yorumlara, son sürüme veya yarım kalan taslağa ulaşabilirsin.
+- **Fikrini ana ekranda başlat.** Stüdyo’da bir konu yaz, aynı sahnenin on farklı yorumundan birini seç ve **Fikrimi geliştir** ile devam et. İlk kanalını oluştururken konu ve tarz korunur. Seçtiğin görünümü proje ayarlarında büyütüp inceleyebilirsin.
+- **Senaryonun süreye uygunluğunu yazarken gör.** Yeni video ekranına hazır metin girdiğinde kelime sayısı, hedef süreye uygunluk ve gerekiyorsa önerilen düzeltme görünür.
+- **Yeni video’da tamamladığın adıma dön.** Özeti incelerken Konu veya Görünüm adımını seçip ayarlarını değiştirebilirsin. Yaptığın diğer seçimler korunur.
+- **Yarım kalan işe dön.** Stüdyo’daki **İlgini bekleyenler** bölümünden açık yorumlara, duran işlere ve taslaklara ulaşabilirsin. Yeni bir fikirden vazgeçtiğinde önceki düzenlemeni aynı sekmede sürdürebilirsin.
+- **Telefonda yeni video ayarlarını tamamla.** Uzun formlarda ilerleme ve kaydetme düğmeleri ekranın altında erişilebilir kalır. İncelemede videoyu kapaktan oynatabilir, sahneye yorum bırakabilirsin.
+
+### Proje incelemesi
+
+- **Projeler’den bir video açıp aynı ekranda incele.** Masaüstünde videonun yanındaki, telefonda hemen altındaki **Yorumlar**, **Sahneler**, **Yayın** ve **Ayrıntılar** sekmeleri arasında geçiş yapabilirsin. Sekme değiştirirken yorum taslağın ve seçtiğin zaman aralığı korunur. Sahneler sekmesi sahne bilgisi bulunan sürümlerde görünür.
+- **Sahneye veya belirli bir ana yorum bırak.** Zaman çizelgesinde bir sahne seç, **Yorum yaz** ile o saniyeyi işaretle. Sahnenin tamamı için **Sahneler** sekmesinde ilgili sahnenin **Yorum yaz** düğmesini kullan. Kurgu izleri seçtiğin sahneye göre güncellenir.
+- **Sahneyi doğrudan aç.** Proje kapağından incelemeye geç. Boşluk tuşuyla oynatmayı başlat, numaralı şeritten bir sahne seç ve o sahneye yorum bırak. Geniş ekranda sahneler ve yorumlar videonun yanında açılır.
+- **Üretimi takip et.** İlk sürüm hazırlanırken proje ekranından üretim sırasına geçebilirsin. **Üretim geçmişi** önceki denemeleri ve varsa hata ayrıntılarını gösterir. Projenin adını, ekibini ve arşiv tercihlerini **Proje ayarları** üzerinden yönetebilirsin.
+- **Projelerine döndüğünde güncel durumu gör.** Üretim sırasından Projeler’e geçtiğinde liste hemen yenilenir. Taslağı yeniden açtığında Windows’tan eklediğin dosyaları **Konu ve kanal → Görsel, ses veya klip ekle** bölümünde görebilirsin.
+
+### Takvim ve yayın
+
+- **Takvimde tek bir güne odaklan.** Projeler → İçerik takvimi’nde kayıt olan bir günü seçerek o günün planını görebilirsin. Aynı güne tekrar dokunarak haftanın tamamına dön. Fikir panon boşsa doğrudan panodan fikir aramaya başlayabilirsin.
+- **Üretimi ve yayını ayrı izle.** **Bilgisayarlar** sekmesinden bilgisayarın bağlantısını ve üretime hazır olup olmadığını kontrol et. **Projeler → Yayında** Instagram ve TikTok paylaşımlarını birlikte gösterir. TikTok gelen kutusundaki taslaklar bu listeye girmez.
+- **Dar ekranda proje durumlarını karşılaştır.** Her projenin altında iki platformun yayın bilgilerini görebilirsin. Yönetim panelinde işlem geçmişinin tamamını tablonun içinde yatay kaydırarak okuyabilirsin.
+- **Telefonda yorumları, yayın dosyalarını ve hesap ayarlarını yönet.** Kısa işlemler ekranın altında açılır. Yayın paketinde proje adını ve indirilebilir dosyaları, bildirimlerde en son gelişmeleri önce görürsün.
+
+### Gezinme ve hesap
+
+- **Beş bölüm arasında geçiş yap.** Stüdyo, Projeler, Üretim, Kanallar ve Bilgisayarlar ayrı sekmelerde açılır. Telefonda sekmeleri ekranın altında bulabilirsin. Bağlı bilgisayarlarını görmek için **Cihazlar**’a dokun. Tarayıcının geri tuşuyla önceki bölüme dönebilir, sayfayı yenilediğinde aynı bölümden devam edebilirsin.
+- **Hesabına dön veya kayıt öncesinde tarzları incele.** Giriş ekranından parolanı yenileyebilir, **Yeni hesap aç** ekranında bilgisayardan farklı görsel tarzları karşılaştırabilirsin.
+- **Profilini sağ üstten aç.** Açık, koyu veya sistem temasını önizlemelerden seç. Aynı tarayıcıda giriş, inceleme ve yardım sayfaları da bu tercihi kullanır.
+- **Hesabını yönet.** Profilinden açık oturumlarını ve kurtarma kodunun durumunu görebilir, parolanı değiştirebilirsin. Hesap verilerini indirme ve hesabı silme seçenekleri **Veriler ve gizlilik** bölümünde.
 
 ## 10 Aralık 2026 · Windows 0.2.95 önizlemesi
 
