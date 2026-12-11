@@ -4,11 +4,21 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
-| Windows | 0.2.95 önizlemesi indirilebilir. | [Son Windows sürüm notları](#10-aralık-2026--windows-0295-önizlemesi) |
+| Windows | Vitrin 0.2.96 önizlemesi indirilebilir. | [Son Windows sürüm notları](#12-aralık-2026--windows-0296-önizlemesi) |
 | Cloud | Vitrin yayında. | [Cloud güncellemesi](#12-aralık-2026--cloud-güncellemesi) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.95’i indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.95-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.96-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+
+## 12 Aralık 2026 · Windows 0.2.96 önizlemesi
+
+[Vitrin kurulum paketi](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-Setup-0.2.96-x64.exe) · [Taşınabilir ZIP](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-Portable-0.2.96-x64.zip) · [Sürüm notları ve SHA-256 dosyaları](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.96-preview)
+
+- **Bilgisayarını Vitrin’den bağla.** İlk açılışta **Tarayıcıdan kod al** ile [Cloud panelini](https://cuetocut.baydoganmirac.net/#bilgisayari-bagla) aç. Tek kullanımlık kodu Windows’a yapıştır. Eksik veya geçersiz bir kodu göndermeden önce görebilirsin.
+- **Tarzı kapakta gör.** **Klipler** sekmesinde aynı sahnenin on yorumunu karşılaştır. Küçük görsellere tıkla veya odaktayken sağ ve sol ok tuşlarını kullan. **Bu tarzla devam et** seçiminle yerel stüdyoyu açar. Var olan taslağının tarzı sen değiştirene kadar korunur.
+- **Yerel stüdyoda fikrini düzenle.** Konu alanındaki değişiklikleri geri alabilir, Tab ile tarz seçimine geçebilir ve geniş pencerede görseli taslağın yanında inceleyebilirsin. Dar pencerede **Görsel tarz** tüm örnekleri açar. Kapak geçişleri Windows’un hareket tercihine uyar.
+- **Klibi incelemeye ekle.** **Klipler** sekmesinde MP4 dosyasını bırak veya **MP4 seç** ile aç. Klip adını onaylamadan önce **Kliplere dön** ile dosyayı silmeden seçimden çıkabilirsin. Tarayıcıdan izlerken Windows uygulamasını açık tut.
+- **Bilgisayarını yönet.** Üretim için eksik bileşen varsa **Üretim hazırlığını aç** ile kuruluma geç. **Bilgisayarım** sekmesinde çalışma ayarlarını, depolamayı, proje arşivini, güncellemeleri ve bağlantıyı bulabilirsin.
 
 ## 12 Aralık 2026 · Cloud güncellemesi
 
