@@ -1,0 +1,179 @@
+"""Video timing, frame composition and subtitle layout for CueToCut."""
+
+import math
+import re
+import subprocess
+import textwrap
+from pathlib import Path
+
+FPS = 24
+
+
+def ffmpeg(*args: str, directory: Path) -> None:
+    result = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *args],
+        cwd=directory, capture_output=True, text=True, errors="replace", check=False,
+    )
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or "FFmpeg çalışırken hata oluştu.")
+
+
+def action_timing(source_seconds, target_seconds, anchor, fit_full_clip=False):
+    """Place an observed event at its spoken cue without excessive speed changes."""
+    if not source_seconds or not anchor:
+        return None
+    source_at, target_at = anchor
+    if not 0 < source_at < source_seconds or not 0 <= target_at < target_seconds:
+        return None
+    # Give a sentence-opening action a short visible lead-in while the first word is spoken.
+    target_at = max(target_at, min(0.20, target_seconds * 0.1))
+    if fit_full_clip:
+        # Keep both the setup and the result. A sentence may name the outcome before the viewer sees it.
+        before_source = source_at
+        after_source = source_seconds - source_at
+        natural_speed = source_seconds / target_seconds
+        fastest, slowest = max(1.35, natural_speed), min(0.70, natural_speed)
+        earliest = max(before_source / fastest, target_seconds - after_source / slowest)
+        latest = min(before_source / slowest, target_seconds - after_source / fastest)
+        target_at = max(earliest, min(latest, target_at))
+    else:
+        max_speed = 1 if source_seconds > target_seconds else 2.5
+        before_source = min(source_at, target_at * max_speed)
+        after_source = min(source_seconds - source_at, (target_seconds - target_at) * max_speed)
+    after = target_seconds - target_at
+    if before_source < max(1 / FPS, target_at / 5) or after_source < max(1 / FPS, after / 5):
+        return None
+    start = source_at - before_source
+    span = before_source + after_source
+    pts = (f"trim=start={start:.8f}:duration={span:.8f},settb=AVTB,setpts=PTS-STARTPTS,"
+           f"setpts='if(lt(T,{before_source:.8f}),T*{target_at / before_source:.8f},"
+           f"{target_at:.8f}+(T-{before_source:.8f})*{after / after_source:.8f})/TB',")
+    return pts, target_at
+
+
+def render_video(source: Path, frames: int, animated: bool, target: str, directory: Path,
+                 size: tuple[int, int], reverse_zoom: bool, source_seconds: float | None = None,
+                 focus: tuple[float, float] = (0.5, 0.5), action_anchor=None,
+                 fit_full_clip: bool = False, hold_still: bool = False, allow_setup_hold: bool = False) -> float | None:
+    width, height = size
+    crop = "force_original_aspect_ratio=increase:force_divisible_by=2"
+    synced_at = None
+    if animated:
+        # The studio fits short action clips to narration. Original CLI timelines retain their holds.
+        timing = ""
+        aligned = action_timing(source_seconds, frames / FPS, action_anchor, fit_full_clip)
+        if aligned:
+            timing, synced_at = aligned
+            if allow_setup_hold and fit_full_clip and action_anchor[1] - synced_at > 0.25:
+                # A teaching diagram can show the closed valves during their spoken explanation.
+                # Preserve the complete stroke, then start ignition on the measured spoken cue.
+                source_at, spoken_at = action_anchor
+                lead_frames = max(0, round((spoken_at - source_at / 0.70) * FPS))
+                lead = lead_frames / FPS
+                shifted = action_timing(source_seconds, frames / FPS - lead, (source_at, spoken_at - lead), True)
+                if lead_frames and shifted and abs(shifted[1] + lead - spoken_at) <= 1.5 / FPS:
+                    timing = shifted[0] + f"fps={FPS},tpad=start={lead_frames}:start_mode=clone,"
+                    synced_at = shifted[1] + lead
+        elif source_seconds and (fit_full_clip or source_seconds < frames / FPS):
+            timing = f"setpts={frames / FPS / source_seconds:.8f}*(PTS-STARTPTS),"
+        filters = (
+            f"{timing}fps={FPS},scale={width}:{height}:{crop},crop={width}:{height},setsar=1,"
+            f"tpad=stop_mode=clone:stop_duration={frames / FPS:.6f}"
+        )
+    else:
+        progress = f"on/{max(1, frames - 1)}"
+        zoom = f"1.09-0.09*{progress}" if reverse_zoom else f"1+0.09*{progress}"
+        if hold_still:
+            zoom = "1"
+        x, y = (max(0.0, min(1.0, value)) for value in focus)
+        filters = (
+            f"scale={width * 2}:{height * 2}:{crop},crop={width * 2}:{height * 2}:(iw-ow)*{x}:(ih-oh)*{y},"
+            f"zoompan=z='{zoom}':x='iw/2-iw/zoom/2':"
+            f"y='ih/2-ih/zoom/2':d={frames}:s={width}x{height}:fps={FPS},setsar=1"
+        )
+    ffmpeg("-i", str(source), "-an", "-vf", filters, "-frames:v", str(frames),
+           "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "fast", "-crf", "20", target,
+           directory=directory)
+    return synced_at
+
+
+def format_time(frame: int) -> str:
+    milliseconds = round(frame * 1000 / FPS)
+    seconds, milliseconds = divmod(milliseconds, 1000)
+    minutes, seconds = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours:02}:{minutes:02}:{seconds:02},{milliseconds:03}"
+
+
+def spoken_lines(narration: str, keep_together=None) -> list[str]:
+    text = " ".join(narration.split())
+    if keep_together:
+        text = keep_together(text)
+    return [line.replace("\u00a0", " ") for line in re.split(r"(?<=[.!?…]) +(?=[A-ZÇĞİÖŞÜ])", text)]
+
+
+def write_captions(work: Path, cues: list[tuple[int, int, str]], title: str, size: tuple[int, int],
+                   columns: int | None = None, *, styles: list[tuple[int, str]] | None = None,
+                   margins: tuple[int, int, int] | None = None, social: bool | str = False) -> None:
+    def ass_time(frame: int) -> str:
+        base, fraction = format_time(frame).split(",")
+        return f"{base}.{fraction[:2]}"
+
+    def ass_text(text: str) -> str:
+        return text.replace("\\", "／").replace("{", "(").replace("}", ")").replace("\n", r"\N")
+
+    width, height = size
+    margin = round(height * 0.085)
+    left, right, bottom = margins or (26, 26, margin)
+    title_left = title_right = 34
+    caption_box = "&H10251D19,&H70251D19,-1,0,0,0,100,100,0,0,1,2.5,1"
+    if social:
+        top_ratio, bottom_ratio = (.12, .32) if social == "tiktok" else (.14, .35)
+        left, right, bottom = (math.ceil(width * .08) + 6, math.ceil(width * .18) + 6, math.ceil(height * bottom_ratio) + 8)
+        title_left, title_right, margin = left, right, math.ceil(height * top_ratio) + 8
+        caption_box = "&H00251D19,&H00251D19,-1,0,0,0,100,100,0,0,3,4,0"
+    if styles is not None and len(styles) != len(cues):
+        raise ValueError("Altyazı düzeni ile zamanlanmış parçaların sayısı eşleşmiyor.")
+    columns = columns or (45 if width > height else 33)
+    srt = []
+    events = []
+    for index, (start, end, text) in enumerate(cues, 1):
+        text = textwrap.fill(text, width=columns, break_long_words=False, break_on_hyphens=False)
+        srt.append(f"{index}\n{format_time(start)} --> {format_time(end)}\n{text}\n")
+        override = ""
+        if styles is not None:
+            font, band = styles[index - 1]
+            placement = ""
+            if band in ("upper", "above_artwork"):
+                placement = rf"\an2\pos({(left + width - right) // 2},{round(height * 0.26)})"
+                if social and start < 3 * FPS:
+                    title = ""
+            override = r"{\fs" + str(font) + placement + "}"
+        events.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Altyazı,,0,0,0,,{override}{ass_text(text)}")
+    (work / "captions.srt").write_text("\n".join(srt), encoding="utf-8")
+
+    if title:
+        title_lines = textwrap.wrap(" ".join(title.split()), width=columns - 3)
+        if len(title_lines) > 1 and len(title_lines[-1].split()) == 1:
+            previous = title_lines[-2].split()
+            if len(previous) >= 3 and len(previous[-1]) + 1 + len(title_lines[-1]) <= columns - 3:
+                title_lines[-2] = " ".join(previous[:-1])
+                title_lines[-1] = previous[-1] + " " + title_lines[-1]
+        title = "\n".join(title_lines)
+        events.append(f"Dialogue: 1,0:00:00.24,0:00:03.00,Başlık,,0,0,0,,{{\\fad(300,300)}}{ass_text(title)}")
+    font_size = 25 if width > height else 37
+    header = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {width}
+PlayResY: {height}
+WrapStyle: 2
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Altyazı,Arial,{font_size},&H00F7FCFF,&H00FFFFFF,{caption_box},2,{left},{right},{bottom},1
+Style: Başlık,Georgia,{font_size+13},&H00DEEEFF,&H00FFFFFF,&H1030231A,&H7030231A,-1,0,0,0,100,100,0,0,1,3,1,8,{title_left},{title_right},{margin},1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    (work / "baslik-ve-altyazi.ass").write_text(header + "\n".join(events) + "\n", encoding="utf-8")

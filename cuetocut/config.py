@@ -1,0 +1,31 @@
+"""Runtime settings. Paths and service addresses can be moved without code changes."""
+
+import os
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = Path(os.environ.get("CUETOCUT_PRODUCTION_DATA", ROOT / ".studio-data")).resolve()
+FRONTEND = ROOT / "frontend"
+OLLAMA_PORT = int(os.environ.get("OLLAMA_PORT", "11434"))
+COMFY_PORT = int(os.environ.get("COMFY_PORT", "8188"))
+COMFY_URL = os.environ.get("STUDIO_COMFY_URL", f"http://127.0.0.1:{COMFY_PORT}").rstrip("/")
+OLLAMA_URL = os.environ.get("STUDIO_OLLAMA_URL", f"http://127.0.0.1:{OLLAMA_PORT}").rstrip("/")
+JOB_LIMIT = int(os.environ.get("STUDIO_JOB_SECONDS", "3450"))
+DISK_RESERVE = max(0, int(os.environ.get("STUDIO_DISK_RESERVE_MIB", "1024"))) * 1024**2
+STYLES = {
+    "auto": "Hikâyeye göre",
+    "gouache": "Guaj illüstrasyon",
+    "cinema": "Sinematik gerçekçilik",
+    "documentary": "Belgesel",
+    "ink": "Mürekkep çizim",
+    "clay": "Kil animasyonu",
+    "technical": "Teknik şema",
+    "collage": "Editoryal kolaj",
+    "pastel": "Yumuşak pastel",
+    "retro": "Retro baskı",
+    "noir": "Siyah beyaz",
+}
+
+
+def project_dir(workspace: str, project: str) -> Path:
+    return DATA / "workspaces" / workspace / "projects" / project

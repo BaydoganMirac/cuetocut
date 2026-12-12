@@ -1,6 +1,8 @@
-# CueToCut · Geliştirme ve yerel sınama
+# CueToCut · Windows kurulumu ve geliştirme
 
-İstemci Python ve Tkinter ile yazılmıştır. [Herkese açık CueToCut reposu](https://github.com/BaydoganMirac/cuetocut)
+Windows kurulum paketini kullanıyorsan [yerel üretim adımlarına](#yerel-üretim) geç. [Masaüstü indirmeleri](README.md) sayfasında Mac ve Windows paketlerini bulabilirsin.
+
+## Windows’ta kaynak koddan çalıştırma
 
 1. Windows'ta Python 3.12 veya daha yeni bir sürümle `CueToCut.cmd` dosyasını aç.
 2. Cloud adresini yaz, **Cloud panelini aç** düğmesine bas ve tarayıcıda hesabını oluştur.
@@ -45,11 +47,9 @@ Cloud’daki **Üretim sırası** ekranından çalışan işi duraklatabilirsin.
 
 ## Yerel stüdyo
 
-Windows 0.2.5’te **Yerel stüdyo** ekranından 15 veya 30 saniyelik bir hikâye başlatabilirsin. İlk eşlemeden sonra Windows açıkken Cloud’daki kanallar bilgisayara kaydedilir. Bir kanal, konu ve süre seç. İstersen bilgisayarındaki bir JPG, PNG, WebP veya MP4’ü projeye ekle. Seçilen dosya işin yeniden başlatılabilmesi için proje klasörüne kopyalanır.
+Windows’ta **Yerel stüdyo** ekranından 15 veya 30 saniyelik bir hikâye başlatabilirsin. İlk eşlemeden sonra Windows açıkken Cloud’daki kanallar bilgisayara kaydedilir. Bir kanal, konu ve süre seç. İstersen bilgisayarındaki bir JPG, PNG, WebP veya MP4’ü projeye ekle. Seçilen dosya işin yeniden başlatılabilmesi için proje klasörüne kopyalanır.
 
 Model hazırlığı tamamlandığında iş bilgisayarda çalışır. **Yerel işler** listesindeki hazır klibi cihazda açabilirsin. Bağlantı dönünce proje, ilerleme ve sürüm bilgileri aynı kimlikle Cloud’a geçer. Medya cihazda kalır ve Cloud’da yalnızca oynatma sırasında istenir. İnternet üzerinden kaynak doğrulayan teknik anlatımları Cloud panelinden başlatabilirsin.
-
-Çevrimdışı üretim kabul sınaması, `CUETOCUT_TEST_OFFLINE_RENDER=1` ile `test_cloud.CloudFlow.test_real_offline_local_studio` üzerinden çalışır. Windows’ta kurulu Ollama, ComfyUI ve anlatıcı modeli gerekir. İş yerelde başlar, kaliteyi geçen çıktıyı bağlantı döndüğünde oynatır ve tek sürüm kaydını denetler. `CUETOCUT_TEST_DURATION` ile 15 veya 30 saniye, `CUETOCUT_TEST_REVISION=1` ile bir altyazı revizyonu denenebilir.
 
 ## Üretim klasörünü taşıma
 
@@ -73,7 +73,7 @@ Geliştirme sürümünde Cloud’daki **Otomatik arşiv** ayarı proje bazında 
 
 ## Windows kurulum paketi
 
-**Sürüm ve güncelleme** ekranı, kullandığın sürümü ve GitHub’da yayımlanan uygun Windows önizlemesinin notlarını gösterir. Her paket yayımlanırken kullanıcıya dönük değişiklikleri sürüm açıklamasına yaz ve değişiklik günlüğündeki bekleyen maddeleri tarihli sürüm başlığına taşı. Kurulum sihirbazı, uygulama veya değiştireceği bir dosya kullanımdayken mevcut sürümü koruyup durur. Çalışan iş bitince uygulamayı kapat ve kurulum paketini başlat. Taşınabilir sürüm kullanıyorsan yeni ZIP’i ayrı bir klasöre çıkar. [Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases) · [Değişiklik günlüğü](CHANGELOG.md)
+**Sürüm ve güncelleme** ekranı, kullandığın sürümü ve GitHub’da yayımlanan uygun Windows önizlemesinin notlarını gösterir. Kurulum sihirbazı, uygulama veya değiştireceği bir dosya kullanımdayken mevcut sürümü koruyup durur. Çalışan iş bitince uygulamayı kapat ve kurulum paketini başlat. Taşınabilir sürüm kullanıyorsan yeni ZIP’i ayrı bir klasöre çıkar. [Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases) · [Değişiklik günlüğü](CHANGELOG.md)
 
 64 bit Windows ve 64 bit Python 3.14 ile PowerShell'de çalıştır. NSIS 3.13 derleyicisinin `makensis.exe` yolunu ver.
 
@@ -96,9 +96,3 @@ Windows testlerini yerelde çalıştır. Medya sınamaları için `ffmpeg` ve `f
 Windows’taki görsel tarz galerisi, `frontend/assets/styles` dizinindeki aynı sahnenin 136 × 102 piksel PNG örneklerini `style-previews` dizininden açar. Bir örnek değişirse aynı ada sahip PNG’yi de güncelle.
 
 Yalnızca taşınabilir ZIP için `-Portable` kullan. İki paket yerelde derlenip sınandıktan sonra `v<version>-preview` biçiminde açıklamalı bir etiket ekle. GitHub Releases’ta bu etikete bağlı önizlemeyi oluşturup EXE, ZIP ve iki SHA-256 dosyasını yükle. Genel dağıtım için Windows imzası ayrıca gerekir.
-
-## Bakım yayını
-
-Commit oluşturmadan önce `git var GIT_AUTHOR_IDENT` ve `git var GIT_COMMITTER_IDENT` ile GitHub hesabına bağlı kimliği doğrula. Göndermeden önce `git show --no-patch --format=fuller HEAD` ile commit’in yazarını, oluşturanını ve ortak yazar kayıtlarını kontrol et.
-
-Sınanan bakım değişikliğini doğrudan `main` dalına gönder. Windows sürüm etiketini, kurulumu sınanan paketin derlendiği commit’e koy. Yayımlanan ZIP ve EXE dosyalarının SHA-256 özetlerini sürüm kaydından doğrula.

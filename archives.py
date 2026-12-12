@@ -21,10 +21,10 @@ from uuid import UUID, uuid4
 
 if not __package__ and not getattr(sys, "frozen", False):
     source = Path(__file__).resolve().parent
-    if source.name == "client" and (source.parent / "sahnevi" / "archive_stream.py").is_file():
+    if source.name == "client" and (source.parent / "cuetocut" / "archive_stream.py").is_file():
         sys.path.insert(0, str(source.parent))
 
-from sahnevi import archive_stream
+from cuetocut import archive_stream
 
 if __package__:
     from .local_storage import device_path, device_slot, directories, disk_key, file_identity, file_stat, protect, verify_file_digest, write_local

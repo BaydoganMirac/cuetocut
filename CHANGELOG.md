@@ -4,13 +4,16 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
+| macOS | Apple Silicon için 0.2.96 önizlemesi indirilebilir. | [Mac sürüm notları](#12-aralık-2026--macos-0296-önizlemesi) |
 | Windows | Vitrin 0.2.96 önizlemesi indirilebilir. | [Son Windows sürüm notları](#12-aralık-2026--windows-0296-önizlemesi) |
 | Cloud | Yeni ana sayfa, giriş ve kayıt pencereleri yayında. | [Cloud güncellemesi](#12-aralık-2026--cloud-güncellemesi) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.96-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-Setup-0.2.96-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Windows · Yayın bekleyen değişiklikler
+
+- **Üretim hazırlığı → Bileşenleri kur** adımında yalnızca masaüstünde gereken paketler kurulur. Bilgisayarını Cloud’a bağlamak için veritabanı sürücüsü indirmen gerekmez. Mevcut projelerin ve seçtiğin üretim klasörü korunur.
 
 - Windows, öykülerde karakterin son karede kaybolduğu veya ölçeğinin değiştiği durumları ayrıca inceler. Yüzün yeri belirsizse altyazıyı kendiliğinden taşımaz. Kanalında otomatik yayın açıksa çözülemeyen şüpheler inceleme için bekler.
 
@@ -62,6 +65,12 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Yerel öykü üretimi** art arda gelen senaryo kontrollerinde aynı modeli bellekte kısa süre tutarak tekrar yükleme süresini azaltır.
 - **Bilgilendirici videolarda** tek bir ürün modeli ve yılı belirttiğinde senaryo bu bilgileri korur. Hazır ses veya metin kullanırsan tam ad başlıkta denetlenir. Gerçek dış çekim istediğinde, örneğin yalnız iç mekanizma için çizime izin verdiğinde, kurgu bu ayrımı gözetir. Katalogdan alınan dış çekimde ad ve yıl kaydı eşleşmelidir.
 - **Fikirler** için en fazla üç öneri yerel cihazda incelenir. Araştırma gerektiğinde kısa konu ifadesiyle Wikipedia ve Wikimedia Commons taranır. Türkçe terimle görsel bulunamazsa aynı konunun İngilizce başlığı da denenir. Ürün modeli içeren sorgular genişletilmez.
+
+## 12 Aralık 2026 · macOS 0.2.96 önizlemesi
+
+[Mac için indir (.dmg)](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Sürüm notları ve SHA-256 dosyaları](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.96-preview)
+
+- **Apple Silicon işlemcili Mac** için CueToCut disk görüntüsünü aç. [Masaüstü indirmelerinde](README.md) Mac ve Windows paketleriyle ilk bağlantı adımlarını birlikte bulabilirsin.
 
 ## 12 Aralık 2026 · Windows 0.2.96 önizlemesi
 
@@ -691,7 +700,7 @@ Kurulum EXE’si ve taşınabilir ZIP yayımlandı. İki paketin SHA-256 değerl
 
 - **İndirdiğin Windows paketini doğrula.** **Sürüm ve güncelleme → Güncellemeyi denetle → Paketi indir**, kurulum veya taşınabilir sürümüne uygun dosyayı açar. İndirme bitince **İndirilen dosyayı doğrula** ile dosyanın yayımlanan paketle aynı olduğunu gör. Eksik veya değişmiş dosyayı yeniden indirebilirsin.
 
-Kurulum ve taşınabilir paket GitHub Actions üzerinden yayımlandı. İki dosya da oturum açmadan indirilip doğrulandı. Kurulum dosyası imzasızdır. [0.2.54 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.54-preview)
+Kurulum dosyası ve taşınabilir paket oturum açmadan indirilebilir. Kurulum dosyası imzasızdır. [0.2.54 önizlemesi](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.54-preview)
 
 ## 7 Aralık 2026 · Windows 0.2.53 önizlemesi
 

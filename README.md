@@ -1,29 +1,49 @@
+[![CueToCut — From idea to final cut. Create on your desktop. Review in your browser.](docs/cuetocut.jpg)](https://cuetocut.baydoganmirac.net/)
+
 # CueToCut
 
-[Türkçe](#türkçe) · [What’s new / Yenilikler](CHANGELOG.md)
+**[Open CueToCut Cloud](https://cuetocut.baydoganmirac.net/) · [Türkçe](#türkçe) · [Release notes](CHANGELOG.md)**
 
-**A short-form video studio that runs on your Windows PC.**
+Make short videos for Reels and TikTok. Start with a topic, choose a look and review the result on your phone or computer. Leave a note on the exact frame you want to change, then compare the two cuts side by side.
 
-Build a pipeline for your Reels and TikTok channels. Give CueToCut a topic and a visual direction, then review the cut from your browser. Leave a note at the moment you want changed and compare the next version with the original.
+## Desktop preview · 0.2.96
 
-## Windows preview
+| Platform | Download · İndir |
+| --- | --- |
+| macOS · Apple Silicon | [Mac disk image (.dmg)][mac] |
+| Windows · x64 | [Windows installer (.exe)][exe] · [Portable (.zip)][zip] |
 
-Download the Windows x64 setup and open CueToCut from the Start menu. If you prefer the portable ZIP, extract it and open `CueToCut.exe`. In Cloud, choose **Cihaz bağla** and enter the code in the Windows app. Your clips are available in the browser while the PC is connected. [Download for Windows](https://github.com/BaydoganMirac/cuetocut/releases) · [Open CueToCut Cloud](https://cuetocut.baydoganmirac.net/)
+[All files and checksums · Tüm dosyalar ve doğrulama kodları][release]
 
-Local ideas, video generation and revisions require a supported model setup. [Model and tool setup](DEVELOPMENT.md#yerel-üretim)
+### Review your first clip
 
-If setup gets stuck, choose **Destek raporu** to save a file you can share with support. It includes the app version, connection and readiness checks. Project files, paths and access keys stay on your PC.
+1. Open the desktop app. [Sign in or create your account][pair] and enter the pairing code in CueToCut.
+2. Choose an MP4 on your computer. Keep the app open and connected while you watch the clip in your browser. The original stays on your computer.
+3. Pause on a scene and leave a precise note, such as *“At 00:08, hold on the rider until the engine sound fades.”*
+
+Starting from a topic on Windows? Open **Üretim hazırlığı** to set up the [local models and video tools][tools]. You can review an existing clip before installing the models.
 
 ## Türkçe
 
-**Windows bilgisayarında çalışan kısa video stüdyosu.**
+**[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac için indir][mac] · [Windows için indir][exe] · [Taşınabilir ZIP][zip]**
 
-Reels ve TikTok kanalların için bir üretim akışı kur. Konunu ve görsel tarzı belirle, videoyu tarayıcıda incele. Değişiklik istediğin ana yorum bırak ve yeni sürümü öncekiyle karşılaştır.
+Reels ve TikTok için kısa videolar hazırla. Konunu yaz, görsel tarzını seç ve videoyu telefonundan ya da bilgisayarından incele. Değişiklik istediğin ana yorum bırak, ardından iki sürümü yan yana karşılaştır.
 
-### Windows önizlemesi
+### İlk klibini incele
 
-Windows x64 kurulum paketini indir ve CueToCut’u Başlat menüsünden aç. Taşınabilir ZIP’i seçersen dosyaları çıkarıp `CueToCut.exe` dosyasını aç. Cloud panelinde **Cihaz bağla** ile aldığın kodu Windows uygulamasına gir. Bilgisayarın bağlıyken kliplerini tarayıcıda izleyebilirsin. [Windows için indir](https://github.com/BaydoganMirac/cuetocut/releases) · [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/)
+1. Masaüstü uygulamasını aç. [Hesabına gir veya kayıt ol][pair]. Tarayıcıdaki bağlantı kodunu uygulamaya yaz.
+2. Bilgisayarından bir MP4 seç. Tarayıcıdan izlerken uygulamayı açık ve bağlı tut. Asıl dosya bilgisayarında kalır.
+3. İstediğin anda videoyu durdur ve sahneye not bırak. Örneğin *“00:08’de motor sesi azalana kadar sürücüyü kadrajda tut.”*
 
-Yerel fikir, üretim ve revizyon için desteklenen modellerin kurulması gerekir. [Model ve araç kurulumu](DEVELOPMENT.md#yerel-üretim)
+Windows’ta bir fikirden video üretmek için **Üretim hazırlığı** bölümünden [modelleri ve video araçlarını kur][tools]. Hazır bir klibi incelemek için model kurman gerekmez.
 
-Kurulumda sorun yaşarsan **Destek raporu** ile uygulama sürümünü, bağlantı durumunu ve hazırlık denetimlerini kaydedebilirsin. Proje dosyaları, dosya yolları ve erişim anahtarları bilgisayarında kalır.
+Mac paketi Apple Silicon işlemcili bilgisayarlar içindir. Windows’ta taşınabilir paketi seçtiysen ZIP’i bir klasöre çıkar ve `CueToCut.exe` dosyasını aç.
+
+[Yenilikler](CHANGELOG.md) · [Hizmet durumu](https://cuetocut.baydoganmirac.net/status) · [Gizlilik](https://cuetocut.baydoganmirac.net/gizlilik)
+
+[mac]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg
+[exe]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-Setup-0.2.96-x64.exe
+[zip]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-Portable-0.2.96-x64.zip
+[release]: https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.96-preview
+[pair]: https://cuetocut.baydoganmirac.net/#bilgisayari-bagla
+[tools]: DEVELOPMENT.md#yerel-üretim

@@ -33,7 +33,7 @@ else:
     from ffmpeg_tools import DOWNLOAD_BYTES as VIDEO_DOWNLOAD_BYTES
     from local_storage import DeviceBusy, device_slot, file_digest, file_identity, physical_memory
 
-from sahnevi.engine.ema_assets import EMA_FILES, EMA_REPO, cached_ema_files, installed_ema_files, valid_ema_file
+from cuetocut.engine.ema_assets import EMA_FILES, EMA_REPO, cached_ema_files, installed_ema_files, valid_ema_file
 
 
 def save(path, value):
@@ -63,7 +63,7 @@ def scene_details(scene, duration_ms):
 
 
 def revision_changes(manifest, previous, notes):
-    from sahnevi.preferences import compare_manifests
+    from cuetocut.preferences import compare_manifests
 
     targets = {number for note in notes for number in note["scenes"]}
     settings = {item["scene"]: item for item in compare_manifests(manifest, previous)}
@@ -109,13 +109,13 @@ def revision_changes(manifest, previous, notes):
 
 
 def local_services(config):
-    from sahnevi.readiness import local_endpoint
+    from cuetocut.readiness import local_endpoint
 
     return local_endpoint(config.OLLAMA_URL) and local_endpoint(config.COMFY_URL)
 
 
 def cleanup_gpu(path, job, *, interrupt):
-    from sahnevi.engine.comfy import release, yield_idle_gpu
+    from cuetocut.engine.comfy import release, yield_idle_gpu
 
     log = path.with_name("cleanup.log")
     try:
@@ -131,8 +131,8 @@ def cleanup_gpu(path, job, *, interrupt):
 
 
 def cleanup_stopped_job(path):
-    from sahnevi import config
-    from sahnevi.readiness import local_endpoint
+    from cuetocut import config
+    from cuetocut.readiness import local_endpoint
 
     if not local_endpoint(config.COMFY_URL):
         return
@@ -186,16 +186,16 @@ def computer_resources():
 
 
 def check_setup():
-    from sahnevi import config, storage
-    from sahnevi.engine.voice import ENGLISH_VOICE_NEEDED, windows_english_voice
-    from sahnevi.readiness import services
+    from cuetocut import config, storage
+    from cuetocut.engine.voice import ENGLISH_VOICE_NEEDED, windows_english_voice
+    from cuetocut.readiness import services
 
     checks = {}
 
     def check(key, ready, detail, action=None, **fields):
         checks[key] = {"ready": ready, "detail": detail, "action": action if not ready else None, **fields}
 
-    modules = ("psycopg", "websockets", "ema_lightning", "huggingface_hub", "pocket_tts_turkish", "cv2")
+    modules = ("websockets", "ema_lightning", "huggingface_hub", "pocket_tts_turkish", "cv2")
     missing = {module for module in modules if importlib.util.find_spec(module) is None}
     core_ready = not missing.difference({"ema_lightning", "pocket_tts_turkish"})
     check("engine", core_ready, "Üretim bileşenleri kurulu." if core_ready else
@@ -273,7 +273,7 @@ def check_setup():
     ready = bool(languages)
     edit_recording = False
     if edit_ready:
-        from sahnevi.engine.transcription import model_installed, model_path
+        from cuetocut.engine.transcription import model_installed, model_path
 
         edit_recording = model_installed(model_path()) and transcription_tool_available()
     recorded_voice_ready = edit_recording if common_ready else None
@@ -382,7 +382,7 @@ def source_link(value):
 
 def verified_media_credit(credit, scene):
     """Match this specific source file or its recorded excerpt to a supported catalog receipt."""
-    from sahnevi.engine.research import reuse_license
+    from cuetocut.engine.research import reuse_license
 
     proof = credit.get("license_proof")
     if proof not in {"wikimedia_imageinfo", "met_collection_api", "flickr_oembed", "publisher_image_object",
@@ -441,7 +441,7 @@ def style_sample(job, manifest, summary, timing):
 
 def release_checks(manifest):
     """Scenes that need human review even though a technically valid preview exists."""
-    from sahnevi.engine.brief import fits_source
+    from cuetocut.engine.brief import fits_source
 
     pending = {"action": [], "continuity": [], "source": []}
     observed = manifest.get("visual_observations", {})
@@ -531,7 +531,7 @@ def review_sources(manifest):
 
 def media_index(manifest, records):
     """Index only an original whose digest and rights can be tied to the delivered scene."""
-    from sahnevi.engine.brief import fits_source
+    from cuetocut.engine.brief import fits_source
 
     scenes = {row["number"]: row for row in manifest.get("scenes", [])}
     index = {}
@@ -632,7 +632,7 @@ class LocalProduction:
         previous = None
         notes = []
         if self.job["kind"] == "revise":
-            from sahnevi.engine.production import note_scenes, revision_source
+            from cuetocut.engine.production import note_scenes, revision_source
 
             base = disk_key(base)
             path = self.project_dir / "versions" / base / "receipt.json"
@@ -644,7 +644,7 @@ class LocalProduction:
                  "text": note["body"], "scene": note.get("scene")}
                 for note in self.job["comments"]
             ], previous)
-        from sahnevi.engine import preservation
+        from cuetocut.engine import preservation
         locks = preservation.resolve(self.job.get("revision_locks", {}), previous, notes)
         if locks:
             for scene in previous["scenes"]:
@@ -705,7 +705,7 @@ class LocalProduction:
         return project, profile, self.job.get("preferences", []), assets, previous, notes
 
     def notify(self, stage, progress):
-        from sahnevi import storage
+        from cuetocut import storage
 
         storage.require_space()
         label = concise(stage, 120)
@@ -717,7 +717,7 @@ class LocalProduction:
                            "error": self.last_report or None, "quality_findings": sorted(self.quality_findings)})
 
     def example_frames(self, preferences, cache):
-        from sahnevi.engine.media import extract_frame
+        from cuetocut.engine.media import extract_frame
 
         frames = {}
         for rule in preferences:
@@ -773,12 +773,12 @@ class LocalProduction:
             "scenes": [scene_details(scene, duration_ms) for scene in manifest["scenes"]],
         }
         if any("caption_focus" in s for s in manifest["scenes"]):
-            from sahnevi.engine.caption_focus import report as focus_report
+            from cuetocut.engine.caption_focus import report as focus_report
             summary["caption_focus"] = focus_report(manifest["scenes"])
         if speech_check := manifest.get("speech_check"):
             summary["speech_check"] = speech_check
         if any("source_detail" in s for s in manifest["scenes"]):
-            from sahnevi.engine.source_detail import report
+            from cuetocut.engine.source_detail import report
             summary["source_detail"] = report(manifest["scenes"])
         if manifest.get("visual_observations"):
             summary["release_checks"] = release_checks(manifest)
@@ -791,7 +791,7 @@ class LocalProduction:
         if preference_checks := manifest.get("preference_checks"):
             summary["preference_checks"] = preference_checks
         if previous is not None:
-            from sahnevi.engine import preservation
+            from cuetocut.engine import preservation
             requested = self.job.get("revision_locks", {})
             locks = preservation.resolve(requested, previous, notes)
             preservation.verify(locks, previous["scenes"], manifest["scenes"], sources=True)
@@ -879,8 +879,8 @@ def writer_service():
     if os.environ.get("CUETOCUT_USE_INSTALLED_WRITER") != "1":
         yield
         return
-    from sahnevi import config
-    from sahnevi.readiness import installed_writer, read_json as fetch
+    from cuetocut import config
+    from cuetocut.readiness import installed_writer, read_json as fetch
 
     installed = installed_writer()
     if not installed:
@@ -918,18 +918,17 @@ def writer_service():
 
 def run(path):
     os.environ["CUETOCUT_DEVICE_RUNTIME"] = "1"
-    os.environ["STUDIO_DISABLE_CODEX"] = "1"
     status = path.with_name("status.json")
     try:
-        from sahnevi import config
-        from sahnevi.readiness import COMFY_CPU_DETAIL, comfy_device, local_endpoint
+        from cuetocut import config
+        from cuetocut.readiness import COMFY_CPU_DETAIL, comfy_device, local_endpoint
 
         details = json.loads(path.read_text(encoding="utf-8"))
         job = details["job"]
         if job["kind"] == "ideas":
             if not local_endpoint(config.OLLAMA_URL):
                 raise ValueError("Fikir modeli bu bilgisayarda çalışmalı.")
-            from sahnevi.engine.editorial import propose, propose_connection
+            from cuetocut.engine.editorial import propose, propose_connection
 
             config.DATA.mkdir(parents=True, exist_ok=True)
             related = job.get("related_topics")
@@ -954,7 +953,7 @@ def run(path):
             for index, item in enumerate(suggestions, 1):
                 result = {key: concise(item[key], size) for key, size in limits.items()}
                 if mode in ("auto", "fiction", "factual"):
-                    from sahnevi.engine.research import idea_availability
+                    from cuetocut.engine.research import idea_availability
 
                     save(status, {"state": "running", "stage": f"Kaynak ve görsel taraması · {index}/{len(suggestions)}",
                                   "progress": 40 + 15 * index})
@@ -984,9 +983,9 @@ def run(path):
         elif not local_services(config):
             raise ValueError("Ollama ve ComfyUI bu bilgisayarda çalışmalı.")
         config.DATA.mkdir(parents=True, exist_ok=True)
-        from sahnevi import storage
-        from sahnevi.engine.comfy import CleanupPending, release
-        from sahnevi.engine.production import produce
+        from cuetocut import storage
+        from cuetocut.engine.comfy import CleanupPending, release
+        from cuetocut.engine.production import produce
 
         workspace = disk_key(details["scope"])
         project_id, job_id = disk_key(job["project"]), disk_key(job["id"])
@@ -1013,7 +1012,7 @@ def run(path):
             "provider": "ollama", "created": started, "started": time.time(),
             "elapsed": max(0, elapsed()),
         }
-        from sahnevi.engine.metrics import Measurements
+        from cuetocut.engine.metrics import Measurements
         with device_slot(config.DATA), writer_service():
             local.metrics = Measurements(path.parent, physical_memory, save)
             if existing_only:
@@ -1057,8 +1056,8 @@ def run(path):
                       "stage": str(error) or "Bilgisayardaki etkin üretim bekleniyor."})
         raise SystemExit(75) from None
     except Exception as error:
-        from sahnevi.engine.quality import QualityFailure
-        from sahnevi.engine.research import MissingOriginal
+        from cuetocut.engine.quality import QualityFailure
+        from cuetocut.engine.research import MissingOriginal
 
         write_local(path.with_name("error.log"), traceback.format_exc(limit=18).encode())
         current = read_json(status) or {}
@@ -1104,7 +1103,7 @@ def transcription_tool_available():
 
 
 def prepare_draft_audio():
-    from sahnevi.engine.transcription import install_model
+    from cuetocut.engine.transcription import install_model
 
     if not transcription_tool_available():
         raise ValueError("Anlatım kaydını kullanmak için Üretim hazırlığı bölümünden video araçlarını kur.")
@@ -1117,7 +1116,7 @@ if __name__ == "__main__":
     elif sys.argv[1:] == ["--download-voice"]:
         download_voice_files()
     elif sys.argv[1:] == ["--prepare-draft-audio"]:
-        from sahnevi.storage import LowSpace
+        from cuetocut.storage import LowSpace
 
         try:
             prepare_draft_audio()

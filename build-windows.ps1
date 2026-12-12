@@ -92,22 +92,18 @@ try {
 
     & python -B (Join-Path $PSScriptRoot 'installer/create-icon.py') $icon
     if ($LASTEXITCODE -ne 0) { throw 'The app icon could not be built.' }
-    $repo = Split-Path -Parent $PSScriptRoot
-    if (-not (Test-Path -LiteralPath (Join-Path $repo 'sahnevi/engine/production.py'))) { $repo = $PSScriptRoot }
+    $repo = $PSScriptRoot
     $engineData = @(
-        foreach ($name in @('__init__.py', 'archive_stream.py', 'config.py', 'db.py', 'library.py', 'preferences.py', 'readiness.py', 'storage.py')) {
-            "--add-data=$(Join-Path $repo "sahnevi/$name");engine/sahnevi"
+        foreach ($name in @('__init__.py', 'archive_stream.py', 'config.py', 'preferences.py', 'readiness.py', 'storage.py')) {
+            "--add-data=$(Join-Path $repo "cuetocut/$name");engine/cuetocut"
         }
-        foreach ($module in Get-ChildItem -LiteralPath (Join-Path $repo 'sahnevi/engine') -File -Filter '*.py') {
-            "--add-data=$($module.FullName);engine/sahnevi/engine"
+        foreach ($module in Get-ChildItem -LiteralPath (Join-Path $repo 'cuetocut/engine') -File -Filter '*.py') {
+            "--add-data=$($module.FullName);engine/cuetocut/engine"
         }
-        "--add-data=$(Join-Path $repo 'sahnevi/engine/voice.ps1');engine/sahnevi/engine"
-        "--add-data=$(Join-Path $repo 'sahnevi/engine/assets/shore.ogg');engine/sahnevi/engine/assets"
-        "--add-data=$(Join-Path $repo 'sahnevi/engine/assets/music-calm.ogg');engine/sahnevi/engine/assets"
-        "--add-data=$(Join-Path $repo 'sahnevi/engine/assets/music-reveal.ogg');engine/sahnevi/engine/assets"
-        foreach ($name in @('flux.py', 'render.py', 'studio.py', 'wan.py')) {
-            "--add-data=$(Join-Path $repo "yerel-masal-pilot/$name");engine/yerel-masal-pilot"
-        }
+        "--add-data=$(Join-Path $repo 'cuetocut/engine/voice.ps1');engine/cuetocut/engine"
+        "--add-data=$(Join-Path $repo 'cuetocut/engine/assets/shore.ogg');engine/cuetocut/engine/assets"
+        "--add-data=$(Join-Path $repo 'cuetocut/engine/assets/music-calm.ogg');engine/cuetocut/engine/assets"
+        "--add-data=$(Join-Path $repo 'cuetocut/engine/assets/music-reveal.ogg');engine/cuetocut/engine/assets"
         foreach ($style in Get-ChildItem -LiteralPath (Join-Path $repo 'frontend/assets/styles') -File -Filter '*.webp') {
             "--add-data=$($style.FullName);engine/frontend/assets/styles"
         }

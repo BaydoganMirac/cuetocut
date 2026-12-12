@@ -27,8 +27,8 @@ from websockets.sync.client import connect
 # The development launcher can run this script directly from the client directory.
 if not __package__ and not getattr(sys, "frozen", False) and Path(__file__).resolve().parent.name == "client":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from sahnevi.engine import source_api
-from sahnevi.engine.ema_assets import EMA_FILES, EMA_MODELS_ENV, EMA_REPO, EMA_REVISION, managed_ema_file
+from cuetocut.engine import source_api
+from cuetocut.engine.ema_assets import EMA_FILES, EMA_MODELS_ENV, EMA_REPO, EMA_REVISION, managed_ema_file
 
 if __package__:
     from . import archives
@@ -1457,7 +1457,7 @@ class JobAgent:
             default = Path(sys._MEIPASS) / "engine"
         else:
             here = Path(__file__).resolve().parent
-            default = here.parent if here.name == "client" and (here.parent / "sahnevi").is_dir() else here
+            default = here.parent if here.name == "client" and (here.parent / "cuetocut").is_dir() else here
             self.bootstrap_python = self.bootstrap_python or sys.executable
         if self.bootstrap_python and "WindowsApps" in Path(self.bootstrap_python).parts:
             self.bootstrap_python = None
@@ -1572,7 +1572,7 @@ class JobAgent:
         write_local(self.model_directory_file, json.dumps(str(directory), ensure_ascii=False).encode())
 
     def engine_environment(self, **options):
-        environment = {**os.environ, "SAHNEVI_DATA": str(self.data), EMA_MODELS_ENV: str(self.ema_models_folder()), **options}
+        environment = {**os.environ, "CUETOCUT_PRODUCTION_DATA": str(self.data), EMA_MODELS_ENV: str(self.ema_models_folder()), **options}
         if self.comfy_endpoint and "COMFY_PORT" not in environment:
             environment.setdefault("STUDIO_COMFY_URL", self.comfy_endpoint)
         if self.prepared_python():
@@ -7387,10 +7387,11 @@ if __name__ == "__main__":
             if app_version() == "unknown" or not all((engine / name).is_file() for name in (
                 "client/production_runner.py", "client/comfy_models.py", "client/ffmpeg_tools.py", "client/local_storage.py",
                 "client/python_runtime.py", "client/setup_download.py", "client/archives.py",
-                "client/requirements-engine.txt", "sahnevi/archive_stream.py", "sahnevi/readiness.py",
-                "sahnevi/engine/production.py", "sahnevi/engine/voice.ps1", "yerel-masal-pilot/wan.py",
-                "sahnevi/engine/assets/shore.ogg", "sahnevi/engine/source_api.py",
-                "sahnevi/engine/assets/music-calm.ogg", "sahnevi/engine/assets/music-reveal.ogg",
+                "client/requirements-engine.txt", "cuetocut/archive_stream.py", "cuetocut/readiness.py",
+                "cuetocut/engine/production.py", "cuetocut/engine/voice.ps1",
+                "cuetocut/engine/flux.py", "cuetocut/engine/render.py", "cuetocut/engine/wan.py",
+                "cuetocut/engine/assets/shore.ogg", "cuetocut/engine/source_api.py",
+                "cuetocut/engine/assets/music-calm.ogg", "cuetocut/engine/assets/music-reveal.ogg",
             )):
                 raise SystemExit(2)
     else:
