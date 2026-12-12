@@ -146,6 +146,38 @@ def observation_frames(scene, index):
     return (0, middle - delta, middle, middle + delta, last)
 
 
+def opening_samples(scenes):
+    """Return shot number and local frame at five instants strictly inside [0, 2 seconds)."""
+    result = []
+    for frame in (0, FPS // 2, FPS, 3 * FPS // 2, 2 * FPS - 1):
+        for index, scene in enumerate(scenes, 1):
+            start = round(scene["start"] * FPS)
+            if start <= frame < round(scene["end"] * FPS):
+                result.append((index, frame-start))
+                break
+        else:
+            raise QualityFailure("Açılışın ilk iki saniyesinde görüntü eksik.", category="technical")
+    return result
+
+
+def opening_strip(videos, scenes, folder):
+    groups = {}
+    for number, frame in opening_samples(scenes):
+        groups.setdefault(number, []).append(frame)
+    inputs, filters = [], []
+    for index, (number, frames) in enumerate(groups.items()):
+        inputs.extend(["-i", videos[number-1]])
+        selection = "+".join(f"eq(n,{n})" for n in frames)
+        filters.append(f"[{index}:v]select='{selection}',scale=224:398,tile={len(frames)}x1,setpts=PTS-STARTPTS[s{index}]")
+    if len(groups) > 1:
+        streams = "".join(f"[s{i}]" for i in range(len(groups)))
+        filters.append(f"{streams}hstack=inputs={len(groups)}[opening]")
+    path = folder / "opening.jpg"
+    ff("-abort_on", "empty_output", *inputs, "-filter_complex", ";".join(filters),
+       "-map", "[opening]" if len(groups) > 1 else "[s0]", "-frames:v", 1, "-q:v", "2", path)
+    return path
+
+
 def observation_sheets(videos, scenes, folder):
     """Five uncaptioned frames per shot. Keep the endpoints and bracket the timed action."""
     for index, (video, scene) in enumerate(zip(videos, scenes, strict=True), 1):

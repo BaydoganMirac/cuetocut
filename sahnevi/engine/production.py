@@ -13,7 +13,7 @@ from ..db import database, project, rows, uid
 from ..library import event, mark_applied, publish_version
 from ..preferences import preference_history
 from . import brief as requirements
-from . import action, claims, cutout, editorial, footage, paint, piston, research, retouch, schematic, surface
+from . import action, claims, cutout, editorial, footage, opening, paint, piston, research, retouch, schematic, surface
 from .captions import CaptionTimingError
 from .cut import assemble, check_story_timing, narration_order_options, opening_duration
 from .framing import (
@@ -933,6 +933,12 @@ def produce(job, local=None):
             if local and p["genre"] == "factual":
                 requirements.bind_media(story, p, original_story, notes)
             protected = requirements.check(rules, story, fixed_voice=fixed_voice)
+            if factual and not presentation_revision and opening.product_review(p["brief"], rules):
+                if story["shots"][0].get("kind") != "documentary":
+                    raise QualityFailure(json.dumps([dict(scene=1, category="visual", severity="blocking",
+                        opening_check=True, detail="Ürün incelemesinin ilk planında istenen modelin gerçek görüntüsü gerekli.")],
+                        ensure_ascii=False))
+                protected = sorted(set(protected).union({1}))
             if rules or protected:
                 for number, shot in enumerate(story["shots"], 1):
                     if number in protected:
@@ -998,7 +1004,12 @@ def produce(job, local=None):
                         checks.insert(0, {"name": "Sayısal kaynak denetimi", "passed": True,
                                           "detail": f"{len(evidence)} kaynak eşleşmesi kurgudaki anlatımla karşılaştırıldı."})
                 observations = {}
+                opening_check = None
                 if observation:
+                    notify("İlk iki saniye sessiz ve altyazısız inceleniyor", 88)
+                    first_look = opening.observe(job["provider"], observation / "opening.jpg")
+                    opening_check = opening.assess(job["provider"], first_look, p["brief"], p["genre"],
+                                                   story["shots"], scenes, rules, credits)
                     notify("Altyazısız çekimlerde hareket ve devamlılık denetleniyor", 88)
                     track_story = p["genre"] == "fiction"
                     observations = editorial.observe_cut(job["provider"], observation, len(scenes), track_story=track_story)
@@ -1057,6 +1068,9 @@ def produce(job, local=None):
                         prior_sheet,
                         {i: detail_positions(grid, i) for i, grid in grids.items()},
                     )
+                # A later full-scene review must not excuse a late reveal in the first two seconds.
+                if opening_check:
+                    opening.apply(review, opening_check)
                 retain_visual_findings(visual_history, review, scenes, grids)
                 if not review["passed"]:
                     keep_review_copy(out / "video.mp4", cache / (jid + "-review.mp4"), scenes, review["issues"])
@@ -1069,6 +1083,9 @@ def produce(job, local=None):
                     last_rejected_cut = {"key": cut_key, "issues": review["issues"]}
                     shutil.copyfile(sheet, rejected_sheet)
                     raise QualityFailure(json.dumps(review["issues"], ensure_ascii=False))
+                if opening_check:
+                    checks.insert(0, {"name": "İlk iki saniye", "passed": True,
+                                      "detail": "Sessiz ve altyazısız izlendi. " + opening_check["detail"]})
                 if observations:
                     checks.insert(0, {"name": "Görüntü ve devamlılık", "passed": True,
                                       "detail": f"{len(scenes)} sahnede altyazısız beşer kare incelendi. "
@@ -1115,6 +1132,8 @@ def produce(job, local=None):
                     "provider": job["provider"],
                     "review_notes": review.get("notes", []),
                 }
+                if opening_check:
+                    manifest["opening_check"] = opening_check
                 if evidence:
                     manifest["claim_evidence"] = evidence
                 if rules or (presentation_revision and previous.get("brief_rules")):

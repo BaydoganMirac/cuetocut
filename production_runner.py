@@ -570,6 +570,8 @@ def portable_production_record(job, manifest):
     record = {"schema_version": 1, "settings": {key: options[key] for key in ("language", "style", "genre", "target_seconds")
                                                if key in options}, "selected_style": story.get("style"),
             "models": {key: value for key, value in models.items() if value}, "scenes": scenes, "sources": sources}
+    if opening_check := manifest.get("opening_check"):
+        record["opening_check"] = opening_check
     if evidence := manifest.get("claim_evidence"):
         record["claim_evidence"] = evidence
     if platform_issue := manifest.get("platform_issue"):

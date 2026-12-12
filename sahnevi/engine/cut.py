@@ -503,9 +503,10 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             )
             cursor += frames
         if observation is not None:
-            from .quality import observation_sheets
+            from .quality import observation_sheets, opening_strip
 
             observation_sheets(videos, scene_map, observation)
+            opening_strip(videos, scene_map, observation)
         write_captions(
             work, subtitles, title_on_screen, (720, 1280), columns=24,
             styles=caption_styles, margins=(65, 108, 220), social=story.get("social_caption_layout", False),

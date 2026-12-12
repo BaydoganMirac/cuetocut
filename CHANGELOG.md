@@ -12,6 +12,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **İlk iki saniye** için kalite raporuna sessiz açılış kontrolü eklendi. Yeni kurguda beş kare ses ve altyazı olmadan incelenir. Öyküde olay seçilemiyorsa veya ürün incelemesi yanlış modelle açılıyorsa düzeltme istenir. Gözlem üretim kaydında görülebilir.
+
 - **Bilgi videosu** için Cloud’dan gelen kaynaklar seçilirken Windows izni, konuyu ve dosyanın değişip değişmediğini kontrol eder. Son iki projeden aynı dosya başka adreste karşısına çıkarsa başka bir aday dener. Internet Archive kayıtları da desteklenir.
 
 - **Bilgilendirici projeler** için anlatımdaki sayı, ölçü birimi ve yıllar sahnenin kendi kaynaklarıyla karşılaştırılır. Uyuşmazlık varsa kurgu öncesinde düzeltme istenir. Kurgu bitince anlatım ve kaynak bağlantısı tekrar denetlenir.

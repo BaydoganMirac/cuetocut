@@ -395,13 +395,19 @@ def plan(
         if project.get("word_timed_narration") else
         "Start a short spoken sentence with its result and copy the first words of that sentence into action_cue, verbatim."
     )
+    project = {key: value for key, value in project.items() if key not in {"media_history", "source_links"}}
     prompt = f"""Direct and write a complete ready-to-record short vertical video. Narration, title, platform copy and hashtags
 must be in {narration_language}. Write visual and motion prompts in English. Make 4 to 6 scenes, one concrete visible beat
 and 1–2 short spoken sentences per scene. Use consistent identity and prop geometry. Vary compositions. Restrain motion
 to one visible change per shot; score motion_value from 0 to 3. Zero requests a deliberately still shot.
 Give a positive score when the viewer needs to see a change. Aim for around {project.get('target_seconds') or 30} seconds in total. style must be a key from
 {list(config.STYLES)[1:]}. Respect the requested style unless auto. For factual work each scene cites supplied IDs, all claims
-must be supported by excerpts, omit unsupported claims. Choose the opening question and ending from the brief
+must be supported by excerpts, omit unsupported claims. In the first two seconds, a viewer watching on mute
+without titles must see what matters. Start a story at a specific visible disruption or a revealing detail.
+For a product review, show the actual named product immediately and ground its identity in the supplied
+catalogue footage. For a process, lead with the defining action or its concrete result. Avoid logos,
+empty establishing shots and camera moves over unrelated scenery. Honor explicit opening directions.
+Choose the opening question and ending from the brief
 and the cited facts before selecting footage. A product feature overview should explain what distinguishes
 the named model. A generic illustration can explain a principle; its construction is not product evidence.
 Depict a particular real product only with documentary material.
