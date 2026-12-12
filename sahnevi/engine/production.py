@@ -13,7 +13,7 @@ from ..db import database, project, rows, uid
 from ..library import event, mark_applied, publish_version
 from ..preferences import preference_history
 from . import brief as requirements
-from . import action, claims, cutout, editorial, footage, opening, paint, piston, research, retouch, schematic, sequence, surface
+from . import action, claims, cutout, editorial, footage, measured_diagram, opening, paint, piston, research, retouch, schematic, sequence, surface
 from .captions import CaptionTimingError
 from .cut import assemble, check_story_timing, narration_order_options, opening_duration
 from .framing import (
@@ -276,13 +276,18 @@ def visual_progress(media, count):
     return label
 
 
-def make_media(job, project_info, story, base, cache, assets, previous, visual_notes=(), sources=(), notify=None):
+def make_media(job, project_info, story, base, cache, assets, previous, visual_notes=(), sources=(), notify=None, *, evidence=()):
     send = notify or (lambda stage, n: event(job["id"], stage, n))
     existing_only = project_info.get("existing_only", False)
     gfx = None if existing_only else Graphics(cache, project_info, story, job["id"])
     visuals = [a for a in assets if a["kind"] in ("image", "video")]
     refs = [a for a in assets if a["kind"] == "reference"]
     animated = set() if existing_only else set(editorial.animated_shots(story, project_info["motion"]))
+    diagrams = {}
+    if not existing_only and project_info["genre"] == "factual" and story["style"] == "technical":
+        for i, shot in enumerate(story["shots"]):
+            if shot["kind"] == "diagram" and not shot.get("asset_number") and shot.get("piston_view") not in piston.VIEWS:
+                diagrams[i] = measured_diagram.plan(shot, evidence, project_info["language"], i+1, i in animated)
     media = []
     def notify(stage, progress):
         send(stage + visual_progress(media, len(story["shots"])), progress)
@@ -294,6 +299,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
         next_shot = story["shots"][i + 1] if i + 1 < len(story["shots"]) else None
         notify(f"Sahne {i + 1} · Görüntü", 25 + int(28 * i / len(story["shots"])))
         prior = None
+        diagram_kind = None
         old_file = None
         retouched = None
         portrait = None
@@ -358,6 +364,9 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                     prior = None
                     changed_reference = reference_number
                     notify(f"Sahne {i + 1} · Bağlı görsel güncelleniyor", 25 + int(28 * i / len(story["shots"])))
+        if prior and previous["scenes"][i].get("diagram_kind") and (
+                s["narration"] != previous["story"]["shots"][i]["narration"]):
+            prior = None
         if existing_only and not prior and (previous or not visuals or not s.get("asset_number")):
             raise RuntimeError(f"{i + 1}. sahnenin kaynak dosyası gerekli. Yeni görüntü oluşturulmadı.")
         if retouched:
@@ -374,6 +383,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
         elif prior:
             path = prior
             source_method = previous["scenes"][i].get("source_method", "previous")
+            diagram_kind = previous["scenes"][i].get("diagram_kind")
             layers = cast.previous[i]
             excerpt = previous["scenes"][i].get("excerpt")
             credits.extend(c for c in previous.get("credits", []) if c.get("scene") == i + 1)
@@ -442,8 +452,13 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                 path = None
                 if project_info["genre"] == "factual" and s["kind"] == "diagram" and story["style"] == "technical":
                     notify(f"Sahne {i + 1} · Teknik çizim", 32 + int(24 * i / len(story["shots"])))
-                    path = schematic.take(job["provider"], project_info["brief"], s, sources,
-                                          project_info["language"], cache, i in animated)
+                    measured = diagrams.get(i)
+                    if measured:
+                        diagram_kind, design = measured
+                        path = schematic.measured_take(design, cache, i in animated)
+                    else:
+                        path = schematic.take(job["provider"], project_info["brief"], s, sources,
+                                              project_info["language"], cache, i in animated)
                     if path:
                         source_method = "schematic"
                         first = reference_frame({"path": path, "video": i in animated}, "start", cache)
@@ -482,6 +497,8 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
         source = {"path": path, "video": is_video, "documentary": s["kind"] == "documentary",
                   "source_method": source_method, "reused_source": bool(prior),
                   "can_retake_motion": generated_motion and not water_take}
+        if diagram_kind:
+            source["diagram_kind"] = diagram_kind
         if changed_reference:
             source["reference_scene"] = changed_reference
         if excerpt:
@@ -951,7 +968,8 @@ def produce(job, local=None):
                     else:
                         shot.pop("original_constraints", None)
             visual_notes = notes if not localized_feedback_tried else ()
-            media, credits = make_media(job, p, story, base, cache, assets, previous, visual_notes, sources, notify=notify)
+            media, credits = make_media(job, p, story, base, cache, assets, previous, visual_notes, sources,
+                                        notify=notify, evidence=evidence)
             progress_detail = visual_progress(media, len(story["shots"]))
             requirements.check(rules, story, media, credits, fixed_voice=fixed_voice)
             if (
@@ -1094,6 +1112,10 @@ def produce(job, local=None):
                     last_rejected_cut = {"key": cut_key, "issues": review["issues"]}
                     shutil.copyfile(sheet, rejected_sheet)
                     raise QualityFailure(json.dumps(review["issues"], ensure_ascii=False))
+                measured_views = [f"{i}. {measured_diagram.NAMES[source['diagram_kind']]}"
+                                  for i, source in enumerate(media,1) if source.get("diagram_kind")]
+                if measured_views:
+                    checks.insert(0, {"name":"Ölçülü çizimler", "passed":True, "detail":" · ".join(measured_views)})
                 if sequence_cut:
                     checks.insert(0, {"name": "Sahne akışı", "passed": True, "detail": sequence.describe(sequence_cut)})
                 if opening_check:
@@ -1109,6 +1131,8 @@ def produce(job, local=None):
                 if channel_summary := review.get("channel_summary"):
                     checks.append({"name": "Kanal ve hedef kitle", "passed": True, "detail": channel_summary})
                 for scene, source in zip(scenes, media, strict=True):
+                    if source.get("diagram_kind"):
+                        scene["diagram_kind"] = source["diagram_kind"]
                     for role, part in source.get("layers", {}).items():
                         part_name = f"layer-{digest(part)[:32]}.png"
                         if not (out / part_name).exists():

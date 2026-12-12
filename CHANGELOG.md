@@ -12,6 +12,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Teknik şema** tarzındaki bilgi videolarında karşılaştırma, ortak uzunluk ölçeği, dairesel boru kesiti ve yıllara göre değişim için ölçüler sahnenin doğrulanmış kaynaklarından hesaplanır. Farklı birimler, ters çaplar veya kaynağı belirsiz yıl ve değer çiftleri düzeltmeye döner. Kalite raporunda hangi sahnelerde ölçülü çizim kullanıldığını görebilirsin.
+
 - **Sahne akışı** bölümünde her planın anlatıma katkısını görebilirsin. Windows, çekim öncesinde yazılı planı ve kurgu sonunda sessiz görüntü gözlemlerini ayrı değerlendirir. Yeni bir ayrıntı göstermeyen tekrarlar ve tek plana sıkışan ilgisiz konular için sahne numarasıyla düzeltme ister.
 
 - **İlk iki saniye** için kalite raporuna sessiz açılış kontrolü eklendi. Yeni kurguda beş kare ses ve altyazı olmadan incelenir. Öyküde olay seçilemiyorsa veya ürün incelemesi yanlış modelle açılıyorsa düzeltme istenir. Gözlem üretim kaydında görülebilir.

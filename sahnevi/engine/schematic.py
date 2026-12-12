@@ -185,6 +185,17 @@ indices. Inputs: """ + json.dumps(directions, ensure_ascii=False)
             staged.replace(receipt)
     if not design:
         return None
+    return render_cached(design, folder, key, moving)
+
+
+def measured_take(design, cache, moving):
+    folder = cache / "schematics"
+    folder.mkdir(exist_ok=True)
+    key = hashlib.sha256(json.dumps(["measured-v1",design,moving], sort_keys=True).encode()).hexdigest()
+    return render_cached(design, folder, key, moving)
+
+
+def render_cached(design, folder, key, moving):
     target = folder / (key + (".mp4" if moving else ".png"))
     if not target.is_file():
         render(design, target, moving)

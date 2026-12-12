@@ -422,7 +422,13 @@ For a still opening, keep the spoken setup brief enough that the first visual ch
 Allow time to study a key image or read a figure when the story or brief calls for it.
 For general mechanisms choose diagram. In technical style a flat diagram can be drawn using rectangles,
 ellipses, polygons, lines, arrows and fixed typeset labels within a 720x1280 frame. Parts can translate
-between two poses. Keep the quantities and their units exact. Plan numerical cards and straight-on
+between two poses. For supported technical diagrams include one exact direction in visual. Use "bar chart"
+for two or three comparable positive quantities with the same unit, "length comparison" for lengths on
+a common scale, "timeline chart" for distinct years with one value per year, and "pipe cross-section"
+only for a concentric circular tube with verified inner and outer diameters. In each case state the
+values and units in the narration in reading order. Give each year or diameter its own short sentence
+with a supporting excerpt. Never use a chart to imply the construction of a particular product.
+Keep the quantities and their units exact. Plan numerical cards and straight-on
 measured sections this way. For generated illustrations of a three-dimensional mechanism or a complex
 articulated turn, keep the artwork wordless. The editor already places the narration's captions. Name
 the relevant part in the spoken line as it moves and distinguish it by color or shape in the shot.
