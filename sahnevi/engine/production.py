@@ -13,7 +13,7 @@ from ..db import database, project, rows, uid
 from ..library import event, mark_applied, publish_version
 from ..preferences import preference_history
 from . import brief as requirements
-from . import action, audible, claims, cutout, editorial, footage, measured_diagram, opening, paint, piston, research, retouch, schematic, sequence, surface, voice_review
+from . import action, audible, caption_focus, claims, cutout, editorial, footage, measured_diagram, opening, paint, piston, research, retouch, schematic, sequence, surface, voice_review
 from .captions import CaptionTimingError
 from .cut import assemble, check_story_timing, narration_order_options, opening_duration
 from .framing import (
@@ -996,9 +996,26 @@ def produce(job, local=None):
                 out = Path(t) / "revision"
                 caption_checks = []
                 observation = Path(t) if local and not presentation_revision else None
+                observations = {}
+                track_story = p["genre"] == "fiction"
+
+                def inspect_layout(cut_scenes):
+                    if observation:
+                        notify("Altyazıların yüz ve ayrıntıları kapatma riski ölçülüyor", 82)
+                        observations.update(editorial.observe_cut(job["provider"], observation, len(cut_scenes),
+                                                                   track_story=track_story, protect_text=True))
+                        return observations
+                    # A caption or sound revision must not require a new visual model pass.
+                    old = (previous or {}).get("scenes",[])
+                    prior = (previous or {}).get("visual_observations",{})
+                    return {str(n):prior[str(n)] for n,(before,after) in enumerate(zip(old,cut_scenes),1)
+                            if str(n) in prior and before.get("picture_sha256") == after.get("picture_sha256")}
+
                 scenes = assemble(story, media, out, cache, p["language"], audio, notify, recorded,
                                   platform_exports=bool(local), inspect_motion=check_edited_motion,
-                                  caption_checks=caption_checks, observation=observation)
+                                  caption_checks=caption_checks, observation=observation,
+                                  inspect_layout=inspect_layout if local else None,
+                                  placement_locked=bool(previous or caption_focus.requested_position(p["brief"])))
                 cut_key = rejected_cut_key(out / "video.mp4", story)
                 if cut_key == last_rejected_cut.get("key") and last_rejected_cut.get("issues"):
                     notify("Kurgu aynı kaldı · önceki bulgu yeniden çekime gönderiliyor", 85)
@@ -1030,16 +1047,15 @@ def produce(job, local=None):
                     if evidence:
                         checks.insert(0, {"name": "Sayısal kaynak denetimi", "passed": True,
                                           "detail": f"{len(evidence)} kaynak eşleşmesi kurgudaki anlatımla karşılaştırıldı."})
-                observations = {}
                 opening_check = None
                 if observation:
                     notify("İlk iki saniye sessiz ve altyazısız inceleniyor", 88)
                     first_look = opening.observe(job["provider"], observation / "opening.jpg")
                     opening_check = opening.assess(job["provider"], first_look, p["brief"], p["genre"],
                                                    story["shots"], scenes, rules, credits)
-                    notify("Altyazısız çekimlerde hareket ve devamlılık denetleniyor", 88)
-                    track_story = p["genre"] == "fiction"
-                    observations = editorial.observe_cut(job["provider"], observation, len(scenes), track_story=track_story)
+                    if not observations:
+                        notify("Altyazısız çekimlerde hareket ve devamlılık denetleniyor", 88)
+                        observations = editorial.observe_cut(job["provider"], observation, len(scenes), track_story=track_story)
                     if track_story:
                         notify("Karakter, nesne ve eylem sonuçları karşılaştırılıyor", 89)
                         editorial.compare_story(job["provider"], observations, story["shots"])

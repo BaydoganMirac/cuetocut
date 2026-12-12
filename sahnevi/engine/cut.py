@@ -10,7 +10,7 @@ import subprocess
 import textwrap
 import wave
 
-from . import source_detail, voice_review
+from . import caption_focus, source_detail, voice_review
 from .action import spoken_anchor, spoken_time
 from .captions import CaptionTimingError, caption_contrast, fit_caption_cues
 from .media import (
@@ -295,12 +295,35 @@ def scene_timing(cues, frames, length, full_take, action):
     return timing
 
 
+def caption_positions(story, scene_map, scene_cues, title_on_screen, observations, placement_locked):
+    social = story.get("social_caption_layout", False)
+    caption_styles = []
+    for i, (shot, scene, cues) in enumerate(zip(story["shots"], scene_map, scene_cues, strict=True)):
+        position = shot.get("caption_position","lower")
+        if observations:
+            decision = caption_focus.layout(shot, cues, observations.get(str(i+1)),
+                locked=placement_locked, title=bool(title_on_screen and scene["start"] < 3))
+            scene["caption_focus"] = decision
+            if decision["status"] == "moved":
+                position = shot["caption_position"] = decision["position"]
+        font = shot.get("caption_size",37)
+        caption_styles.extend([(font,position)]*len(cues))
+        visual_edit = [scene["picture_sha256"], title_on_screen if i == 0 else story["title"],
+                       shot["narration"],font,cues]
+        if position != "lower":
+            visual_edit.append(position)
+        scene["review_sha256"] = hashlib.sha256(json.dumps(visual_edit).encode()).hexdigest()
+        scene["caption_sha256"] = hashlib.sha256(json.dumps([cues,font,position,social]).encode()).hexdigest()
+    return caption_styles
+
+
 def assemble(story, media, output, cache, language, narration_audio, notify, recorded=None, *,
-             platform_exports=False, inspect_motion=None, caption_checks=None, observation=None):
+             platform_exports=False, inspect_motion=None, caption_checks=None, observation=None,
+             inspect_layout=None, placement_locked=False):
     output.mkdir(parents=True, exist_ok=True)
     voice = Voice(language, cache, story.get("narrator"), story.get("pronunciations", ()))
     subtitles = []
-    caption_styles = []
+    scene_cues = []
     scene_map = []
     cursor = 0
     opening = story["shots"][0]
@@ -472,26 +495,14 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             cover = output / f"scene-{i + 1}.jpg"
             extract_frame(vid, cover, min(0.3, frames / FPS / 2), 320)
             cues = [(start - cursor, end - cursor, text) for start, end, text in subtitles[first_cue:]]
-            caption_styles.extend([(shot.get("caption_size", 37), caption_position)] * len(cues))
+            scene_cues.append(cues)
             picture_digest = digest(vid)
-            visual_edit = [
-                picture_digest,
-                title_on_screen if i == 0 else story["title"],
-                shot["narration"],
-                shot.get("caption_size", 37),
-                cues,
-            ]
-            if caption_position != "lower":
-                visual_edit.append(caption_position)
             scene_map.append(
                 {
                     "number": i + 1,
                     "source_detail": source_detail.measure(metadata, source, shot, dx, dy),
                     **({"speech_review": speech_review} if speech_review else {}),
                     "picture_sha256": picture_digest,
-                    "review_sha256": hashlib.sha256(json.dumps(visual_edit).encode()).hexdigest(),
-                    "caption_sha256": hashlib.sha256(json.dumps([cues, shot.get("caption_size", 37), caption_position,
-                                                                 story.get("social_caption_layout", False)]).encode()).hexdigest(),
                     "start": cursor / FPS,
                     "end": (cursor + frames) / FPS,
                     "narration": shot["narration"],
@@ -525,6 +536,9 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
 
             observation_sheets(videos, scene_map, observation)
             opening_strip(videos, scene_map, observation)
+        social = story.get("social_caption_layout", False)
+        observations = inspect_layout(scene_map) if social and inspect_layout else {}
+        caption_styles = caption_positions(story, scene_map, scene_cues, title_on_screen, observations, placement_locked)
         write_captions(
             work, subtitles, title_on_screen, (720, 1280), columns=24,
             styles=caption_styles, margins=(65, 108, 220), social=story.get("social_caption_layout", False),

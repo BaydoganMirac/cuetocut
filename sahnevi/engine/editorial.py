@@ -1248,7 +1248,7 @@ Write the evidence in Turkish. Check the actual narration in the input directly.
     raise ProviderUnavailable("Yayın sınırı doğrulanamadı. " + " · ".join(missing)[:500])
 
 
-def observe_cut(provider, folder, count, *, track_story=False):
+def observe_cut(provider, folder, count, *, track_story=False, protect_text=False):
     """Inspect one silent shot at a time so descriptions cannot leak between shots."""
     from .sequence import DISTANCES
 
@@ -1281,9 +1281,21 @@ In change give a short comparison of frame 1 with frame 5, including visible ges
 gaze, facial expressions, contact and object displacement. State what changed or remained constant.
 An attempt is an attempt. A moving camera or background is not a subject action. Use 'belirsiz'
 if unknown. Do not invent hidden parts."""
+    if protect_text:
+        region = obj(label=STRING, top=INT, bottom=INT)
+        schema["properties"]["focus"] = obj(face=region, part=region, graphic=region)
+        schema["required"].append("focus")
+        prompt += """\nLocate visible details in the middle 70 percent of each panel. For EACH absent category give
+label="none", top=0 and bottom=0. Never invent graphics, text, or hidden faces.
+face: a visible face from eyes to chin. part: the small object that a hand touches, or the mechanical
+detail being demonstrated. graphic: ONLY if you see a diagram or printed chart, its main data label.
+Name the visible detail in a few words in label. Give its highest and lowest vertical coordinates over
+all five panels. The top of the image is 0, halfway down is 500, and the bottom edge is 1000.
+Do not include the whole body or the background."""
     rows = {}
     for number in range(1, count + 1):
-        row = generate(provider, prompt, schema, [folder / f"shot-{number}.jpg"], max_tokens=460 if track_story else 300,
+        row = generate(provider, prompt, schema, [folder / f"shot-{number}.jpg"],
+                       max_tokens=(460 if track_story else 300) + (160 if protect_text else 0),
                        keep_alive=30 if number < count or track_story else 0, temperature=0)
         if (not isinstance(row, dict) or row.get("risk") not in risks or row.get("actor_scale") not in scales
                 or any(not isinstance(row.get(field), str) or not 0 < len(row[field].strip()) <= 400

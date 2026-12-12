@@ -12,6 +12,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Altyazı yerleşimi** yeni çalışmalarda yüz, gösterilen parça ve grafiklerin konumunu tahmin eder. Instagram ve TikTok için diğer konum uygunsa yazıyı sahne boyunca aynı yerde tutarak taşır. Açıkça istediğin konumlar ve önceki sürümdeki tercihler korunur.
+
 - **Sahne yorumu → Ses** bölümünden atölye uğultusu, ahşap vuruşu, mandal veya kısa bir geçiş sesi isteyebilirsin. İki yeni fon müziği, mekanik ritim ve yavaş akış seçeneklerini ekler. Yalnızca anlatıcı istediğinde müzik ve efektler kapatılabilir. Paketli kayıtların bütünlüğü kullanılmadan önce kontrol edilir.
 
 - **Taslak dosyaları → Anlatım kaydını hazırla** ile yerel konuşma çözümlemesini kurduğunda Windows, bitmiş videonun sesini senaryoyu göstermeden dinler. İsim, model kodu, sayı ve ölçüleri zamanlarıyla karşılaştırır. Eşleşmeyen sözleri dinleyebilmen için işaretler. Model eksikse kendiliğinden indirme yapmaz.
@@ -54,6 +56,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Fikirler** için en fazla üç öneri yerel cihazda incelenir. Araştırma gerektiğinde kısa konu ifadesiyle Wikipedia ve Wikimedia Commons taranır. Türkçe terimle görsel bulunamazsa aynı konunun İngilizce başlığı da denenir. Ürün modeli içeren sorgular genişletilmez.
 
 ## Cloud · Dağıtım bekleyen değişiklikler
+
+- **Proje → Ayrıntılar → Kalite raporu** bölümünden altyazının hangi sahnede taşındığını ve olası çakışmaları görebilirsin. Sahne zamanına dokunarak görüntüyü inceleyebilirsin. Çözülemeyen çakışma veya geçersiz konum ölçümü otomatik Instagram paylaşımını durdurur.
 
 - **Proje → Ayrıntılar → Kalite raporu** bölümündeki **Dinle** düğmesi, doğrulanamayan ifadenin hemen öncesine gider. Aynı andaki ifadeler bir düğmede toplanır. Ses denetimi eksikse veya işaretli sözler varsa otomatik Instagram paylaşımı durur. Kaydı dinleyerek değerlendirebilirsin.
 

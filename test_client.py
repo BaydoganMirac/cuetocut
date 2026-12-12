@@ -3647,6 +3647,8 @@ class LocalPlaybackTests(unittest.TestCase):
         final = root / "accepted"
         local = production_runner.LocalProduction({}, root, root / "status.json")
         manifest["speech_check"] = {"status":"no_terms", "count":0, "pending":[]}
+        for row in manifest["scenes"]:
+            row["caption_focus"] = dict(position="lower",status="clear")
         manifest["scenes"][0]["source_detail"] = dict(status="measured", used_pixels=[468,832],
                                                        peak_scale=1.5385, placement="cover")
         local.publish(stage, final, manifest, [{"name": "Altyazı zamanlaması", "passed": True, "detail": "2 parça"}], 0.332)
@@ -3654,6 +3656,7 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertEqual(receipt["video_sha256"], hashlib.sha256(video).hexdigest())
         self.assertEqual(receipt["summary"]["quality_checks"], [{"name": "Altyazı zamanlaması", "detail": "2 parça"}])
         self.assertEqual(receipt["summary"]["speech_check"],manifest["speech_check"])
+        self.assertEqual(receipt["summary"]["caption_focus"]["2"],manifest["scenes"][1]["caption_focus"])
         self.assertEqual(receipt["summary"]["source_detail"],
                          {"1":dict(width=468,height=832,scale=1.5385,placement="cover")})
         self.assertEqual(receipt["summary"]["caption_contrast"], manifest["caption_contrast"])
@@ -4053,6 +4056,12 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertNotIn("release_checks",old)
         agent.speech_check = True
         self.assertEqual(agent.job_update(speech_update)[0]["video"]["speech_check"],check)
+        focus = {"1":dict(status="review",position="lower",subjects=["face"])}
+        layout_update = dict(update,video=dict(video,caption_focus=focus,release_checks=dict(action=[],source=[],continuity=[])))
+        self.assertNotIn("release_checks",agent.job_update(layout_update)[0]["video"])
+        self.assertNotIn("caption_focus",agent.job_update(layout_update)[0]["video"])
+        agent.caption_focus = True
+        self.assertEqual(agent.job_update(layout_update)[0]["video"]["caption_focus"],focus)
         self.assertNotIn("caption_contrast", agent.job_update(update)[0]["video"])
         agent.caption_contrast = True
         agent.send("PUT", "job", update)

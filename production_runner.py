@@ -423,6 +423,7 @@ def style_sample(job, manifest, summary, timing):
     if (job.get("kind") != "produce" or not style or style == "auto" or seconds not in (15,30)
             or options.get("genre") not in ("fiction","factual") or not checks or any(checks.values())
             or summary.get("speech_check",{}).get("pending")
+            or any(item["status"] in ("unknown","review") for item in summary.get("caption_focus",{}).values())
             or not summary.get("quality_passed") or type(elapsed) is not int or not 1 <= elapsed <= 4500):
         return None
     methods = {"generated_video", "layers", "water_impact"}
@@ -581,7 +582,7 @@ def portable_production_record(job, manifest):
         models["narrator_model"] = voice
     scenes = []
     for scene, shot in zip(manifest["scenes"], story["shots"]):
-        scenes.append({**{key: scene[key] for key in ("number", "start", "end", "source_method", "reference_scene", "timing", "diagram_kind", "source_detail", "speech_review") if key in scene},
+        scenes.append({**{key: scene[key] for key in ("number", "start", "end", "source_method", "reference_scene", "timing", "diagram_kind", "source_detail", "speech_review", "caption_focus") if key in scene},
                        **{key: shot[key] for key in ("narration", "visual", "motion", "visible_result", "kind", "transition", "sound", "music",
                                                     "caption_position", "caption_size", "reference_shot") if key in shot}})
     sources = []
@@ -764,6 +765,9 @@ class LocalProduction:
                         and len(url) <= 350][:3],
             "scenes": [scene_details(scene, duration_ms) for scene in manifest["scenes"]],
         }
+        if any("caption_focus" in s for s in manifest["scenes"]):
+            from sahnevi.engine.caption_focus import report as focus_report
+            summary["caption_focus"] = focus_report(manifest["scenes"])
         if speech_check := manifest.get("speech_check"):
             summary["speech_check"] = speech_check
         if any("source_detail" in s for s in manifest["scenes"]):

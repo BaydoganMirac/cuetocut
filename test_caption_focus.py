@@ -1,0 +1,71 @@
+"""Geometry checks only. Do not start a renderer or a visual model."""
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from production_runner import portable_production_record
+from sahnevi.engine import caption_focus, cut, editorial
+
+
+def observed(**bounds):
+    focus = {kind:dict(label="none",top=0,bottom=0) for kind in ["face","part","graphic"]}
+    for name,(top,bottom) in bounds.items():
+        focus[name] = dict(label=name,top=top,bottom=bottom)
+    return dict(focus=focus)
+
+
+class CaptionFocusTests(unittest.TestCase):
+    def setUp(self):
+        self.shot = dict(kind="illustration",caption_size=37,narration="Kolu yavaşça çek.")
+        self.cues = [(0,24,self.shot["narration"])]
+
+    def test_tiktok_only_overlap_moves_once_for_both_exports(self):
+        for kind in ("face","part","graphic"):
+            row = observed(**{kind:(660,695)})
+            result = caption_focus.layout(self.shot,self.cues,row)
+            self.assertEqual(result,dict(status="moved",prior="lower",position="upper",subjects=[kind]))
+            self.assertEqual(caption_focus.layout(dict(self.shot,caption_position="upper"),self.cues,row)["status"],"clear")
+
+    def test_protects_title_requested_positions_artwork_and_both_sides(self):
+        for shot,options in [(self.shot,{"locked":True}),(self.shot,{"title":True}),
+                             (dict(self.shot,kind="documentary"),{})]:
+            result = caption_focus.layout(shot,self.cues,observed(part=(520,800)),**options)
+            self.assertEqual((result["status"],result["position"]),("review","lower"))
+        for face in [(180,300),(261,290)]:
+            result = caption_focus.layout(self.shot,self.cues,observed(face=face,part=(520,720)))
+            self.assertEqual(result["status"],"review")
+        above = dict(self.shot,caption_position="above_artwork")
+        self.assertEqual(caption_focus.layout(above,self.cues,observed(graphic=(90,280)))["status"],"review")
+
+    def test_never_shifts_on_invalid_or_empty_observations(self):
+        for data in ({},observed(part=(800,400)),observed(part=(.2,.7)),observed(face=(0,1001))):
+            self.assertEqual(caption_focus.layout(self.shot,self.cues,data)["status"],"unknown")
+        self.assertEqual(caption_focus.layout(self.shot,self.cues,observed())["status"],"none_detected")
+        self.assertTrue(caption_focus.requested_position("Altyazıyı üste al"))
+        self.assertTrue(caption_focus.requested_position("Keep captions at the bottom."))
+        self.assertFalse(caption_focus.requested_position("Üst katı göster."))
+
+    def test_all_cues_and_the_review_hash_change_but_the_picture_does_not(self):
+        story = dict(title="Başlık",shots=[self.shot],social_caption_layout=True)
+        scene = dict(number=1,start=5,picture_sha256="same")
+        cues = [self.cues + [(25,48,"Dur.")]]
+        self.assertEqual(cut.caption_positions(story,[scene],cues,"Başlık",{},False),[(37,"lower")]*2)
+        old = dict(scene)
+        rows = {"1":observed(part=(500,790))}
+        self.assertEqual(cut.caption_positions(story,[scene],cues,"Başlık",rows,False),[(37,"upper")]*2)
+        self.assertEqual(self.shot["caption_position"],"upper")
+        self.assertEqual(scene["picture_sha256"],old["picture_sha256"])
+        for key in ("review_sha256","caption_sha256"):
+            self.assertNotEqual(scene[key],old[key])
+        record = portable_production_record({},dict(story=story,scenes=[scene],credits=[]))
+        self.assertEqual(record["scenes"][0]["caption_focus"],caption_focus.report([scene])["1"])
+
+    def test_prompt_stays_blind_and_does_not_make_a_second_model_call(self):
+        response = dict(subject="Masa",actor_scale="other",distance="detail",before="Masa",after="Masa",
+                        risk="none",missing_sample=0,**observed(graphic=(450,800)))
+        with patch.object(editorial,"generate",return_value=response) as model:
+            rows = editorial.observe_cut("ollama",Path("clean"),1,protect_text=True)
+        model.assert_called_once()
+        self.assertEqual(rows["1"]["focus"],response["focus"])
+        self.assertIn("focus",model.call_args.args[2]["required"])
+        self.assertNotIn(self.shot["narration"],model.call_args.args[1])

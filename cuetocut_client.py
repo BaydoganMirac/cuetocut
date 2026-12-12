@@ -1397,6 +1397,7 @@ class JobAgent:
         self.style_samples = False
         self.source_detail = False
         self.speech_check = False
+        self.caption_focus = False
         self.source_diagnostics = False
         self.source_counts = False
         self.platform_assets = False
@@ -1776,6 +1777,11 @@ class JobAgent:
                 video.pop("platform_assets", None)
             if not self.platform_diagnostics:
                 video.pop("platform_issue", None)
+            if not self.caption_focus:
+                layout = video.pop("caption_focus", {})
+                if any(row["status"] in ("review","unknown") for row in layout.values()):
+                    video.pop("release_checks", None)
+                    video.pop("style_sample", None)
             if not self.speech_check:
                 check = video.pop("speech_check", None)
                 if check and check["pending"]:
@@ -2762,6 +2768,7 @@ class JobAgent:
                 self.style_samples = False
                 self.source_detail = False
                 self.speech_check = False
+                self.caption_focus = False
                 self.source_diagnostics = False
                 self.source_counts = False
                 self.platform_assets = False
@@ -2839,6 +2846,7 @@ class JobAgent:
                     self.style_samples = status.get("style_samples") is True
                     self.source_detail = status.get("source_detail") is True
                     self.speech_check = status.get("speech_check") is True
+                    self.caption_focus = status.get("caption_focus") is True
                     self.source_diagnostics = status.get("source_diagnostics") is True
                     self.source_counts = status.get("source_counts") is True
                     self.platform_assets = status.get("platform_assets") is True
