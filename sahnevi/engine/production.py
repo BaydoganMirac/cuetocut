@@ -11,6 +11,7 @@ from .. import config
 from ..db import database, project, rows, uid
 from ..library import event, mark_applied, publish_version
 from ..preferences import preference_history
+from . import brief as requirements
 from . import action, cutout, editorial, footage, paint, piston, research, retouch, schematic, surface
 from .captions import CaptionTimingError
 from .cut import assemble, narration_order_options, opening_duration
@@ -50,6 +51,8 @@ class RequestedFootageMissing(QualityFailure):
 
 
 def choose_photo(provider, shot, candidates):
+    if rules := shot.get("original_constraints"):
+        candidates = [item for item in candidates if requirements.fits_source(item, rules)]
     if not candidates:
         raise QualityFailure("Konuyla eşleşen açık lisanslı kaynak bulunamadı.")
     prompt = (
@@ -303,6 +306,8 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                 "asset_number",
                 "kind",
                 "query",
+                "subject_view",
+                "original_constraints",
                 "show_character",
                 "reference_shot",
                 "reference_moment",
@@ -365,7 +370,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                 )
             except QualityFailure as error:
                 requested = project_info.get('footage_search', {}).get('requested_scenes', [])
-                if 0 in requested or i + 1 in requested:
+                if 0 in requested or i + 1 in requested or s.get("original_constraints"):
                     raise RequestedFootageMissing(i + 1, s['query']) from error
                 raise
             if credit.get("media_type") == "video":
@@ -587,6 +592,19 @@ def produce(job, local=None):
     presentation_revision = bool(local and previous and notes and all(
         note["channel"] in {"captions", "sound"} for note in notes
     ))
+    if local and p["genre"] == "factual" and not presentation_revision:
+        rules = requirements.collect(p["brief"]) if not previous else previous.get("brief_rules", {})
+        if previous:
+            all_scenes = set(range(1, len(original_story["shots"]) + 1))
+            for note in notes:
+                if note["channel"] in ("scene", "visual") and set(note["scenes"]) == all_scenes:
+                    changes = requirements.collect(note["text"])
+                    if changes.get("model") and changes["model"] != rules.get("model"):
+                        rules = {k: v for k, v in rules.items() if k not in {"family", "year"}}
+                    rules = {**rules, **changes}
+        if rules:
+            p["brief_rules"] = rules
+            notify("İstekteki koşullar · " + requirements.describe(rules), 5)
     prior_sheet = base / "versions" / p["current_version"] / "contact.jpg" if previous else None
     if prior_sheet and not prior_sheet.is_file():
         prior_sheet = None
@@ -693,6 +711,8 @@ def produce(job, local=None):
         {key: p.get(key) for key in ("title", "brief", "language", "genre", "style", "motion", "current_version")},
         profile, preferences, sources, notes, [(a["id"], a["fingerprint"]) for a in assets],
     ]
+    if p.get("brief_rules"):
+        plan_inputs.append(p["brief_rules"])
     if pronunciations:
         plan_inputs.append(pronunciations)
     if p.get("source_links"):
@@ -835,7 +855,7 @@ def produce(job, local=None):
                         job["provider"], story, sources, preferences, brief=p["brief"], notes=notes,
                         previous=original_story, originals=catalog_frames, opening_hold=hold, opening_count=opening_count,
                         synthesized_audio=audio is None, audience=profile.get("audience", ""),
-                        follow_up=compare_brief,
+                        follow_up=compare_brief, brief_rules=p.get("brief_rules"),
                     )
                     if local and p["genre"] == "fiction" and not review["passed"]:
                         notify("Senaryo bulguları doğrulanıyor", 19)
@@ -860,8 +880,18 @@ def produce(job, local=None):
                     raise QualityFailure(json.dumps(assessment["issues"], ensure_ascii=False))
                 phase = "film"
                 save_candidate()
+            rules = p.get("brief_rules", {})
+            fixed_voice = bool(recorded or supplied_narration)
+            protected = requirements.check(rules, story, fixed_voice=fixed_voice)
+            if rules:
+                for number, shot in enumerate(story["shots"], 1):
+                    if number in protected:
+                        shot["original_constraints"] = rules
+                    else:
+                        shot.pop("original_constraints", None)
             visual_notes = notes if not localized_feedback_tried else ()
             media, credits = make_media(job, p, story, base, cache, assets, previous, visual_notes, sources, notify=notify)
+            requirements.check(rules, story, media, credits, fixed_voice=fixed_voice)
             if (
                 job["kind"] == "produce"
                 and p["genre"] == "fiction"
@@ -927,6 +957,7 @@ def produce(job, local=None):
                     audience=profile.get("audience", ""),
                     measured_positions=positions,
                     observations=observations,
+                    brief_rules=rules,
                     still_scenes=[s["number"] for s in scenes if not s["animated"]],
                     opening_hold=(scenes[opening_count - 1]["end"] - scenes[0]["start"] if job["kind"] == "produce"
                                   and p.get("motion", 0) > 0 and opening_count else None),
@@ -939,6 +970,9 @@ def produce(job, local=None):
                         (s["action"].get("cue") or (p["genre"] == "fiction" and s.get("source_method") == "generated_video"))
                     },
                 )
+                if rules:
+                    requirements.check(rules, story, scenes, credits, fixed_voice=fixed_voice)
+                    checks.insert(0, {"name": "İstekteki koşullar", "passed": True, "detail": requirements.describe(rules)})
                 editorial.apply_observations(review, observations, story["shots"])
                 targets = {
                     issue["scene"]
@@ -1019,9 +1053,12 @@ def produce(job, local=None):
                     "provider": job["provider"],
                     "review_notes": review.get("notes", []),
                 }
+                if rules or (presentation_revision and previous.get("brief_rules")):
+                    manifest["brief_rules"] = rules or previous["brief_rules"]
                 if observations:
                     manifest["visual_observations"] = observations
-                    manifest["original_required"] = p.get("footage_search", {}).get("requested_scenes", [])
+                    requested = p.get("footage_search", {}).get("requested_scenes", [])
+                    manifest["original_required"] = sorted(set(requested).union(protected))
                 if review.get("preference_checks"):
                     manifest["preference_checks"] = review["preference_checks"]
                 if caption_report:

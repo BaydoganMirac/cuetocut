@@ -597,6 +597,18 @@ On revision of a rejected draft, address the concrete finding while following th
 {PREFERENCE_GUIDANCE}
 Creator request, account, preferences, prior draft and findings:
 {json.dumps([project["brief"], profile, preferences, writing_candidate, list(writing_failures)], ensure_ascii=False)}"""
+    if rules := project.get("brief_rules"):
+        identity = ("Include the exact model and year in the title without changing the supplied voice."
+                    if fixed_narration else "Speak the exact model and year when supplied.")
+        prompt += ("\nMandatory constraints from the creator. " + identity
+                   + " Never substitute a broader model. " + json.dumps(rules, ensure_ascii=False))
+        if "exterior" in rules or "internal_only" in rules:
+            shot_schema["properties"]["subject_view"] = {"type": "string", "enum": ["exterior", "mechanism", "other"]}
+            shot_schema["required"].append("subject_view")
+            prompt += """\nClassify each subject_view. Use exterior for the outside of the named product,
+mechanism for a view inside it, other for unrelated views. For a real exterior requirement include
+at least one exterior shot with documentary footage and the exact model and year in the query.
+When internal_only is set, never illustrate a non-mechanism view."""
     value = generate(provider, prompt, schema, [*images, *([rejected_sheet] if rejected_sheet else [])])
     shots = value.get("shots", [])
     if not 3 <= len(shots) <= 8 or not value.get("title", "").strip():
@@ -706,6 +718,7 @@ Creator request, account, preferences, prior draft and findings:
                         "piston_view",
                         "cutout",
                         "kind",
+                        "subject_view",
                         "references",
                         "asset_number",
                         "detail_crop",
@@ -1220,6 +1233,7 @@ def critique(
     synthesized_audio=False,
     audience="",
     follow_up=False,
+    brief_rules=None,
 ):
     boundaries = [rule for rule in preferences if rule.get("is_boundary") is True]
     boundary_checks = review_boundaries(provider, story, boundaries, preview) if boundaries else []
@@ -1444,6 +1458,10 @@ and briefly explain why. Write the observation in Turkish. Numbered preferences:
             prompt += """\nHenüz kurgu yapılmadı. Her engelleyici bulguda taslaktaki somut sorunu ve
 aynı sahnede nasıl düzeltileceğini kendi sözlerinle anlat. Çekim talimatını olduğu gibi aktarmak
 bir sorun açıklamaz. Anlatımda yabancı kalmış terimleri ve cevapsız kalan soruları da denetle."""
+    if brief_rules:
+        prompt += ("\nCheck these mandatory constraints against every relevant shot. Flag substitutions, "
+                   "especially drawings passed off as actual exterior views. "
+                   + json.dumps(brief_rules, ensure_ascii=False))
     for _ in range(2):
         # A new local story always has a second text check before any visual generation.
         result = generate(provider, prompt, schema, pictures, max_tokens=1800 + 100 * len(rules),

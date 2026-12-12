@@ -341,6 +341,9 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
     from .providers import STRING, array, generate, obj
 
     topic = [project["title"], project["brief"], project["language"]]
+    exterior = "exterior" in project.get("brief_rules", {})
+    if exterior:
+        topic.append({"exterior_constraints": project["brief_rules"]})
     changes = [dict(scenes=n["scenes"], request=n["text"]) for n in notes
                if n["channel"] in {"scene", "visual", "narration"}]
     if changes:
@@ -354,6 +357,10 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
         topic.append({"source_links": saved_links})
 
     def identify(options, subject, sources):
+        if exterior:
+            from .brief import fits_source
+
+            options = [item for item in options if fits_source(item, project["brief_rules"])]
         if not options:
             return []
         identification = generate(
@@ -435,7 +442,8 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
         "entity/model name as it appears in a photo catalogue, without specifications or search instructions. "
         "Set original_request ONLY if a creator explicitly requires authentic images or recordings of that "
         "specific subject throughout the film or throughout the selected scenes in a visual/scene comment. "
-        "For mixed treatments (one real photograph and some drawings), leave it empty. Follow the latest "
+        "For mixed treatments leave original_request empty. When exterior_constraints are present, still "
+        "provide visual_query for the exact exterior model and year, without camera directions. Follow the latest "
         "requested treatment. Copy one exact, distinctive phrase from the brief or latest applied comment, "
         "including the demand for genuine imagery. Leave it empty for ordinary factual explanations, "
         "optional preferences, prior narration or when illustration is acceptable. "
@@ -507,17 +515,28 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
             raise connection_error
         raise NoEvidence("Konunun temel iddiasını destekleyen güvenilir kaynak bulunamadı.")
     visual_query = (query_plan.get("visual_query", "").strip() or (project["title"] if saved_links else ""))[:140]
+    if exterior:
+        # Keep model and year in search terms even when the planner shortened the name.
+        from .brief import matches
+
+        rules = project["brief_rules"]
+        missing = [rules[key] for key in ("family", "model", "year") if key in rules
+                   and not matches(visual_query, rules[key])]
+        if missing:
+            visual_query = " ".join([visual_query[:90].strip(), *missing]).strip()[:140]
     phrase = query_plan.get("original_request", "").strip()
     coverage = {"query": visual_query, "state": "no_match"}
     if 4 <= len(phrase) <= 600:
         applies_to = {i for n in notes if n['channel'] in {'visual', 'scene'} and phrase in n['text'] for i in n['scenes']}
-        if not applies_to and phrase in project['brief']:
+        if not applies_to and not exterior and phrase in project['brief']:
             applies_to.add(0)  # The original project brief applies throughout the film.
-        if applies_to:
+        if applies_to and (not exterior or (previous and applies_to != set(range(1, len(previous["shots"]) + 1)))):
             coverage['requested_scenes'] = sorted(applies_to)
             if not visual_query:
                 visual_query = coverage["query"] = project["title"][:140]
-    required = bool(coverage.get("requested_scenes"))
+    if exterior:
+        coverage["exterior_required"] = True
+    required = exterior or bool(coverage.get("requested_scenes"))
 
     if required:
         assets = identify(assets, visual_query, sources)
@@ -600,7 +619,7 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
         if assets:
             coverage['state'] = 'matched'
         project['footage_search'] = coverage
-    elif coverage.get('requested_scenes'):
+    elif required:
         coverage['state'] = 'supplied' if project.get('uploaded_visuals') else 'matched'
         project['footage_search'] = coverage
     assets = [dated_catalog_license(asset) for asset in assets]

@@ -18,7 +18,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Üretim hazırlığı** görsel modellerin toplam boyutunu gösterir. Kalan indirme ve üretim için boş alanı ayrı kontrol eder. Süreye bağlı tahmini alan yetmiyorsa kuyruk bekler. Yayın paketi yazılmadan önce gerçek dosya boyutlarıyla yeniden denetlenir.
 - **Görüntü denetimi** kaybolup geri gelen bir nesne işaretlendiğinde o anın çevresindeki dokuz kareyi inceler. Tek sorun yapay zekâyla oluşturulan bir çekimse önce yalnız o çekimin hareketini tekrar dener. Katalogdaki görselin dosya özeti ve lisans kanıtı eşleşmiyorsa otomatik paylaşım için inceleme ister.
 - **Yerel öykü üretimi** art arda gelen senaryo kontrollerinde aynı modeli bellekte kısa süre tutarak tekrar yükleme süresini azaltır.
-
+- **Bilgilendirici videolarda** tek bir ürün modeli ve yılı belirttiğinde senaryo bu bilgileri korur. Hazır ses veya metin kullanırsan tam ad başlıkta denetlenir. Gerçek dış çekim istediğinde, örneğin yalnız iç mekanizma için çizime izin verdiğinde, kurgu bu ayrımı gözetir. Katalogdan alınan dış çekimde ad ve yıl kaydı eşleşmelidir.
 - **Fikirler** için en fazla üç öneri yerel cihazda incelenir. Araştırma gerektiğinde kısa konu ifadesiyle Wikipedia ve Wikimedia Commons taranır. Türkçe terimle görsel bulunamazsa aynı konunun İngilizce başlığı da denenir. Ürün modeli içeren sorgular genişletilmez.
 
 ## Cloud · Dağıtım bekleyen değişiklikler

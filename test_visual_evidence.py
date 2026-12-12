@@ -308,3 +308,100 @@ class IdeaAvailabilityTests(unittest.TestCase):
                 self.assertEqual(research.idea_availability({**self.idea, "topics": bad}, "en", "factual")["visual"],
                                  "unavailable")
             search.assert_not_called()
+
+
+class BriefTests(unittest.TestCase):
+    text = "2025 Multistrada V2 S, gerçek dış görünüş şart, teknik çizim yalnızca iç mekanizmada."
+
+    def test_plan_and_cut_use_the_same_mixed_media_rules(self):
+        from sahnevi.engine import brief, production
+        rules = brief.collect(self.text)
+        self.assertEqual(set(rules), {"model", "year", "family", "exterior", "internal_only"})
+        self.assertIn("Multistrada", brief.describe(rules))
+        shots = [dict(narration="2025 Multistrada V2 S", subject_view="exterior", kind="documentary"),
+                 dict(narration="Piston hareket eder.", subject_view="mechanism", kind="diagram")]
+        story = dict(shots=shots)
+        self.assertEqual(brief.check(rules, story), [1])
+        scenes = [dict(source_method="catalog"), dict(source_method="diagram")]
+        match = dict(scene=1, title="File:Ducati_Multistrada_V2S_2025.jpg")
+        self.assertEqual(brief.check(rules, story, scenes, [match]), [1])
+        for title in ("2025 Multistrada V2", "2024 Multistrada V2 S", "2025 Panigale V2 S", "2025 Multistrada V2 SX"):
+            with self.subTest(title=title):
+                credit = dict(scene=1, title=title)
+                with self.assertRaisesRegex(ValueError, "model ve yıl"):
+                    brief.check(rules, story, scenes, [credit])
+                with patch.object(production, "generate") as select:
+                    with self.assertRaises(quality.QualityFailure):
+                        production.choose_photo("ollama", {"original_constraints": rules}, [credit])
+                    select.assert_not_called()
+        with patch.dict(shots[0], narration="2025 Multistrada V2"):
+            with self.assertRaisesRegex(ValueError, "V2 S"):
+                brief.check(rules, story)
+        with patch.dict(shots[0], kind="diagram"):
+            with self.assertRaisesRegex(ValueError, "gerçek görüntü"):
+                brief.check(rules, story)
+        with patch.dict(shots[1], subject_view="other"):
+            with self.assertRaisesRegex(ValueError, "çizim kullanılamaz"):
+                brief.check(rules, story)
+        with patch.dict(scenes[0], source_method="generated_video"):
+            with self.assertRaisesRegex(ValueError, "gerçek görüntü"):
+                brief.check(rules, story, scenes, [match])
+
+    def test_mixed_search_rejects_a_different_model_before_candidate_selection(self):
+        from sahnevi.engine import brief, wikidata
+        project = dict(title="Multistrada", brief=self.text, language="tr", brief_rules=brief.collect(self.text))
+        source = dict(title="Multistrada V2 S", url="https://example.org", excerpt="Technical notes.")
+        terms = dict(queries=["Multistrada"], visual_query="Multistrada", original_request="gerçek dış görünüş şart")
+        credit = dict(title="2025 Multistrada V2 S", source="https://example.org/photo", license="CC0")
+        with (tempfile.TemporaryDirectory() as tmp,
+              patch.object(research, "evidence", return_value=[source]),
+              patch.object(research, "commons_candidates", return_value=[{**credit, "title": "2025 Multistrada V2"}]),
+              patch.object(wikidata, "discover", return_value=[credit]) as linked,
+              patch("sahnevi.engine.providers.generate", side_effect=[terms, {"ids": ["S1"]}, {"indices": [0]}])):
+            _, assets = research.project_evidence(project, "ollama", Path(tmp) / "sources.json")
+        self.assertEqual(assets[0]["title"], credit["title"])
+        self.assertTrue(project["footage_search"]["exterior_required"])
+        self.assertNotIn(0, project["footage_search"].get("requested_scenes", []))
+        linked.assert_called_once_with("Multistrada V2 S 2025", "tr")
+
+    def test_voice_with_spoken_digits_keeps_identifier_in_title(self):
+        from sahnevi.engine import brief
+        rules = brief.collect("2025 Multistrada V2 S")
+        voice = "İki bin yirmi beş Multistrada ve iki es."
+        story = dict(title="Multistrada V2 S 2025", shots=[dict(narration=voice)])
+        self.assertEqual(brief.check(rules, story, fixed_voice=True), [])
+        self.assertEqual(story["shots"][0]["narration"], voice)
+        with self.assertRaisesRegex(ValueError, "başlıkta"):
+            brief.check(rules, {**story, "title": "2025 Multistrada V2"}, fixed_voice=True)
+        with self.assertRaisesRegex(ValueError, "anlatımda"):
+            brief.check(rules, story)
+
+    def test_do_not_invent_a_required_model_or_view(self):
+        from sahnevi.engine import brief
+        for text in ("V2 S yerine V4", "Gerçek dış çekim istemiyorum", "Gerçek dış görünüş şart değil",
+                     "2018 ve 2025 karşılaştırması", "V2 S ve V4 S modellerini karşılaştır"):
+            self.assertEqual(brief.collect(text), {}, text)
+        self.assertEqual(brief.check({}, {"shots": []}), [])
+        rules = brief.collect("Gerçek dış görünüş şart")
+        with self.assertRaisesRegex(ValueError, "en az bir gerçek"):
+            brief.check(rules, dict(shots=[dict(subject_view="mechanism", kind="diagram")]))
+        with self.assertRaisesRegex(ValueError, "ayrımı"):
+            brief.check(rules, dict(shots=[dict(kind="diagram")]))
+
+    def test_exterior_condition_is_sent_to_planning_and_final_review(self):
+        from sahnevi.engine import brief
+        rules = brief.collect(self.text)
+        project = dict(title="Multistrada", brief=self.text, language="tr", style="documentary", genre="factual",
+                       target_seconds=15, motion=8, brief_rules=rules, device_draft=True)
+        reply = {"title": "Konu", "style": "documentary", "shots": [
+            dict(narration="2025 Multistrada V2 S", visual="A full view", kind="documentary", subject_view="exterior",
+                 references=["S1"], motion_value=1, query="Multistrada V2 S") for _ in range(4)]}
+        sources = [dict(id="S1", title="Katalog", url="https://example.org", excerpt="Multistrada V2 S 2025")]
+        with patch.object(editorial, "generate", return_value=reply) as model:
+            planned = editorial.plan("ollama", project, {}, sources, [])
+            self.assertIn("subject_view", model.call_args.args[2]["properties"]["shots"]["items"]["required"])
+            self.assertIn("V2 S", model.call_args.args[1])
+            self.assertEqual(brief.check(rules, planned), [1, 2, 3, 4])
+            model.return_value = dict(passed=True, issues=[], summary="Tamam.")
+            editorial.critique("ollama", planned, sources, [], [Path("edit.jpg")], brief_rules=rules)
+            self.assertIn("internal_only", model.call_args.args[1])
