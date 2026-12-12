@@ -185,6 +185,7 @@ class Voice:
         self.cache.mkdir(exist_ok=True)
         self.tts = None
         self.english_voice = None
+        self.protected_scene = None
 
     def speak(self, text, pace=1.0):
         text = self.pronunciations.reading(text)
@@ -196,6 +197,9 @@ class Voice:
         output = self.cache / (key + ".wav")
         if output.exists():
             return output
+        if self.protected_scene:
+            raise RuntimeError(f"Sahne {self.protected_scene} için eski ses kaydı bulunamadı. "
+                               "Özgün ses önbelleğini geri yükle. Yeni ses oluşturulmadı.")
         with tempfile.TemporaryDirectory(dir=self.cache) as staging:
             self._synthesize(text, pace, Path(staging), output)
         return output

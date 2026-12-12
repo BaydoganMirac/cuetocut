@@ -12,6 +12,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- Yorumları uygularken korumaya aldığın sahnelerin kaynakları ve kurgu ayarları denetleniyor. Önceki ses bulunamazsa işlem yeni ses üretmeden duruyor. Kalite raporunda eski sürümler için hangi karşılaştırmaların eksik kaldığını görebilirsin.
+
 - **Altyazı yerleşimi** yeni çalışmalarda yüz, gösterilen parça ve grafiklerin konumunu tahmin eder. Instagram ve TikTok için diğer konum uygunsa yazıyı sahne boyunca aynı yerde tutarak taşır. Açıkça istediğin konumlar ve önceki sürümdeki tercihler korunur.
 
 - **Sahne yorumu → Ses** bölümünden atölye uğultusu, ahşap vuruşu, mandal veya kısa bir geçiş sesi isteyebilirsin. İki yeni fon müziği, mekanik ritim ve yavaş akış seçeneklerini ekler. Yalnızca anlatıcı istediğinde müzik ve efektler kapatılabilir. Paketli kayıtların bütünlüğü kullanılmadan önce kontrol edilir.
@@ -56,6 +58,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Fikirler** için en fazla üç öneri yerel cihazda incelenir. Araştırma gerektiğinde kısa konu ifadesiyle Wikipedia ve Wikimedia Commons taranır. Türkçe terimle görsel bulunamazsa aynı konunun İngilizce başlığı da denenir. Ürün modeli içeren sorgular genişletilmez.
 
 ## Cloud · Dağıtım bekleyen değişiklikler
+
+- Proje → Sahneler’de **Görüntüyü koru** veya **Sesi koru** ile sonraki revizyonda korunacak bölümleri seçebilirsin. Yorumlar sekmesi çakışan sahneyi gösterir. Bağlantı kesilirse aynı isteği seçimlerinle yeniden gönderebilirsin. Korunan işler için Windows uygulamasının güncel olması gerekir.
 
 - **Proje → Ayrıntılar → Kalite raporu** bölümünden altyazının hangi sahnede taşındığını ve olası çakışmaları görebilirsin. Sahne zamanına dokunarak görüntüyü inceleyebilirsin. Çözülemeyen çakışma veya geçersiz konum ölçümü otomatik Instagram paylaşımını durdurur.
 

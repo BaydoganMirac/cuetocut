@@ -10,7 +10,7 @@ import subprocess
 import textwrap
 import wave
 
-from . import caption_focus, source_detail, voice_review
+from . import caption_focus, preservation, source_detail, voice_review
 from .action import spoken_anchor, spoken_time
 from .captions import CaptionTimingError, caption_contrast, fit_caption_cues
 from .media import (
@@ -187,9 +187,10 @@ def readable_cues(cues, phrases=(), speech_files=None, pronunciations=None):
     return result
 
 
-def captioned_narration(voice, shot, cursor, min_frames, scene, check_speed, notify, *, check_delivery=False):
+def captioned_narration(voice, shot, cursor, min_frames, scene, check_speed, notify, *, check_delivery=False, lock_speed=False):
     pace = shot.get("pace", 1)
-    attempts = (pace, .8) if check_speed and pace > .8 else (pace,)
+    allow_retime = check_speed and not lock_speed
+    attempts = (pace, .8) if allow_retime and pace > .8 else (pace,)
     reason = "Altyazı"
     for speed in attempts:
         if speed != pace:
@@ -319,7 +320,7 @@ def caption_positions(story, scene_map, scene_cues, title_on_screen, observation
 
 def assemble(story, media, output, cache, language, narration_audio, notify, recorded=None, *,
              platform_exports=False, inspect_motion=None, caption_checks=None, observation=None,
-             inspect_layout=None, placement_locked=False):
+             inspect_layout=None, placement_locked=False, locks=None, previous_scenes=()):
     output.mkdir(parents=True, exist_ok=True)
     voice = Voice(language, cache, story.get("narrator"), story.get("pronunciations", ()))
     subtitles = []
@@ -340,6 +341,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
         videos = []
         audios = []
         for i, (shot, source) in enumerate(zip(story["shots"], media, strict=True)):
+            voice.protected_scene = i + 1 if preservation.includes(locks or {}, i + 1, "sound") else None
             first_cue = len(subtitles)
             speech_files = {}
             notify("Ses ve kurgu", 56 + int(25 * i / len(media)))
@@ -364,6 +366,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                 spoken_cues, files, captions, frames = captioned_narration(
                     voice, shot, cursor, min_frames, i + 1, check_caption_speed,
                     lambda stage: notify(stage, 56 + int(25 * i / len(media))),
+                    lock_speed=bool(voice.protected_scene),
                 )
                 if voice.narrator == "ema":
                     speech_files = files
@@ -560,6 +563,9 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             mix_inputs.append("[3:a]")
             for index, track in music_tracks:
                 scene_map[index]["tracks"].append(track)
+        preservation.stamp_audio(scene_map, audios, narration_audio, work / "effects.wav",
+                                 work / "music.wav" if music_tracks else None)
+        preservation.verify(locks, previous_scenes, scene_map)
         mix = (f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:duration=first:normalize=0,"
                f"loudnorm=I=-18:TP=-1.5:LRA=7,aresample=48000,apad,atrim=end_sample={samples}[mix]")
         ff(

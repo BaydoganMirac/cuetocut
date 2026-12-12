@@ -13,7 +13,7 @@ from ..db import database, project, rows, uid
 from ..library import event, mark_applied, publish_version
 from ..preferences import preference_history
 from . import brief as requirements
-from . import action, audible, caption_focus, claims, cutout, editorial, footage, measured_diagram, opening, paint, piston, research, retouch, schematic, sequence, surface, voice_review
+from . import action, audible, caption_focus, claims, cutout, editorial, footage, measured_diagram, opening, paint, piston, preservation, research, retouch, schematic, sequence, surface, voice_review
 from .captions import CaptionTimingError
 from .cut import assemble, check_story_timing, narration_order_options, opening_duration
 from .framing import (
@@ -308,7 +308,10 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
         changed_reference = None
         layers = {}
         excerpt = None
-        if (visual_notes and previous and project_info["genre"] == "fiction"
+        locked = preservation.includes(project_info.get("revision_locks", {}), i + 1, "visual")
+        if locked:
+            prior = revision_source(prior_folder, previous["scenes"][i])
+        if (not locked and visual_notes and previous and project_info["genre"] == "fiction"
                 and s["kind"] == "illustration" and not s.get("asset_number")):
             old_scene = previous["scenes"][i]
             old_shot = previous["story"]["shots"][i]
@@ -320,7 +323,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                 notify(f"Sahne {i + 1} · Görüntüde yorumlanan alan", 28 + int(24 * i / len(story["shots"])))
                 retouched = retouch.background_take(job["provider"], gfx, old_file, request, old_shot,
                                                     prior_folder / "video.mp4", old_scene)
-        if previous and all(
+        if not locked and previous and all(
             previous["story"]["shots"][i].get(key) == s.get(key)
             for key in (
                 "visual",
@@ -344,7 +347,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
             if prior_scene.get("source_file"):
                 prior = old_file or revision_source(prior_folder, prior_scene)
         reference_number = s.get("reference_shot")
-        if (prior and not retouched and reference_number and s["kind"] == "illustration"
+        if (not locked and prior and not retouched and reference_number and s["kind"] == "illustration"
                 and not s.get("asset_number") and not s.get("cutout") and not s.get("piston_view")):
             referenced = media[reference_number - 1]
             if not referenced["reused_source"]:
@@ -364,7 +367,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                     prior = None
                     changed_reference = reference_number
                     notify(f"Sahne {i + 1} · Bağlı görsel güncelleniyor", 25 + int(28 * i / len(story["shots"])))
-        if prior and previous["scenes"][i].get("diagram_kind") and (
+        if not locked and prior and previous["scenes"][i].get("diagram_kind") and (
                 s["narration"] != previous["story"]["shots"][i]["narration"]):
             prior = None
         if existing_only and not prior and (previous or not visuals or not s.get("asset_number")):
@@ -638,6 +641,7 @@ def produce(job, local=None):
             notes = target_notes(con, p, job, previous)
         notify = lambda s, n: event(jid, s, n)
     original_story = previous["story"] if previous else None
+    locks = p.get("revision_locks", {})
     presentation_revision = bool(local and previous and notes and all(
         note["channel"] in {"captions", "sound"} for note in notes
     ))
@@ -660,6 +664,8 @@ def produce(job, local=None):
     notify("Kaynaklar ve yayın profili", 6)
     audio = next((base / a["relpath"] for a in assets if a["kind"] == "audio"), None)
     pronunciations = [rule for rule in p.get("pronunciations", ()) if rule["language"] == p["language"]] if not audio else []
+    if any(kind in ("sound", "both") for kind in locks.values()):
+        pronunciations = original_story.get("pronunciations", [])
     narrator = turkish_narrator(original_story) if p["language"] == "tr" and not audio else None
     if p["language"] == "en" and not audio and os.name == "nt":
         windows_english_voice()
@@ -764,6 +770,8 @@ def produce(job, local=None):
         {key: p.get(key) for key in ("title", "brief", "language", "genre", "style", "motion", "current_version")},
         profile, preferences, sources, notes, [(a["id"], a["fingerprint"]) for a in assets],
     ]
+    if locks:
+        plan_inputs.append({"revision_locks": locks})
     if p.get("existing_only"):
         plan_inputs.append({"existing_only": True})
     if p.get("brief_rules"):
@@ -870,6 +878,7 @@ def produce(job, local=None):
                 save_candidate()
                 rejected_sheet.unlink(missing_ok=True)
             story = candidate
+            preservation.enforce(story, original_story, locks)
             story["social_caption_layout"] = original_story.get("social_caption_layout", False) if original_story else True
             story["check_caption_speed"] = original_story.get("check_caption_speed", False) if original_story else True
             if narrator:
@@ -883,6 +892,7 @@ def produce(job, local=None):
                 phase = "review_plan"
                 save_candidate()
                 notify("Hareket ve arka plan tarifleri düzeltildi", 17)
+            preservation.enforce(story, original_story, locks)
             local_narration = bool(local and job["kind"] == "produce" and p["genre"] == "fiction" and not audio
                                    and not supplied_narration
                                    and not any(a["kind"] == "script" for a in assets))
@@ -970,6 +980,7 @@ def produce(job, local=None):
                                                         if shot.get("required_media") else rules)
                     else:
                         shot.pop("original_constraints", None)
+            preservation.enforce(story, original_story, locks)
             visual_notes = notes if not localized_feedback_tried else ()
             media, credits = make_media(job, p, story, base, cache, assets, previous, visual_notes, sources,
                                         notify=notify, evidence=evidence)
@@ -1015,7 +1026,8 @@ def produce(job, local=None):
                                   platform_exports=bool(local), inspect_motion=check_edited_motion,
                                   caption_checks=caption_checks, observation=observation,
                                   inspect_layout=inspect_layout if local else None,
-                                  placement_locked=bool(previous or caption_focus.requested_position(p["brief"])))
+                                  placement_locked=bool(previous or caption_focus.requested_position(p["brief"])),
+                                  locks=locks, previous_scenes=previous["scenes"] if locks else ())
                 cut_key = rejected_cut_key(out / "video.mp4", story)
                 if cut_key == last_rejected_cut.get("key") and last_rejected_cut.get("issues"):
                     notify("Kurgu aynı kaldı · önceki bulgu yeniden çekime gönderiliyor", 85)

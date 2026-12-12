@@ -597,6 +597,8 @@ def portable_production_record(job, manifest):
     record = {"schema_version": 1, "settings": {key: options[key] for key in ("language", "style", "genre", "target_seconds")
                                                if key in options}, "selected_style": story.get("style"),
             "models": {key: value for key, value in models.items() if value}, "scenes": scenes, "sources": sources}
+    if manifest.get("preserved"):
+        record["preserved"] = manifest["preserved"]
     if speech_check := manifest.get("speech_check"):
         record["speech_check"] = speech_check
     if sequence_review := manifest.get("sequence_review"):
@@ -642,13 +644,18 @@ class LocalProduction:
                  "text": note["body"], "scene": note.get("scene")}
                 for note in self.job["comments"]
             ], previous)
-            if notes and all(note["channel"] in ("captions", "sound") for note in notes):
-                for scene in previous["scenes"]:
+        from sahnevi.engine import preservation
+        locks = preservation.resolve(self.job.get("revision_locks", {}), previous, notes)
+        if locks:
+            for scene in previous["scenes"]:
+                if preservation.includes(locks, scene["number"], "visual"):
                     revision_source(path.parent, scene)
         project = {
             "id": self.job["project"], "title": self.job["title"], "brief": self.job["topic"], "profile_id": self.job["channel"],
             "current_version": base, "motion": 8, "device_draft": True, **self.job["options"],
         }
+        if locks:
+            project["revision_locks"] = locks
         if self.job.get("source_links"):
             project["source_links"] = self.job["source_links"]
         if self.job.get("media_history"):
@@ -784,7 +791,28 @@ class LocalProduction:
         if preference_checks := manifest.get("preference_checks"):
             summary["preference_checks"] = preference_checks
         if previous is not None:
+            from sahnevi.engine import preservation
+            requested = self.job.get("revision_locks", {})
+            locks = preservation.resolve(requested, previous, notes)
+            preservation.verify(locks, previous["scenes"], manifest["scenes"], sources=True)
             summary["changes"] = revision_changes(manifest, previous, notes)
+            for change in summary["changes"]:
+                number, aspects = change["number"], set(change["aspects"])
+                if (preservation.includes(locks, number, "visual") and aspects & {"visual","motion"}
+                        or preservation.includes(locks, number, "sound") and aspects & {"narration","sound"}):
+                    raise RuntimeError(f"Sahne {number} için korunan ayarlar değişti. Yeni sürüm durduruldu.")
+            if locks:
+                legacy = [str(s["number"]) for s in previous["scenes"]
+                          if preservation.includes(locks, s["number"], "visual") and not s.get("picture_sha256")
+                          or preservation.includes(locks, s["number"], "sound") and not s.get("audio_sha256")]
+                note = ("Kaynaklar ve ayarlar korundu. Eski kayıtta eksik ölçüm var. Birebir karşılaştırılamayan sahneler · "
+                        + ", ".join(legacy) if legacy else
+                        "Seçilen görüntüler altyazıdan önce, sesler son seviye ayarından önce karşılaştırıldı. Fark bulunmadı.")
+                rows = summary.setdefault("quality_checks", [])
+                rows.insert(0, {"name": "Sahne koruması", "detail": note})
+                del rows[16:]
+            if requested:
+                manifest["preserved"] = summary["preserved"] = requested
         if source_records := review_sources(manifest):
             summary["source_records"] = source_records
             if index := media_index(manifest, source_records):
