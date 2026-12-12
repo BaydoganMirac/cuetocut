@@ -5,7 +5,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
 | Windows | Vitrin 0.2.96 önizlemesi indirilebilir. | [Son Windows sürüm notları](#12-aralık-2026--windows-0296-önizlemesi) |
-| Cloud | Vitrin yayında. | [Cloud güncellemesi](#12-aralık-2026--cloud-güncellemesi) |
+| Cloud | Yeni ana sayfa, giriş ve kayıt pencereleri yayında. | [Cloud güncellemesi](#12-aralık-2026--cloud-güncellemesi) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.96-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
@@ -63,43 +63,6 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Bilgilendirici videolarda** tek bir ürün modeli ve yılı belirttiğinde senaryo bu bilgileri korur. Hazır ses veya metin kullanırsan tam ad başlıkta denetlenir. Gerçek dış çekim istediğinde, örneğin yalnız iç mekanizma için çizime izin verdiğinde, kurgu bu ayrımı gözetir. Katalogdan alınan dış çekimde ad ve yıl kaydı eşleşmelidir.
 - **Fikirler** için en fazla üç öneri yerel cihazda incelenir. Araştırma gerektiğinde kısa konu ifadesiyle Wikipedia ve Wikimedia Commons taranır. Türkçe terimle görsel bulunamazsa aynı konunun İngilizce başlığı da denenir. Ürün modeli içeren sorgular genişletilmez.
 
-## Cloud · Dağıtım bekleyen değişiklikler
-
-- Kanal değerlendirmesi → Açılışları karşılaştır bölümünde benzer konuları işleyen iki farklı projenin ilk cümlelerini, sürelerini ve ortak ölçümlerini yan yana görebilirsin. Instagram ve TikTok ayrı değerlendirilir. Karşılaştırma için aynı hesapta, yayından 72–84 saat sonra alınmış iki ölçüm gerekir. Proje adına dokunarak ilgili sürüme geçebilirsin.
-
-- Proje arşivi artık her revizyonda kullanılan yorumları ve koruma seçimlerini de saklar. Yedek alınırken kayıtlar değiştiyse veya güncelliği doğrulanmadıysa Cloud yerel dosyaları kaldırma isteğini reddeder.
-
-- Kanal bağlantılarında Instagram yayınlarını, TikTok gelen kutusundaki taslakları ve doğrulanan paylaşımları ayrı görebilirsin. Planlı Reels için son 15 dakikada izin, cihaz ve dosya erişimi kontrol edilir. Sonucu ve varsa gereken işlemi yayın paketinde bulabilirsin.
-
-- Kanal değerlendirmesi → Otomatik üretim’de gözetimli prova başlatabilirsin. İlk sürümü Yorumlar’da değerlendirene kadar kanal bekler. Son 10 işte 8 teslim ve 7 ilk sürüm kabulü sağlandığında karar beklemeden üretime geçmeyi sen seçersin. Instagram paylaşımı için ayrıca izin vermen gerekir.
-
-- Kanal tercihleri → Kayıtlı tercihler’de aynı tercihin uygulandığı ilk beş ayrı projeyi inceleyebilirsin. Sahneyi açıp **Uygun** veya **Aynı sorun var** seçimiyle otomatik gözlemi değerlendirebilir, seçime tekrar basarak geri alabilirsin. Tercihi düzenlediğinde ölçüm yenilenir.
-
-- Proje → Sahneler’de **Görüntüyü koru** veya **Sesi koru** ile sonraki revizyonda korunacak bölümleri seçebilirsin. Yorumlar sekmesi çakışan sahneyi gösterir. Bağlantı kesilirse aynı isteği seçimlerinle yeniden gönderebilirsin. Korunan işler için Windows uygulamasının güncel olması gerekir.
-
-- **Proje → Ayrıntılar → Kalite raporu** bölümünden altyazının hangi sahnede taşındığını ve olası çakışmaları görebilirsin. Sahne zamanına dokunarak görüntüyü inceleyebilirsin. Çözülemeyen çakışma veya geçersiz konum ölçümü otomatik Instagram paylaşımını durdurur.
-
-- **Proje → Ayrıntılar → Kalite raporu** bölümündeki **Dinle** düğmesi, doğrulanamayan ifadenin hemen öncesine gider. Aynı andaki ifadeler bir düğmede toplanır. Ses denetimi eksikse veya işaretli sözler varsa otomatik Instagram paylaşımı durur. Kaydı dinleyerek değerlendirebilirsin.
-
-- **Proje → Kalite raporu → Kadrajda kalan görüntü** bölümünde hangi sahnenin büyütüldüğünü, kadraja giren piksel sayısını ve fotoğrafta ön planın boyutunu inceleyebilirsin. Sahnenin süresine dokunarak o ana gidebilirsin. Bu ölçüm yeni Windows sürümüyle hazırlanmış kayıtlarda görünür.
-
-- **Yeni video → Görünüm** adımında kapak ve hareketli örnek ayrıldı. Seçili bilgisayarda denetimden geçen tarzların örnek sahnelerini cihazdan izleyebilirsin. **Tüm tarzları göster** ile diğer tarzları da açabilirsin. Örnekler bu özelliği destekleyen Windows sürümüyle tamamlanmış işlerden gelir. Herhangi bir tarzın ölçümü yoksa tahmin verilmez.
-
-- **Kanallar → Kaynaklar** bölümünde önceki görüntüleri konu, model, görüntü ve plan türü, son kullanım tarihi ve proje sayısıyla ara. Yeni bilgi videolarında uygun kaynaklar otomatik önerilir. Son iki projede kullanılan görüntülere ara verilir. Dosya geçmişi için güncel Windows uygulaması gerekir.
-
-- **Proje ayrıntıları → Kaynaklar** bölümünde sayısal bilgi içeren cümleyi ve kaynaktaki ifadeyi birlikte inceleyebilirsin. Zaman düğmesi ilgili sahneye gider. Yeni Windows sürümünden gelen kayıtlar yayın paketine de eklenir.
-
-- **Proje → Görüntü araması** arama nedeniyle duran işlerde her kaynağın erişim durumunu ve Windows’un bildirebildiği sayıları gösterir. İzleme sayfası, uygun aday ve açılabilen dosya ayrı görünür. Model, yıl veya dosya türü yüzünden elenenler ayrıca belirtilir.
-
-- **Proje ekranı** aynı bilgisayarda son 60 günde biten en az üç benzer iş varsa kalan süreyi aralık olarak gösterir. Süre aşıldığında son bildirilen aşama görünür. Duraklatma, ek süre ve bağlantı sorunlarında tahmin gizlenir.
-
-- **Üretim sırası** yeni görüntü hazırlayamayan Windows cihazına, desteklediği dilde mevcut medyalı projeler ve yalnızca ses veya altyazı düzeni isteyen yorumlar gönderebilir. Hazırlık durumunun görünmesi için güncel Windows istemcisi gerekir.
-
-- **Yeni video** konuya göre video türü önerir. Öneriyi değiştirebilirsin. Windows’ta başlatılan bilgilendirici projeler de aynı türle eşitlenir.
-- **Proje → Kalite raporu** yeni Windows istemcisinin eylem, görsel devamlılık veya kaynak konusunda işaretlediği sahneleri gösterir. Denetim raporu eksikse veya inceleme gerekiyorsa otomatik Instagram paylaşımı durur. Mevcut Windows önizlemesi bu raporu göndermez.
-- **Sürüm karşılaştırması** her yorumun altında değişen alanları gösterir. Aynı sahnede iki farklı yorum tek değişiklikle eşleştiğinde her iki talebi ayrı ayrı incelemeye bırakır. Açık bir görüntü veya kaynak bulgusu varsa ilgili yorumu kapatmaz. **Bu yorumu karşılaştır** iki sürümdeki aynı sahnenin ilgili saniyesine gider. O an kesilmişse önceki sürüme yönlendirir.
-- **Fikir panosu** yazılı kaynak ve görsel adayı bulunup bulunmadığını gösterir. Otomatik seçim, benzer içerikleri ve ön denetimi geçemeyen önerileri atlar. Konuyu kendin girdiğinde seçimin korunur. Bu denetim için yeni Windows istemcisi gerekir.
-
 ## 12 Aralık 2026 · Windows 0.2.96 önizlemesi
 
 [Vitrin kurulum paketi](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-Setup-0.2.96-x64.exe) · [Taşınabilir ZIP](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-Portable-0.2.96-x64.zip) · [Sürüm notları ve SHA-256 dosyaları](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.96-preview)
@@ -113,6 +76,40 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 ## 12 Aralık 2026 · Cloud güncellemesi
 
 [Vitrin’i aç](https://cuetocut.baydoganmirac.net/)
+
+### Ana sayfa ve hesap
+
+- [Ana sayfada](https://cuetocut.baydoganmirac.net/) konunu yaz veya bir afiş seçip **Fikir öner** düğmesine bas. 15 ya da 30 saniyeyi seç. **Fikrimi geliştir** ile üç sahnelik örnek akışı incele.
+- **Giriş yap** ve **Kayıt ol** aynı sayfada açılır. Giriş yaptığında konun ve seçtiğin süre **Yeni video** formuna taşınır. İlk kez hesap açıyorsan önce kanalını oluşturursun. Üretim, formu onayladığında başlar.
+- Girişten sonra proje listesinin açılmasını engelleyen hata giderildi.
+
+### Kanal değerlendirmesi ve otomatik üretim
+
+- Kanal değerlendirmesi → Açılışları karşılaştır bölümünde benzer konuları işleyen iki farklı projenin ilk cümlelerini, sürelerini ve ortak ölçümlerini yan yana görebilirsin. Instagram ve TikTok ayrı değerlendirilir. Karşılaştırma için aynı hesapta, yayından 72–84 saat sonra alınmış iki ölçüm gerekir. Proje adına dokunarak ilgili sürüme geçebilirsin.
+- Kanal bağlantılarında Instagram yayınlarını, TikTok gelen kutusundaki taslakları ve doğrulanan paylaşımları ayrı görebilirsin. Planlı Reels için son 15 dakikada izin, cihaz ve dosya erişimi kontrol edilir. Sonucu ve varsa gereken işlemi yayın paketinde bulabilirsin.
+- Kanal değerlendirmesi → Otomatik üretim’de gözetimli prova başlatabilirsin. İlk sürümü Yorumlar’da değerlendirene kadar kanal bekler. Son 10 işte 8 teslim ve 7 ilk sürüm kabulü sağlandığında karar beklemeden üretime geçmeyi sen seçersin. Instagram paylaşımı için ayrıca izin vermen gerekir.
+- Kanal tercihleri → Kayıtlı tercihler’de aynı tercihin uygulandığı ilk beş ayrı projeyi inceleyebilirsin. Sahneyi açıp **Uygun** veya **Aynı sorun var** seçimiyle otomatik gözlemi değerlendirebilir, seçime tekrar basarak geri alabilirsin. Tercihi düzenlediğinde ölçüm yenilenir.
+- **Fikir panosu** yazılı kaynak ve görsel adayı bulunup bulunmadığını gösterir. Otomatik seçim, benzer içerikleri ve ön denetimi geçemeyen önerileri atlar. Konuyu kendin girdiğinde seçimin korunur. Bu denetim için yeni Windows istemcisi gerekir.
+
+### Kaynaklar ve üretim sırası
+
+- **Yeni video → Görünüm** adımında kapak ve hareketli örnek ayrıldı. Seçili bilgisayarda denetimden geçen tarzların örnek sahnelerini cihazdan izleyebilirsin. **Tüm tarzları göster** ile diğer tarzları da açabilirsin. Örnekler bu özelliği destekleyen Windows sürümüyle tamamlanmış işlerden gelir. Herhangi bir tarzın ölçümü yoksa tahmin verilmez.
+- **Kanallar → Kaynaklar** bölümünde önceki görüntüleri konu, model, görüntü ve plan türü, son kullanım tarihi ve proje sayısıyla ara. Yeni bilgi videolarında uygun kaynaklar otomatik önerilir. Son iki projede kullanılan görüntülere ara verilir. Dosya geçmişi için güncel Windows uygulaması gerekir.
+- **Proje ayrıntıları → Kaynaklar** bölümünde sayısal bilgi içeren cümleyi ve kaynaktaki ifadeyi birlikte inceleyebilirsin. Zaman düğmesi ilgili sahneye gider. Yeni Windows sürümünden gelen kayıtlar yayın paketine de eklenir.
+- **Proje → Görüntü araması** arama nedeniyle duran işlerde her kaynağın erişim durumunu ve Windows’un bildirebildiği sayıları gösterir. İzleme sayfası, uygun aday ve açılabilen dosya ayrı görünür. Model, yıl veya dosya türü yüzünden elenenler ayrıca belirtilir.
+- **Proje ekranı** aynı bilgisayarda son 60 günde biten en az üç benzer iş varsa kalan süreyi aralık olarak gösterir. Süre aşıldığında son bildirilen aşama görünür. Duraklatma, ek süre ve bağlantı sorunlarında tahmin gizlenir.
+- **Üretim sırası** yeni görüntü hazırlayamayan Windows cihazına, desteklediği dilde mevcut medyalı projeler ve yalnızca ses veya altyazı düzeni isteyen yorumlar gönderebilir. Hazırlık durumunun görünmesi için güncel Windows istemcisi gerekir.
+- **Yeni video** konuya göre video türü önerir. Öneriyi değiştirebilirsin. Windows’ta başlatılan bilgilendirici projeler de aynı türle eşitlenir.
+
+### Sahne kontrolü, revizyon ve arşiv
+
+- Proje → Sahneler’de **Görüntüyü koru** veya **Sesi koru** ile sonraki revizyonda korunacak bölümleri seçebilirsin. Yorumlar sekmesi çakışan sahneyi gösterir. Bağlantı kesilirse aynı isteği seçimlerinle yeniden gönderebilirsin. Korunan işler için Windows uygulamasının güncel olması gerekir.
+- **Proje → Ayrıntılar → Kalite raporu** bölümünden altyazının hangi sahnede taşındığını ve olası çakışmaları görebilirsin. Sahne zamanına dokunarak görüntüyü inceleyebilirsin. Çözülemeyen çakışma veya geçersiz konum ölçümü otomatik Instagram paylaşımını durdurur.
+- **Proje → Ayrıntılar → Kalite raporu** bölümündeki **Dinle** düğmesi, doğrulanamayan ifadenin hemen öncesine gider. Aynı andaki ifadeler bir düğmede toplanır. Ses denetimi eksikse veya işaretli sözler varsa otomatik Instagram paylaşımı durur. Kaydı dinleyerek değerlendirebilirsin.
+- **Proje → Kalite raporu → Kadrajda kalan görüntü** bölümünde hangi sahnenin büyütüldüğünü, kadraja giren piksel sayısını ve fotoğrafta ön planın boyutunu inceleyebilirsin. Sahnenin süresine dokunarak o ana gidebilirsin. Bu ölçüm yeni Windows sürümüyle hazırlanmış kayıtlarda görünür.
+- **Proje → Kalite raporu** yeni Windows istemcisinin eylem, görsel devamlılık veya kaynak konusunda işaretlediği sahneleri gösterir. Denetim raporu eksikse veya inceleme gerekiyorsa otomatik Instagram paylaşımı durur. Mevcut Windows önizlemesi bu raporu göndermez.
+- **Sürüm karşılaştırması** her yorumun altında değişen alanları gösterir. Aynı sahnede iki farklı yorum tek değişiklikle eşleştiğinde her iki talebi ayrı ayrı incelemeye bırakır. Açık bir görüntü veya kaynak bulgusu varsa ilgili yorumu kapatmaz. **Bu yorumu karşılaştır** iki sürümdeki aynı sahnenin ilgili saniyesine gider. O an kesilmişse önceki sürüme yönlendirir.
+- Proje arşivi artık her revizyonda kullanılan yorumları ve koruma seçimlerini de saklar. Yedek alınırken kayıtlar değiştiyse veya güncelliği doğrulanmadıysa Cloud yerel dosyaları kaldırma isteğini reddeder.
 
 ### Stüdyo ve yeni video
 
@@ -141,7 +138,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 ### Gezinme ve hesap
 
 - **Beş bölüm arasında geçiş yap.** Stüdyo, Projeler, Üretim, Kanallar ve Bilgisayarlar ayrı sekmelerde açılır. Telefonda sekmeleri ekranın altında bulabilirsin. Bağlı bilgisayarlarını görmek için **Cihazlar**’a dokun. Tarayıcının geri tuşuyla önceki bölüme dönebilir, sayfayı yenilediğinde aynı bölümden devam edebilirsin.
-- **Hesabına dön veya kayıt öncesinde tarzları incele.** Giriş ekranından parolanı yenileyebilir, **Yeni hesap aç** ekranında bilgisayardan farklı görsel tarzları karşılaştırabilirsin.
+- **Hesabına dön veya kayıt öncesinde tarzları incele.** Giriş penceresinden parolanı yenileyebilir, ana sayfadaki **Görsel tarzlar nasıl görünüyor?** bölümünden örnekleri karşılaştırabilirsin.
 - **Profilini sağ üstten aç.** Açık, koyu veya sistem temasını önizlemelerden seç. Aynı tarayıcıda giriş, inceleme ve yardım sayfaları da bu tercihi kullanır.
 - **Hesabını yönet.** Profilinden açık oturumlarını ve kurtarma kodunun durumunu görebilir, parolanı değiştirebilirsin. Hesap verilerini indirme ve hesabı silme seçenekleri **Veriler ve gizlilik** bölümünde.
 
