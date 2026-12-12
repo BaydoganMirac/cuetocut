@@ -32,7 +32,7 @@ from sahnevi.engine.ema_assets import EMA_FILES, EMA_MODELS_ENV, EMA_REPO, EMA_R
 
 if __package__:
     from . import archives
-    from .comfy_models import (Model, ModelSetupError, clean_model_partials, download_size, install_models, missing_models,
+    from .comfy_models import (MODELS, Model, ModelSetupError, clean_model_partials, download_size, install_models, missing_models,
                                model_download_lock, model_partials, models_directory)
     from .ffmpeg_tools import WINDOWS_VIDEO_TOOLS, VideoToolsError, install_video_tools, installed_video_tools
     from .local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
@@ -44,7 +44,7 @@ if __package__:
     from .storage_move import MOVE_RECORD, mapped_path, move_production, resume_production_move
 else:
     import archives
-    from comfy_models import (Model, ModelSetupError, clean_model_partials, download_size, install_models, missing_models,
+    from comfy_models import (MODELS, Model, ModelSetupError, clean_model_partials, download_size, install_models, missing_models,
                               model_download_lock, model_partials, models_directory)
     from ffmpeg_tools import WINDOWS_VIDEO_TOOLS, VideoToolsError, install_video_tools, installed_video_tools
     from local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
@@ -96,6 +96,7 @@ JOB_HEADERS = {"X-CueToCut-Idea-Availability": "1",
                "X-CueToCut-Post-Example-Guidance": "1", "X-CueToCut-Pronunciations": "1",
                "X-CueToCut-Channel-Boundaries": "1", "Content-Type": "application/json"}
 PRODUCTION_LANGUAGE_HEADER = "X-CueToCut-Production-Languages"
+EDIT_HEADER = "X-CueToCut-Existing-Media"
 RECORDED_VOICE_HEADER = "X-CueToCut-Recorded-Voice-Ready"
 LOCAL_MEDIA = {".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "image", ".mp4": "video",
                ".wav": "audio", ".mp3": "audio", ".m4a": "audio"}
@@ -147,6 +148,55 @@ PROBE_PROBLEMS = {
     "probe_start": "Hazırlık denetimi başlatılamadı. Python kurulumunu kontrol et.",
     "probe_response": "Hazırlık sonucu okunamadı. Güncel CueToCut ile yeniden denetle.",
 }
+
+
+def presentation_edit(job):
+    comments = job.get("comments")
+    return bool(job.get("kind") == "revise" and comments and
+                all(comment.get("channel") in ("captions", "sound") for comment in comments))
+
+
+def setup_route(report, existing):
+    """Report known model sizes separately from tools, temporary storage and project files."""
+    report = report or {}
+    checks = report.get("checks", {})
+    if existing:
+        checks = {key: value for key, value in checks.items() if key != "graphics"}
+    languages = report.get("edit_languages" if existing else "production_languages") or ()
+    recording = report.get("edit_recording" if existing else "recorded_voice_ready")
+    blocked = any(not checks[key]["ready"] for key in ("disk", "memory") if key in checks)
+    ready = bool(languages or recording) and not blocked
+    voices = [name for code, name in (("tr", "Türkçe"), ("en", "İngilizce")) if code in languages]
+    if recording:
+        voices.append("ses kaydı")
+    state = "Hazır · " + ", ".join(voices) if ready else ("Hazırlık gerekiyor" if report else "Denetleniyor…")
+    if blocked:
+        state = report["message"]
+    writer = checks.get("writer", {})
+    graphics = checks.get("graphics", {})
+    standard_writer = writer.get("model", "qwen3.5:4b") == "qwen3.5:4b"
+    voice_bytes = sum(size for size, _ in EMA_FILES.values())
+    base = ((writer.get("model_bytes") or 4_000_000_000) if standard_writer else 0) + voice_bytes
+    total = base + (0 if existing else sum(model.size for model in MODELS))
+    unknown = not standard_writer or not writer or (not writer.get("ready") and not writer.get("model"))
+    missing = 0 if writer.get("ready") else base - voice_bytes
+    if not checks.get("voice", {}).get("ready"):
+        missing += voice_bytes
+    if not existing and not graphics.get("ready"):
+        names = graphics.get("missing", ())
+        known = {"models/" + model.path: model.size for model in MODELS}
+        if names and set(names) <= known.keys():
+            missing += sum(known[path] for path in set(names))
+        else:
+            unknown = True
+    size = f"Türkçe model paketi ≈ {total / 1e9:.2f} GB" if standard_writer else "Özel yazım modeli"
+    if unknown:
+        size += " · Kalan indirme denetimden sonra belli olur"
+    elif missing:
+        size += f" · Eksik modeller ≈ {missing / 1e9:.2f} GB"
+    else:
+        size += " · Modeller kurulu"
+    return {"ready": ready, "message": state, "checks": checks, "size": size}
 
 
 def channel_style(channel):
@@ -1632,6 +1682,8 @@ class JobAgent:
         headers = JOB_HEADERS if endpoint == "claim" else {"Content-Type": "application/json"}
         if endpoint == "claim" and self.production_languages is not None:
             headers = {**headers, PRODUCTION_LANGUAGE_HEADER: ",".join(self.production_languages) or "none"}
+            if self.edit_capabilities:
+                headers[EDIT_HEADER] = ",".join(self.edit_capabilities)
             if self.recorded_voice_ready is not None:
                 headers[RECORDED_VOICE_HEADER] = "1" if self.recorded_voice_ready else "0"
         if ideas_only:
@@ -2600,7 +2652,7 @@ class JobAgent:
         was_online = False
         runtime_message = self.message
         idea_queue = False
-        language_queue = False
+        language_queue = edit_queue = False
         while not self.stop.is_set():
             if self.update_wait.is_set():
                 self.update_idle.set()
@@ -2623,7 +2675,7 @@ class JobAgent:
             if not online:
                 reported = None
                 idea_queue = False
-                language_queue = False
+                language_queue = edit_queue = False
                 self.publication_assets = False
                 self.project_export = False
                 self.source_records = False
@@ -2667,7 +2719,8 @@ class JobAgent:
             available = () if hold and languages is not None else languages
             cloud_ready = can_start and (language_queue or languages is None or "tr" in languages)
             graphics_free = (self.readiness or {}).get("graphics_free_mib") if cloud_ready else None
-            device_status = cloud_ready, self.message, can_write, available, graphics_free, recorded_voice
+            edits = self.edit_capabilities if not hold else ()
+            device_status = cloud_ready, self.message, can_write, available, graphics_free, recorded_voice, edits
             now = time.monotonic()
             if online and now >= next_report and (device_status != reported or now - last_report >= 45):
                 body = json.dumps({"ready": cloud_ready, "message": self.message}, ensure_ascii=False).encode()
@@ -2682,6 +2735,8 @@ class JobAgent:
                                "X-CueToCut-Archive-Space": "1", "X-CueToCut-Archive-Transfer": "1",
                                "X-CueToCut-Archive-Schedule": "1",
                                "X-CueToCut-Archive-Drive": "1" if not disk_problem and archives.drive_connected(self.workspace) else "0"}
+                    if edits:
+                        headers[EDIT_HEADER] = ",".join(edits)
                     if available is not None:
                         headers[PRODUCTION_LANGUAGE_HEADER] = ",".join(available) or "none"
                         if recorded_voice is not None:
@@ -2691,6 +2746,7 @@ class JobAgent:
                     status = self.local.client.request("PUT", "/api/v1/device/status", body, headers)
                     idea_queue = status.get("idea_queue") is True
                     language_queue = status.get("production_language_queue") is True
+                    edit_queue = status.get("existing_media_queue") is True
                     self.publication_assets = status.get("publication_assets") is True
                     self.project_export = status.get("project_export") is True
                     self.source_records = status.get("source_records") is True
@@ -2719,9 +2775,9 @@ class JobAgent:
                         self.refresh_channels()
                     except (CloudError, OSError, KeyError, ValueError):
                         pass
-            can_claim = cloud_ready or (language_queue and (can_start or recorded_voice is True))
+            can_claim = cloud_ready or (language_queue and (can_start or recorded_voice is True)) or (edit_queue and bool(edits))
             ideas_only = not can_claim and can_write and idea_queue
-            eligible = (ideas_only, available, recorded_voice) if online and (can_claim or ideas_only) else None
+            eligible = (ideas_only, available, recorded_voice, edits) if online and (can_claim or ideas_only) else None
             if eligible != claim_options:
                 claim_options = eligible
                 next_claim = 0.0
@@ -2765,7 +2821,7 @@ class JobAgent:
                         first_local = job
                 if self.update_wait.is_set():
                     continue
-                if (can_start or recorded_voice is True) and first_local and not self.work_hold():
+                if (can_start or recorded_voice is True or edits) and first_local and not self.work_hold():
                     if self.start_local_job(first_local, queue_revision=queue_revision):
                         self.stop.wait(1)
                         continue
@@ -2838,6 +2894,13 @@ class JobAgent:
     def recorded_voice_ready(self):
         return (self.readiness or {}).get("recorded_voice_ready")
 
+    @property
+    def edit_capabilities(self):
+        state = self.readiness or {}
+        if state.get("production_languages") != [] or state.get("recorded_voice_ready"):
+            return ()
+        return tuple(state.get("edit_languages", ())) + (("recording",) if state.get("edit_recording") else ())
+
     def language_wait(self, job):
         languages = self.production_languages
         if languages is None or job.get("kind") == "ideas":
@@ -2853,7 +2916,17 @@ class JobAgent:
                 items = read_json(project / "inputs.json") or []
             except (OSError, ValueError):
                 items = []
-        if any(isinstance(item, dict) and item.get("kind") == "audio" for item in items):
+        recorded = any(isinstance(item, dict) and item.get("kind") == "audio" for item in items)
+        if edits := self.edit_capabilities:
+            source = job.get("kind") == "produce" and any(
+                isinstance(item, dict) and item.get("kind") in ("image", "video") for item in items)
+            if not (source or presentation_edit(job)):
+                return "Yeni görüntü için görsel üretim hazırlığı bekleniyor."
+            if recorded:
+                return None if "recording" in edits else "Anlatım kaydı hazırlığı bekleniyor."
+            if language in edits:
+                return None
+        elif recorded:
             return "Anlatım kaydı hazırlığı bekleniyor." if recorded_voice is False else None
         if language in languages:
             return None
@@ -2892,6 +2965,9 @@ class JobAgent:
             invalid_languages = languages is not None and (
                 languages not in ([], ["tr"], ["en"], ["tr", "en"]) or bool(languages) != ready)
             invalid_recording = recorded is not None and (type(recorded) is not bool or languages is None)
+            if (data.get("edit_languages", []) not in ([], ["tr"], ["en"], ["tr", "en"])
+                    or type(data.get("edit_recording", False)) is not bool):
+                raise ValueError("Invalid existing media capability")
             if not isinstance(ready, bool) or not isinstance(message, str) or not isinstance(checks, dict) or any(
                 name not in SETUP_NAMES or not isinstance(check["ready"], bool)
                 or not isinstance(check["detail"], str)
@@ -2901,7 +2977,7 @@ class JobAgent:
                 raise ValueError("Invalid readiness response")
         except (KeyError, ValueError, TypeError):
             return self.setup_problem("probe_response")
-        if not ready and recorded is not True:
+        if not ready and recorded is not True and not (data.get("edit_languages") or data.get("edit_recording")):
             message = preparation_message(checks, message)
             data["message"] = message
         self.readiness = data
@@ -2954,7 +3030,8 @@ class JobAgent:
             write_local(status, json.dumps(resumed, ensure_ascii=False).encode())
             # Publish the new budget after clearing the previous attempt's terminal status.
             inputs = {"job": (inputs or {}).get("job", job), "scope": self.scope, "started": time.time() - JOB_LIMIT,
-                      "pause_baseline": paused_total, "extension_seconds": extension}
+                      "pause_baseline": paused_total, "extension_seconds": extension,
+                      "existing_only": (inputs or {}).get("existing_only", False)}
             write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
         if result := self.saved_update(job):
             report(result)
@@ -2973,6 +3050,10 @@ class JobAgent:
             # Cloud may already have counted part of the time Windows was stopped.
             overlap = max(0., paused_total - local_pause["cloud_seconds"])
             inputs["started"] = float(inputs["started"]) + max(0., time.time() - local_pause["at"] - overlap)
+        existing = presentation_edit(job) or (job.get("kind") == "produce" and bool(self.edit_capabilities))
+        if existing and not inputs.get("existing_only"):
+            inputs["existing_only"] = True
+            write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
         if local_pause or paused != inputs.get("paused_seconds", 0):
             inputs["paused_seconds"] = paused
             write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
@@ -2997,6 +3078,8 @@ class JobAgent:
             return
         runtime_environment = self.engine_environment if job["kind"] == "ideas" else self.production_environment
         environment = runtime_environment(STUDIO_JOB_SECONDS=str(budget))
+        if (self.readiness or {}).get("checks", {}).get("writer", {}).get("on_demand"):
+            environment["CUETOCUT_USE_INSTALLED_WRITER"] = "1"
         if performance := job.get("idea_performance"):
             environment["CUETOCUT_IDEA_PERFORMANCE"] = json.dumps(performance, ensure_ascii=False)
 
@@ -3937,6 +4020,10 @@ def run(*, sign_in=False):
                     clip_sync.configure(text="Bekleyen klipler Cloud’daki Projeler listesine eklendi.")
             if agent:
                 job_name.configure(text=f"{agent.current} · {agent.message}" if agent.current else agent.message)
+                for existing, (shortcut, overview) in route_labels.items():
+                    route = setup_route(agent.preparation_status(), existing)
+                    overview.configure(text=route["message"] + "\n" + route["size"])
+                    enabled(shortcut, not busy and not closing and not close_after_media)
                 needs_setup = not agent.current and not (agent.readiness or {}).get("ready")
                 if needs_setup and not prepare_shortcut.winfo_manager():
                     prepare_shortcut.pack(side="top" if library.winfo_width() < 790 else "right",
@@ -4013,7 +4100,7 @@ def run(*, sign_in=False):
     file_text = tk.Frame(file_row, bg=subtle)
     file_name = label(file_text, "MP4 dosyanı buraya bırak", bg=subtle, size=12, weight="bold", wraplength=320)
     file_name.pack(fill="x")
-    label(file_text, "Klip bu bilgisayarda kalır. İzlemek için CueToCut açık olmalı.",
+    label(file_text, "Klip izle · Model indirmeden tarayıcıda izle. MP4 bilgisayarında kalır.",
           color=muted, bg=subtle, size=9, wraplength=410).pack(fill="x")
     file_text.pack(side="left", fill="x", expand=True)
     clip_fields = tk.Frame(library, bg=surface)
@@ -4022,6 +4109,18 @@ def run(*, sign_in=False):
     clip_hint.pack(fill="x")
     clip_actions = tk.Frame(library, bg=surface)
     clip_actions.pack(fill="x", pady=(8, 0))
+    route_list = tk.Frame(library, bg=surface)
+    route_list.pack(fill="x", pady=(12, 6))
+    route_labels = {}
+    for existing, caption, icon in ((True, "Mevcut medyayla üret", "clips"), (False, "Yeni görüntü üret", "studio")):
+        route = tk.Frame(route_list, bg=subtle, padx=10, pady=8)
+        route.pack(fill="x", pady=(0, 4))
+        shortcut = button(route, caption, lambda path=existing: prepare_work(path), icon=icon)
+        shortcut.pack(side="left", padx=(0, 12))
+        overview = label(route, color=muted, size=9, bg=subtle)
+        overview.pack(side="left", fill="x", expand=True)
+        overview.bind("<Configure>", lambda event: event.widget.configure(wraplength=max(110, event.width-6)))
+        route_labels[existing] = (shortcut, overview)
     library_status.pack(fill="x", pady=(5, 0))
     clip_sync_box = tk.Frame(library, bg=subtle, highlightthickness=1, highlightbackground=border, padx=14, pady=10)
     clip_sync = label(clip_sync_box, "", bg=subtle, color=muted, wraplength=520)
@@ -4133,6 +4232,16 @@ def run(*, sign_in=False):
     preparation = tk.Frame(card, bg=surface)
     setup_actions_row = tk.Frame(preparation, bg=surface)
     setup_actions_row.pack(side="bottom", fill="x", pady=(10, 0))
+    setup_existing = False
+    route_switch = tk.Frame(preparation, bg=surface)
+    route_switch.pack(fill="x", pady=(0, 8))
+    route_buttons = {}
+    for path, caption in ((True, "Mevcut medya"), (False, "Yeni görüntü")):
+        control = button(route_switch, caption, lambda value=path: prepare_work(value))
+        control.pack(side="left", padx=(0, 6))
+        route_buttons[path] = control
+    route_hint = label(preparation, color=muted, size=9, wraplength=510)
+    route_hint.pack(fill="x", pady=(0, 8))
     preparation_top = tk.Frame(preparation, bg=surface)
     preparation_top.pack(fill="x", pady=(0, 6))
     readiness_summary = label(preparation_top, "Hazırlık denetleniyor…", weight="bold", wraplength=420)
@@ -6385,11 +6494,21 @@ def run(*, sign_in=False):
     def render_preparation():
         nonlocal rendered_setup
         current = agent.preparation_status() if agent else None
-        checks = current.get("checks", {}) if current else {}
+        route = setup_route(current, setup_existing)
+        if setup_existing and current:
+            current = {**current, **route}
+        checks = route["checks"]
+        for key, control in route_buttons.items():
+            control.configure(style=("Primary" if key == setup_existing else "Secondary") + ".Action.TButton")
+            enabled(control, not busy and not setup_download)
+        need = ("Kendi görüntülerinle kurgu, altyazı ve ses düzeltmeleri için ekran kartı gerekmez."
+                if setup_existing else "Yeni görüntüler ve hareket için ComfyUI ile uyumlu ekran kartı gerekir.")
+        route_hint.configure(text=need + "\n" + route["size"] + ". Araçlar ve proje dosyaları hariç.")
         if current != rendered_setup:
             previous = readiness_list.selection()
             previous_checks = rendered_setup.get("checks", {}) if rendered_setup else {}
-            language_ready = (agent.readiness or {}).get("ready") if agent else False
+            state = agent.readiness or {} if agent else {}
+            language_ready = bool(state.get("edit_languages") or state.get("edit_recording")) if setup_existing else state.get("ready")
             readiness_list.delete(*readiness_list.get_children())
             for key, name in SETUP_NAMES.items():
                 if item := checks.get(key):
@@ -6635,8 +6754,13 @@ def run(*, sign_in=False):
             run_setup(lambda: prepare(lambda: stop_download.is_set() or stop_worker.is_set()),
                       setup_work[action][1], download=action)
 
-    def prepare_work():
+    def prepare_work(existing=False):
+        nonlocal setup_existing, rendered_setup
+        if existing != setup_existing:
+            setup_existing = existing
+            rendered_setup = None
         show("preparation")
+        render_preparation()
         if not agent.readiness:
             run_setup()
 

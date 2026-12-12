@@ -359,6 +359,27 @@ class ProductionCleanupTests(unittest.TestCase):
         self.assertEqual(headers["X-CueToCut-Quality-Findings"], "accuracy,captions,continuity,sound,visual")
 
     @unittest.skipUnless(os.name == "nt", "Windows production profile")
+    def test_worker_does_not_probe_or_interrupt_comfy_for_existing_assets(self):
+        from sahnevi import storage
+        definition = self.root / "job.json"
+        self.runtime_device.return_value = {"type": "cpu"}
+        for kind in ("produce", "revise"):
+            job = {"id":str(uuid4()), "project":str(uuid4()), "kind":kind, "comments":[{"channel":"captions"}]}
+            details = dict(job=job, scope=str(uuid4()), started=time.time(), existing_only=kind=="produce")
+            definition.write_text(json.dumps(details), encoding="utf-8")
+            producer = Mock()
+            with (patch.dict(sys.modules, {"sahnevi.engine.production":Mock(produce=producer)}),
+                  patch("sahnevi.readiness.local_endpoint",return_value=True), patch.object(storage,"require_space"),
+                  patch.object(production_runner.shutil,"which",return_value="tool"),
+                  patch.object(self.comfy,"release") as release, patch.object(self.comfy,"yield_idle_gpu") as idle):
+                production_runner.run(definition)
+                production_runner.cleanup_stopped_job(definition)
+            producer.assert_called_once()
+            self.assertTrue(producer.call_args.kwargs["local"].existing_only)
+            self.runtime_device.assert_not_called()
+            release.assert_not_called()
+            idle.assert_not_called()
+
     def test_worker_rechecks_comfy_device_before_starting_a_video(self):
         from sahnevi import storage
 

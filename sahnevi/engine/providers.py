@@ -271,7 +271,7 @@ def generate(provider, prompt, schema, images=(), *, max_tokens=4500, keep_alive
     try:
         return ollama(prefix + prompt, schema, images, max_tokens=max_tokens, keep_alive=keep_alive, temperature=temperature)
     except LocalModelBusy:
-        if os.environ.get("CUETOCUT_DEVICE_RUNTIME") != "1":
+        if os.environ.get("CUETOCUT_DEVICE_RUNTIME") != "1" or os.environ.get("CUETOCUT_EXISTING_ONLY") == "1":
             raise
         from .comfy import yield_idle_gpu
 

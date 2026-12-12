@@ -261,10 +261,11 @@ def checked_water_impact(job, gfx, number, shot, drawing, portrait, next_shot, c
 def make_media(job, project_info, story, base, cache, assets, previous, visual_notes=(), sources=(), notify=None):
     if notify is None:
         notify = lambda stage, n: event(job["id"], stage, n)
-    gfx = Graphics(cache, project_info, story, job["id"])
+    existing_only = project_info.get("existing_only", False)
+    gfx = None if existing_only else Graphics(cache, project_info, story, job["id"])
     visuals = [a for a in assets if a["kind"] in ("image", "video")]
     refs = [a for a in assets if a["kind"] == "reference"]
-    animated = set(editorial.animated_shots(story, project_info["motion"]))
+    animated = set() if existing_only else set(editorial.animated_shots(story, project_info["motion"]))
     media = []
     credits = []
     prior_folder = base / "versions" / project_info["current_version"] if previous else None
@@ -287,7 +288,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
             old_shot = previous["story"]["shots"][i]
             request = retouch.requested_background(visual_notes, old_scene)
             src = old_scene.get("source_file")
-            if (request and old_scene["animated"] and src and old_shot["kind"] == "illustration"
+            if (not existing_only and request and old_scene["animated"] and src and old_shot["kind"] == "illustration"
                     and not old_shot.get("asset_number") and not old_shot.get("cutout")):
                 old_file = revision_source(prior_folder, old_scene)
                 notify(f"Sahne {i + 1} · Görüntüde yorumlanan alan", 28 + int(24 * i / len(story["shots"])))
@@ -337,6 +338,8 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                     prior = None
                     changed_reference = reference_number
                     notify(f"Sahne {i + 1} · Bağlı görsel güncelleniyor", 25 + int(28 * i / len(story["shots"])))
+        if existing_only and not prior and (previous or not visuals or not s.get("asset_number")):
+            raise RuntimeError(f"{i + 1}. sahnenin kaynak dosyası gerekli. Yeni görüntü oluşturulmadı.")
         if retouched:
             path = retouched
             source_method = "retouched"
@@ -358,6 +361,12 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
             a = visuals[s["asset_number"] - 1]
             path = base / a["relpath"]
             source_method = "upload"
+            if existing_only and a["kind"] == "video":
+                appearances = [n for n, item in enumerate(story["shots"]) if item["asset_number"] == s["asset_number"]]
+                if len(appearances) > 1:
+                    path, excerpt = footage.upload_section(path, a["fingerprint"], cache, appearances.index(i),
+                                                           len(appearances), project_info.get("target_seconds", 30),
+                                                           len(story["shots"]))
             credits.append({"title": a["filename"], "source": "Kullanıcı yüklemesi", "scene": i + 1})
         elif s["kind"] == "documentary":
             source_method = "catalog"
@@ -422,7 +431,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                     path = gfx.draw(i + 1, s, ref)
         is_video = path.suffix.lower() in {".mov", ".mp4", ".webm", ".mkv", ".ogv"}
         generated_motion = i in animated and not is_video and not prior and s["kind"] != "documentary"
-        drawn_still = project_info["genre"] == "fiction" and s["kind"] == "illustration" and not is_video and not prior
+        drawn_still = not existing_only and project_info["genre"] == "fiction" and s["kind"] == "illustration" and not is_video and not prior
         if (generated_motion or drawn_still) and not s.get("asset_number"):
             notify(f"Sahne {i + 1} · İlk kare kontrolü", 30 + int(24 * i / len(story["shots"])))
             path = remembered_drawing(job, gfx, i + 1, s, path, portrait, next_shot, continuity_frame)
@@ -711,6 +720,8 @@ def produce(job, local=None):
         {key: p.get(key) for key in ("title", "brief", "language", "genre", "style", "motion", "current_version")},
         profile, preferences, sources, notes, [(a["id"], a["fingerprint"]) for a in assets],
     ]
+    if p.get("existing_only"):
+        plan_inputs.append({"existing_only": True})
     if p.get("brief_rules"):
         plan_inputs.append(p["brief_rules"])
     if pronunciations:

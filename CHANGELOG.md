@@ -12,6 +12,9 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Kütüphane ve Üretim hazırlığı** klip izleme, mevcut medyayla kurgu ve yeni görüntü üretimi için gerekenleri ayrı gösterir. Kurulu yazım modeli varsayılan Ollama servisinde görünmezse Windows, Qwen 3.5 4B dosyalarını kontrol eder ve iş sırasında ayrı bir yerel bağlantıyla kullanabilir.
+- **Mevcut medyayla üret** seçeneğinde projeye eklenmiş fotoğraf ve klipler kullanılabilir. Yalnızca altyazı veya ses düzeniyle ilgili yorumlarda sahne kaynakları korunur. Bu işler için ComfyUI ve görüntü modelleri gerekmez. Yerel yazım, ses ve video araçlarının hazır olması gerekir.
+
 - **Yerel stüdyo** konuyu yazarken Öykü veya Bilgilendirici türünü önerir. Elle seçtiğin tür korunur. Kaynak araştırması gereken iş çevrimdışıyken sırada bekler.
 - **Görüntü denetimi** altyazı eklenmeden önce her çekimden beş kareyi senaryoyu göstermeden inceler. Karakterin ölçeği sahneler arasında doğrulanamadığında yeniden inceleme ister. Hareket gerektiren açılışlarda ve zamanlanmış eylemlerde uzun donmalar daha erken yakalanır.
 - **Üretim hazırlığı → Bilgisayar bilgileri** son denemenin en uzun aşamasını, tekrarların süresini, model ve medya işlemlerini, bellek ve disk ölçümlerini gösterir. Geçici dosya diskinde de boş alan kontrol edilir.
@@ -25,6 +28,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Fikirler** için en fazla üç öneri yerel cihazda incelenir. Araştırma gerektiğinde kısa konu ifadesiyle Wikipedia ve Wikimedia Commons taranır. Türkçe terimle görsel bulunamazsa aynı konunun İngilizce başlığı da denenir. Ürün modeli içeren sorgular genişletilmez.
 
 ## Cloud · Dağıtım bekleyen değişiklikler
+
+- **Üretim sırası** yeni görüntü hazırlayamayan Windows cihazına, desteklediği dilde mevcut medyalı projeler ve yalnızca ses veya altyazı düzeni isteyen yorumlar gönderebilir. Hazırlık durumunun görünmesi için güncel Windows istemcisi gerekir.
 
 - **Yeni video** konuya göre video türü önerir. Öneriyi değiştirebilirsin. Windows’ta başlatılan bilgilendirici projeler de aynı türle eşitlenir.
 - **Proje → Kalite raporu** yeni Windows istemcisinin eylem, görsel devamlılık veya kaynak konusunda işaretlediği sahneleri gösterir. Denetim raporu eksikse veya inceleme gerekiyorsa otomatik Instagram paylaşımı durur. Mevcut Windows önizlemesi bu raporu göndermez.

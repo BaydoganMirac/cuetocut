@@ -40,6 +40,29 @@ def timeline_sheet(source, cache, duration, fingerprint):
     return sheet, times
 
 
+def upload_section(source, fingerprint, cache, index, count, target, scenes):
+    """Take ordered non-overlapping sections when several shots share the same upload."""
+    duration = float(probe(source)["format"]["duration"])
+    if not math.isfinite(duration) or duration <= 0:
+        raise RuntimeError("Eklenen klibin süresi okunamadı.")
+    span = duration / count
+    length = min(span, target / scenes)
+    if length < 1:
+        raise RuntimeError("Klip bu kadar sahneye bölünemeyecek kadar kısa. Daha uzun bir klip ekle.")
+    start = index * span
+    info = {"original": fingerprint, "start": round(start, 3), "end": round(start + length, 3)}
+    key = hashlib.sha256(json.dumps(info, sort_keys=True).encode()).hexdigest()
+    output = cache / ("upload-" + key + ".mp4")
+    if not output.is_file():
+        with tempfile.TemporaryDirectory(dir=cache) as temp:
+            part = Path(temp) / "part.mp4"
+            ff("-ss", f"{start:.3f}", "-i", source, "-t", f"{length:.3f}", "-an", "-vf",
+               "scale='min(iw,1280)':'min(ih,1280)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+               "-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p", part)
+            part.replace(output)
+    return output, info
+
+
 def choose_excerpt(provider, source, shot, cache, used):
     duration = float(probe(source)["format"]["duration"])
     if duration <= 10:

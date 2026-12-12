@@ -7,6 +7,8 @@ import importlib.util
 import os
 import re
 import shutil
+import socket
+from contextlib import contextmanager
 import subprocess
 import sys
 import tempfile
@@ -20,14 +22,14 @@ if __package__:
     from .archives import PLATFORM_FILES, VERSION_FILES, publication_file_sizes
     from .comfy_models import MODELS, configured_model_directories
     from .cuetocut_client import (VISUAL_CLEANUP_PENDING, disk_key, draft_media_manifest, draft_media_metadata,
-                                 measure_job_duration, read_json, visual_cleanup_endpoint, write_local)
+                                 measure_job_duration, presentation_edit, read_json, stop_child_process, visual_cleanup_endpoint, write_local)
     from .ffmpeg_tools import DOWNLOAD_BYTES as VIDEO_DOWNLOAD_BYTES
     from .local_storage import DeviceBusy, device_slot, file_digest, file_identity, physical_memory
 else:
     from archives import PLATFORM_FILES, VERSION_FILES, publication_file_sizes
     from comfy_models import MODELS, configured_model_directories
     from cuetocut_client import (VISUAL_CLEANUP_PENDING, disk_key, draft_media_manifest, draft_media_metadata,
-                                measure_job_duration, read_json, visual_cleanup_endpoint, write_local)
+                                measure_job_duration, presentation_edit, read_json, stop_child_process, visual_cleanup_endpoint, write_local)
     from ffmpeg_tools import DOWNLOAD_BYTES as VIDEO_DOWNLOAD_BYTES
     from local_storage import DeviceBusy, device_slot, file_digest, file_identity, physical_memory
 
@@ -140,6 +142,8 @@ def cleanup_stopped_job(path):
         return
     details = json.loads(path.read_text(encoding="utf-8"))
     job = details["job"]
+    if not pending and (details.get("existing_only") or presentation_edit(job)):
+        return
     try:
         with device_slot(config.DATA):
             cleanup_gpu(path, {"workspace": disk_key(details["scope"]), "project_id": disk_key(job["project"]),
@@ -210,7 +214,9 @@ def check_setup():
     check("disk", disk_ready, disk_detail if disk_ready else disk_detail + " Alan açıp yeniden denetle.", "disk")
     writer, graphics = services(local_only=True)
     if writer["ready"]:
-        check("writer", True, "Konu ve senaryo modeli hazır.")
+        deferred = writer.get("on_demand", False)
+        check("writer", True, writer["detail"] if deferred else "Konu ve senaryo modeli hazır.",
+              model=writer.get("model", "qwen3.5:4b"), on_demand=deferred, model_bytes=writer.get("model_bytes"))
     elif writer.get("local") is False:
         check("writer", False, "Fikir modeli bu bilgisayarda çalışmalı. Kurulum kılavuzundan yerel adresi kontrol et.", "guide")
     elif writer.get("reachable"):
@@ -243,7 +249,8 @@ def check_setup():
         if "vram_total" in device:
             selected += f" · Boş {device['vram_free'] / 1024**3:.1f} / {device['vram_total'] / 1024**3:.1f} GiB"
         checks["graphics"]["detail"] += "\n" + selected
-    common_ready = all(item["ready"] for item in checks.values())
+    edit_ready = all(item["ready"] for key, item in checks.items() if key != "graphics")
+    common_ready = edit_ready and checks["graphics"]["ready"]
     if {"ema_lightning", "huggingface_hub", "pocket_tts_turkish"}.intersection(missing):
         check("voice", False, "Önce üretim bileşenlerini kur.", "engine")
     elif voice_cached():
@@ -261,13 +268,15 @@ def check_setup():
         english = bool(shutil.which("espeak-ng") or shutil.which("espeak"))
         check("voice_en", english, "İngilizce anlatım sesi hazır." if english else "İngilizce ses için espeak-ng kurulmalı.", "guide")
 
-    languages = [lang for lang, key in (("tr", "voice"), ("en", "voice_en")) if common_ready and checks[key]["ready"]]
+    edit_languages = [lang for lang, key in (("tr", "voice"), ("en", "voice_en")) if edit_ready and checks[key]["ready"]]
+    languages = edit_languages if common_ready else []
     ready = bool(languages)
-    recorded_voice_ready = None
-    if common_ready:
+    edit_recording = False
+    if edit_ready:
         from sahnevi.engine.transcription import model_installed, model_path
 
-        recorded_voice_ready = model_installed(model_path()) and transcription_tool_available()
+        edit_recording = model_installed(model_path()) and transcription_tool_available()
+    recorded_voice_ready = edit_recording if common_ready else None
     message = ({"tr": "Türkçe üretime hazır", "en": "İngilizce üretime hazır", "tr,en": "Türkçe ve İngilizce üretime hazır"}
                .get(",".join(languages), "Video için hazırlık gerekiyor. CueToCut’ta Üretim hazırlığına bak."))
     if not ready and recorded_voice_ready:
@@ -279,7 +288,11 @@ def check_setup():
     if not ready and writer["ready"] and not recorded_voice_ready:
         message = "Fikirler için hazır. " + message
     graphics_free = device.get("vram_free") if device and device["type"] != "cpu" else None
-    result = {"ready": ready, "message": message,
+    if not common_ready and (edit_languages or edit_recording):
+        message = "Fikirler için hazır. Mevcut medyayla kurgu hazır. " + (
+            "Yeni görüntü için ComfyUI’ı ekran kartıyla aç." if checks["graphics"].get("problem") in ("cpu_mode", "device_unverified")
+            else "Yeni görüntü için Üretim hazırlığına bak.")
+    result = {"ready": ready, "message": message, "edit_languages": edit_languages, "edit_recording": edit_recording,
               "production_languages": languages, "checks": checks, "hardware": computer_resources(),
               "graphics_free_mib": graphics_free // 1024**2 if graphics_free is not None else None}
     if recorded_voice_ready is not None:
@@ -514,8 +527,9 @@ def portable_production_record(job, manifest):
 
 
 class LocalProduction:
-    def __init__(self, job, project_dir, status, *, measure_duration=None):
+    def __init__(self, job, project_dir, status, *, measure_duration=None, existing_only=False):
         self.job = job
+        self.existing_only = existing_only or presentation_edit(job)
         self.project_dir = project_dir
         self.status = status
         self.measure_duration = measure_duration
@@ -584,6 +598,15 @@ class LocalProduction:
                 raise ValueError(f"{label} değişmiş veya bozulmuş.{repair_hint}")
         if any(asset["kind"] in ("image", "video") for asset in assets):
             project["use_local_media"] = True
+        project.pop("existing_only", None)
+        if self.existing_only:
+            if self.job["kind"] == "produce":
+                if not project.get("use_local_media"):
+                    raise ValueError("Mevcut medyayla üretim için projeye bir fotoğraf veya klip ekle.")
+                project["motion"] = 0
+            elif not presentation_edit(self.job):
+                raise ValueError("Görüntüyü değiştiren yorumlar için görsel üretimi hazırla.")
+            project["existing_only"] = True
         return project, profile, self.job.get("preferences", []), assets, previous, notes
 
     def notify(self, stage, progress):
@@ -720,6 +743,49 @@ class LocalProduction:
         out.rename(final)
 
 
+@contextmanager
+def writer_service():
+    """Use a job-scoped loopback server only when the default service missed the installed model."""
+    if os.environ.get("CUETOCUT_USE_INSTALLED_WRITER") != "1":
+        yield
+        return
+    from sahnevi import config
+    from sahnevi.readiness import installed_writer, read_json as fetch
+
+    installed = installed_writer()
+    if not installed:
+        raise ValueError("Kurulu yazım modeli bulunamadı. Üretim hazırlığını tekrar denetle.")
+    executable, folder, digests, _ = installed
+    previous = config.OLLAMA_URL
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        address = f"127.0.0.1:{listener.getsockname()[1]}"
+    environment = dict(os.environ, OLLAMA_HOST=address, OLLAMA_MODELS=str(folder), OLLAMA_NO_CLOUD="1")
+    environment.pop("OLLAMA_ORIGINS", None)
+    server = subprocess.Popen([executable, "serve"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, env=environment,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    try:
+        url = "http://" + address
+        deadline = time.monotonic() + 45
+        while server.poll() is None and time.monotonic() < deadline:
+            try:
+                models = fetch(url + "/api/tags", timeout=2)["models"]
+            except (OSError, ValueError, TypeError, KeyError):
+                time.sleep(.3)
+                continue
+            if server.poll() is None and any(m.get("name") == "qwen3.5:4b" and m.get("digest") in digests for m in models):
+                config.OLLAMA_URL = url
+                yield
+                return
+            break
+        raise ValueError("Kurulu yazım modeli açılamadı. Ollama model klasörünü ve Üretim hazırlığını kontrol et.")
+    finally:
+        config.OLLAMA_URL = previous
+        if server.poll() is None:
+            stop_child_process(server)
+
+
 def run(path):
     os.environ["CUETOCUT_DEVICE_RUNTIME"] = "1"
     os.environ["STUDIO_DISABLE_CODEX"] = "1"
@@ -748,7 +814,7 @@ def run(path):
                 profile["post_examples"] = excerpts
             history = job.get("history", [])
             performance = json.loads(os.environ.pop("CUETOCUT_IDEA_PERFORMANCE", "null"))
-            with device_slot(config.DATA):
+            with device_slot(config.DATA), writer_service():
                 if related:
                     suggestions = propose_connection("ollama", profile, related, history, performance)
                 else:
@@ -781,7 +847,11 @@ def run(path):
             stage = "Ortak fikir bulunamadı" if related and not ideas else "Fikirler hazır"
             save(status, {"state": "done", "stage": stage, "progress": 100, "ideas": ideas})
             return
-        if not local_services(config):
+        existing_only = presentation_edit(job) or (job["kind"] == "produce" and details.get("existing_only") is True)
+        if existing_only:
+            if not local_endpoint(config.OLLAMA_URL):
+                raise ValueError("Kurgu için Ollama bu bilgisayarda çalışmalı.")
+        elif not local_services(config):
             raise ValueError("Ollama ve ComfyUI bu bilgisayarda çalışmalı.")
         config.DATA.mkdir(parents=True, exist_ok=True)
         from sahnevi import storage
@@ -796,7 +866,7 @@ def run(path):
             return
         storage.require_space()
         storage.require_space(path=tempfile.gettempdir())
-        if os.name == "nt" and (device := comfy_device()) and device["type"] == "cpu":
+        if not existing_only and os.name == "nt" and (device := comfy_device()) and device["type"] == "cpu":
             raise ValueError(COMFY_CPU_DETAIL)
         if any(shutil.which(bin_name) is None for bin_name in ("ffmpeg", "ffprobe")):
             raise ValueError("Bu bilgisayarda FFmpeg ve FFprobe kurulmalı.")
@@ -806,14 +876,29 @@ def run(path):
         def elapsed():
             return time.time() - started - paused
 
-        local = LocalProduction(job, project_dir, status,
+        local = LocalProduction(job, project_dir, status, existing_only=existing_only,
                                 measure_duration=lambda: measure_job_duration(elapsed(), config.JOB_LIMIT))
         engine_job = {
             "workspace": workspace, "project_id": project_id, "id": job_id, "kind": job["kind"],
             "provider": "ollama", "created": started, "started": time.time(),
             "elapsed": max(0, elapsed()),
         }
-        with device_slot(config.DATA):
+        from sahnevi.engine.metrics import Measurements
+        with device_slot(config.DATA), writer_service():
+            local.metrics = Measurements(path.parent, physical_memory, save)
+            if existing_only:
+                # Do not claim, interrupt or flush ComfyUI for a job that only edits existing media.
+                previous_mode = os.environ.get("CUETOCUT_EXISTING_ONLY")
+                os.environ["CUETOCUT_EXISTING_ONLY"] = "1"
+                try:
+                    with local.metrics.track():
+                        produce(engine_job, local=local)
+                finally:
+                    if previous_mode is None:
+                        os.environ.pop("CUETOCUT_EXISTING_ONLY", None)
+                    else:
+                        os.environ["CUETOCUT_EXISTING_ONLY"] = previous_mode
+                return
             marker = path.with_name(VISUAL_CLEANUP_PENDING)
             endpoint = visual_cleanup_endpoint(config.COMFY_URL)
             previous = read_json(marker)
@@ -831,9 +916,6 @@ def run(path):
                 save(marker, {"endpoint": endpoint})
             complete = False
             try:
-                from sahnevi.engine.metrics import Measurements
-
-                local.metrics = Measurements(path.parent, physical_memory, save)
                 with local.metrics.track():
                     produce(engine_job, local=local)
                 complete = True

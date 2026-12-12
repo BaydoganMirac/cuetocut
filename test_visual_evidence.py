@@ -608,3 +608,130 @@ class StoryContinuityTests(unittest.TestCase):
         for invalid in [None, {}, {**positive, "completed":1}]:
             with patch.object(editorial, "generate", return_value=invalid), self.assertRaises(ProviderUnavailable):
                 editorial.compare_story("ollama", self.rows, self.shots)
+
+
+class InstalledWriterTests(unittest.TestCase):
+    def test_local_package_must_be_complete_before_skipping_download(self):
+        import hashlib
+        import os
+        from sahnevi import readiness
+        with (tempfile.TemporaryDirectory() as tmp, patch.object(readiness.shutil, "which", return_value="ollama.exe"),
+              patch.dict(os.environ, OLLAMA_MODELS=tmp, STUDIO_OLLAMA_MODEL="qwen3.5:4b"),
+              patch.object(readiness.config, "OLLAMA_URL", "http://127.0.0.1:11434")):
+            root = Path(tmp)
+            path = root / "manifests/registry.ollama.ai/library/qwen3.5/4b"
+            path.parent.mkdir(parents=True)
+            (root / "blobs").mkdir()
+            def blob(kind):
+                content = kind.encode()
+                digest = hashlib.sha256(content).hexdigest()
+                (root / "blobs" / ("sha256-" + digest)).write_bytes(content)
+                return dict(mediaType=kind, digest="sha256:"+digest, size=len(content))
+            selected = blob("application/vnd.docker.distribution.manifest.v2+json")
+            layer = blob("application/vnd.ollama.image.model")
+            info = dict(config=blob("config"), layers=[layer, selected])
+            path.write_text(json.dumps(info))
+            self.assertIn(selected["digest"][7:], readiness.installed_writer()[2])
+            (root / "blobs" / layer["digest"].replace(":", "-")).write_bytes(b"x")
+            self.assertIsNone(readiness.installed_writer())
+            layer.update(digest="../outside")
+            path.write_text(json.dumps(info))
+            self.assertIsNone(readiness.installed_writer())
+
+    def test_worker_requires_matching_digest_and_restores_the_existing_server(self):
+        import os
+        import production_runner as runner
+        from sahnevi import readiness, config
+        original = config.OLLAMA_URL
+        with (patch.dict(os.environ, CUETOCUT_USE_INSTALLED_WRITER="1"),
+              patch.object(readiness, "installed_writer", return_value=("ollama.exe", Path("models"), {"known"}, 1)),
+              patch.object(readiness, "read_json") as fetch, patch.object(runner.subprocess, "Popen") as start,
+              patch.object(runner, "stop_child_process") as stop):
+            start.return_value.poll.return_value = None
+            fetch.return_value = {"models":[dict(name="qwen3.5:4b", digest="other")]}
+            with self.assertRaisesRegex(ValueError, "açılamadı"), runner.writer_service():
+                self.fail("Unknown model accepted")
+            self.assertEqual(config.OLLAMA_URL, original)
+            stop.assert_called_once_with(start.return_value)
+            fetch.return_value["models"][0]["digest"] = "known"
+            with self.assertRaisesRegex(RuntimeError, "stop"), runner.writer_service():
+                self.assertTrue(config.OLLAMA_URL.startswith("http://127.0.0.1:"))
+                self.assertNotEqual(config.OLLAMA_URL, original)
+                self.assertEqual(start.call_args.kwargs["env"]["OLLAMA_NO_CLOUD"], "1")
+                raise RuntimeError("stop")
+            self.assertEqual(config.OLLAMA_URL, original)
+            self.assertEqual(stop.call_count, 2)
+
+
+class ExistingMediaTests(unittest.TestCase):
+    def test_graphics_are_separate_from_the_editing_requirements_and_known_downloads(self):
+        import cuetocut_client as client
+        part = client.MODELS[-1]
+        checks = dict(writer=dict(ready=True), voice=dict(ready=True),
+                      graphics=dict(ready=False,missing=["models/"+part.path]*2))
+        report = dict(ready=False, production_languages=[], edit_languages=["tr"], checks=checks)
+        edit = client.setup_route(report, True)
+        full = client.setup_route(report, False)
+        self.assertTrue(edit["ready"])
+        self.assertNotIn("graphics", edit["checks"])
+        self.assertIn("kurulu", edit["size"])
+        self.assertFalse(full["ready"])
+        self.assertIn(f"{part.size/1e9:.2f} GB", full["size"])
+        self.assertIn("graphics", report["checks"])
+        checks["memory"] = dict(ready=False)
+        self.assertFalse(client.setup_route({**report, "message":"Bellek bekleniyor."}, True)["ready"])
+        self.assertIn("denetimden sonra", client.setup_route(None, False)["size"])
+
+    def test_agent_only_accepts_visual_inputs_or_exact_presentation_edits_when_no_gpu(self):
+        from cuetocut_client import JobAgent, EDIT_HEADER
+        agent = object.__new__(JobAgent)
+        agent.readiness = dict(production_languages=[], edit_languages=["tr"], edit_recording=False)
+        agent.local = Mock()
+        job = dict(kind="produce", language="tr")
+        self.assertIsNotNone(agent.language_wait(job))
+        for kind in ("video", "image"):
+            media = {"items":[dict(kind=kind)]}
+            self.assertIsNone(agent.language_wait({**job, "media":media}))
+            self.assertIn("İngilizce", agent.language_wait({**job, "media":media, "language":"en"}))
+            media["items"].append(dict(kind="audio"))
+            self.assertIn("kaydı",agent.language_wait({**job, "media":media}))
+        revision = dict(job, kind="revise", comments=[dict(channel="sound"),dict(channel="captions")])
+        self.assertIsNone(agent.language_wait(revision))
+        for channel in ("visual","scene","narration"):
+            self.assertIsNotNone(agent.language_wait({**revision,"comments":[*revision["comments"],dict(channel=channel)]}))
+        agent.send("POST","claim",{})
+        headers = agent.local.client.request.call_args.args[-1]
+        self.assertEqual(headers[EDIT_HEADER], "tr")
+        self.assertEqual(headers["X-CueToCut-Production-Languages"], "none")
+
+    def test_plan_only_offers_registered_assets_and_never_animates_a_photo(self):
+        from sahnevi.engine import production
+        project = dict(genre="fiction", language="tr", style="clay", motion=0, device_draft=True, title="Atölye",
+                       brief="Duvar saati", use_local_media=True, existing_only=True,
+                       uploaded_visuals=[dict(number=1, name="clock.jpg", kind="image")])
+        def story(asset):
+            return dict(style="clay", title="Atölye", shots=[dict(narration="Saat.", visual="A clock", motion="Tick",
+                        action_cue="Saat", asset_number=asset, motion_value=3) for _ in range(4)])
+        with patch.object(editorial, "generate", return_value=story(1)) as writer:
+            plan = editorial.plan("ollama", project, {}, [], [])
+            schema = writer.call_args.args[2]["properties"]["shots"]["items"]
+            self.assertEqual(schema["properties"]["asset_number"]["enum"], [1])
+            writer.return_value = story(0)
+            with self.assertRaisesRegex(ValueError, "eklenmiş"):
+                editorial.plan("ollama", project, {}, [], [])
+        for shot in plan["shots"]:
+            self.assertEqual((shot["motion_value"],shot["action_cue"]), (0,""))
+        with patch.object(production, "Graphics", side_effect=AssertionError("no ComfyUI")):
+            media, _ = production.make_media(dict(provider="ollama",kind="produce"), project, plan, Path("."), None,
+                                            [dict(kind="image",filename="clock.jpg",relpath="clock.jpg")], None,notify=Mock())
+            self.assertTrue(all(not source["video"] and source["source_method"]=="upload" for source in media))
+            with self.assertRaisesRegex(RuntimeError, "kaynak dosyası"):
+                production.make_media(dict(provider="ollama",kind="produce"),project,plan,Path("."),None,[],None,notify=Mock())
+
+    def test_repeated_source_has_disjoint_windows_without_encoding_video(self):
+        from sahnevi.engine import footage
+        with (patch.object(footage,"probe",return_value={"format":{"duration":"20"}}),
+              patch.object(footage,"ff", side_effect=AssertionError("no video")), patch.object(Path,"is_file",return_value=True)):
+            plans = [footage.upload_section(Path("existing.mp4"),"abc",Path("."),i,4,15,4) for i in range(4)]
+            self.assertEqual(len({key for key, _ in plans}),4)
+            self.assertEqual([(s["start"],s["end"]) for _,s in plans],[(0,3.75),(5,8.75),(10,13.75),(15,18.75)])

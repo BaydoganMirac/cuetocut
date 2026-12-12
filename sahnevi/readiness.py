@@ -2,6 +2,10 @@
 
 import json
 import os
+import hashlib
+import re
+import shutil
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from time import monotonic
 from urllib.error import HTTPError
@@ -24,12 +28,54 @@ def read_json(url, *, limit=2_000_000, timeout=2.5, opener=None):
         raise
 
 
+def installed_writer():
+    """Recognize the bundled model without loading weights or downloading missing layers."""
+    if (not local_endpoint(config.OLLAMA_URL) or os.environ.get("STUDIO_OLLAMA_MODEL", "qwen3.5:4b") != "qwen3.5:4b"
+            or not (executable := shutil.which("ollama.exe"))):
+        return None
+    root = Path(os.environ.get("OLLAMA_MODELS") or Path.home() / ".ollama" / "models").expanduser()
+    if not root.is_absolute():
+        return None
+    try:
+        manifest = (root / "manifests/registry.ollama.ai/library/qwen3.5/4b").read_bytes()
+        info = json.loads(manifest)
+        size = 0
+        digests = {hashlib.sha256(manifest).hexdigest()}
+        if not any(layer["mediaType"] == "application/vnd.ollama.image.model" for layer in info["layers"]):
+            return None
+        for layer in [info["config"], *info["layers"]]:
+            digest = layer["digest"]
+            if not re.fullmatch("sha256:[0-9a-f]{64}", digest):
+                return None
+            file = root / "blobs" / digest.replace(":", "-")
+            if layer["size"] <= 0 or not file.is_file() or file.stat().st_size != layer["size"]:
+                return None
+            # Multi-platform tags can identify the selected submanifest in /api/tags.
+            if (layer["mediaType"] == "application/vnd.docker.distribution.manifest.v2+json"
+                    and layer["size"] < 2_000_000 and hashlib.sha256(file.read_bytes()).hexdigest() == digest[7:]):
+                digests.add(digest[7:])
+            size += layer["size"]
+        return executable, root, digests, size
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+
+
 def check_ollama():
     model = os.environ.get("STUDIO_OLLAMA_MODEL", "qwen3.5:4b")
-    models = read_json(config.OLLAMA_URL + "/api/tags")["models"]
-    ready = any(m.get("name") == model for m in models)
-    return {"name": "Ollama", "reachable": True, "ready": ready, "model": model,
-            "detail": model if ready else model + " yüklenmeli"}
+    try:
+        models = read_json(config.OLLAMA_URL + "/api/tags")["models"]
+        active = next((m for m in models if m.get("name") == model), None)
+    except (OSError, ValueError, KeyError, TypeError):
+        result = {"name": "Ollama", "reachable": False, "ready": False, "detail": "Servise ulaşılamıyor"}
+    else:
+        if active:
+            return {"name": "Ollama", "reachable": True, "ready": True, "model": model,
+                    "detail": model, "model_bytes": active.get("size")}
+        result = {"name": "Ollama", "reachable": True, "ready": False, "model": model, "detail": model + " yüklenmeli"}
+    if os.name == "nt" and (installed := installed_writer()):
+        result.update(ready=True, model=model, model_bytes=installed[3], on_demand=True,
+                      detail="Yazım modeli kurulu. İş başladığında bu bilgisayarda açılır.")
+    return result
 
 
 def comfy_device():
