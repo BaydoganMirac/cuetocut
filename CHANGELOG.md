@@ -12,6 +12,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Taslak dosyaları → Anlatım kaydını hazırla** ile yerel konuşma çözümlemesini kurduğunda Windows, bitmiş videonun sesini senaryoyu göstermeden dinler. İsim, model kodu, sayı ve ölçüleri zamanlarıyla karşılaştırır. Eşleşmeyen sözleri dinleyebilmen için işaretler. Model eksikse kendiliğinden indirme yapmaz.
+
 - **Senaryo kontrolü** otomatik yazılan cümleleri konuşma dili ve bilgi yoğunluğu açısından inceler. Aynı cümlede üç farklı ölçü birimi veya duraksız 26 sözcüğü aşan bir bölüm varsa o sahne tekrar yazılır. **Üretim kaydı** EMA Lightning’in okuma hızını, durakları, eylem anındaki ses düzeyini ve kanal sözlüğünün kaç kez kullanıldığını gösterir.
 
 - Aynı yatay klibi birden fazla sahnede kullanırken dikey kadraja daha fazla ayrıntı kalır. **Üretim kaydında** her sahnenin kaynak boyutunu, kadraja giren piksel sayısını ve en yüksek büyütmeyi görebilirsin. Wikimedia Commons aramalarında daha büyük görsel istenir.
@@ -50,6 +52,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Fikirler** için en fazla üç öneri yerel cihazda incelenir. Araştırma gerektiğinde kısa konu ifadesiyle Wikipedia ve Wikimedia Commons taranır. Türkçe terimle görsel bulunamazsa aynı konunun İngilizce başlığı da denenir. Ürün modeli içeren sorgular genişletilmez.
 
 ## Cloud · Dağıtım bekleyen değişiklikler
+
+- **Proje → Ayrıntılar → Kalite raporu** bölümündeki **Dinle** düğmesi, doğrulanamayan ifadenin hemen öncesine gider. Aynı andaki ifadeler bir düğmede toplanır. Ses denetimi eksikse veya işaretli sözler varsa otomatik Instagram paylaşımı durur. Kaydı dinleyerek değerlendirebilirsin.
 
 - **Proje → Kalite raporu → Kadrajda kalan görüntü** bölümünde hangi sahnenin büyütüldüğünü, kadraja giren piksel sayısını ve fotoğrafta ön planın boyutunu inceleyebilirsin. Sahnenin süresine dokunarak o ana gidebilirsin. Bu ölçüm yeni Windows sürümüyle hazırlanmış kayıtlarda görünür.
 

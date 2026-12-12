@@ -58,6 +58,56 @@ def install_model():
     return path
 
 
+def recognize(path, work, model, language):
+    """Decode only the audio stream, with no written script supplied to the recognizer."""
+    cli = shutil.which("whisper-cli")
+    if cli:
+        ff("-i", path, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "voice.wav", cwd=work)
+        command(
+            [
+                cli,
+                "-m",
+                model,
+                "-l",
+                language,
+                "-ng",
+                "-t",
+                "4",
+                "-ml",
+                "32",
+                "-sow",
+                "-osrt",
+                "-of",
+                "heard",
+                "-f",
+                "voice.wav",
+            ],
+            cwd=work,
+            timeout=300,
+        )
+    else:
+        try:
+            os.link(model, work / "model.bin")
+        except OSError:
+            storage.require_space(model.stat().st_size, path=work)
+            shutil.copyfile(model, work / "model.bin")
+        ff(
+            "-i",
+            path,
+            "-vn",
+            "-af",
+            f"whisper=model=model.bin:language={language}:queue=12:use_gpu=false:destination=heard.srt:format=srt:max_len=32",
+            "-f",
+            "null",
+            "-",
+            cwd=work,
+        )
+    subtitle = work / "heard.srt"
+    if not subtitle.is_file() or not subtitle.stat().st_size:
+        raise ValueError("Ses kaydında anlaşılır konuşma bulunamadı.")
+    return read_srt(subtitle)
+
+
 def transcript(path, cache, language):
     length = float(probe(path)["format"]["duration"])
     if not 2 <= length <= 180:
@@ -76,52 +126,7 @@ def transcript(path, cache, language):
         raise RuntimeError("Windows’ta Taslak dosyaları bölümünden Anlatım kaydını hazırla seçeneğini kullan.")
     with tempfile.TemporaryDirectory(dir=cache) as t:
         work = Path(t)
-        cli = shutil.which("whisper-cli")
-        if cli:
-            ff("-i", path, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "voice.wav", cwd=work)
-            command(
-                [
-                    cli,
-                    "-m",
-                    model,
-                    "-l",
-                    language,
-                    "-ng",
-                    "-t",
-                    "4",
-                    "-ml",
-                    "32",
-                    "-sow",
-                    "-osrt",
-                    "-of",
-                    "heard",
-                    "-f",
-                    "voice.wav",
-                ],
-                cwd=work,
-                timeout=300,
-            )
-        else:
-            try:
-                os.link(model, work / "model.bin")
-            except OSError:
-                storage.require_space(model.stat().st_size, path=work)
-                shutil.copyfile(model, work / "model.bin")
-            ff(
-                "-i",
-                path,
-                "-vn",
-                "-af",
-                f"whisper=model=model.bin:language={language}:queue=12:use_gpu=false:destination=heard.srt:format=srt:max_len=32",
-                "-f",
-                "null",
-                "-",
-                cwd=work,
-            )
-        subtitle = work / "heard.srt"
-        if not subtitle.is_file() or not subtitle.stat().st_size:
-            raise ValueError("Ses kaydında anlaşılır konuşma bulunamadı.")
-        cues = read_srt(subtitle)
+        cues = recognize(path, work, model, language)
         if len(cues) < 3:
             raise ValueError("Ses kaydından en az üç ayrı konuşma parçası çıkarılmalı.")
         count = min(6, len(cues))

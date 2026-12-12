@@ -1396,6 +1396,7 @@ class JobAgent:
         self.media_index = False
         self.style_samples = False
         self.source_detail = False
+        self.speech_check = False
         self.source_diagnostics = False
         self.source_counts = False
         self.platform_assets = False
@@ -1775,6 +1776,12 @@ class JobAgent:
                 video.pop("platform_assets", None)
             if not self.platform_diagnostics:
                 video.pop("platform_issue", None)
+            if not self.speech_check:
+                check = video.pop("speech_check", None)
+                if check and check["pending"]:
+                    # Older servers also require a complete report before automatic sharing.
+                    video.pop("release_checks", None)
+                    video.pop("style_sample", None)
             if not self.release_checks:
                 video.pop("release_checks", None)
             if not self.style_samples or not self.release_checks or not update.get("video_sha256"):
@@ -2754,6 +2761,7 @@ class JobAgent:
                 self.media_index = False
                 self.style_samples = False
                 self.source_detail = False
+                self.speech_check = False
                 self.source_diagnostics = False
                 self.source_counts = False
                 self.platform_assets = False
@@ -2830,6 +2838,7 @@ class JobAgent:
                     self.media_index = status.get("media_index") is True
                     self.style_samples = status.get("style_samples") is True
                     self.source_detail = status.get("source_detail") is True
+                    self.speech_check = status.get("speech_check") is True
                     self.source_diagnostics = status.get("source_diagnostics") is True
                     self.source_counts = status.get("source_counts") is True
                     self.platform_assets = status.get("platform_assets") is True

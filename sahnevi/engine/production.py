@@ -13,7 +13,7 @@ from ..db import database, project, rows, uid
 from ..library import event, mark_applied, publish_version
 from ..preferences import preference_history
 from . import brief as requirements
-from . import action, claims, cutout, editorial, footage, measured_diagram, opening, paint, piston, research, retouch, schematic, sequence, surface, voice_review
+from . import action, audible, claims, cutout, editorial, footage, measured_diagram, opening, paint, piston, research, retouch, schematic, sequence, surface, voice_review
 from .captions import CaptionTimingError
 from .cut import assemble, check_story_timing, narration_order_options, opening_duration
 from .framing import (
@@ -1155,6 +1155,10 @@ def produce(job, local=None):
                     scene["source_sha256"] = digest(dest)
                     if source.get("reference_scene"):
                         scene["reference_scene"] = source["reference_scene"]
+                speech_check = None
+                if local:
+                    speech_check = audible.review(out, scenes, p["language"], pronunciations,
+                                                  rules or (previous or {}).get("brief_rules", {}), notify)
                 notify("Yayın paketi hazırlanıyor", 95)
                 if narrator:
                     credits.append({**TURKISH_VOICES[narrator], "role": "narrator"})
@@ -1174,6 +1178,8 @@ def produce(job, local=None):
                     "provider": job["provider"],
                     "review_notes": review.get("notes", []),
                 }
+                if speech_check is not None:
+                    manifest["speech_check"] = speech_check
                 if sequence_cut:
                     manifest["sequence_review"] = {"plan":sequence_plan, "cut":sequence_cut}
                 if opening_check:

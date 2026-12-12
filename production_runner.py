@@ -323,7 +323,8 @@ QUALITY_FINDINGS = frozenset({"accuracy", "continuity", "visual", "narration", "
 
 def recorded_quality_findings(categories):
     # Keep the engine's motion retake category under the Cloud's existing image finding.
-    normalized = {"visual" if kind == "motion" else kind for kind in categories if isinstance(kind, str)}
+    aliases = {"motion":"visual", "spoken_load":"narration", "shot_duration":"pacing", "plan_duration":"pacing"}
+    normalized = {aliases.get(kind,kind) for kind in categories if isinstance(kind,str)}
     return normalized & QUALITY_FINDINGS
 
 
@@ -421,6 +422,7 @@ def style_sample(job, manifest, summary, timing):
     checks = summary.get("release_checks")
     if (job.get("kind") != "produce" or not style or style == "auto" or seconds not in (15,30)
             or options.get("genre") not in ("fiction","factual") or not checks or any(checks.values())
+            or summary.get("speech_check",{}).get("pending")
             or not summary.get("quality_passed") or type(elapsed) is not int or not 1 <= elapsed <= 4500):
         return None
     methods = {"generated_video", "layers", "water_impact"}
@@ -594,6 +596,8 @@ def portable_production_record(job, manifest):
     record = {"schema_version": 1, "settings": {key: options[key] for key in ("language", "style", "genre", "target_seconds")
                                                if key in options}, "selected_style": story.get("style"),
             "models": {key: value for key, value in models.items() if value}, "scenes": scenes, "sources": sources}
+    if speech_check := manifest.get("speech_check"):
+        record["speech_check"] = speech_check
     if sequence_review := manifest.get("sequence_review"):
         record["sequence_review"] = sequence_review
     if opening_check := manifest.get("opening_check"):
@@ -760,6 +764,8 @@ class LocalProduction:
                         and len(url) <= 350][:3],
             "scenes": [scene_details(scene, duration_ms) for scene in manifest["scenes"]],
         }
+        if speech_check := manifest.get("speech_check"):
+            summary["speech_check"] = speech_check
         if any("source_detail" in s for s in manifest["scenes"]):
             from sahnevi.engine.source_detail import report
             summary["source_detail"] = report(manifest["scenes"])
