@@ -19,7 +19,7 @@ from render import spoken_lines as spoken_lines
 from render import write_captions as write_captions
 from studio import REQUIRED_MODELS as REQUIRED_MODELS
 from wan import LocalComfy as LocalComfy
-from wan import wan_workflow
+from wan import TAKE_SECONDS as TAKE_SECONDS, wan_workflow
 
 STYLE_PROMPTS = {
     "gouache": "Opaque hand-painted gouache picture book illustration. Broad matte brush marks, simplified painted shadows and broken pigment contours on paper. Muted ochre and sage",

@@ -16,6 +16,9 @@ from .media import FPS, digest, extract_frame, ff, probe
 from .metrics import measure
 
 
+DURATION_LIMITS = {15: (12, 20), 30: (24, 36)}
+
+
 class QualityFailure(ValueError):
     def __init__(self, message, *, category=None):
         super().__init__(message)
@@ -284,7 +287,7 @@ def technical(video, srt, scenes, expected_text=None, target_seconds=None, check
         results.append({"name": name, "passed": bool(ok), "detail": detail})
 
     if target_seconds:
-        lower, upper = {15: (12, 20), 30: (24, 36)}[target_seconds]
+        lower, upper = DURATION_LIMITS[target_seconds]
         check("Hedef video süresi", lower <= duration <= upper,
               f"Çıktı {duration:.1f} sn. Hedef {target_seconds} sn, kabul aralığı {lower}–{upper} sn.")
 

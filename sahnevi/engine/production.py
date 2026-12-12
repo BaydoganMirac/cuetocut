@@ -14,7 +14,7 @@ from ..preferences import preference_history
 from . import brief as requirements
 from . import action, cutout, editorial, footage, paint, piston, research, retouch, schematic, surface
 from .captions import CaptionTimingError
-from .cut import assemble, narration_order_options, opening_duration
+from .cut import assemble, check_story_timing, narration_order_options, opening_duration
 from .framing import (
     detail_positions,
     motion_positions,
@@ -878,6 +878,10 @@ def produce(job, local=None):
                     assessment = check_plan(hold)
                 if not assessment["passed"]:
                     raise QualityFailure(json.dumps(assessment["issues"], ensure_ascii=False))
+                if local_narration and not visual_assets and p.get("device_draft"):
+                    notify("Anlatım ve çekim süreleri karşılaştırılıyor", 21)
+                    check_story_timing(story, cache, p, editorial.animated_shots(story, p.get("motion", 0)),
+                                       lambda message: notify(message, 21))
                 phase = "film"
                 save_candidate()
             rules = p.get("brief_rules", {})

@@ -5102,8 +5102,8 @@ child.wait()
             if started == ["engine"]:
                 raise CloudError(setup_error)
             wait = threading.Event()
-            deadline = time.monotonic() + 5
-            while not stop() and time.monotonic() < deadline:
+            # Stay in progress through the UI driver's entire deadline, even on a busy machine.
+            while not stop() and time.monotonic() < deadline + 1:
                 wait.wait(0.025)
             if stop():
                 stopped.append(kind)

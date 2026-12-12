@@ -402,6 +402,10 @@ demonstrate a requested independent movement of the subject. A deliberately quie
 subtle movement or unclear sampling is uncertain. Never require an action absent from the direction.
 For an uncertain discrete action give look_from and look_to as two sample numbers at most three
 intervals apart if the event may occur between them. Use 0 for both when there is no such interval.
+For visible, identify the first sample showing the subject immediately BEFORE the action in
+start_sample, and the sample showing its result in end_sample. For a discrete action end_sample
+must equal sample. For continuous motion use the first and last distinct poses. Set both to 0
+when there is no visible transition. Background movement is not evidence.
 Narration, phrase associated with a discrete action, and movement direction: """ + json.dumps(
         [narration, cue, motion], ensure_ascii=False
     )
@@ -414,6 +418,8 @@ Still check the action in this shot's narration and motion direction. Following 
     fields = {
         "state": {"type": "string", "enum": ["visible", "contradicted", "uncertain"]},
         "sample": INT,
+        "start_sample": INT,
+        "end_sample": INT,
         "look_from": INT,
         "look_to": INT,
         "detail": STRING,
@@ -538,15 +544,27 @@ numbers in Turkish for a defect. An empty detail is appropriate for none.""",
     seen = data["state"] == "visible" and bool(cue)
     if seen and (type(data.get("sample")) is not int or not 1 <= data["sample"] <= len(times)):
         raise ValueError("Hareket incelemesindeki örnek kare bulunamadı.")
+    if seen and data["sample"] == 1:
+        data.update(state="uncertain", sample=0, detail="İlk karedeki durum, değişimin gerçekleştiğini göstermiyor.")
     if reframing:
         data["flat_reframing"] = reframing
     return data
 
 
+def visible_interval(data, times, cue):
+    """Only describe a transition bracketed by two distinct samples of the same inspection."""
+    start, end = data.get("start_sample"), data.get("end_sample")
+    if (data.get("state") != "visible" or type(start) is not int or type(end) is not int
+            or not 1 <= start < end <= len(times) or (cue and data.get("sample") != end)
+            or times[start - 1] >= times[end - 1]):
+        return None
+    return {"start": times[start - 1], "end": times[end - 1], "step": times[1] - times[0]}
+
+
 def inspect_action(provider, video, cue, narration, cache, motion="", check_artifacts=False, opening=None,
                    shadow_plate=None, story_brief=None, later_beat=None):
     revision = (8 if provider == "ollama" else 7) if check_artifacts else 5
-    inputs = [revision, provider, digest(video), cue, narration, motion]
+    inputs = [revision, provider, digest(video), cue, narration, motion, {"visible_interval": 1}]
     if (motion or cue) and importlib.util.find_spec("cv2") is not None:
         inputs.append({"flat_reframing": 1})
     if opening:
@@ -578,6 +596,7 @@ def inspect_action(provider, video, cue, narration, cache, motion="", check_arti
         shade = (shadow_plate, receiver) if receiver else None
         data = read_samples(provider, video, times, folder, cue, narration, motion, check_artifacts, opening, shade,
                             story_brief=story_brief, later_beat=later_beat)
+        interval = visible_interval(data, times, cue)
         measured_shadow = data.get("shadow_target")
         reframing = data.get("flat_reframing")
         inspect_gesture = bool(opening and story_brief and motion and data["state"] == "uncertain")
@@ -595,6 +614,9 @@ def inspect_action(provider, video, cue, narration, cache, motion="", check_arti
                 # Only a newly observed transition can improve the full-clip result.
                 if detail["state"] == "visible" and (not cue or detail["sample"] > 1):
                     data, times = detail, closer
+                    # A close look at the last instant cannot measure the entire movement.
+                    if interval is None:
+                        interval = visible_interval(detail, closer, cue)
                 elif inspect_gesture and not cue:
                     data["detail"] += f" {start:.2f}–{stop:.2f} saniye aralığındaki yakın inceleme: {detail['detail']}"
     seen = data["state"] == "visible" and bool(cue)
@@ -605,6 +627,8 @@ def inspect_action(provider, video, cue, narration, cache, motion="", check_arti
         "source_seconds": times[data["sample"] - 1] if seen else None,
         "sample_interval_seconds": (times[-1] - times[0]) / 8 if seen else None,
     }
+    if interval:
+        observation["visible_interval"] = interval
     if measured_shadow:
         observation["shadow_target"] = measured_shadow
     if reframing or data.get("flat_reframing"):

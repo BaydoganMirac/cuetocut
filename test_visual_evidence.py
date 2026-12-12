@@ -156,6 +156,8 @@ class EvidenceTests(unittest.TestCase):
         credit = manifest["credits"][0]
         credit["role"] = "visual"
         scene["action"]["state"] = "visible"
+        self.assertEqual(release_checks(manifest)["action"], [1])
+        scene["action"]["visible_interval"] = {"start": 0, "end": .5, "step": .25}
         self.assertEqual(release_checks(manifest)["source"], [1])
         scene["source_sha256"] = "a" * 64
         credit.update(license_checked_on="2026-01-01", license_proof="wikimedia_imageinfo",
@@ -405,3 +407,92 @@ class BriefTests(unittest.TestCase):
             model.return_value = dict(passed=True, issues=[], summary="Tamam.")
             editorial.critique("ollama", planned, sources, [], [Path("edit.jpg")], brief_rules=rules)
             self.assertIn("internal_only", model.call_args.args[1])
+
+
+class StoryTimingTests(unittest.TestCase):
+    def draft(self, seconds=15):
+        return dict(brief="Bir tekerleği düşmeden yakalayan usta", genre="fiction", language="tr",
+                    target_seconds=seconds, style="clay", device_draft=True, motion=8)
+
+    def story(self, count):
+        return dict(title="Usta", subject="A miniature watchmaker", style="clay",
+                    shots=[dict(narration=f"İşlem {i}", visual="A wheel rolls", motion_value=2, kind="illustration")
+                           for i in range(count)])
+
+    def test_local_story_chooses_detail_shots_but_respects_selected_duration(self):
+        for target, bounds in [(15, (4, 5)), (30, (6, 8))]:
+            for count in range(3, 9):
+                with self.subTest(target=target, count=count), patch.object(
+                        editorial, "generate", return_value=self.story(count)) as writer:
+                    if bounds[0] <= count <= bounds[1]:
+                        editorial.plan("ollama", self.draft(target), {}, [], [])
+                    else:
+                        with self.assertRaisesRegex(ValueError, "sahne gerekli"):
+                            editorial.plan("ollama", self.draft(target), {}, [], [])
+                    shots = writer.call_args.args[2]["properties"]["shots"]
+                    self.assertEqual((shots["minItems"], shots["maxItems"]), bounds)
+
+    def test_overlong_spoken_line_replanned_without_replacing_the_shot_or_neighbors(self):
+        from sahnevi.engine import cut
+        story = self.story(4)
+        with (patch.object(cut, "Voice"), patch.object(cut, "captioned_narration",
+              side_effect=[([], {}, [], n) for n in [79, 120, 91, 82]]),
+              self.assertRaises(quality.QualityFailure) as failure):
+            cut.check_story_timing(story, None, self.draft(), range(4), Mock())
+        report = str(failure.exception)
+        self.assertEqual([i["scene"] for i in json.loads(report)], [2])
+        replacement = self.story(4)
+        for shot in replacement["shots"]:
+            shot.update(narration="Tuttu.", visual="A different wheel", action_cue="Tuttu")
+        with patch.object(editorial, "generate", return_value=replacement) as writer:
+            plan = editorial.plan("ollama", self.draft(), {}, [], [], candidate=story, failures=[report])
+        schema = writer.call_args.args[2]["properties"]["shots"]
+        self.assertEqual((schema["minItems"], schema["maxItems"]), (4, 4))
+        self.assertEqual([s["narration"] for s in plan["shots"]], ["İşlem 0", "Tuttu.", "İşlem 2", "İşlem 3"])
+        self.assertEqual({s["visual"] for s in plan["shots"]}, {"A wheel rolls"})
+        self.assertEqual(plan["shots"][1]["action_cue"], "Tuttu")
+
+    def test_still_and_explicit_slow_motion_are_exempt_but_total_edit_is_checked(self):
+        from sahnevi.engine import cut
+        with (patch.object(cut, "Voice"), patch.object(cut, "captioned_narration",
+              side_effect=[([], {}, [], n) for n in [79, 120, 91, 82]*2 + [65]*6])):
+            cut.check_story_timing(self.story(4), None, self.draft(), [0, 2, 3], Mock())
+            cut.check_story_timing(self.story(4), None, {**self.draft(), "brief": "Ağır çekim"}, range(4), Mock())
+            with self.assertRaisesRegex(quality.QualityFailure, "detay çekiminde") as failure:
+                cut.check_story_timing(self.story(6), None, self.draft(30), range(6), Mock())
+        with patch.object(editorial, "generate", return_value=self.story(8)):
+            plan = editorial.plan("ollama", self.draft(30), {}, [], [], candidate=self.story(6),
+                                  failures=[str(failure.exception)])
+        self.assertEqual(len(plan["shots"]), 8)
+
+    def test_observed_span_needs_two_distinct_samples_and_a_consistent_result(self):
+        from sahnevi.engine import action, cut
+        times = [i / 4 for i in range(9)]
+        seen = dict(state="visible", start_sample=2, end_sample=6, sample=6)
+        for edits in [dict(state="uncertain"), dict(start_sample=True), dict(end_sample=10),
+                      dict(sample=1), dict(start_sample=6), dict(start_sample=7)]:
+            self.assertIsNone(action.visible_interval({**seen, **edits}, times, "Tuttu"))
+        interval = action.visible_interval(seen, times, "Tuttu")
+        self.assertEqual(interval, dict(start=.25, end=1.25, step=.25))
+        timing = cut.scene_timing([], 65, 3.375, True, dict(state="visible", visible_interval=interval))
+        self.assertEqual(timing["observed_action_seconds"], 1)
+        self.assertEqual(timing["sample_step_seconds"], .25)
+
+    def test_first_frame_cannot_prove_a_discrete_action_happened(self):
+        from sahnevi.engine import action
+        with (patch.object(action, "extract_frame"), patch.object(action, "ff"), patch.object(action, "flat_reframing"),
+              patch.object(action, "generate", return_value=dict(state="visible", sample=1, detail="Held."))):
+            data = action.read_samples("ollama", None, range(9), Path("."), "tuttu", "Tuttu.", "")
+        self.assertEqual(data["state"], "uncertain")
+
+    def test_archive_timings_distinguish_speech_event_source_and_edit(self):
+        from sahnevi.engine import cut
+        from production_runner import portable_production_record
+        timing = cut.scene_timing([(79, 138, "Yakalıyor")], 65, 3.375, True, {"state": "visible", "source_seconds": .521})
+        self.assertEqual(timing, dict(speech_seconds=2.458, edit_seconds=2.708, mean_speed=1.246, source_seconds=3.375,
+                                      event_at_seconds=.521))
+        record = portable_production_record({}, dict(story=self.story(1), credits=[], scenes=[dict(timing=timing)]))
+        self.assertEqual(record["scenes"][0]["timing"], timing)
+        self.assertEqual(cut.scene_timing([], 120, 3.375, True, None)["mean_speed"], .675)
+        self.assertNotIn("mean_speed", cut.scene_timing([], 120, 8, False, None))
+        self.assertNotIn("event_at_seconds", cut.scene_timing([], 120, None, False, None))

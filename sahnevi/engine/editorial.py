@@ -529,7 +529,6 @@ Project, account, source excerpts, past preferences, base version, timestamped n
     local_story = (provider == "ollama" and can_use_cutout and project.get("device_draft")
                    and not previous and not project.get("uploaded_visuals") and not fixed_narration)
     target_seconds = project.get("target_seconds")
-    scene_count = 6 if target_seconds == 30 else 4
     for field, available in (("cutout", can_use_cutout), ("piston_view", can_use_piston)):
         if not available:
             del shot_schema["properties"][field]
@@ -568,16 +567,22 @@ in the shot direction and answer their question in your own spoken words."""
         shot_schema["properties"]["visual"] = {"type": "string", "minLength": 1, "maxLength": 285}
         shot_schema["properties"]["motion"] = {"type": "string", "maxLength": 220}
         shot_schema["properties"]["motion_value"] = {"type": "integer", "enum": [0, 1, 2, 3]}
-        schema["properties"]["shots"].update(minItems=scene_count, maxItems=scene_count)
-        spoken_budget = "about 11 to 14 words per shot" if target_seconds == 30 else "about 7 to 10 words per shot"
+        low, high = (6, 8) if target_seconds == 30 else (4, 5)
+        if expected and low <= expected <= high and failures[-1].lstrip().startswith("["):
+            low = high = expected  # Keep targeted fixes on the right scene.
+        schema["properties"]["shots"].update(minItems=low, maxItems=high)
+        count = str(low) if low == high else f"{low} to {high}"
+        spoken_budget = "about 60 to 72 words total" if target_seconds == 30 else "about 29 to 36 words total"
         layered_direction = ("For a rigid object travelling across the scene, an optional cutout can move the same object "
                              "over a plate. Keep plate descriptions wordless and use normalized start and end coordinates."
                              if uses_layers else "")
-        prompt = f"""Write and direct a {target_seconds or 15}-second vertical story in exactly {scene_count} shots.
+        prompt = f"""Write and direct a {target_seconds or 15}-second vertical story in {count} shots.
 Follow the creator's request, including the subject and ending. Write title, narration, Instagram,
 TikTok and tags in {narration_language}. Give the voice {spoken_budget} without repetition.
-Use a visible opening event, a complication, a visible resolution and the consequence. When there are
-six shots, divide the complication and resolution into two distinct visible beats each.
+Use a visible opening event, a complication, a visible resolution and the consequence.
+A moving take lasts about 3.4 seconds. Keep one simple action in one shot. When two things change,
+use a second close-up for the result and split the words across them. Choose more shots for continuous
+action and fewer for deliberate pauses. Keep each moving line short enough to say in four seconds.
 The selected style is {project["style"]}; choose one of {list(config.STYLES)[1:]} only if the choice is auto.
 Describe the visible opening frame in English in visual. Describe one readable subject action
 from that moment to its result in English in motion. Keep recurring people and objects consistent.
@@ -614,8 +619,8 @@ When internal_only is set, never illustrate a non-mechanism view."""
     if not 3 <= len(shots) <= 8 or not value.get("title", "").strip():
         raise ValueError("Planın başlığı veya sahne sayısı geçersiz.")
     if local_story:
-        if len(shots) != scene_count:
-            raise ValueError(f"Seçilen süre için {scene_count} sahne gerekli.")
+        if not low <= len(shots) <= high:
+            raise ValueError(f"Seçilen süre için {low}–{high} sahne gerekli." if low != high else f"{low} sahne gerekli.")
         defaults = {"asset_number": 0, "detail_crop": False, "detail_region": [], "match_subject": False,
                     "kind": "illustration", "query": "", "references": [], "pace": 1, "caption_size": 37,
                     "caption_position": "lower", "caption_phrases": [], "offset_x": 0, "offset_y": 0}
@@ -662,6 +667,10 @@ When internal_only is set, never illustrate a non-mechanism view."""
             for i, old in enumerate(candidate["shots"], 1):
                 if i not in targets:
                     shots[i - 1] = old
+                elif all(issue.get("category") == "shot_duration" for issue in issues if issue["scene"] == i):
+                    # Change the spoken timing without discarding the planned action or its reference.
+                    shots[i - 1] = {**old, "narration": shots[i - 1]["narration"],
+                                    "action_cue": shots[i - 1].get("action_cue", "")}
                 elif all(issue.get("category") == "sound" for issue in issues if issue["scene"] == i):
                     shots[i - 1] = {**old, "sound": shots[i - 1]["sound"],
                                     "music": shots[i - 1].get("music", old.get("music", "none"))}

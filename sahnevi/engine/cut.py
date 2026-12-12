@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import shutil
 import subprocess
 import textwrap
@@ -14,6 +15,7 @@ from .captions import CaptionTimingError, caption_contrast, fit_caption_cues
 from .media import (
     media_scratch,
     FPS,
+    TAKE_SECONDS,
     action_timing,
     digest,
     extract_frame,
@@ -24,6 +26,7 @@ from .media import (
     write_captions,
 )
 from .piston import STROKES
+from .quality import DURATION_LIMITS, QualityFailure
 from .sound import write_effects, write_music
 from .voice import Voice, caption_starts, keep_measurements_together
 
@@ -240,6 +243,50 @@ def reframe_video(source, destination, dx, dy):
     ff("-i", source, "-vf", filters, "-c:v", "libx264", "-pix_fmt", "yuv420p", destination)
 
 
+def check_story_timing(story, cache, project, animated, notify):
+    """Use the same cached speech and caption timings as the edit, before drawing any pictures."""
+    target = project.get("target_seconds")
+    if target not in DURATION_LIMITS:
+        return
+    voice = Voice(project["language"], cache, story.get("narrator"), story.get("pronunciations", ()))
+    cursor, issues = 0, []
+    for i, shot in enumerate(story["shots"]):
+        moving = i in animated and shot.get("kind") == "illustration" and not shot.get("cutout")
+        minimum = math.ceil(TAKE_SECONDS * FPS / 1.35) if moving else 0
+        _, _, _, frames = captioned_narration(
+            voice, shot, cursor, minimum, i + 1, story.get("check_caption_speed", False), notify,
+        )
+        cursor += frames
+        # Flag the full-take average. Do not constrain a deliberate slow-motion request.
+        if moving and TAKE_SECONDS * FPS / frames < 0.80 and not re.search(
+                r"\b(?:ağır çekim\w*|yavaş çekim\w*|slow[ -]motion)\b", project.get("brief", ""), re.I):
+            issues.append(dict(scene=i + 1, category="shot_duration",
+                               detail=f"Anlatımla birlikte {frames / FPS:.2f} sn, çekim {TAKE_SECONDS:.2f} sn. "
+                                      "Eylemi ve sonucu koruyarak yalnız bu sahnenin sözünü dört saniyenin altına kısalt."))
+    if issues:
+        raise QualityFailure(json.dumps(issues, ensure_ascii=False), category="shot_duration")
+    low, high = DURATION_LIMITS[target]
+    if not low <= cursor / FPS <= high:
+        remedy = "Sonucu ayrı bir detay çekiminde göster veya anlatımı genişlet." if cursor / FPS < low else "Anlatımı kısalt."
+        raise QualityFailure(f"Sesli plan {cursor / FPS:.2f} sn, hedef {target} sn. {remedy}", category="plan_duration")
+
+
+def scene_timing(cues, frames, length, full_take, action):
+    """Keep speech windows, source length and the observed event separate. A cue is not a duration."""
+    timing = {"speech_seconds": round(sum(end - start for start, end, _ in cues) / FPS, 3),
+              "edit_seconds": round(frames / FPS, 3)}
+    if length:
+        timing["source_seconds"] = round(length, 3)
+        if full_take:
+            timing["mean_speed"] = round(length * FPS / frames, 3)
+    if action and action.get("state") == "visible" and action.get("source_seconds") is not None:
+        timing["event_at_seconds"] = round(action["source_seconds"], 3)
+    if interval := (action or {}).get("visible_interval"):
+        timing["observed_action_seconds"] = round(interval["end"] - interval["start"], 3)
+        timing["sample_step_seconds"] = round(interval["step"], 3)
+    return timing
+
+
 def assemble(story, media, output, cache, language, narration_audio, notify, recorded=None, *,
              platform_exports=False, inspect_motion=None, caption_checks=None, observation=None):
     output.mkdir(parents=True, exist_ok=True)
@@ -338,6 +385,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                 if not region:
                     focus = tuple(0.5 - v / 0.6 for v in offset)
                 offset = (0, 0)
+            full_take = fit_short_clip and length <= frames / FPS * 1.35
             synced_at = render_video(
                 source["path"],
                 frames,
@@ -349,7 +397,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                 length,
                 focus,
                 anchor,
-                fit_short_clip and length <= frames / FPS * 1.35,
+                full_take,
                 hold_still=shot.get("kind") == "diagram" and shot.get("motion_value") == 0,
                 allow_setup_hold=shot.get("piston_view") == "power" and shot.get("kind") == "diagram" and not shot.get("asset_number"),
             )
@@ -431,6 +479,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                     "end": (cursor + frames) / FPS,
                     "narration": shot["narration"],
                     "tracks": tracks,
+                    "timing": scene_timing(spoken_cues, frames, length, full_take, source.get("action")),
                     "image": cover.name,
                     "animated": source["video"],
                     **({"picture_motion": measurement} if inspect_motion else {}),

@@ -408,7 +408,9 @@ def release_checks(manifest):
         number = scene["number"]
         action = scene.get("action") or {}
         observation = observed.get(str(number))
-        if (shot.get("action_cue") or action.get("cue") or action.get("state") == "contradicted") and action.get("state") != "visible":
+        timed = shot.get("action_cue") or action.get("cue")
+        if (action.get("state") == "contradicted"
+                or (timed and (action.get("state") != "visible" or not action.get("visible_interval")))):
             pending["action"].append(number)
         if (not observation or observation["risk"] != "none" or observation.get("scale_reference")
                 or (shot.get("show_character") and observation.get("actor_scale") == "unknown")):
@@ -486,7 +488,7 @@ def portable_production_record(job, manifest):
         models["narrator_model"] = voice
     scenes = []
     for scene, shot in zip(manifest["scenes"], story["shots"]):
-        scenes.append({**{key: scene[key] for key in ("number", "start", "end", "source_method", "reference_scene") if key in scene},
+        scenes.append({**{key: scene[key] for key in ("number", "start", "end", "source_method", "reference_scene", "timing") if key in scene},
                        **{key: shot[key] for key in ("narration", "visual", "motion", "kind", "transition", "sound", "music",
                                                     "caption_position", "caption_size", "reference_shot") if key in shot}})
     sources = []
