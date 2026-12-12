@@ -1248,6 +1248,44 @@ Write the evidence in Turkish. Check the actual narration in the input directly.
     raise ProviderUnavailable("Yayın sınırı doğrulanamadı. " + " · ".join(missing)[:500])
 
 
+def inspect_endpoints(folder, number, row):
+    """Check the two edges independently, without the middle panels, script or other verdicts."""
+    from .media import ff
+
+    scales = ("fullsize", "miniature", "hands_only", "object", "unknown")
+    faces = ("large", "small", "absent", "unclear")
+    schema = obj(subject=STRING, scale={"type":"string","enum":list(scales)},
+                 face={"type":"string","enum":list(faces)})
+    prompt = ("Describe this still in a few English words. Then classify the most prominent person if present. "
+              "Choose fullsize for a human of normal size, miniature for a toy or a tiny person relative to nearby objects, "
+              "hands_only if only hands or limbs are visible. Choose object if no person is visible. "
+              "For face: large if a human face covers 15 percent or more of image height, small if a smaller face can be seen, "
+              "absent if no face is visible. Use unknown or unclear if unsure.")
+
+    def inspect(name, panel):
+        path = folder / f"edge-{number}-{name}.jpg"
+        ff("-i", folder / f"shot-{number}.jpg", "-vf", f"crop=iw/5:ih:{panel}*iw/5:0",
+           "-frames:v", "1", "-q:v", "2", path)
+        result = generate("ollama", prompt, schema, [path], max_tokens=100, keep_alive=30, temperature=0)
+        if (not isinstance(result, dict) or result.get("scale") not in scales or result.get("face") not in faces
+                or not isinstance(result.get("subject"), str) or not result["subject"].strip()):
+            raise ProviderUnavailable(f"Sahne {number} · Başlangıç veya bitiş karesi okunamadı.")
+        return {"scale": result["scale"], "face": result["face"]}
+
+    edges = {"first": inspect("first", 0), "last": inspect("last", 4)}
+    row["endpoints"] = edges
+    first, last = edges["first"]["scale"], edges["last"]["scale"]
+    if first in ("fullsize", "miniature") and last not in (first, "unknown"):
+        edges["middle"] = inspect("middle", 2)
+    elif first == last and row["actor_scale"] == "unknown":
+        row["actor_scale"] = {"fullsize":"person", "hands_only":"partial", "object":"other"}.get(first, first)
+    elif first == last == "hands_only" and row["actor_scale"] in ("person", "miniature"):
+        # A close-up can briefly widen. Check the central sample before dropping a scale conflict.
+        edges["middle"] = inspect("middle", 2)
+        if all(edge == {"scale":"hands_only", "face":"absent"} for edge in edges.values()):
+            row["actor_scale"] = "partial"
+
+
 def observe_cut(provider, folder, count, *, track_story=False, protect_text=False):
     """Inspect one silent shot at a time so descriptions cannot leak between shots."""
     from .sequence import DISTANCES
@@ -1306,6 +1344,9 @@ Do not include the whole body or the background."""
         sample = row.get("missing_sample", 0)
         if type(sample) is not int or sample not in (0, 2, 3, 4) or (sample and row["risk"] != "disappears"):
             raise ProviderUnavailable(f"Sahne {number} · Görüntü bulgusunun kare numarası doğrulanamadı.")
+        if (provider == "ollama" and track_story and protect_text and row.get("distance") != "graphic"
+                and row["actor_scale"] in ("miniature", "person", "unknown")):
+            inspect_endpoints(folder, number, row)
         rows[str(number)] = row
     return rows
 
@@ -1382,6 +1423,16 @@ def apply_observations(review, observations, shots):
             risks.append("scale" if scale in ("person", "miniature") else "unconfirmed")
             comparison = f"{anchor[0]}. sahnedeki {anchor[2]} ile karşılaştır. "
             row["scale_reference"] = anchor[0]
+        edges = row.get("endpoints")
+        if edges and shots[number - 1].get("show_character") and risk in ("none", "unclear"):
+            first, last = edges["first"]["scale"], edges["last"]["scale"]
+            if first in ("miniature", "fullsize") and last not in (first, "unknown"):
+                middle = edges.get("middle", {}).get("scale")
+                interval = "early" if middle == last else "late" if middle == first else "whole"
+                review["issues"].append(dict(scene=number, category="continuity", severity="blocking",
+                    end_check=True, interval=interval, detail="İlk karedeki karakter son karede aynı ölçekte doğrulanamadı. "
+                                           "Son karelerde doğal bir çıkış, örtülme veya kamera hareketi görünüyor mu?"))
+                review["passed"] = False
         check = row.get("story_check")
         if check:
             if check["outcome"] == "different" or (
@@ -1885,6 +1936,12 @@ Unmeasured frames provide no coordinate evidence. No inference about sound comes
 Set completed true only if the requested result itself is visible, including required contact,
 the same participant and any condition in the line. An attempt or camera motion is insufficient."""
         fields["completed"] = {"type": "boolean"}
+    if any(issue.get("end_check") for issue in findings.values()):
+        prompt += """ For an end_check compare a frame still showing the initial character with the LAST frame (9).
+Set initial_visible true only if your first observation explicitly shows that character. Set ending_explained
+true only if the same character remains visible or the frames show a natural exit, occlusion or camera
+movement explaining the change. Two frames with no character cannot explain an exit. Never infer it from the story."""
+        fields.update(initial_visible={"type":"boolean"}, ending_explained={"type":"boolean"})
     if any(issue.get("focus_frame") for issue in findings.values()):
         prompt += """ A focus_frame marks a possible disappearance in these nine adjacent frames.
 Describe exactly what is visible at that numbered frame and compare it with one frame BEFORE and
@@ -1921,6 +1978,8 @@ evidence, resolved findings, caption or narration problems, or when none fits. A
         i: f"{d['first']}. kare · {d['first_observation'].strip()} {d['last']}. kare · {d['last_observation'].strip()}"
         for i, d in supported.items() if d.get("resolved") is True
         and (not findings[i].get("outcome_check") or d.get("completed") is True)
+        and (not findings[i].get("end_check") or (
+            d["last"] == 9 and d.get("initial_visible") is True and d.get("ending_explained") is True))
         and (not findings[i].get("missing_sample") or (
             d["first"] < findings[i].get("focus_frame", 0) < d["last"]
             and d.get("focus_visible") is True and (d.get("focus_observation") or "").strip()

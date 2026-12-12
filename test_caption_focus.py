@@ -37,6 +37,17 @@ class CaptionFocusTests(unittest.TestCase):
         above = dict(self.shot,caption_position="above_artwork")
         self.assertEqual(caption_focus.layout(above,self.cues,observed(graphic=(90,280)))["status"],"review")
 
+    def test_unknown_or_unlocated_face_cannot_authorize_a_move(self):
+        row = observed(part=(520,800))
+        for label in ("unknown","belirsiz",""):
+            row["focus"]["face"]["label"] = label
+            self.assertEqual(caption_focus.layout(self.shot,self.cues,row)["status"],"unknown")
+        row["focus"]["face"]["label"] = "none"
+        row["endpoints"] = {"first":{"face":"absent"},"last":{"face":"small"}}
+        self.assertEqual(caption_focus.layout(self.shot,self.cues,row),{"status":"unknown","position":"lower"})
+        row["endpoints"]["last"]["face"] = "absent"
+        self.assertEqual(caption_focus.layout(self.shot,self.cues,row)["status"],"moved")
+
     def test_never_shifts_on_invalid_or_empty_observations(self):
         for data in ({},observed(part=(800,400)),observed(part=(.2,.7)),observed(face=(0,1001))):
             self.assertEqual(caption_focus.layout(self.shot,self.cues,data)["status"],"unknown")

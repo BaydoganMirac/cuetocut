@@ -213,10 +213,21 @@ def scene_grid(video, scene, folder, issues=()):
         last = first + 8 / FPS
         issue["focus_frame"] = missing - offset + 1
         issue["detail"] = f"{first:.2f}–{last:.2f} sn · " + issue["detail"]
+    times = [first + (last - first) * n / 8 for n in range(9)]
+    endpoint = next((i for i in local if i.get("end_check")), None)
+    if endpoint and round(span * FPS) >= 9:
+        # Spend six of eight intervals on the disputed side of the middle observation.
+        # Keep the endpoints and seek just before each frame boundary to avoid rounding into the next shot.
+        _, _, middle, _, end = observation_frames(scene, scene["number"])
+        intervals = {"early":6, "late":2}.get(endpoint.get("interval"), 4) if len(local) == 1 else 4
+        intervals = max(8 - (end - middle), min(middle, intervals))
+        indices = [round(middle * n / intervals) for n in range(intervals)]
+        indices.extend(middle + round((end - middle) * n / (8 - intervals)) for n in range(9 - intervals))
+        times = [scene["start"] + max(0, frame - .25) / FPS for frame in indices]
     with tempfile.TemporaryDirectory(dir=folder) as scratch:
         frames = Path(scratch)
-        for n in range(9):
-            extract_frame(video, frames / f"{n + 1}.jpg", first + (last - first) * n / 8, 248)
+        for n, moment in enumerate(times):
+            extract_frame(video, frames / f"{n + 1}.jpg", moment, 248)
         ff("-i", frames / "%d.jpg", "-vf", "tile=3x3", "-frames:v", "1", sheet)
     return sheet
 

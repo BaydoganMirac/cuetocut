@@ -12,6 +12,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- Windows, öykülerde karakterin son karede kaybolduğu veya ölçeğinin değiştiği durumları ayrıca inceler. Yüzün yeri belirsizse altyazıyı kendiliğinden taşımaz. Kanalında otomatik yayın açıksa çözülemeyen şüpheler inceleme için bekler.
+
 - Arşivden geri yüklediğinde önceki sürümün konuşma kayıtlarını ve kelime zamanlarını da kullanabilirsin. Windows sahne kaynaklarını, seçilen yorumları ve korunan sahneleri denetler. Doğrulama başarısızsa yerel kopyayı korur. Eski yedeklere sonradan eksik ses eklenmez.
 
 - Sürüm ve güncelleme ekranında indirilen kurulumun dosya özeti ve Windows yayıncı imzası ayrı görünür. Geçersiz imzada hazırlık durur. İmzasız önizlemeler açıkça belirtilir. Taşınabilir ZIP için yalnızca arşivin özeti denetlenir.

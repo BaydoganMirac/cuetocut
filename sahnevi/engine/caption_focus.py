@@ -22,11 +22,15 @@ def regions(observation):
         a,b = item.get("top"),item.get("bottom")
         if type(a) is not int or type(b) is not int:
             return None
-        if a == b == 0 and label in {"none","yok","belirsiz","unknown",""}:
+        if a == b == 0 and label in {"none","yok"}:
             continue
         if not 0 <= a < b <= 1000 or label in {"none","yok","belirsiz","unknown",""}:
             return None
         result[kind] = [a,b]
+    if "face" not in result and any(edge["face"] in ("small", "large", "unclear")
+                                    for edge in observation.get("endpoints", {}).values()):
+        # A face can be visible in isolation but missing from the five-panel coordinates.
+        return None
     return result
 
 

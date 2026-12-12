@@ -13,6 +13,83 @@ from sahnevi.engine.providers import ProviderUnavailable
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_fiction_rechecks_stills_separately_without_script_or_prior_description(self):
+        row = dict(subject="Hareketli figür", before="Ayakta", after="Ayakta", actor_scale="miniature",
+                   wardrobe="mavi", setting="masa", prop="teker", grip="yok", change="belirsiz", risk="none")
+        initial = dict(subject="Figure", scale="miniature", face="absent")
+        final = dict(subject="Hands", scale="hands_only", face="absent")
+        with patch("sahnevi.engine.media.ff") as frame, patch.object(
+                editorial, "generate", side_effect=[row, initial, final, initial]) as model:
+            evidence = editorial.observe_cut("ollama", Path("frames"), 1, track_story=True, protect_text=True)
+        self.assertEqual(frame.call_count, 3)
+        for call, name in zip(model.call_args_list[1:], ("first", "last", "middle"), strict=True):
+            self.assertEqual(call.args[3], [Path("frames") / f"edge-1-{name}.jpg"])
+            self.assertNotIn(row["subject"], call.args[1])
+            self.assertNotIn("teker", call.args[1])
+        review = dict(passed=True, issues=[])
+        editorial.apply_observations(review, evidence, [{"show_character":True}])
+        self.assertFalse(review["passed"])
+        issue, = review["issues"]
+        self.assertTrue(issue["end_check"])
+        self.assertEqual(issue["interval"], "late")
+        self.assertIsNone(quality.isolated_motion_retake([issue], [{"can_retake_motion":True}]))
+        optional = dict(passed=True,issues=[])
+        editorial.apply_observations(optional, evidence, [{}])
+        self.assertTrue(optional["passed"])
+
+    def test_an_exit_needs_late_frames_and_an_explanation(self):
+        issue = dict(scene=1, end_check=True, interval="early", category="continuity")
+        scene = dict(number=1,start=8,end=10)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(quality, "extract_frame") as extract, patch.object(quality, "ff"):
+            quality.scene_grid(Path("old.mp4"), scene, Path(tmp), [issue])
+        times = [args.args[2] for args in extract.call_args_list]
+        self.assertEqual(len(set(times)),9)
+        self.assertEqual(times[0],8)
+        self.assertEqual(round((10 - times[-1])*quality.FPS),1)
+        self.assertEqual(sum(t < 9 for t in times),7)
+        data = dict(findings={1:issue}, requests=[], measured_centres={})
+        decision = dict(finding=1,first=2,last=7,first_observation="Ayakta",last_observation="Kadrajdan çıktı",resolved=True)
+        with patch.object(editorial,"generate",return_value={"decisions":[decision]}):
+            def check():
+                return editorial.inspect_visual_scene("ollama",data,"grid","sheet",None)[0]
+            self.assertFalse(check())
+            decision.update(first=6,last=9,ending_explained=False)
+            self.assertFalse(check())
+            decision.update(ending_explained=True,initial_visible=False)
+            self.assertFalse(check())
+            decision.update(first=3,initial_visible=True)
+            self.assertIn(1,check())
+
+    def test_endpoint_grid_covers_the_cut_without_duplicate_or_adjacent_shot_frames(self):
+        for count in (9,10,24,115):
+            for interval in ("early","late","whole"):
+                for target in (0,1,15):
+                    scene = dict(number=1,start=8,end=8+count/quality.FPS,action={"target_seconds":target})
+                    issue = dict(scene=1,end_check=True,interval=interval)
+                    with tempfile.TemporaryDirectory() as tmp, patch.object(quality,"extract_frame") as extract, patch.object(quality,"ff"):
+                        quality.scene_grid(Path("old.mp4"),scene,Path(tmp),[issue])
+                    frames = [round((call.args[2] - 8) * quality.FPS) for call in extract.call_args_list]
+                    self.assertEqual((len(set(frames)),frames[0],frames[-1]),(9,0,count-1))
+                    self.assertEqual(sorted(frames),frames)
+
+    def test_hand_detail_needs_agreement_before_discarding_a_scale_change(self):
+        hand = dict(subject="Hands", scale="hands_only", face="absent")
+        for middle, scale in ((hand,"partial"), (dict(hand,scale="fullsize"),"person"), (dict(hand,face="small"),"person")):
+            row = {"actor_scale":"person"}
+            with patch("sahnevi.engine.media.ff"), patch.object(editorial,"generate",side_effect=[hand,hand,middle]):
+                editorial.inspect_endpoints(Path("frames"), 1, row)
+            self.assertEqual(row["actor_scale"],scale)
+
+    def test_unknown_scale_requires_endpoint_agreement_and_complete_response(self):
+        person = dict(subject="Person", scale="fullsize", face="small")
+        row = {"actor_scale":"unknown"}
+        with patch("sahnevi.engine.media.ff"), patch.object(editorial,"generate",return_value=person):
+            editorial.inspect_endpoints(Path("frames"), 1, row)
+        self.assertEqual(row["actor_scale"],"person")
+        with patch("sahnevi.engine.media.ff"), patch.object(editorial,"generate",return_value={}):
+            with self.assertRaises(ProviderUnavailable):
+                editorial.inspect_endpoints(Path("frames"), 1, row)
+
     def test_unprompted_observer_flags_the_change_from_miniature_to_full_size(self):
         rows = {
             "1": dict(subject="Tezgahta insan elinden küçük figür", before="Teker hareket ediyor",
