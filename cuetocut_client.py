@@ -1395,6 +1395,7 @@ class JobAgent:
         self.claim_evidence = False
         self.media_index = False
         self.style_samples = False
+        self.source_detail = False
         self.source_diagnostics = False
         self.source_counts = False
         self.platform_assets = False
@@ -1778,6 +1779,8 @@ class JobAgent:
                 video.pop("release_checks", None)
             if not self.style_samples or not self.release_checks or not update.get("video_sha256"):
                 video.pop("style_sample", None)
+            if not self.source_detail:
+                video.pop("source_detail", None)
             if not self.quality_checks:
                 video.pop("quality_checks", None)
             reports = video.get("caption_contrast") or {}
@@ -2750,6 +2753,7 @@ class JobAgent:
                 self.claim_evidence = False
                 self.media_index = False
                 self.style_samples = False
+                self.source_detail = False
                 self.source_diagnostics = False
                 self.source_counts = False
                 self.platform_assets = False
@@ -2825,6 +2829,7 @@ class JobAgent:
                     self.claim_evidence = status.get("claim_evidence") is True
                     self.media_index = status.get("media_index") is True
                     self.style_samples = status.get("style_samples") is True
+                    self.source_detail = status.get("source_detail") is True
                     self.source_diagnostics = status.get("source_diagnostics") is True
                     self.source_counts = status.get("source_counts") is True
                     self.platform_assets = status.get("platform_assets") is True

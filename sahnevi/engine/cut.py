@@ -10,6 +10,7 @@ import subprocess
 import textwrap
 import wave
 
+from . import source_detail
 from .action import spoken_anchor, spoken_time
 from .captions import CaptionTimingError, caption_contrast, fit_caption_cues
 from .media import (
@@ -312,7 +313,8 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             first_cue = len(subtitles)
             speech_files = {}
             notify("Ses ve kurgu", 56 + int(25 * i / len(media)))
-            length = float(probe(source["path"])["format"]["duration"]) if source["video"] else None
+            metadata = probe(source["path"])
+            length = float(metadata["format"]["duration"]) if source["video"] else None
             # A short supplied shot often contains one whole action. Leave its ending in the edit.
             fit_short_clip = bool(source.get("fit_short_clip") and length and length <= 8 + 1 / FPS)
             if narration_audio:
@@ -473,6 +475,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             scene_map.append(
                 {
                     "number": i + 1,
+                    "source_detail": source_detail.measure(metadata, source, shot, dx, dy),
                     "picture_sha256": picture_digest,
                     "review_sha256": hashlib.sha256(json.dumps(visual_edit).encode()).hexdigest(),
                     "caption_sha256": hashlib.sha256(json.dumps([cues, shot.get("caption_size", 37), caption_position,

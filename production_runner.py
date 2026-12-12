@@ -579,7 +579,7 @@ def portable_production_record(job, manifest):
         models["narrator_model"] = voice
     scenes = []
     for scene, shot in zip(manifest["scenes"], story["shots"]):
-        scenes.append({**{key: scene[key] for key in ("number", "start", "end", "source_method", "reference_scene", "timing", "diagram_kind") if key in scene},
+        scenes.append({**{key: scene[key] for key in ("number", "start", "end", "source_method", "reference_scene", "timing", "diagram_kind", "source_detail") if key in scene},
                        **{key: shot[key] for key in ("narration", "visual", "motion", "visible_result", "kind", "transition", "sound", "music",
                                                     "caption_position", "caption_size", "reference_shot") if key in shot}})
     sources = []
@@ -760,6 +760,9 @@ class LocalProduction:
                         and len(url) <= 350][:3],
             "scenes": [scene_details(scene, duration_ms) for scene in manifest["scenes"]],
         }
+        if any("source_detail" in s for s in manifest["scenes"]):
+            from sahnevi.engine.source_detail import report
+            summary["source_detail"] = report(manifest["scenes"])
         if manifest.get("visual_observations"):
             summary["release_checks"] = release_checks(manifest)
         measured = [{"name": concise(check["name"], 80), "detail": concise(check["detail"], 280)}

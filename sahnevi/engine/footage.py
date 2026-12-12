@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 from .media import digest, extract_frame, ff, probe
+from .source_detail import dimensions
 from .providers import NUMBER, STRING, generate, obj
 
 
@@ -42,7 +43,8 @@ def timeline_sheet(source, cache, duration, fingerprint):
 
 def upload_section(source, fingerprint, cache, index, count, target, scenes):
     """Take ordered non-overlapping sections when several shots share the same upload."""
-    duration = float(probe(source)["format"]["duration"])
+    metadata = probe(source)
+    duration = float(metadata["format"]["duration"])
     if not math.isfinite(duration) or duration <= 0:
         raise RuntimeError("Eklenen klibin süresi okunamadı.")
     span = duration / count
@@ -51,20 +53,26 @@ def upload_section(source, fingerprint, cache, index, count, target, scenes):
         raise RuntimeError("Klip bu kadar sahneye bölünemeyecek kadar kısa. Daha uzun bir klip ekle.")
     start = index * span
     info = {"original": fingerprint, "start": round(start, 3), "end": round(start + length, 3)}
-    key = hashlib.sha256(json.dumps(info, sort_keys=True).encode()).hexdigest()
+    # Keep up to 1280 vertical pixels for the final crop, including landscape uploads.
+    size = dimensions(metadata)
+    wide = bool(size and size[0] > 1280 and size[1] > 720)
+    limit = 2560 if wide else 1280
+    signature = [limit, info] if wide else info
+    key = hashlib.sha256(json.dumps(signature, sort_keys=True).encode()).hexdigest()
     output = cache / ("upload-" + key + ".mp4")
     if not output.is_file():
         with tempfile.TemporaryDirectory(dir=cache) as temp:
             part = Path(temp) / "part.mp4"
             ff("-ss", f"{start:.3f}", "-i", source, "-t", f"{length:.3f}", "-an", "-vf",
-               "scale='min(iw,1280)':'min(ih,1280)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+               f"scale='min(iw,{limit})':'min(ih,1280)':force_original_aspect_ratio=decrease:force_divisible_by=2",
                "-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p", part)
             part.replace(output)
-    return output, info
+    return output, {**info, "source_size": size}
 
 
 def choose_excerpt(provider, source, shot, cache, used):
-    duration = float(probe(source)["format"]["duration"])
+    metadata = probe(source)
+    duration = float(metadata["format"]["duration"])
     if duration <= 10:
         return source, None
     fingerprint = digest(source)
@@ -84,7 +92,7 @@ def choose_excerpt(provider, source, shot, cache, used):
         saved = json.loads(receipt.read_text(encoding="utf-8"))
         target = output_for(saved)
         if target.is_file():
-            return target, saved
+            return target, {**saved, "source_size": dimensions(metadata)}
     prompt = """Edit a 9:16 documentary shot from this real source. The sheet shows 12 actual samples in
 reading order. Choose one continuous 4–8 second excerpt matching the spoken line and visible action.
 Use the supplied sample times in seconds. Keep the main subject in the vertical crop by returning its
@@ -162,4 +170,4 @@ already used seconds of this same original: """ + json.dumps(
         (work / "range.json").write_text(json.dumps(info), encoding="utf-8")
         (work / "clip.mp4").replace(target)
         (work / "range.json").replace(receipt)
-    return target, info
+    return target, {**info, "source_size": dimensions(metadata)}

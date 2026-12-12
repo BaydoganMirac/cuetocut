@@ -700,7 +700,8 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
 COMMONS_INFO = {
     "prop": "imageinfo",
     "iiprop": "url|mime|size|extmetadata",
-    "iiurlwidth": 960,
+    # A 960-wide landscape preview leaves only ~304 pixels across a vertical crop.
+    "iiurlwidth": 1920,
     "iiextmetadatalanguage": "en",
 }
 

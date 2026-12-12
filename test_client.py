@@ -3646,10 +3646,14 @@ class LocalPlaybackTests(unittest.TestCase):
                     ]}
         final = root / "accepted"
         local = production_runner.LocalProduction({}, root, root / "status.json")
+        manifest["scenes"][0]["source_detail"] = dict(status="measured", used_pixels=[468,832],
+                                                       peak_scale=1.5385, placement="cover")
         local.publish(stage, final, manifest, [{"name": "Altyazı zamanlaması", "passed": True, "detail": "2 parça"}], 0.332)
         receipt = json.loads((final / "receipt.json").read_text(encoding="utf-8"))
         self.assertEqual(receipt["video_sha256"], hashlib.sha256(video).hexdigest())
         self.assertEqual(receipt["summary"]["quality_checks"], [{"name": "Altyazı zamanlaması", "detail": "2 parça"}])
+        self.assertEqual(receipt["summary"]["source_detail"],
+                         {"1":dict(width=468,height=832,scale=1.5385,placement="cover")})
         self.assertEqual(receipt["summary"]["caption_contrast"], manifest["caption_contrast"])
         self.assertEqual(receipt["summary"]["scenes"], [
             {"number": 1, "start_ms": 0, "end_ms": 167, "narration": "İlk çekim.",
@@ -4007,6 +4011,7 @@ class LocalPlaybackTests(unittest.TestCase):
         client = Mock()
         agent = JobAgent(Mock(client=client, path=root / "videos.json"), threading.Event())
         video = {"size": 2000, "duration_ms": 15000, "quality_passed": True, "package_size": 3000, "production_size": 250,
+                 "source_detail": {"1": {"width":468, "height":832, "scale":1.5385, "placement":"cover"}},
                  "quality_checks": [{"name": "Ses düzeyi", "detail": "-18.0 LUFS"}],
                  "caption_contrast": {"instagram": {"at_ms": 1250, "ratio": 8.6}},
                  "source_records": [{"title": "Atölye", "kind": "reference", "scenes": [1]}],
@@ -4019,7 +4024,7 @@ class LocalPlaybackTests(unittest.TestCase):
         agent.send("PUT", "job", update)
         old_body = json.loads(client.request.call_args.args[2])
         optional = {"captions_size", "publication_copy", "production_size", "source_records", "claim_evidence", "style_sample", "media_index", "platform_assets",
-                    "quality_checks", "caption_contrast"}
+                    "source_detail", "quality_checks", "caption_contrast"}
         self.assertEqual(old_body["video"], {k: v for k, v in video.items() if k not in optional})
         agent.publication_assets = True
         agent.send("PUT", "job", update)
@@ -4038,6 +4043,7 @@ class LocalPlaybackTests(unittest.TestCase):
         agent.claim_evidence = True
         agent.platform_assets = True
         agent.quality_checks = True
+        agent.source_detail = True
         self.assertNotIn("caption_contrast", agent.job_update(update)[0]["video"])
         agent.caption_contrast = True
         agent.send("PUT", "job", update)
