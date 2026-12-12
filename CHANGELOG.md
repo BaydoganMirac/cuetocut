@@ -12,6 +12,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Senaryo kontrolü** otomatik yazılan cümleleri konuşma dili ve bilgi yoğunluğu açısından inceler. Aynı cümlede üç farklı ölçü birimi veya duraksız 26 sözcüğü aşan bir bölüm varsa o sahne tekrar yazılır. **Üretim kaydı** EMA Lightning’in okuma hızını, durakları, eylem anındaki ses düzeyini ve kanal sözlüğünün kaç kez kullanıldığını gösterir.
+
 - Aynı yatay klibi birden fazla sahnede kullanırken dikey kadraja daha fazla ayrıntı kalır. **Üretim kaydında** her sahnenin kaynak boyutunu, kadraja giren piksel sayısını ve en yüksek büyütmeyi görebilirsin. Wikimedia Commons aramalarında daha büyük görsel istenir.
 
 - **Stüdyo → Görsel tarz** bölümünde bilgisayarında aynı kanal, video türü ve süreyle tamamlanmış örnekleri inceleyebilirsin. Örnekli tarzın üzerine geldiğinde kullanım alanı, süre ve klibin sahne zamanı görünür. **Klibi aç** ile doğrulanmış yerel videoyu oynatıcıda açabilirsin. Tek kayıtta son üretim süresi, en az üç benzer işte tahmin gösterilir.

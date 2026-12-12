@@ -530,7 +530,9 @@ Stage a missing object through a readable gap or trace, and give the illustrator
 Read adjacent lines together aloud and cut repeated descriptions of the same object or location.
 Quiet or playful stories can carry small stakes. Follow supplied scripts, requested tone and timed
 revision notes. For factual films ground the opening question and its answer in the cited evidence.
-Write spoken lines as a speaker of the requested language would say them. Translate ordinary words
+Write spoken lines as a speaker of the requested language would say them. Read numbers, model names and
+units aloud when estimating duration. Give listeners a short pause before the main result. Separate
+unrelated specifications into short sentences. Keep each number with its unit. Translate ordinary words
 in a foreign source title accurately or retain the original title. Explain an unfamiliar technical
 term through the visible detail. In a short explainer, answer the opening question by the final shot.
 {PREFERENCE_GUIDANCE}
@@ -708,8 +710,14 @@ When internal_only is set, never illustrate a non-mechanism view."""
             for i, old in enumerate(candidate["shots"], 1):
                 if i not in targets:
                     shots[i - 1] = old
-                elif all(issue.get("category") == "shot_duration" for issue in issues if issue["scene"] == i):
+                elif all(issue.get("category") in {"shot_duration", "spoken_load"} for issue in issues if issue["scene"] == i):
                     # Change the spoken timing without discarding the planned action or its reference.
+                    if any(issue.get("category") == "spoken_load" and issue["scene"] == i for issue in issues):
+                        from .claims import values
+                        language = project["language"]
+                        if values(old["narration"], language) != values(shots[i-1]["narration"], language):
+                            shots[i-1] = old
+                            continue
                     shots[i - 1] = {**old, "narration": shots[i - 1]["narration"],
                                     "action_cue": shots[i - 1].get("action_cue", "")}
                 elif all(issue.get("category") == "sound" for issue in issues if issue["scene"] == i):
@@ -1360,6 +1368,13 @@ def apply_observations(review, observations, shots):
             review["passed"] = False
 
 
+def requests_sound(brief):
+    return re.search(
+        r"\b(?:ses\w*|duy\w*|işit\w*|tı[kp]\w*|sessiz\w*|çın\w*|zilin\w*|sounds?|hear\w*|audible|silent|silence|ring\w*|tick\w*|efekt\w*|müzik\w*|music|effects?|audio|foley)\b",
+        brief.casefold(),
+    )
+
+
 def critique(
     provider,
     story,
@@ -1381,6 +1396,7 @@ def critique(
     audience="",
     follow_up=False,
     brief_rules=None,
+    editable_narration=False,
 ):
     boundaries = [rule for rule in preferences if rule.get("is_boundary") is True]
     boundary_checks = review_boundaries(provider, story, boundaries, preview) if boundaries else []
@@ -1390,6 +1406,7 @@ def critique(
     if rejected:
         return {"passed": False, "issues": rejected, "notes": [], "summary": "Yayın sınırı aşıldı."}
     preferences = [rule for rule in preferences if rule.get("is_boundary") is not True]
+    requested_audio = requests_sound(brief) or preferences or previous
     if preview:
         stage = """Review the finished video. Each row of the first image is one shot and its three columns show
 successive moments. Inspect visible subject identity, anatomy, framing, legibility and agreement with narration.
@@ -1407,7 +1424,14 @@ answer, identify the line and visible detail that explain it. Flag a mistranslat
 subject or an unanswered question essential to the brief, and quote the words to fix.
 Reserve observations about how the finished shots actually look, move or
 sound for the independent review of the rendered film. If the written plan meets the brief, pass it for filming."""
-        if synthesized_audio and (not previous or any(n.get("channel") in {"scene", "sound"} for n in notes or ())):
+        if editable_narration:
+            stage += """\nWould a person say this aloud to this audience? Silently expand each number and unit.
+Check for unnatural translations, lists of unrelated facts in one breath, or unclear references.
+Name the exact words and suggest one short spoken correction. Block only when comprehension suffers.
+Preserve all facts, units and timing cues. Do not infer how a voice actually sounded from the script."""
+        if synthesized_audio and (requested_audio or not editable_narration) and (
+            not previous or any(n.get("channel") in {"scene", "sound"} for n in notes or ())
+        ):
             stage += """\nThe soundtrack will be a synthesized narrator plus each shot's sound field. Check whether
 the written cue supplies a sound central to the creator's brief where its cause or a listener's response
 requires it. Saying the name of a sound supplies speech, not an effect. The editor can play a single drop
@@ -1467,6 +1491,12 @@ inspect which connections its camera actually reveals. The geometry alone cannot
 either bearing is visible.
 CAD shots, numbered in the film: """ + json.dumps(cad_shots)
     reviewed_story = story
+    if editable_narration and not preview and not requested_audio:
+        # Optional silent effect settings were being read as unspoken dialogue.
+        reviewed_story = {**story, "shots": [
+            {k: v for k, v in shot.items() if k not in {"sound", "music"} or v != "none"} for shot in story["shots"]
+        ]}
+        stage += "\nNo effect is required for ordinary movement. Only review what the words communicate."
     if preview and provider == "ollama":
         reviewed_story = {
             "title": story["title"],
@@ -1646,10 +1676,7 @@ bir sorun açıklamaz. Anlatımda yabancı kalmış terimleri ve cevapsız kalan
 def verify_fiction_plan(provider, review, story, brief):
     """Recheck a draft finding against the actual language and planned action."""
     # Optional foley is a direction choice. A language model can otherwise demand effects the renderer lacks.
-    requested_sound = re.search(
-        r"\b(?:ses\w*|duy\w*|işit\w*|tı[kp]\w*|sessiz\w*|çın\w*|zilin\w*|sounds?|hear\w*|audible|silent|silence|ring\w*|tick\w*)\b",
-        brief.casefold(),
-    )
+    requested_sound = requests_sound(brief)
     notes = list(review.get("notes", []))
     channel_issues = []
     issues = {}
@@ -1663,7 +1690,8 @@ def verify_fiction_plan(provider, review, story, brief):
     if not issues:
         return {**review, "passed": not channel_issues, "issues": channel_issues, "notes": notes}
     shots = {
-        i: {key: shot.get(key, "") for key in ("narration", "visual", "motion", "action_cue", "sound", "music")}
+        i: {key: shot.get(key, "") for key in ("narration", "visual", "motion", "action_cue", "sound", "music")
+            if requested_sound or key not in {"sound", "music"} or shot.get(key, "none") != "none"}
         for i, shot in enumerate(story["shots"], 1)
     }
     prompt = """Bu kısa öykü henüz taslak. Önceki inceleme somut sorunlar bildirdi.
@@ -1672,6 +1700,8 @@ Sahneler sırayla tek öykü oluşturur. Bir olay sonraki sahnede açıkça plan
 hazırlık sahnesinde sonuç henüz görülmediği için eksik sayma. Yanlış eylem veya nesne
 iddiasını, ilgili sahnenin kendi görsel ve hareket talimatıyla karşılaştır.
 Bir kaymayı durdurmak gibi bir eylem aynı sahnenin farklı anlarında hareket ve duruş içerebilir.
+Bir eylemin başlangıcı ve sonucu farklı fiillerle anlatılabilir. Anlamı bozmayan sözcük tercihi
+bir hata değildir. Dil bulgusu için bu cümleyi ilk kez duyan kişinin neyi yanlış anlayacağını belirt.
 Anlatıcı bir olayı söylerken görüntü o olayın anlaşılır bir anını gösterebilir.
 Yaratıcının istemediği yeni bir kuralı zorunlu sayma. Dil hatasında sorunlu ifadeyi,
 olay uyuşmazlığında çelişen iki ayrıntıyı açıklamana ekle. Bir bulgu önceki metni

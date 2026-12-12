@@ -10,7 +10,7 @@ import subprocess
 import textwrap
 import wave
 
-from . import source_detail
+from . import source_detail, voice_review
 from .action import spoken_anchor, spoken_time
 from .captions import CaptionTimingError, caption_contrast, fit_caption_cues
 from .media import (
@@ -187,16 +187,23 @@ def readable_cues(cues, phrases=(), speech_files=None, pronunciations=None):
     return result
 
 
-def captioned_narration(voice, shot, cursor, min_frames, scene, check_speed, notify):
+def captioned_narration(voice, shot, cursor, min_frames, scene, check_speed, notify, *, check_delivery=False):
     pace = shot.get("pace", 1)
     attempts = (pace, .8) if check_speed and pace > .8 else (pace,)
+    reason = "Altyazı"
     for speed in attempts:
         if speed != pace:
-            notify(f"Sahne {scene} · Altyazı için anlatım yavaşlatılıyor")
+            notify(f"Sahne {scene} · {reason} için anlatım yavaşlatılıyor")
         spoken, files, seconds = speech_timeline(spoken_audio(voice, {**shot, "pace": speed}), cursor)
         frames = max(min_frames, narration_frames(seconds))
         captions = readable_cues(spoken, shot.get("caption_phrases", []),
                                  files if voice.narrator == "ema" else None, voice.pronunciations)
+        if check_delivery and voice.narrator == "ema" and speed != attempts[-1]:
+            lines = voice_review.scene(spoken, files, voice.pronunciations, FPS, cursor, None)
+            if any(row.get("word_source") == "ema" and row["words"] >= 8
+                   and row["words_per_second"] > 4 for row in lines):
+                reason = "Konuşma temposu"
+                continue
         if check_speed:
             try:
                 captions = fit_caption_cues(captions, cursor + frames, scene, FPS)
@@ -255,7 +262,7 @@ def check_story_timing(story, cache, project, animated, notify):
         moving = i in animated and shot.get("kind") == "illustration" and not shot.get("cutout")
         minimum = math.ceil(TAKE_SECONDS * FPS / 1.35) if moving else 0
         _, _, _, frames = captioned_narration(
-            voice, shot, cursor, minimum, i + 1, story.get("check_caption_speed", False), notify,
+            voice, shot, cursor, minimum, i + 1, story.get("check_caption_speed", False), notify, check_delivery=True,
         )
         cursor += frames
         # Flag the full-take average. Do not constrain a deliberate slow-motion request.
@@ -362,6 +369,10 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                 audios.append(audio)
             subtitles.extend(captions)
             anchor = spoken_anchor(source.get("action"), spoken_cues, cursor, speech_files, voice.pronunciations)
+            speech_review = []
+            if not narration_audio:
+                cue = spoken_time(shot.get("action_cue") or "", spoken_cues, cursor, speech_files, voice.pronunciations)
+                speech_review = voice_review.scene(spoken_cues, files, voice.pronunciations, FPS, cursor, cue)
             clock_onset = None
             if shot.get("sound") == "clock_start" and speech_files:
                 clock_onset = anchor[1] if anchor else spoken_time(
@@ -476,6 +487,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                 {
                     "number": i + 1,
                     "source_detail": source_detail.measure(metadata, source, shot, dx, dy),
+                    **({"speech_review": speech_review} if speech_review else {}),
                     "picture_sha256": picture_digest,
                     "review_sha256": hashlib.sha256(json.dumps(visual_edit).encode()).hexdigest(),
                     "caption_sha256": hashlib.sha256(json.dumps([cues, shot.get("caption_size", 37), caption_position,

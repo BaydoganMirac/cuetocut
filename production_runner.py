@@ -579,7 +579,7 @@ def portable_production_record(job, manifest):
         models["narrator_model"] = voice
     scenes = []
     for scene, shot in zip(manifest["scenes"], story["shots"]):
-        scenes.append({**{key: scene[key] for key in ("number", "start", "end", "source_method", "reference_scene", "timing", "diagram_kind", "source_detail") if key in scene},
+        scenes.append({**{key: scene[key] for key in ("number", "start", "end", "source_method", "reference_scene", "timing", "diagram_kind", "source_detail", "speech_review") if key in scene},
                        **{key: shot[key] for key in ("narration", "visual", "motion", "visible_result", "kind", "transition", "sound", "music",
                                                     "caption_position", "caption_size", "reference_shot") if key in shot}})
     sources = []

@@ -13,7 +13,7 @@ from ..db import database, project, rows, uid
 from ..library import event, mark_applied, publish_version
 from ..preferences import preference_history
 from . import brief as requirements
-from . import action, claims, cutout, editorial, footage, measured_diagram, opening, paint, piston, research, retouch, schematic, sequence, surface
+from . import action, claims, cutout, editorial, footage, measured_diagram, opening, paint, piston, research, retouch, schematic, sequence, surface, voice_review
 from .captions import CaptionTimingError
 from .cut import assemble, check_story_timing, narration_order_options, opening_duration
 from .framing import (
@@ -890,6 +890,9 @@ def produce(job, local=None):
                 phase = "review_plan"
                 save_candidate()
                 notify("Seslendirme seçilen dile uyarlandı", 17)
+            editable_narration = bool(local and job["kind"] == "produce" and not audio and not fixed_narration)
+            if editable_narration:
+                voice_review.check_load(story["shots"], p["language"])
             factual = local is not None and p["genre"] == "factual"
             evidence = []
             if factual:
@@ -916,7 +919,7 @@ def produce(job, local=None):
                         job["provider"], story, sources, preferences, brief=p["brief"], notes=notes,
                         previous=original_story, originals=catalog_frames, opening_hold=hold, opening_count=opening_count,
                         synthesized_audio=audio is None, audience=profile.get("audience", ""),
-                        follow_up=compare_brief, brief_rules=p.get("brief_rules"),
+                        follow_up=compare_brief, brief_rules=p.get("brief_rules"), editable_narration=editable_narration,
                     )
                     if local and p["genre"] == "fiction" and not review["passed"]:
                         notify("Senaryo bulguları doğrulanıyor", 19)
@@ -983,6 +986,8 @@ def produce(job, local=None):
                 editorial.match_narration(job["provider"], story, media, p["brief"], p["language"], options)
                 if local_narration:
                     editorial.repair_narration_language(job["provider"], story, p["language"], p["brief"])
+                if editable_narration:
+                    voice_review.check_load(story["shots"], p["language"])
                 save_candidate()
             if supplied_narration and [shot["narration"] for shot in story["shots"]] != supplied_narration:
                 raise ValueError("Çekim planındaki anlatım hazır senaryo ile eşleşmiyor.")
