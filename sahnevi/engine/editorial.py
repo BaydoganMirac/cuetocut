@@ -554,10 +554,13 @@ product or verified recording, diagram for a new drawing, or the exact identifie
 whose visible action fits the claim. Write a plain English description in visual and motion.
 The Turkish or English narration is what the viewer hears. Keep the creator's camera instructions
 in the shot direction and answer their question in your own spoken words."""
+    if provider == "ollama" and project["genre"] == "fiction" and project.get("device_draft"):
+        shot_schema["properties"]["visible_result"] = {"type": "string", "maxLength": 180}
+        shot_schema["required"].append("visible_result")
     if local_story:
         uses_layers = project["style"] == "collage"
         fields = (
-            "narration", "visual", "motion", "action_cue", "motion_value", "show_character",
+            "narration", "visual", "motion", "visible_result", "action_cue", "motion_value", "show_character",
             "reference_shot", "reference_moment", "transition", "sound", "music",
             *(["cutout"] if uses_layers else []),
         )
@@ -602,6 +605,11 @@ On revision of a rejected draft, address the concrete finding while following th
 {PREFERENCE_GUIDANCE}
 Creator request, account, preferences, prior draft and findings:
 {json.dumps([project["brief"], profile, preferences, writing_candidate, list(writing_failures)], ensure_ascii=False)}"""
+    if "visible_result" in shot_schema["properties"]:
+        prompt += """\nThe visual is the opening state. Describe what the subject does in motion.
+In visible_result write the concrete physical evidence that this action succeeded. Identify which
+actor touches which object, what stops or changes and what must remain true. A reach is not a catch.
+For intentional stills leave visible_result empty."""
     if rules := project.get("brief_rules"):
         identity = ("Include the exact model and year in the title without changing the supplied voice."
                     if fixed_narration else "Speak the exact model and year when supplied.")
@@ -720,6 +728,7 @@ When internal_only is set, never illustrate a non-mechanism view."""
                     for key in (
                         "visual",
                         "motion",
+                        "visible_result",
                         "query",
                         "motion_value",
                         "motion_take",
@@ -1154,7 +1163,7 @@ Write the evidence in Turkish. Check the actual narration in the input directly.
     raise ProviderUnavailable("Yayın sınırı doğrulanamadı. " + " · ".join(missing)[:500])
 
 
-def observe_cut(provider, folder, count):
+def observe_cut(provider, folder, count, *, track_story=False):
     """Inspect one silent shot at a time so descriptions cannot leak between shots."""
     risks = ["none", "identity", "scale", "disappears", "unclear"]
     scales = ["person", "miniature", "partial", "other", "unknown"]
@@ -1171,19 +1180,86 @@ changes appearance or relative size without visible cause WITHIN this shot. Repo
 for an unnatural disappearance, unclear if the key action is ambiguous, otherwise none.
 Only for a subject visible before AND after an unexplained gap, give the first missing sample
 number (2, 3 or 4). Otherwise set missing_sample to 0. Occlusion or leaving the frame is not a gap."""
+    fields = ("subject", "before", "after")
+    if track_story:
+        extra = ("wardrobe", "setting", "prop", "grip", "change")
+        schema = obj(**schema["properties"], **{field: STRING for field in extra})
+        fields += extra
+        prompt += """\nAlso give short descriptions in Turkish. In wardrobe give clothes and colors.
+In setting give fixed landmarks. In prop identify the object being handled and its shape.
+In grip specify the holder and anatomical hand at the start and end where visible.
+In change give a short comparison of frame 1 with frame 5, including visible gestures,
+gaze, facial expressions, contact and object displacement. State what changed or remained constant.
+An attempt is an attempt. A moving camera or background is not a subject action. Use 'belirsiz'
+if unknown. Do not invent hidden parts."""
     rows = {}
     for number in range(1, count + 1):
-        row = generate(provider, prompt, schema, [folder / f"shot-{number}.jpg"], max_tokens=300,
-                       keep_alive=30 if number < count else 0)
+        row = generate(provider, prompt, schema, [folder / f"shot-{number}.jpg"], max_tokens=460 if track_story else 300,
+                       keep_alive=30 if number < count or track_story else 0, temperature=0)
         if (not isinstance(row, dict) or row.get("risk") not in risks or row.get("actor_scale") not in scales
                 or any(not isinstance(row.get(field), str) or not 0 < len(row[field].strip()) <= 400
-                       for field in ("subject", "before", "after"))):
+                       for field in fields)):
             raise ProviderUnavailable(f"Sahne {number} · Bağımsız görüntü gözlemi eksik kaldı.")
         sample = row.get("missing_sample", 0)
         if type(sample) is not int or sample not in (0, 2, 3, 4) or (sample and row["risk"] != "disappears"):
             raise ProviderUnavailable(f"Sahne {number} · Görüntü bulgusunun kare numarası doğrulanamadı.")
         rows[str(number)] = row
     return rows
+
+
+def compare_story(provider, rows, shots):
+    """Isolate the event from other shots. Compare only physical traits in a separate pass."""
+    first_actor = None
+    for number, shot in enumerate(shots, 1):
+        row = rows[str(number)]
+        refs = {number - 1, shot.get("reference_shot", 0)}
+        if shot.get("show_character"):
+            if first_actor:
+                refs.add(first_actor)
+            else:
+                first_actor = number
+        refs = sorted(n for n in refs if n and 0 < n < number)
+        evidence = {k: row[k] for k in ("before", "after", "change")}
+        claim = shot.get("visible_result") or shot.get("motion") or shot.get("visual")
+        question = """Is the claimed result directly supported by the observations? Only check the main subject action.
+An attempt is insufficient for completion. Ignore speed, camera, style and mood. Include visible expressions and gestures. First explain the actual result in one short Turkish sentence.
+Use completed only for a supported result. Use contradicted for a visibly incompatible change.
+If neither is clear both answers must be false. Observations and claim: """
+        answer = generate(provider, question + json.dumps([evidence, shot.get("narration"), claim], ensure_ascii=False),
+                          obj(evidence=STRING, completed={"type":"boolean"}, contradicted={"type":"boolean"}),
+                          max_tokens=200, keep_alive=30 if refs or number < len(shots) else 0, temperature=0)
+        if (not isinstance(answer, dict) or not isinstance(answer.get("evidence"), str) or not answer["evidence"].strip()
+                or any(type(answer.get(k)) is not bool for k in ("completed", "contradicted"))):
+            raise ProviderUnavailable(f"Sahne {number} · Eylem karşılaştırması eksik kaldı.")
+        outcome = "uncertain"
+        if answer["completed"] != answer["contradicted"]:
+            outcome = "shown" if answer["completed"] else "different"
+        if (outcome == "shown" and shot.get("motion_value")
+                and row["change"].strip().casefold() in {"yok", "belirsiz", "unknown", "none"}):
+            outcome = "uncertain"
+        record = dict(outcome=outcome, action_evidence=answer["evidence"], compare_to=refs,
+                      completed=answer["completed"], contradicted=answer["contradicted"],
+                      continuity="consistent", compared_with=0)
+        if refs:
+            traits = {str(n): {field: rows[str(n)][field] for field in (
+                "subject", "actor_scale", "wardrobe", "setting", "prop", "grip")} for n in [*refs, number]}
+            kinds = ["consistent", "wardrobe", "identity", "setting", "prop", "grip", "uncertain"]
+            prompt = """Check the last shot against earlier physical traits. Compare clothing, setting,
+identity, held object and hand. Allow changes of camera, intentional changes and partial views.
+Name one clear unexplained change and cite the earlier shot. Use uncertain if a required
+connection cannot be assessed. Use 0 when consistent. Explain in one short Turkish sentence.
+Observed traits and the intended opening of the last shot: """
+            decision = generate(provider, prompt + json.dumps([traits, shot.get("visual")], ensure_ascii=False),
+                                obj(reason=STRING, continuity={"type": "string", "enum": kinds},
+                                    compared_with={"type": "integer", "enum": [0, *refs]}),
+                                max_tokens=200, keep_alive=30 if number < len(shots) else 0, temperature=0)
+            if (not isinstance(decision, dict) or type(decision.get("compared_with")) is not int
+                    or decision["compared_with"] not in [0, *refs] or decision.get("continuity") not in kinds
+                    or not isinstance(decision.get("reason"), str) or not decision["reason"].strip()
+                    or (decision["continuity"] not in ("consistent", "uncertain") and not decision["compared_with"])):
+                raise ProviderUnavailable(f"Sahne {number} · Devamlılık karşılaştırması eksik kaldı.")
+            record.update({k: decision[k] for k in ("reason", "continuity", "compared_with")})
+        row["story_check"] = record
 
 
 def apply_observations(review, observations, shots):
@@ -1203,10 +1279,24 @@ def apply_observations(review, observations, shots):
             risks.append("scale" if scale in ("person", "miniature") else "unconfirmed")
             comparison = f"{anchor[0]}. sahnedeki {anchor[2]} ile karşılaştır. "
             row["scale_reference"] = anchor[0]
+        check = row.get("story_check")
+        if check:
+            if check["outcome"] == "different" or (
+                    check["outcome"] == "uncertain" and shots[number - 1].get("action_cue")):
+                review["issues"].append(dict(scene=number, category="visual", severity="blocking",
+                                             outcome_check=True,
+                                             detail="Eylemin sonucu doğrulanamadı. " + check["action_evidence"][:600]))
+                review["passed"] = False
+            if check["continuity"] not in ("consistent", "uncertain"):
+                review["issues"].append(dict(scene=number, category="continuity", severity="blocking",
+                                             continuity_reference=check["compared_with"],
+                                             detail="Sahneler arası uyumsuzluk. " + check["reason"][:600]))
+                review["passed"] = False
         for risk in risks:
             category = "continuity" if risk in ("identity", "scale", "unconfirmed") else "visual"
             existing = next((item for item in review["issues"] if item["scene"] == number
-                             and item["category"] == category), None)
+                             and item["category"] == category and not item.get("continuity_reference")
+                             and not item.get("outcome_check")), None)
             label = {"scale": "Ölçek değişti", "identity": "Özne değişti", "disappears": "Özne kayboldu",
                      "unconfirmed": "Aynı karakterin ölçeği doğrulanamadı", "unclear": "Eylemin sonucu belirsiz"}[risk]
             reference = comparison if category == "continuity" else ""
@@ -1664,15 +1754,21 @@ Unmeasured frames provide no coordinate evidence. No inference about sound comes
         images.append(prior_sheet)
     fields = dict(finding=INT, first=INT, last=INT, first_observation=STRING, last_observation=STRING,
                   resolved={"type": "boolean"})
+    if any(issue.get("outcome_check") for issue in findings.values()):
+        prompt += """ For an outcome_check compare the exact actor and object across both observations.
+Set completed true only if the requested result itself is visible, including required contact,
+the same participant and any condition in the line. An attempt or camera motion is insufficient."""
+        fields["completed"] = {"type": "boolean"}
     if any(issue.get("focus_frame") for issue in findings.values()):
         prompt += """ A focus_frame marks a possible disappearance in these nine adjacent frames.
 Describe exactly what is visible at that numbered frame and compare it with one frame BEFORE and
 one AFTER. Resolve only if the same subject is visible at the focus frame and the gap is disproved."""
         fields.update(focus_visible={"type": "boolean"}, focus_observation=STRING)
-    if any(issue.get("scale_reference") for issue in findings.values()):
-        prompt += """ For a scale_reference, also inspect that numbered row of the second image.
-Give its row number and describe the figure relative to a nearby shared object in BOTH shots.
-Only resolve if both shots clearly show the same scale. Use 0 and empty strings if uncertain."""
+    if any(issue.get("scale_reference") or issue.get("continuity_reference") for issue in findings.values()):
+        prompt += """ For a scale_reference or continuity_reference inspect that numbered row of the second image.
+Give its row number and describe the disputed feature in BOTH shots. For scale compare the figure
+to a nearby shared object. For continuity compare the actor, clothing, setting, held object or hand.
+Only resolve if both shots clearly agree. Use 0 and empty strings if uncertain."""
         fields.update(reference_row=INT, reference_object=STRING, current_object=STRING)
     if data.get("source_id"):
         alternatives = {k: v for k, v in CAD_ACTIONS.items() if k != data["source_id"]}
@@ -1698,12 +1794,13 @@ evidence, resolved findings, caption or narration problems, or when none fits. A
     cleared = {
         i: f"{d['first']}. kare · {d['first_observation'].strip()} {d['last']}. kare · {d['last_observation'].strip()}"
         for i, d in supported.items() if d.get("resolved") is True
+        and (not findings[i].get("outcome_check") or d.get("completed") is True)
         and (not findings[i].get("missing_sample") or (
             d["first"] < findings[i].get("focus_frame", 0) < d["last"]
             and d.get("focus_visible") is True and (d.get("focus_observation") or "").strip()
         ))
-        and (not findings[i].get("scale_reference") or (
-            type(d.get("reference_row")) is int and d["reference_row"] == findings[i]["scale_reference"]
+        and (not (ref := findings[i].get("scale_reference") or findings[i].get("continuity_reference")) or (
+            type(d.get("reference_row")) is int and d["reference_row"] == ref
             and (d.get("reference_object") or "").strip() and (d.get("current_object") or "").strip()
         ))
     }
@@ -1737,6 +1834,7 @@ def verify_visual_findings(
                 "brief": brief,
                 "shot": number,
                 "line": shot["narration"],
+                "requested_result": shot.get("visible_result") or shot.get("motion"),
                 "findings": local,
                 "requests": [n for n in notes if number in n["scenes"]],
                 "measured_centres": (positions or {}).get(number) or {},

@@ -947,7 +947,11 @@ def produce(job, local=None):
                 observations = {}
                 if observation:
                     notify("Altyazısız çekimlerde hareket ve devamlılık denetleniyor", 88)
-                    observations = editorial.observe_cut(job["provider"], observation, len(scenes))
+                    track_story = p["genre"] == "fiction"
+                    observations = editorial.observe_cut(job["provider"], observation, len(scenes), track_story=track_story)
+                    if track_story:
+                        notify("Karakter, nesne ve eylem sonuçları karşılaştırılıyor", 89)
+                        editorial.compare_story(job["provider"], observations, story["shots"])
                 opening_count = next((i for i, s in enumerate(scenes) if s["animated"]), len(scenes))
                 review = editorial.critique(
                     job["provider"],

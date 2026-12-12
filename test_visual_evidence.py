@@ -431,6 +431,7 @@ class StoryTimingTests(unittest.TestCase):
                             editorial.plan("ollama", self.draft(target), {}, [], [])
                     shots = writer.call_args.args[2]["properties"]["shots"]
                     self.assertEqual((shots["minItems"], shots["maxItems"]), bounds)
+                    self.assertIn("visible_result", shots["items"]["required"])
 
     def test_overlong_spoken_line_replanned_without_replacing_the_shot_or_neighbors(self):
         from sahnevi.engine import cut
@@ -496,3 +497,114 @@ class StoryTimingTests(unittest.TestCase):
         self.assertEqual(cut.scene_timing([], 120, 3.375, True, None)["mean_speed"], .675)
         self.assertNotIn("mean_speed", cut.scene_timing([], 120, 8, False, None))
         self.assertNotIn("event_at_seconds", cut.scene_timing([], 120, None, False, None))
+
+
+class StoryContinuityTests(unittest.TestCase):
+    def setUp(self):
+        self.shots = [
+            dict(show_character=True, motion_value=2, visual="A wheel on a table", motion="It rolls away.",
+                 narration="Tekerlek masanın kenarına geldi.", visible_result="A wheel reaches the edge."),
+            dict(show_character=True, motion_value=2, visual="The same wheel at the edge", reference_shot=1,
+                 motion="The worker reaches out.", narration="Usta düşmeden yakaladı.",
+                 visible_result="The same wheel stops in his gloved hand before hitting the floor."),
+        ]
+        self.rows = {
+            "1": dict(subject="Usta", actor_scale="person", wardrobe="mavi", setting="atölye", prop="tahta teker",
+                      grip="yok", before="Masanın ortası", after="Masanın kenarı", risk="none", change="Kenara geldi"),
+            "2": dict(subject="Usta", actor_scale="person", wardrobe="mavi", setting="atölye", prop="tahta teker",
+                      grip="sağ el", before="Teker kenarda", after="El tekeri tutuyor", risk="none", change="Teker durdu"),
+        }
+        self.reply = {k:dict(outcome="shown", continuity="consistent", compared_with=0, reason="Teker durdu.")
+                      for k in self.rows}
+
+    def assess(self):
+        answers = []
+        for k, decision in self.reply.items():
+            answers.append(dict(evidence=decision["reason"], completed=decision["outcome"] == "shown",
+                                contradicted=decision["outcome"] == "different"))
+            if k != "1":
+                answers.append(decision)
+        with patch.object(editorial, "generate", side_effect=answers) as judge:
+            editorial.compare_story("ollama", self.rows, self.shots)
+        self.assertNotIn("gloved hand", judge.call_args_list[0].args[1])
+        self.assertIn("gloved hand", judge.call_args_list[1].args[1])
+        self.assertNotIn("Kenara geldi", judge.call_args_list[1].args[1])
+        self.assertNotIn("Tekerlek masanın kenarına geldi.", judge.call_args_list[1].args[1])
+        self.assertNotIn("gloved hand", judge.call_args_list[2].args[1])
+        self.assertNotIn("Teker durdu", judge.call_args_list[2].args[1])
+        self.assertEqual(judge.call_args.kwargs["keep_alive"], 0)
+        self.assertTrue(all(call.kwargs["temperature"] == 0 for call in judge.call_args_list))
+        review = dict(passed=True, summary="Tamam", issues=[])
+        editorial.apply_observations(review, self.rows, self.shots)
+        manifest = dict(visual_observations=self.rows, story=dict(shots=self.shots), credits=[],
+                        scenes=[dict(number=i, source_method="generated_video") for i in range(1, len(self.shots)+1)])
+        return review, release_checks(manifest)
+
+    def test_independent_record_does_not_contain_conclusion_or_expected_action(self):
+        with patch.object(editorial, "generate", side_effect=list(self.rows.values())) as reader:
+            editorial.observe_cut("ollama", Path("frames"), 2, track_story=True)
+        for call in reader.call_args_list:
+            self.assertNotIn("gloved hand", call.args[1])
+            self.assertNotIn("Usta", call.args[1])
+            for field in ["wardrobe", "setting", "prop", "grip", "change"]:
+                self.assertIn(field, call.args[2]["required"])
+        self.rows["1"].pop("grip")
+        with patch.object(editorial, "generate", return_value=self.rows["1"]):
+            with self.assertRaises(ProviderUnavailable):
+                editorial.observe_cut("ollama", Path("frames"), 1, track_story=True)
+
+    def test_attempt_and_prop_change_block_even_if_motion_and_scale_passed(self):
+        self.rows["2"].update(after="El tekerleğe uzanmış", change="El hareket etti", prop="kırmızı kutu")
+        self.reply["2"].update(outcome="different", continuity="prop", compared_with=1, reason="El yalnızca uzanıyor.")
+        review, pending = self.assess()
+        self.assertFalse(review["passed"])
+        self.assertEqual([i["category"] for i in review["issues"]], ["visual", "continuity"])
+        self.assertEqual(pending, dict(action=[2], continuity=[2], source=[]))
+        decision = dict(finding=2, first=1, last=9, first_observation="Kutu", last_observation="Teker", resolved=True)
+        with patch.object(editorial, "generate", return_value={"decisions": [decision]}):
+            second = editorial.verify_visual_findings("ollama", review, dict(shots=self.shots), "", "sheet", {2:"grid"})
+        self.assertEqual(len(second["issues"]), 2)
+
+    def test_second_look_needs_the_actual_result_as_well_as_two_observations(self):
+        self.shots[1]["action_cue"] = "yakaladı"
+        self.reply["2"].update(outcome="uncertain")
+        review, pending = self.assess()
+        self.assertEqual(pending["action"], [2])
+        decision = dict(finding=1, first=2, last=8, first_observation="Kenarda", last_observation="Elde", resolved=True)
+        for complete in (False, True):
+            with patch.object(editorial, "generate", return_value={"decisions":[dict(**decision, completed=complete)]}) as call:
+                second = editorial.verify_visual_findings("ollama", review, dict(shots=self.shots), "", "sheet", {2:"grid"})
+            self.assertEqual(second["passed"], complete)
+            self.assertIn("gloved hand", call.call_args.args[1])
+            self.assertIn("completed", call.call_args.args[2]["properties"]["decisions"]["items"]["required"])
+
+    def test_missing_movement_cannot_be_invented_by_comparison(self):
+        for absent in ("belirsiz", "yok"):
+            self.rows["2"]["change"] = absent
+            self.reply["2"].update(outcome="shown")
+            _, pending = self.assess()
+            self.assertEqual(pending, dict(action=[2], continuity=[], source=[]))
+
+    def test_identity_checks_include_nonadjacent_character_and_reference(self):
+        self.shots += [{**self.shots[1], "reference_shot": 1}, {**self.shots[1], "reference_shot": 2}]
+        for k in ("3", "4"):
+            self.rows[k], self.reply[k] = dict(self.rows["2"]), dict(self.reply["2"])
+        review, pending = self.assess()
+        self.assertTrue(review["passed"])
+        self.assertEqual(self.rows["4"]["story_check"]["compare_to"], [1,2,3])
+        self.assertEqual(pending, dict(action=[], continuity=[], source=[]))
+
+    def test_conflicting_votes_never_approve_an_action(self):
+        answers = [dict(completed=True, contradicted=True, evidence="Çelişkili.")]*2 + [self.reply["2"]]
+        with patch.object(editorial, "generate", side_effect=answers):
+            editorial.compare_story("ollama", self.rows, self.shots)
+        self.assertEqual(self.rows["2"]["story_check"]["outcome"], "uncertain")
+
+    def test_missing_record_or_nonexistent_reference_cannot_approve(self):
+        positive = dict(completed=True, contradicted=False, evidence="Teker durdu.")
+        for invalid in [None, {}, {**self.reply["2"], "compared_with": 3}, {**self.reply["2"], "continuity":"grip"}]:
+            with patch.object(editorial, "generate", side_effect=[positive, positive, invalid]), self.assertRaises(ProviderUnavailable):
+                editorial.compare_story("ollama", self.rows, self.shots)
+        for invalid in [None, {}, {**positive, "completed":1}]:
+            with patch.object(editorial, "generate", return_value=invalid), self.assertRaises(ProviderUnavailable):
+                editorial.compare_story("ollama", self.rows, self.shots)

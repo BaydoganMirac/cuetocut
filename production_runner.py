@@ -409,10 +409,13 @@ def release_checks(manifest):
         action = scene.get("action") or {}
         observation = observed.get(str(number))
         timed = shot.get("action_cue") or action.get("cue")
+        comparison = (observation or {}).get("story_check", {})
         if (action.get("state") == "contradicted"
-                or (timed and (action.get("state") != "visible" or not action.get("visible_interval")))):
+                or (timed and (action.get("state") != "visible" or not action.get("visible_interval")))
+                or ((shot.get("visible_result") or comparison) and comparison.get("outcome") != "shown")):
             pending["action"].append(number)
         if (not observation or observation["risk"] != "none" or observation.get("scale_reference")
+                or (comparison and comparison.get("continuity") != "consistent")
                 or (shot.get("show_character") and observation.get("actor_scale") == "unknown")):
             pending["continuity"].append(number)
         method = scene.get("source_method")
@@ -489,7 +492,7 @@ def portable_production_record(job, manifest):
     scenes = []
     for scene, shot in zip(manifest["scenes"], story["shots"]):
         scenes.append({**{key: scene[key] for key in ("number", "start", "end", "source_method", "reference_scene", "timing") if key in scene},
-                       **{key: shot[key] for key in ("narration", "visual", "motion", "kind", "transition", "sound", "music",
+                       **{key: shot[key] for key in ("narration", "visual", "motion", "visible_result", "kind", "transition", "sound", "music",
                                                     "caption_position", "caption_size", "reference_shot") if key in shot}})
     sources = []
     for credit in manifest["credits"]:
