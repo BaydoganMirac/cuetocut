@@ -63,6 +63,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen değişiklikler
 
+- Kanal değerlendirmesi → Açılışları karşılaştır bölümünde benzer konuları işleyen iki farklı projenin ilk cümlelerini, sürelerini ve ortak ölçümlerini yan yana görebilirsin. Instagram ve TikTok ayrı değerlendirilir. Karşılaştırma için aynı hesapta, yayından 72–84 saat sonra alınmış iki ölçüm gerekir. Proje adına dokunarak ilgili sürüme geçebilirsin.
+
 - Proje arşivi artık her revizyonda kullanılan yorumları ve koruma seçimlerini de saklar. Yedek alınırken kayıtlar değiştiyse veya güncelliği doğrulanmadıysa Cloud yerel dosyaları kaldırma isteğini reddeder.
 
 - Kanal bağlantılarında Instagram yayınlarını, TikTok gelen kutusundaki taslakları ve doğrulanan paylaşımları ayrı görebilirsin. Planlı Reels için son 15 dakikada izin, cihaz ve dosya erişimi kontrol edilir. Sonucu ve varsa gereken işlemi yayın paketinde bulabilirsin.
