@@ -5467,6 +5467,24 @@ child.wait()
             idle.return_value = None
             self.assertIn("kullanım durumu okunamadı", worker.work_hold())
 
+    def test_remaining_disk_accounts_for_duration_without_blocking_cached_outputs(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        agent = JobAgent(LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json"), threading.Event())
+        job = dict(id=str(uuid4()), project=str(uuid4()), kind="produce", options={"target_seconds": 30})
+        free = 2**30 + desktop.render_allowance(15)
+        with (patch.dict(os.environ, {"STUDIO_DISK_RESERVE_MIB": "1024"}),
+              patch("shutil.disk_usage", return_value=Mock(free=free)),
+              patch.object(desktop, "physical_memory", return_value=None),
+              patch.object(agent, "saved_update", return_value=None) as saved,
+              patch.object(agent, "send") as send, patch.object(agent, "execute") as execute):
+            agent.run_ready(job)
+            execute.assert_not_called()
+            self.assertIn("90 MiB", send.call_args.args[-1]["stage"])
+            self.assertIsNone(agent.check_work_resources({**job, "kind": "ideas"}))
+            self.assertIsNone(agent.check_work_resources({**job, "options": {"target_seconds": 15}}))
+            saved.return_value = {"state": "done"}
+            self.assertIsNone(agent.check_work_resources(job))
+
     def test_production_conditions_are_checked_again_before_launch(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         local = LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json")
@@ -5751,6 +5769,8 @@ child.wait()
                                    "voice_en": "windows-speech" if os.name == "nt" else "guide"})
         self.assertEqual(missing["checks"]["writer"]["endpoint"], "http://127.0.0.1:11434")
         self.assertIn("1 model dosyası hazırlanacak", missing["checks"]["graphics"]["detail"])
+        self.assertIn("GB", missing["checks"]["graphics"]["detail"])
+        self.assertIn("geçici dosya", missing["checks"]["disk"]["detail"])
         self.assertNotIn("wan2.2_vae.safetensors", missing["checks"]["graphics"]["detail"])
         self.assertEqual(missing["checks"]["graphics"]["missing"], ["models/vae/wan2.2_vae.safetensors"])
         self.assertEqual(missing["checks"]["graphics"]["directories"], [str(root)] if os.name == "nt" else [])
@@ -5928,6 +5948,25 @@ child.wait()
         self.assertEqual((result["ready"], result["problem"]), (False, "workflow_check"))
         read.assert_called_once()
         self.assertTrue(read.call_args.args[0].endswith("/object_info/BasicGuider"))
+
+    def test_writer_download_stops_before_network_or_on_insufficient_layer_space(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        agent = JobAgent(LocalPlayback(Client("http://127.0.0.1:8765"), root / "index.json"), threading.Event())
+        check = {"endpoint": "http://127.0.0.1:11434", "model": "qwen3.5:4b"}
+        with (patch.dict(os.environ, {"OLLAMA_MODELS": str(root / "models"), "STUDIO_DISK_RESERVE_MIB": "1"}),
+              patch("shutil.disk_usage", return_value=Mock(free=0)) as disk,
+              patch("http.client.HTTPConnection") as connector):
+            with self.assertRaisesRegex(CloudError, "başlamadı"):
+                agent.download_writer(check, lambda: False)
+            connector.assert_not_called()
+            self.assertEqual(disk.call_args.args[0], root)
+            disk.return_value.free = 2**20 + 10
+            response = connector.return_value.getresponse.return_value.__enter__.return_value
+            response.status = 200
+            response.readline.return_value = b'{"digest":"a","completed":50,"total":100}'
+            with self.assertRaisesRegex(CloudError, "kalmadı"):
+                agent.download_writer(check, lambda: False)
+            connector.return_value.close.assert_called_once()
 
     def test_writer_download_reports_progress_and_requires_a_success_event(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

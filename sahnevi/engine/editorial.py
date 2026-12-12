@@ -1135,7 +1135,8 @@ def observe_cut(provider, folder, count):
     risks = ["none", "identity", "scale", "disappears", "unclear"]
     scales = ["person", "miniature", "partial", "other", "unknown"]
     schema = obj(subject=STRING, actor_scale={"type": "string", "enum": scales},
-                 before=STRING, after=STRING, risk={"type": "string", "enum": risks})
+                 before=STRING, after=STRING, risk={"type": "string", "enum": risks},
+                 missing_sample={"type": "integer", "enum": [0, 2, 3, 4]})
     prompt = """Inspect this ONE silent shot. Five frames from left to right. Ignore text.
 Describe only the visible subject and its physical scale against nearby objects. Classify a full-sized
 human as person, a toy-sized human figure as miniature, a hand or other isolated body part as partial.
@@ -1143,7 +1144,9 @@ Use unknown if relative size cannot be established. For before and after, state 
 the pose and contact with a visible object in frame 1 and frame 5 respectively. Describe static states.
 Never infer how someone moved from one pose to the other or invent events off screen. Report identity or scale only if the same subject
 changes appearance or relative size without visible cause WITHIN this shot. Report disappears
-for an unnatural disappearance, unclear if the key action is ambiguous, otherwise none."""
+for an unnatural disappearance, unclear if the key action is ambiguous, otherwise none.
+Only for a subject visible before AND after an unexplained gap, give the first missing sample
+number (2, 3 or 4). Otherwise set missing_sample to 0. Occlusion or leaving the frame is not a gap."""
     rows = {}
     for number in range(1, count + 1):
         row = generate(provider, prompt, schema, [folder / f"shot-{number}.jpg"], max_tokens=300,
@@ -1152,6 +1155,9 @@ for an unnatural disappearance, unclear if the key action is ambiguous, otherwis
                 or any(not isinstance(row.get(field), str) or not 0 < len(row[field].strip()) <= 400
                        for field in ("subject", "before", "after"))):
             raise ProviderUnavailable(f"Sahne {number} · Bağımsız görüntü gözlemi eksik kaldı.")
+        sample = row.get("missing_sample", 0)
+        if type(sample) is not int or sample not in (0, 2, 3, 4) or (sample and row["risk"] != "disappears"):
+            raise ProviderUnavailable(f"Sahne {number} · Görüntü bulgusunun kare numarası doğrulanamadı.")
         rows[str(number)] = row
     return rows
 
@@ -1166,25 +1172,30 @@ def apply_observations(review, observations, shots):
         # Only compare shots explicitly planned to show the recurring character.
         scale = row.get("actor_scale")
         comparison = ""
+        risks = []
+        if risk != "none" and (risk != "unclear" or shots[number - 1].get("action_cue")):
+            risks.append(risk)
         if anchor and shots[number - 1].get("show_character") and scale != anchor[1] and scale != "partial":
-            risk = "scale" if scale in ("person", "miniature") else "unconfirmed"
+            risks.append("scale" if scale in ("person", "miniature") else "unconfirmed")
             comparison = f"{anchor[0]}. sahnedeki {anchor[2]} ile karşılaştır. "
             row["scale_reference"] = anchor[0]
-        if risk == "none" or (risk == "unclear" and not shots[number - 1].get("action_cue")):
-            continue
-        category = "continuity" if risk in ("identity", "scale", "unconfirmed") else "visual"
-        existing = next((item for item in review["issues"] if item["scene"] == number
-                         and item["category"] == category), None)
-        label = {"scale": "Ölçek değişti", "identity": "Özne değişti", "disappears": "Özne kayboldu",
-                 "unconfirmed": "Aynı karakterin ölçeği doğrulanamadı", "unclear": "Eylemin sonucu belirsiz"}[risk]
-        detail = f"{label}. {comparison}{row['subject']} · {row['before']} → {row['after']}"
-        if existing is None:
-            existing = {"scene": number, "category": category, "detail": detail[:900]}
-            review["issues"].append(existing)
-        existing["severity"] = "blocking"
-        if comparison:
-            existing["scale_reference"] = anchor[0]
-        review["passed"] = False
+        for risk in risks:
+            category = "continuity" if risk in ("identity", "scale", "unconfirmed") else "visual"
+            existing = next((item for item in review["issues"] if item["scene"] == number
+                             and item["category"] == category), None)
+            label = {"scale": "Ölçek değişti", "identity": "Özne değişti", "disappears": "Özne kayboldu",
+                     "unconfirmed": "Aynı karakterin ölçeği doğrulanamadı", "unclear": "Eylemin sonucu belirsiz"}[risk]
+            reference = comparison if category == "continuity" else ""
+            detail = f"{label}. {reference}{row['subject']} · {row['before']} → {row['after']}"
+            if existing is None:
+                existing = {"scene": number, "category": category, "detail": detail[:900]}
+                if risk == "disappears" and row.get("missing_sample"):
+                    existing["missing_sample"] = row["missing_sample"]
+                review["issues"].append(existing)
+            existing["severity"] = "blocking"
+            if reference:
+                existing["scale_reference"] = anchor[0]
+            review["passed"] = False
 
 
 def critique(
@@ -1206,6 +1217,7 @@ def critique(
     opening_count=1,
     synthesized_audio=False,
     audience="",
+    follow_up=False,
 ):
     boundaries = [rule for rule in preferences if rule.get("is_boundary") is True]
     boundary_checks = review_boundaries(provider, story, boundaries, preview) if boundaries else []
@@ -1431,7 +1443,9 @@ and briefly explain why. Write the observation in Turkish. Numbered preferences:
 aynı sahnede nasıl düzeltileceğini kendi sözlerinle anlat. Çekim talimatını olduğu gibi aktarmak
 bir sorun açıklamaz. Anlatımda yabancı kalmış terimleri ve cevapsız kalan soruları da denetle."""
     for _ in range(2):
-        result = generate(provider, prompt, schema, pictures, max_tokens=1800 + 100 * len(rules))
+        # A new local story always has a second text check before any visual generation.
+        result = generate(provider, prompt, schema, pictures, max_tokens=1800 + 100 * len(rules),
+                          keep_alive=30 if follow_up and not preview else 0)
         if audience and isinstance(result, dict) and isinstance(result.get("issues"), list):
             findings = result.get("channel_findings")
             if isinstance(findings, list) and all(isinstance(finding, dict) for finding in findings):
@@ -1621,6 +1635,11 @@ Unmeasured frames provide no coordinate evidence. No inference about sound comes
         images.append(prior_sheet)
     fields = dict(finding=INT, first=INT, last=INT, first_observation=STRING, last_observation=STRING,
                   resolved={"type": "boolean"})
+    if any(issue.get("focus_frame") for issue in findings.values()):
+        prompt += """ A focus_frame marks a possible disappearance in these nine adjacent frames.
+Describe exactly what is visible at that numbered frame and compare it with one frame BEFORE and
+one AFTER. Resolve only if the same subject is visible at the focus frame and the gap is disproved."""
+        fields.update(focus_visible={"type": "boolean"}, focus_observation=STRING)
     if any(issue.get("scale_reference") for issue in findings.values()):
         prompt += """ For a scale_reference, also inspect that numbered row of the second image.
 Give its row number and describe the figure relative to a nearby shared object in BOTH shots.
@@ -1650,6 +1669,10 @@ evidence, resolved findings, caption or narration problems, or when none fits. A
     cleared = {
         i: f"{d['first']}. kare · {d['first_observation'].strip()} {d['last']}. kare · {d['last_observation'].strip()}"
         for i, d in supported.items() if d.get("resolved") is True
+        and (not findings[i].get("missing_sample") or (
+            d["first"] < findings[i].get("focus_frame", 0) < d["last"]
+            and d.get("focus_visible") is True and (d.get("focus_observation") or "").strip()
+        ))
         and (not findings[i].get("scale_reference") or (
             type(d.get("reference_row")) is int and d["reference_row"] == findings[i]["scale_reference"]
             and (d.get("reference_object") or "").strip() and (d.get("current_object") or "").strip()

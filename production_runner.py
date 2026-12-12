@@ -18,14 +18,14 @@ from pathlib import Path
 from urllib.parse import urlsplit
 if __package__:
     from .archives import PLATFORM_FILES, VERSION_FILES, publication_file_sizes
-    from .comfy_models import configured_model_directories
+    from .comfy_models import MODELS, configured_model_directories
     from .cuetocut_client import (VISUAL_CLEANUP_PENDING, disk_key, draft_media_manifest, draft_media_metadata,
                                  measure_job_duration, read_json, visual_cleanup_endpoint, write_local)
     from .ffmpeg_tools import DOWNLOAD_BYTES as VIDEO_DOWNLOAD_BYTES
     from .local_storage import DeviceBusy, device_slot, file_digest, file_identity, physical_memory
 else:
     from archives import PLATFORM_FILES, VERSION_FILES, publication_file_sizes
-    from comfy_models import configured_model_directories
+    from comfy_models import MODELS, configured_model_directories
     from cuetocut_client import (VISUAL_CLEANUP_PENDING, disk_key, draft_media_manifest, draft_media_metadata,
                                 measure_job_duration, read_json, visual_cleanup_endpoint, write_local)
     from ffmpeg_tools import DOWNLOAD_BYTES as VIDEO_DOWNLOAD_BYTES
@@ -203,8 +203,10 @@ def check_setup():
     check("ffmpeg", not video_tools, install_tools if video_tools else "Video araçları bulundu.", "ffmpeg")
     config.DATA.mkdir(parents=True, exist_ok=True)
     free = storage.free_bytes()
-    disk_ready = free >= config.DISK_RESERVE
-    disk_detail = f"{free / 1024**3:.1f} GiB boş. Üretim için ayrılan alt sınır {config.DISK_RESERVE / 1024**3:.1f} GiB."
+    temporary = storage.free_bytes(tempfile.gettempdir())
+    disk_ready = min(free, temporary) >= config.DISK_RESERVE
+    disk_detail = (f"Üretim diskinde {free / 1024**3:.1f} GiB, geçici dosya diskinde {temporary / 1024**3:.1f} GiB boş. "
+                   f"Her diskte {config.DISK_RESERVE / 1024**3:.1f} GiB boş alan korunur.")
     check("disk", disk_ready, disk_detail if disk_ready else disk_detail + " Alan açıp yeniden denetle.", "disk")
     writer, graphics = services(local_only=True)
     if writer["ready"]:
@@ -228,8 +230,11 @@ def check_setup():
     elif graphics.get("reachable"):
         missing_graphics = graphics["missing"]
         folders = {path.split("/")[1] for path in missing_graphics}
+        sizes = {"models/" + model.path: model.size for model in MODELS}
+        total = sum(sizes.get(path, 0) for path in set(missing_graphics))
+        estimate = (f"Toplam {total / 10**9:.2f} GB. " if set(missing_graphics) <= sizes.keys() else "")
         check("graphics", False, f"ComfyUI açık. {len(missing_graphics)} model dosyası hazırlanacak. "
-              "İndirmeden önce konumu ve gereken alanı görebilirsin.", "comfy-models", missing=missing_graphics,
+              + estimate + "Klasörü seçtiğinde kalan indirmeyi görebilirsin.", "comfy-models", missing=missing_graphics,
               directories=configured_model_directories(config.COMFY_URL, folders=folders) if os.name == "nt" else [])
     else:
         check("graphics", False, "ComfyUI’ı bu bilgisayarda aç ve yeniden denetle.", "comfy")
@@ -361,25 +366,56 @@ def source_link(value):
     return None
 
 
+def verified_media_credit(credit, scene):
+    """Match this specific source file or its recorded excerpt to a supported catalog receipt."""
+    from sahnevi.engine.research import reuse_license
+
+    proof = credit.get("license_proof")
+    if proof not in {"wikimedia_imageinfo", "met_collection_api", "flickr_oembed", "publisher_image_object",
+                     "archive_item_metadata", "peertube_api"}:
+        return False
+    if (credit.get("role") in ("narrator", "sound") or not source_link(credit.get("source"))
+            or credit.get("scene") != scene["number"]):
+        return False
+    original = credit.get("sha256")
+    if not isinstance(original, str) or not re.fullmatch(r"[0-9a-f]{64}", original):
+        return False
+    expected = credit.get("excerpt_sha256") if credit.get("footage_range") else original
+    if not expected or expected != scene.get("source_sha256"):
+        return False
+    try:
+        if date.fromisoformat(credit.get("license_checked_on", "")) > date.today():
+            return False
+    except (TypeError, ValueError):
+        return False
+    name = credit.get("license")
+    label = {"CC0 1.0": "CC0", "Public domain": "PDM"}.get(name, name)
+    license_url = credit.get("license_url")
+    if not license_url and proof == "wikimedia_imageinfo" and label == "PDM":
+        return True
+    verified = reuse_license(license_url)
+    return bool(verified and verified[0] == label and (
+        not label.startswith("CC BY") or (credit.get("artist") or "").strip()
+    ))
+
+
 def release_checks(manifest):
     """Scenes that need human review even though a technically valid preview exists."""
     pending = {"action": [], "continuity": [], "source": []}
     observed = manifest.get("visual_observations", {})
-    licensed = {c.get("scene") for c in manifest["credits"] if c.get("license")
-                and c.get("role") not in ("narrator", "sound") and source_link(c.get("source"))}
     requested = set(manifest.get("original_required", []))
     for scene, shot in zip(manifest["scenes"], manifest["story"]["shots"], strict=True):
         number = scene["number"]
         action = scene.get("action") or {}
         observation = observed.get(str(number))
-        if (shot.get("action_cue") or action.get("cue")) and action.get("state") != "visible":
+        if (shot.get("action_cue") or action.get("cue") or action.get("state") == "contradicted") and action.get("state") != "visible":
             pending["action"].append(number)
         if (not observation or observation["risk"] != "none" or observation.get("scale_reference")
                 or (shot.get("show_character") and observation.get("actor_scale") == "unknown")):
             pending["continuity"].append(number)
         method = scene.get("source_method")
         if (number in requested or 0 in requested or method in ("catalog", "upload", "animated_upload")) and (
-            method != "catalog" or number not in licensed
+            method != "catalog" or not any(verified_media_credit(c, scene) for c in manifest["credits"])
         ):
             pending["source"].append(number)
     return pending

@@ -27,6 +27,7 @@ from .quality import (
     MotionRetake,
     QualityFailure,
     check_edited_motion,
+    isolated_motion_retake,
     keep_review_copy,
     keep_review_frame,
     package,
@@ -71,7 +72,7 @@ def documentary_media(provider, shot, cache, linked=()):
     limited = None
     if linked:
         try:
-            return research.download(choose_photo(provider, shot, linked), cache)
+            return research.download(research.dated_catalog_license(choose_photo(provider, shot, linked)), cache)
         except QualityFailure:
             pass
     for catalog in (research.commons_candidates, research.museum_candidates):
@@ -375,7 +376,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                     issue = {"scene": i + 1, "category": "visual", "severity": "blocking", "detail": str(exc)}
                     raise QualityFailure(json.dumps([issue], ensure_ascii=False)) from exc
                 if excerpt:
-                    credit = {**credit, "footage_range": excerpt}
+                    credit = {**credit, "footage_range": excerpt, "excerpt_sha256": digest(path)}
                     if job["kind"] == "produce":
                         # The excerpt editor already inspected the full source and chose a vertical crop.
                         s.update(offset_x=0, offset_y=0, match_subject=False)
@@ -829,15 +830,17 @@ def produce(job, local=None):
                     if opening_count:
                         planned_hold = opening_duration(story, cache, p["language"], recorded, opening_count)
                 def check_plan(hold):
+                    compare_brief = bool(local and job["kind"] == "produce" and p["genre"] == "fiction")
                     review = editorial.critique(
                         job["provider"], story, sources, preferences, brief=p["brief"], notes=notes,
                         previous=original_story, originals=catalog_frames, opening_hold=hold, opening_count=opening_count,
                         synthesized_audio=audio is None, audience=profile.get("audience", ""),
+                        follow_up=compare_brief,
                     )
                     if local and p["genre"] == "fiction" and not review["passed"]:
                         notify("Senaryo bulguları doğrulanıyor", 19)
                         review = editorial.verify_fiction_plan(job["provider"], review, story, p["brief"])
-                    if local and job["kind"] == "produce" and p["genre"] == "fiction" and review["passed"]:
+                    if compare_brief and review["passed"]:
                         notify("İstekle sahneler karşılaştırılıyor", 19)
                         if mismatches := editorial.changed_story_details(job["provider"], story, p["brief"]):
                             review.update(passed=False, issues=mismatches)
@@ -946,7 +949,7 @@ def produce(job, local=None):
                 grids = {}
                 if inspect:
                     notify("İtiraz edilen sahnelerin ayrıntılı kare kontrolü", 90)
-                    grids = {s["number"]: scene_grid(out / "video.mp4", s, Path(t)) for s in inspect}
+                    grids = {s["number"]: scene_grid(out / "video.mp4", s, Path(t), review["issues"]) for s in inspect}
                     review = editorial.verify_visual_findings(
                         job["provider"],
                         review,
@@ -962,6 +965,8 @@ def produce(job, local=None):
                 if not review["passed"]:
                     keep_review_copy(out / "video.mp4", cache / (jid + "-review.mp4"), scenes, review["issues"])
                     if job["kind"] == "produce":
+                        if retake := isolated_motion_retake(review["issues"], media):
+                            raise retake
                         cutout.suggest_final_repair(
                             job["provider"], p["brief"], story, media, review["issues"], grids, cache
                         )

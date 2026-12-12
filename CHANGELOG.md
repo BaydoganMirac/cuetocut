@@ -15,12 +15,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Yerel stüdyo** konuyu yazarken Öykü veya Bilgilendirici türünü önerir. Elle seçtiğin tür korunur. Kaynak araştırması gereken iş çevrimdışıyken sırada bekler.
 - **Görüntü denetimi** altyazı eklenmeden önce her çekimden beş kareyi senaryoyu göstermeden inceler. Karakterin ölçeği sahneler arasında doğrulanamadığında yeniden inceleme ister. Hareket gerektiren açılışlarda ve zamanlanmış eylemlerde uzun donmalar daha erken yakalanır.
 - **Üretim hazırlığı → Bilgisayar bilgileri** son denemenin en uzun aşamasını, tekrarların süresini, model ve medya işlemlerini, bellek ve disk ölçümlerini gösterir. Geçici dosya diskinde de boş alan kontrol edilir.
+- **Üretim hazırlığı** görsel modellerin toplam boyutunu gösterir. Kalan indirme ve üretim için boş alanı ayrı kontrol eder. Süreye bağlı tahmini alan yetmiyorsa kuyruk bekler. Yayın paketi yazılmadan önce gerçek dosya boyutlarıyla yeniden denetlenir.
+- **Görüntü denetimi** kaybolup geri gelen bir nesne işaretlendiğinde o anın çevresindeki dokuz kareyi inceler. Tek sorun yapay zekâyla oluşturulan bir çekimse önce yalnız o çekimin hareketini tekrar dener. Katalogdaki görselin dosya özeti ve lisans kanıtı eşleşmiyorsa otomatik paylaşım için inceleme ister.
+- **Yerel öykü üretimi** art arda gelen senaryo kontrollerinde aynı modeli bellekte kısa süre tutarak tekrar yükleme süresini azaltır.
 
 ## Cloud · Dağıtım bekleyen değişiklikler
 
 - **Yeni video** konuya göre video türü önerir. Öneriyi değiştirebilirsin. Windows’ta başlatılan bilgilendirici projeler de aynı türle eşitlenir.
 - **Proje → Kalite raporu** yeni Windows istemcisinin eylem, görsel devamlılık veya kaynak konusunda işaretlediği sahneleri gösterir. Denetim raporu eksikse veya inceleme gerekiyorsa otomatik Instagram paylaşımı durur. Mevcut Windows önizlemesi bu raporu göndermez.
-- **Sürüm karşılaştırması** her yorumun altında değişen alanları gösterir. Aynı sahnede iki farklı yorum tek değişiklikle eşleştiğinde her iki talebi ayrı ayrı incelemeye bırakır.
+- **Sürüm karşılaştırması** her yorumun altında değişen alanları gösterir. Aynı sahnede iki farklı yorum tek değişiklikle eşleştiğinde her iki talebi ayrı ayrı incelemeye bırakır. Açık bir görüntü veya kaynak bulgusu varsa ilgili yorumu kapatmaz. **Bu yorumu karşılaştır** iki sürümdeki aynı sahnenin ilgili saniyesine gider. O an kesilmişse önceki sürüme yönlendirir.
 
 ## 12 Aralık 2026 · Windows 0.2.96 önizlemesi
 

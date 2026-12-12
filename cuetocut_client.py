@@ -1082,6 +1082,16 @@ def explorer_path(path):
     return value.removeprefix("\\\\?\\")
 
 
+def disk_reserve():
+    return max(0, int(os.environ.get("STUDIO_DISK_RESERVE_MIB", "1024"))) * 1024**2
+
+
+def render_allowance(seconds):
+    # Planning estimate for simultaneous encoded shots, edit, master, two variants and ZIP.
+    # 1 MiB per second per stream. The final ZIP uses a separate check on actual file sizes.
+    return seconds * 6 * 2**20
+
+
 def copy_input(source, project, file_id, reserve=0):
     source = device_path(source)
     suffix = source.suffix.lower()
@@ -1182,7 +1192,7 @@ def discard_project_media(project, manifest, prefix, assets=None):
 def stage_project_media(project, manifest, prefix, sources):
     check_media_selection(sources)
     project.parent.mkdir(parents=True, exist_ok=True)
-    reserve = max(0, int(os.environ.get("STUDIO_DISK_RESERVE_MIB", "1024"))) * 1024**2
+    reserve = disk_reserve()
     assets = []
     try:
         for index, source in enumerate(sources, 1):
@@ -1526,7 +1536,7 @@ class JobAgent:
                     if os.path.lexists(prepared) and not managed_ema_file(prepared, model.size, model.sha256):
                         check_stopped(stopped)
                         prepared.unlink()
-                install_models(staging, missing, progress, stopped)
+                install_models(staging, missing, progress, stopped, reserve=disk_reserve())
                 for model in missing:
                     check_stopped(stopped)
                     if problem := self.storage_problem():
@@ -1566,9 +1576,20 @@ class JobAgent:
             raise CloudError("Yazım modelini indirmek için yerel Ollama adresini kontrol et.")
         if stopped():
             return False
+        configured = os.environ.get("OLLAMA_MODELS")
+        folder = Path(configured).expanduser() if configured else Path.home() / ".ollama" / "models"
+        try:
+            volume = next((p for p in (folder, *folder.parents) if p.is_dir()), None)
+            if volume is None:
+                raise CloudError("Ollama model diski bağlı değil. Model klasörünü kontrol et.")
+            if shutil.disk_usage(volume).free < disk_reserve():
+                raise CloudError("Ollama model diskinde yeterli boş alan yok. İndirme başlamadı.")
+        except OSError as error:
+            raise CloudError("Ollama model diskinde boş alan denetlenemedi.") from error
         connector = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
         connection = connector(url.hostname, url.port, timeout=25)
         deadline = time.monotonic() + 1800
+        checked_layer = None
         try:
             connection.connect()
             self.writer_download_socket = connection.sock
@@ -1590,6 +1611,11 @@ class JobAgent:
                         return True
                     done, total = event.get("completed"), event.get("total")
                     if type(done) is int and type(total) is int and 0 <= done <= total and total > 0:
+                        layer = (event.get("digest"), total)
+                        if layer != checked_layer:
+                            if shutil.disk_usage(volume).free < disk_reserve() + total - done:
+                                raise CloudError("Ollama model diskinde bu indirme için yeterli boş alan kalmadı.")
+                            checked_layer = layer
                         self.setup_progress = (done, total)
             raise ValueError("Model download did not finish")
         except (OSError, http.client.HTTPException, ValueError, AttributeError) as error:
@@ -2282,7 +2308,7 @@ class JobAgent:
         except (OSError, KeyError, TypeError, ValueError):
             raise CloudError("Dosyanın ilk kaydı bulunamadı. Projeyi yedekten geri yükle veya yeni bir taslakta dosyaları ekle.") from None
 
-        reserve = max(0, int(os.environ.get("STUDIO_DISK_RESERVE_MIB", "1024"))) * 1024**2
+        reserve = disk_reserve()
         candidate = copy_input(source, project, "repair-" + uuid4().hex, reserve)
         staged = project / candidate["relpath"]
         try:
@@ -2469,7 +2495,7 @@ class JobAgent:
             prefix = PAUSED_WORK_MODE_PREFIX if paused else b""
             write_local(self.work_mode_file, prefix + WORK_MODE_RECORDS[mode])
 
-    def work_hold(self):
+    def work_hold(self, job=None):
         if problem := self.storage_problem():
             self.resource_wait = ("disk", problem)
             return problem
@@ -2485,14 +2511,20 @@ class JobAgent:
                 return "Windows oturumunun kullanım durumu okunamadı. Çalışma ayarlarından üretim seçimini değiştirebilirsin."
             if idle_seconds < IDLE_WORK_MINUTES * 60:
                 return f"Yeni işler klavye ve fare {IDLE_WORK_MINUTES} dakika kullanılmadığında başlar."
-        return self.check_work_resources()
+        return self.check_work_resources(job)
 
-    def check_work_resources(self):
+    def check_work_resources(self, job=None):
         wait = None
         try:
-            reserve = max(0, int(os.environ.get("STUDIO_DISK_RESERVE_MIB", "1024"))) * 1024**2
-            if shutil.disk_usage(self.storage_volume()).free < reserve:
+            reserve = disk_reserve()
+            free = shutil.disk_usage(self.storage_volume()).free
+            seconds = (job or {}).get("options", {}).get("target_seconds", 0)
+            if free < reserve:
                 wait = ("disk", "Yeni işler için boş disk alanı bekleniyor. Windows’ta Depolama bölümünden yer aç.")
+            elif (type(seconds) is int and seconds > 0 and job.get("kind") in ("produce", "revise")
+                  and free < reserve + render_allowance(seconds) and not self.saved_update(job)):
+                missing = (reserve + render_allowance(seconds) - free + 2**20 - 1) // 2**20
+                wait = ("disk", f"{seconds} saniyelik video ve yayın paketi için yaklaşık {missing} MiB daha alan aç.")
             elif shutil.disk_usage(tempfile.gettempdir()).free < reserve:
                 wait = ("disk", "Windows geçici dosya diskinde boş alan bekleniyor. Yer açınca sıra devam eder.")
         except CloudError as error:
@@ -2776,8 +2808,10 @@ class JobAgent:
         while self.preparing.is_set() and not self.stop.wait(.5):
             pass
         if not self.stop.is_set():
-            if hold := self.work_hold():
+            if hold := self.work_hold(job):
                 self.message = hold
+                if not local_job and self.resource_wait and self.resource_wait[0] == "disk":
+                    self.send("PUT", job["id"], {"state": "running", "stage": hold[:120], "progress": 0})
             elif wait := self.language_wait(job):
                 self.message = wait
                 if self.saved_update(job):
@@ -6522,7 +6556,7 @@ def run(*, sign_in=False):
         try:
             root = models_directory(folder)
             models = missing_models(item.get("missing"))
-            remaining = download_size(root, models)
+            remaining = download_size(root, models, reserve=disk_reserve())
             free = shutil.disk_usage(root).free
         except ModelSetupError as error:
             show_setup_feedback(str(error), error_color)
@@ -6547,7 +6581,8 @@ def run(*, sign_in=False):
         def download():
             try:
                 current.save_model_download_directory(root)
-                install_models(root, models, report, lambda: stop_download.is_set() or current.stop.is_set())
+                install_models(root, models, report, lambda: stop_download.is_set() or current.stop.is_set(),
+                               reserve=disk_reserve())
             except ModelSetupError as error:
                 raise CloudError(str(error)) from error
 

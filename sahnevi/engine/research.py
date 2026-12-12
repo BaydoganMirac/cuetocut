@@ -862,6 +862,7 @@ def museum_object(object_id, *, fresh=False):
         "license": "CC0",
         "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
         "source": item["objectURL"],
+        "license_proof": "met_collection_api",
         "download": images[0],
         **({"fallback_download": images[1]} if len(images) == 2 else {}),
         "media_type": "photo",

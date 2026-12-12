@@ -135,12 +135,15 @@ def model_files(root, model):
     return target, part, current.st_size
 
 
-def download_size(root, models):
+def download_size(root, models, *, reserve=0):
     remaining = sum(model.size - model_files(root, model)[2] for model in models)
     free = shutil.disk_usage(root).free
-    if remaining > free:
+    if remaining and remaining + reserve > free:
         unit, label = (10**9, "GB") if remaining >= 10**9 else (10**6, "MB")
-        raise ModelSetupError(f"Bu diskte {free / unit:.1f} {label} boş. İndirme için {remaining / unit:.1f} {label} gerekiyor.")
+        detail = f"Bu diskte {free / unit:.1f} {label} boş. İndirme için {remaining / unit:.1f} {label} gerekiyor."
+        if reserve:
+            detail += f" Ayrıca {reserve / 2**20:.0f} MiB boş alan korunmalı."
+        raise ModelSetupError(detail)
     return remaining
 
 
@@ -232,12 +235,12 @@ def transfer(model, part, offset, report, stopped):
                 report(offset)
 
 
-def install_models(root, models, progress, stopped):
+def install_models(root, models, progress, stopped, *, reserve=0):
     total = sum(model.size for model in models)
     completed = 0
     try:
         with model_download_lock(root):
-            download_size(root, models)
+            download_size(root, models, reserve=reserve)
             for model in models:
                 check_stopped(stopped)
                 target, part, offset = model_files(root, model)

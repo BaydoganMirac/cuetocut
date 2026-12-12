@@ -10,6 +10,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from .. import storage
 from .captions import caption_contrast, fast_caption_starts
 from .media import FPS, digest, extract_frame, ff, probe
 from .metrics import measure
@@ -106,28 +107,52 @@ def retain_visual_findings(history, review, scenes, inspected):
                     review["passed"] = False
 
 
+def observation_frames(scene, index):
+    count = round((scene["end"] - scene["start"]) * FPS)
+    last = count - 1
+    if count < 5:
+        raise QualityFailure(f"Sahne {index} · Görüntü denetimi için çok kısa.", category="technical")
+    at = (scene.get("action") or {}).get("target_seconds")
+    middle = last // 2 if at is None else max(2, min(last - 2, round(at * FPS)))
+    delta = max(1, min(last // 4 if at is None else round(.18 * FPS), middle - 1, last - middle - 1))
+    return (0, middle - delta, middle, middle + delta, last)
+
+
 def observation_sheets(videos, scenes, folder):
     """Five uncaptioned frames per shot. Keep the endpoints and bracket the timed action."""
     for index, (video, scene) in enumerate(zip(videos, scenes, strict=True), 1):
-        count = round((scene["end"] - scene["start"]) * FPS)
-        last = count - 1
-        if count < 5:
-            raise QualityFailure(f"Sahne {index} · Görüntü denetimi için çok kısa.", category="technical")
-        at = (scene.get("action") or {}).get("target_seconds")
-        middle = last // 2 if at is None else max(2, min(last - 2, round(at * FPS)))
-        delta = max(1, min(last // 4 if at is None else round(.18 * FPS), middle - 1, last - middle - 1))
-        frames = (0, middle - delta, middle, middle + delta, last)
+        frames = observation_frames(scene, index)
         selection = "+".join(f"eq(n,{n})" for n in frames)
         ff("-abort_on", "empty_output", "-i", video, "-vf",
            f"select='{selection}',scale=224:-2,tile=5x1", "-frames:v", 1, folder / f"shot-{index}.jpg")
 
 
-def scene_grid(video, scene, folder):
-    """Show nine chronological samples from this scene of the final, subtitled film."""
+def isolated_motion_retake(issues, media):
+    """Only retry an isolated generated movement, never replace a real source or another shot."""
+    if len(issues) != 1 or not issues[0].get("focus_frame"):
+        return None
+    number = issues[0]["scene"]
+    source = media[number - 1]
+    if source.get("can_retake_motion") and source.get("source_method") == "generated_video":
+        return MotionRetake(number, json.dumps([{**issues[0], "retake_motion": True}], ensure_ascii=False))
+
+
+def scene_grid(video, scene, folder, issues=()):
+    """Use nine adjacent frames for an isolated disappearance, otherwise cover the whole shot."""
     sheet = folder / f"scene-{scene['number']}-detail.jpg"
     span = scene["end"] - scene["start"]
     first = scene["start"] + min(1 / FPS, span / 4)
     last = scene["end"] - min(2 / FPS, span / 4)
+    local = [item for item in issues if item["scene"] == scene["number"]]
+    if len(local) == 1 and local[0].get("missing_sample") and round(span * FPS) >= 9:
+        issue = local[0]
+        samples = observation_frames(scene, scene["number"])
+        missing = samples[issue["missing_sample"] - 1]
+        offset = max(0, min(missing - 4, samples[-1] - 8))
+        first = scene["start"] + offset / FPS
+        last = first + 8 / FPS
+        issue["focus_frame"] = missing - offset + 1
+        issue["detail"] = f"{first:.2f}–{last:.2f} sn · " + issue["detail"]
     with tempfile.TemporaryDirectory(dir=folder) as scratch:
         frames = Path(scratch)
         for n in range(9):
@@ -403,6 +428,18 @@ def read_srt(path):
     return cues
 
 
+def write_publication_zip(folder):
+    names = ("video.mp4", "cover.jpg", "captions.srt", "instagram.txt", "tiktok.txt", "sources.json", "credits.txt")
+    size = sum((folder / name).stat().st_size for name in names)
+    # Compression can slightly expand already encoded data. Leave space for headers and deflate blocks.
+    storage.require_space(size + size // 1000 + 65536, path=folder)
+    with measure("archive_write"), zipfile.ZipFile(
+        folder / "publish.zip", "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1
+    ) as z:
+        for name in names:
+            z.write(folder / name, name)
+
+
 def package(folder, story, credits, *, expect_platforms=False, caption_checks=None, caption_report=None):
     tags = " ".join("#" + t.strip("# ").replace(" ", "") for t in story.get("tags", []) if t.strip())
     attributions = [
@@ -428,19 +465,7 @@ def package(folder, story, credits, *, expect_platforms=False, caption_checks=No
     (folder / "sources.json").write_text(
         json.dumps(public, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    with measure("archive_write"), zipfile.ZipFile(
-        folder / "publish.zip", "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1
-    ) as z:
-        for name in [
-            "video.mp4",
-            "cover.jpg",
-            "captions.srt",
-            "instagram.txt",
-            "tiktok.txt",
-            "sources.json",
-            "credits.txt",
-        ]:
-            z.write(folder / name, name)
+    write_publication_zip(folder)
     if (folder / "platform-render").is_dir():
         return platform_exports(folder, caption_checks=caption_checks, caption_report=caption_report)
     return "preparation" if expect_platforms else None

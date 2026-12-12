@@ -4,7 +4,7 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from cuetocut_client import latest_measurements
 from production_runner import release_checks, save
@@ -34,6 +34,17 @@ class EvidenceTests(unittest.TestCase):
         editorial.apply_observations(separate, evidence, [{"show_character": True}, {"show_character": False}])
         self.assertTrue(separate["passed"])
 
+    def test_only_consecutive_plan_checks_share_a_loaded_model(self):
+        story = {"title": "Atölye", "shots": [{"narration": "Usta tezgâha döndü."}]}
+        accepted = dict(passed=True, issues=[], summary="Anlatım açık.")
+        with patch.object(editorial, "generate", return_value=accepted) as model:
+            for follow_up, preview, expected in ((True, (), 30), (False, (), 0), (True, [Path("edit.jpg")], 0)):
+                editorial.critique("ollama", story, [], [], preview, follow_up=follow_up)
+                self.assertEqual(model.call_args.kwargs["keep_alive"], expected)
+            model.return_value = {"findings": []}
+            editorial.changed_story_details("ollama", story, "Usta tezgâha döner.")
+            self.assertEqual(model.call_args.kwargs.get("keep_alive", 0), 0)
+
     def test_missing_or_malformed_observation_cannot_approve_a_shot(self):
         for response in (None, {}, {"1": {"risk": "none"}}, {"2": None}):
             with self.subTest(response=response), patch.object(editorial, "generate", return_value=response):
@@ -46,6 +57,55 @@ class EvidenceTests(unittest.TestCase):
         editorial.apply_observations(result, {"1": row, "2": row}, [{}, {"action_cue": "yakaladı"}])
         self.assertEqual([item["scene"] for item in result["issues"]], [2])
         self.assertFalse(result["passed"])
+
+    def test_only_the_missing_object_interval_triggers_an_isolated_motion_retry(self):
+        scene = dict(number=2, start=7, end=12, action={"target_seconds": 2})
+        row = dict(subject="Teker", before="Teker masada", after="Teker masada", actor_scale="other",
+                   risk="disappears", missing_sample=3)
+        review = dict(passed=True, issues=[])
+        with patch.object(editorial, "generate", return_value=row):
+            observations = editorial.observe_cut("ollama", Path("clean"), 1)
+        editorial.apply_observations(review, {"2": observations["1"]}, [{}, {}])
+        issue, = review["issues"]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(quality, "extract_frame") as extract, patch.object(quality, "ff"):
+            quality.scene_grid(Path("old.mp4"), scene, Path(tmp), review["issues"])
+        times = [args.args[2] for args in extract.call_args_list]
+        self.assertEqual(len(times), 9)
+        self.assertAlmostEqual(times[-1] - times[0], 8 / quality.FPS)
+        self.assertEqual(issue["focus_frame"], 5)
+        self.assertAlmostEqual(times[4], 9)
+        media = [{}, {"source_method": "generated_video", "can_retake_motion": True}]
+        retake = quality.isolated_motion_retake([issue], media)
+        self.assertIsInstance(retake, quality.MotionRetake)
+        self.assertEqual(retake.scene, 2)
+        self.assertTrue(json.loads(str(retake))[0]["retake_motion"])
+        self.assertIsNone(quality.isolated_motion_retake([issue, issue], media))
+        for method in ("upload", "catalog", "animated_upload"):
+            media[1]["source_method"] = method
+            self.assertIsNone(quality.isolated_motion_retake([issue], media))
+        decision = dict(finding=1, first=1, last=4, first_observation="Masada", last_observation="Kenarda",
+                        focus_visible=True, focus_observation="Yarı görünür", resolved=True)
+        data = dict(findings={1: issue}, requests=[], measured_centres={})
+        with patch.object(editorial, "generate", return_value={"decisions": [decision]}):
+            def check():
+                return editorial.inspect_visual_scene("ollama", data, "grid", "sheet", None)[0]
+            self.assertFalse(check())
+            decision.update(last=9, focus_visible=False)
+            self.assertFalse(check())
+            decision.update(focus_visible=True)
+            self.assertIn(1, check())
+
+    def test_gap_and_scale_uncertainty_are_distinct_findings(self):
+        row = dict(subject="Figür", before="Masada", after="Kenarda", actor_scale="unknown",
+                   risk="disappears", missing_sample=4)
+        review = dict(passed=True, issues=[])
+        editorial.apply_observations(review, {"1": dict(row, actor_scale="miniature", risk="none"), "2": row},
+                                     [dict(show_character=True)] * 2)
+        self.assertEqual([issue["category"] for issue in review["issues"]], ["visual", "continuity"])
+        for sample in (1, 5, True, "3"):
+            with patch.object(editorial, "generate", return_value={**row, "missing_sample": sample}):
+                with self.assertRaises(ProviderUnavailable):
+                    editorial.observe_cut("ollama", Path("clean"), 1)
 
     def test_three_second_hold_in_five_seconds_is_not_a_continuous_opening_action(self):
         source = {"video": True, "can_retake_motion": True}
@@ -93,9 +153,28 @@ class EvidenceTests(unittest.TestCase):
                         credits=[dict(scene=1, license="CC0", source="https://example.org", role="sound")])
         self.assertEqual(release_checks(manifest), dict(action=[1], continuity=[1], source=[1]))
         manifest["visual_observations"] = {"1": observation}
-        manifest["credits"][0]["role"] = "visual"
+        credit = manifest["credits"][0]
+        credit["role"] = "visual"
         scene["action"]["state"] = "visible"
+        self.assertEqual(release_checks(manifest)["source"], [1])
+        scene["source_sha256"] = "a" * 64
+        credit.update(license_checked_on="2026-01-01", license_proof="wikimedia_imageinfo",
+                      license_url="https://creativecommons.org/publicdomain/zero/1.0/", sha256="a" * 64)
         self.assertEqual(release_checks(manifest), dict(action=[], continuity=[], source=[]))
+        for field, invalid in (("license", "CC BY 4.0"), ("license_checked_on", "unknown"),
+                               ("license_proof", "sound"), ("sha256", "b" * 64), ("role", "sound")):
+            with patch.dict(credit, {field: invalid}):
+                self.assertEqual(release_checks(manifest)["source"], [1])
+        with patch.dict(credit, dict(license="CC BY 4.0", license_url="https://creativecommons.org/licenses/by/4.0/")):
+            self.assertEqual(release_checks(manifest)["source"], [1])
+            credit["artist"] = "Fotoğrafçı"
+            self.assertEqual(release_checks(manifest)["source"], [])
+        with patch.dict(credit, dict(license="Public domain", license_url="")):
+            self.assertEqual(release_checks(manifest)["source"], [])
+        with patch.dict(credit, dict(footage_range="1–4", sha256="b" * 64)):
+            self.assertEqual(release_checks(manifest)["source"], [1])
+            credit["excerpt_sha256"] = scene["source_sha256"]
+            self.assertEqual(release_checks(manifest)["source"], [])
         scene["source_method"] = "generated_video"
         manifest["original_required"] = [0]
         self.assertEqual(release_checks(manifest)["source"], [1])
@@ -114,6 +193,22 @@ class EvidenceTests(unittest.TestCase):
                 self.assertEqual(frames[2], 2 * quality.FPS)
         with self.assertRaises(quality.QualityFailure):
             quality.observation_sheets(["silent.mp4"], [dict(start=0, end=.01)], Path("."))
+
+
+class PackageTests(unittest.TestCase):
+    def test_budget_is_checked_on_the_output_disk_before_opening_the_archive(self):
+        folder = Path("release")
+        with (patch.object(Path, "stat", return_value=Mock(st_size=1_000_000)),
+              patch.object(quality.storage, "require_space", side_effect=quality.storage.LowSpace("full")) as check,
+              patch.object(quality.zipfile, "ZipFile") as archive):
+            with self.assertRaises(quality.storage.LowSpace):
+                quality.write_publication_zip(folder)
+            self.assertEqual(check.call_args.kwargs["path"], folder)
+            self.assertGreater(check.call_args.args[0], 7_000_000)
+            archive.assert_not_called()
+            check.side_effect = None
+            quality.write_publication_zip(folder)
+            self.assertEqual(archive.return_value.__enter__.return_value.write.call_count, 7)
 
 
 class MetricsTests(unittest.TestCase):

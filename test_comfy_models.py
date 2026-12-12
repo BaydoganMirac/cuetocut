@@ -152,6 +152,10 @@ class ComfyModelTests(unittest.TestCase):
         needed = len(self.content) - 125
         with patch.object(setup.shutil, "disk_usage", return_value=SimpleNamespace(free=needed)):
             self.assertEqual(setup.download_size(self.models, models), needed)
+            with self.assertRaisesRegex(setup.ModelSetupError, "korunmalı"):
+                setup.download_size(self.models, models, reserve=1)
+            with self.assertRaisesRegex(setup.ModelSetupError, "korunmalı"):
+                setup.install_models(self.models, models, self.fail, self.stopped.is_set, reserve=1)
             with self.serve(self.content, range_start=125):
                 setup.install_models(self.models, models, lambda *values: self.progress.append(values), self.stopped.is_set)
         self.assertEqual(self.ranges, ["bytes=125-"])
