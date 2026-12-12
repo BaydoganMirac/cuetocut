@@ -1336,6 +1336,7 @@ class JobAgent:
         self.publication_assets = False
         self.project_export = False
         self.source_records = False
+        self.claim_evidence = False
         self.source_diagnostics = False
         self.source_counts = False
         self.platform_assets = False
@@ -1707,6 +1708,8 @@ class JobAgent:
                 video.pop("production_size", None)
             if not self.source_records:
                 video.pop("source_records", None)
+            if not self.source_records or not self.claim_evidence:
+                video.pop("claim_evidence", None)
             if not self.platform_assets or not self.publication_assets:
                 video.pop("platform_assets", None)
             if not self.platform_diagnostics:
@@ -2682,6 +2685,7 @@ class JobAgent:
                 self.publication_assets = False
                 self.project_export = False
                 self.source_records = False
+                self.claim_evidence = False
                 self.source_diagnostics = False
                 self.source_counts = False
                 self.platform_assets = False
@@ -2754,6 +2758,7 @@ class JobAgent:
                     self.publication_assets = status.get("publication_assets") is True
                     self.project_export = status.get("project_export") is True
                     self.source_records = status.get("source_records") is True
+                    self.claim_evidence = status.get("claim_evidence") is True
                     self.source_diagnostics = status.get("source_diagnostics") is True
                     self.source_counts = status.get("source_counts") is True
                     self.platform_assets = status.get("platform_assets") is True

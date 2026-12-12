@@ -13,7 +13,7 @@ from ..db import database, project, rows, uid
 from ..library import event, mark_applied, publish_version
 from ..preferences import preference_history
 from . import brief as requirements
-from . import action, cutout, editorial, footage, paint, piston, research, retouch, schematic, surface
+from . import action, claims, cutout, editorial, footage, paint, piston, research, retouch, schematic, surface
 from .captions import CaptionTimingError
 from .cut import assemble, check_story_timing, narration_order_options, opening_duration
 from .framing import (
@@ -866,6 +866,11 @@ def produce(job, local=None):
                 phase = "review_plan"
                 save_candidate()
                 notify("Seslendirme seçilen dile uyarlandı", 17)
+            factual = local is not None and p["genre"] == "factual"
+            evidence = []
+            if factual:
+                notify("Anlatımdaki sayılar ve birimler kaynaklarla karşılaştırılıyor", 18)
+                evidence = claims.inspect(job["provider"], story, sources, p["language"])
             if phase == "review_plan" and presentation_revision:
                 phase = "film"
                 save_candidate()
@@ -980,6 +985,11 @@ def produce(job, local=None):
                 for scene in scenes:
                     if scene["number"] in positions:
                         scene["measured_motion"] = positions[scene["number"]]
+                if factual:
+                    claims.check_cut(story, scenes, sources, evidence, p["language"])
+                    if evidence:
+                        checks.insert(0, {"name": "Sayısal kaynak denetimi", "passed": True,
+                                          "detail": f"{len(evidence)} kaynak eşleşmesi kurgudaki anlatımla karşılaştırıldı."})
                 observations = {}
                 if observation:
                     notify("Altyazısız çekimlerde hareket ve devamlılık denetleniyor", 88)
@@ -1098,6 +1108,8 @@ def produce(job, local=None):
                     "provider": job["provider"],
                     "review_notes": review.get("notes", []),
                 }
+                if evidence:
+                    manifest["claim_evidence"] = evidence
                 if rules or (presentation_revision and previous.get("brief_rules")):
                     manifest["brief_rules"] = rules or previous["brief_rules"]
                 if observations:

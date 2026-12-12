@@ -490,7 +490,9 @@ def review_sources(manifest):
 
     selected = []
     remaining = 12 * 1024
-    for record in sorted(records.values(), key=lambda item: item["kind"] == "reference"):
+    cited = {row["source"] for row in manifest.get("claim_evidence", [])}
+    required = {c.get("url") for c in manifest["credits"] if c.get("id") in cited}
+    for record in sorted(records.values(), key=lambda item: (item.get("url") not in required, item["kind"] == "reference")):
         size = len(json.dumps(record, ensure_ascii=False).encode()) + 2
         if size <= remaining:
             selected.append(record)
@@ -498,6 +500,20 @@ def review_sources(manifest):
         if len(selected) == 24:
             break
     return selected
+
+
+def claim_evidence(manifest, records):
+    """Refer to the exact source record uploaded with this cut, never a guessed or local URL."""
+    urls = {c["id"]:source_link(c.get("url")) for c in manifest["credits"] if c.get("id")}
+    rows = []
+    for row in manifest.get("claim_evidence", []):
+        url = urls.get(row["source"])
+        number = next((n for n, record in enumerate(records, 1) if url and record["kind"] == "reference"
+                       and record.get("url") == url and row["scene"] in record["scenes"]), None)
+        if not number:
+            raise ValueError(f"Sahne {row['scene']} için sayısal bilginin kaynak bağlantısı eksik.")
+        rows.append({**row, "source": number})
+    return rows
 
 
 def portable_production_record(job, manifest):
@@ -515,7 +531,7 @@ def portable_production_record(job, manifest):
                                                     "caption_position", "caption_size", "reference_shot") if key in shot}})
     sources = []
     for credit in manifest["credits"]:
-        item = {key: credit[key] for key in ("title", "artist", "license", "license_url", "license_proof",
+        item = {key: credit[key] for key in ("id", "title", "artist", "license", "license_url", "license_proof",
                                              "license_checked_on", "changes", "role", "scene") if credit.get(key)}
         for key in ("source", "url"):
             if isinstance(credit.get(key), str) and credit[key].startswith("https://"):
@@ -525,6 +541,8 @@ def portable_production_record(job, manifest):
     record = {"schema_version": 1, "settings": {key: options[key] for key in ("language", "style", "genre", "target_seconds")
                                                if key in options}, "selected_style": story.get("style"),
             "models": {key: value for key, value in models.items() if value}, "scenes": scenes, "sources": sources}
+    if evidence := manifest.get("claim_evidence"):
+        record["claim_evidence"] = evidence
     if platform_issue := manifest.get("platform_issue"):
         record["platform_issue"] = platform_issue
     if preference_checks := manifest.get("preference_checks"):
@@ -697,6 +715,8 @@ class LocalProduction:
             summary["changes"] = revision_changes(manifest, previous, notes)
         if source_records := review_sources(manifest):
             summary["source_records"] = source_records
+        if evidence := claim_evidence(manifest, source_records):
+            summary["claim_evidence"] = evidence
         save(out / "production.json", portable_production_record(self.job, manifest))
         for attribute, filename, limit in (
             ("cover_size", "cover.jpg", 5 * 1024**2), ("package_size", "publish.zip", 4 * 1024**3),

@@ -4009,13 +4009,14 @@ class LocalPlaybackTests(unittest.TestCase):
         video = {"size": 2000, "duration_ms": 15000, "quality_passed": True, "package_size": 3000, "production_size": 250,
                  "quality_checks": [{"name": "Ses düzeyi", "detail": "-18.0 LUFS"}],
                  "caption_contrast": {"instagram": {"at_ms": 1250, "ratio": 8.6}},
-                 "source_records": [{"title": "Atölye", "kind": "media", "scenes": [1]}],
+                 "source_records": [{"title": "Atölye", "kind": "reference", "scenes": [1]}],
+                 "claim_evidence": [{"scene": 1, "source": 1, "statement": "12 kg.", "quote": "Mass 12 kg.", "values": ["12 kg"]}],
                  "platform_assets": {"reels_cover": 80, "tiktok_video": 1600, "tiktok_cover": 100},
                  "captions_size": 75, "publication_copy": {"instagram": "Metin #Kare\nAtıf\n", "tiktok": "Diğer metin\n"}}
         update = {"state": "done", "stage": "İncelemeye hazır", "progress": 100, "video": video}
         agent.send("PUT", "job", update)
         old_body = json.loads(client.request.call_args.args[2])
-        optional = {"captions_size", "publication_copy", "production_size", "source_records", "platform_assets",
+        optional = {"captions_size", "publication_copy", "production_size", "source_records", "claim_evidence", "platform_assets",
                     "quality_checks", "caption_contrast"}
         self.assertEqual(old_body["video"], {k: v for k, v in video.items() if k not in optional})
         agent.publication_assets = True
@@ -4024,6 +4025,8 @@ class LocalPlaybackTests(unittest.TestCase):
                          {k: v for k, v in video.items() if k not in optional - {"captions_size", "publication_copy"}})
         agent.project_export = True
         agent.source_records = True
+        self.assertNotIn("claim_evidence", agent.job_update(update)[0]["video"])
+        agent.claim_evidence = True
         agent.platform_assets = True
         agent.quality_checks = True
         self.assertNotIn("caption_contrast", agent.job_update(update)[0]["video"])

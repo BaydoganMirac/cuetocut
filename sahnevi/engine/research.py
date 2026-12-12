@@ -275,6 +275,7 @@ def evidence(topic, language):
                     {
                         "title": page["title"],
                         "url": page["fullurl"],
+                        "language": lang,
                         "excerpt": " ".join(paragraphs)[:2000],
                     }
                 )
