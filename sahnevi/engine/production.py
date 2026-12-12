@@ -4,6 +4,7 @@ import logging
 import os
 import shutil
 import tempfile
+import time
 from functools import partial
 from pathlib import Path
 
@@ -34,6 +35,7 @@ from .quality import (
     package,
     rejected_cut_key,
     retain_visual_findings,
+    retry_stop_reason,
     review_sheet,
     scene_grid,
     technical,
@@ -258,15 +260,27 @@ def checked_water_impact(job, gfx, number, shot, drawing, portrait, next_shot, c
     return None
 
 
+def visual_progress(media, count):
+    if not media:
+        return ""
+    reused = [str(i) for i, source in enumerate(media, 1) if source.get("reused_source")]
+    label = f" · Görüntüsü hazır {len(media)}/{count}"
+    if reused:
+        label += " · Korunan sahneler " + ", ".join(reused)
+    return label
+
+
 def make_media(job, project_info, story, base, cache, assets, previous, visual_notes=(), sources=(), notify=None):
-    if notify is None:
-        notify = lambda stage, n: event(job["id"], stage, n)
+    send = notify or (lambda stage, n: event(job["id"], stage, n))
     existing_only = project_info.get("existing_only", False)
     gfx = None if existing_only else Graphics(cache, project_info, story, job["id"])
     visuals = [a for a in assets if a["kind"] in ("image", "video")]
     refs = [a for a in assets if a["kind"] == "reference"]
     animated = set() if existing_only else set(editorial.animated_shots(story, project_info["motion"]))
     media = []
+    def notify(stage, progress):
+        send(stage + visual_progress(media, len(story["shots"])), progress)
+
     credits = []
     prior_folder = base / "versions" / project_info["current_version"] if previous else None
     cast = cutout.CutoutAssets(previous, prior_folder, job["provider"])
@@ -584,7 +598,9 @@ def produce(job, local=None):
     (base / "versions").mkdir(exist_ok=True)
     if local:
         p, profile, preferences, assets, previous, notes = local.inputs()
-        notify = local.notify
+        progress_detail = ""
+        def notify(stage, progress):
+            local.notify(stage + progress_detail, progress)
     else:
         with database() as con:
             p = project(con, wid, pid)
@@ -794,6 +810,7 @@ def produce(job, local=None):
         if local and getattr(local, "metrics", None):
             local.metrics.begin_attempt()
         visual_notes = ()
+        progress_detail = ""
         try:
             if not candidate or phase not in ("review_plan", "film"):
                 notify(f"Senaryo ve çekim planı · {attempt}", 12)
@@ -906,6 +923,7 @@ def produce(job, local=None):
                         shot.pop("original_constraints", None)
             visual_notes = notes if not localized_feedback_tried else ()
             media, credits = make_media(job, p, story, base, cache, assets, previous, visual_notes, sources, notify=notify)
+            progress_detail = visual_progress(media, len(story["shots"]))
             requirements.check(rules, story, media, credits, fixed_voice=fixed_voice)
             if (
                 job["kind"] == "produce"
@@ -1134,15 +1152,22 @@ def produce(job, local=None):
             if visual_notes:
                 localized_feedback_tried = True
             save_candidate()
+            progress_detail = ""
+            if local:
+                local.report(str(exc), category=getattr(exc, "category", None))
+                tracker = getattr(local, "metrics", None)
+                measured = tracker.retry_seconds(exc.scene if retry_motion else None) if tracker else None
+                remaining = config.JOB_LIMIT - job.get("elapsed", 0) - (time.time() - job["started"])
+                if reason := retry_stop_reason(failures, remaining, measured):
+                    notify("Kalite düzeltmesi durdu", 24 if retry_motion else 16)
+                    raise QualityFailure(reason, category=getattr(exc, "category", None)) from exc
             if retry_motion:
                 notify(f"Sahne {exc.scene} · Hareket yeniden çekiliyor", 24)
             else:
                 notify(f"Kalite düzeltmesi · {attempt}. deneme", 16)
             from ..db import now
 
-            if local:
-                local.report(str(exc), category=getattr(exc, "category", None))
-            else:
+            if not local:
                 with database(True) as con:
                     con.execute(
                         "INSERT INTO events(job_id,message,created) VALUES(%s,%s,%s)",

@@ -216,9 +216,10 @@ def reshoot_context(project, candidate, failures):
     rejected = []
 
     def failed_setup(issue):
-        return isinstance(issue, dict) and type(issue.get('scene')) is int and (
-            issue.get('redraw') or (project['genre'] == 'fiction' and issue.get('source_grid')
-                                    and issue.get('retake_motion') and not issue.get('adjusted_path')))
+        if not isinstance(issue, dict) or type(issue.get("scene")) is not int:
+            return False
+        generated = issue.get("category") == "motion" or (project["genre"] == "fiction" and issue.get("source_grid"))
+        return issue.get("redraw") or (generated and issue.get("retake_motion") and not issue.get("adjusted_path"))
 
     for entry in failures[-2:]:
         try:
@@ -241,11 +242,14 @@ def reshoot_context(project, candidate, failures):
     restaged = set()
     for number, shot in enumerate(candidate["shots"], 1):
         technical = project["genre"] == "factual" and shot.get("kind") == "diagram"
-        if number in repeated and not shot.get("asset_number") and (project["genre"] == "fiction" or technical):
+        locked = (project.get("existing_only") or shot.get("asset_number") or shot.get("original_constraints")
+                  or shot.get("kind") == "documentary" or number in project.get("footage_search", {}).get("requested_scenes", []))
+        if number in repeated and not locked and (project["genre"] == "fiction" or technical):
             restaged.add(number)
             replacement = {"narration": shot["narration"],
                            "reshoot": "Replace the failed setup. The narration below is the discarded draft. "
-                                      "Keep the story beat and any words, subjects or actions required by the user. "
+                                      "Use a simpler camera angle and one visible action with a clear end state. "
+                                      "Preserve subject identity, scale, references and all required words and actions. "
                                       "If an optional supporting prop or action invented in the draft makes this setup "
                                       "unfilmable, replace it with one clear event that connects to the next shot. "
                                       "Write the unscripted spoken line to match the new action."}

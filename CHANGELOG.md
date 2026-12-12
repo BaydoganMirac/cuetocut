@@ -12,6 +12,9 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Üretim durumunda** kaç sahnenin görüntüsünün hazır olduğunu ve önceki sürümden hangi kaynakların korunduğunu görebilirsin.
+- **Kalite düzeltmeleri** tekrarlanan hareket sorunlarında uygun sahneler için daha yalın bir açı ister. Aynı engel üç denemede de sürerse veya ölçülen tekrar süresi kalan zamanı aşıyorsa iş durur. Son bulgu ve durma nedeni proje ekranında görünür.
+
 - **Kütüphane ve Üretim hazırlığı** klip izleme, mevcut medyayla kurgu ve yeni görüntü üretimi için gerekenleri ayrı gösterir. Kurulu yazım modeli varsayılan Ollama servisinde görünmezse Windows, Qwen 3.5 4B dosyalarını kontrol eder ve iş sırasında ayrı bir yerel bağlantıyla kullanabilir.
 - **Mevcut medyayla üret** seçeneğinde projeye eklenmiş fotoğraf ve klipler kullanılabilir. Yalnızca altyazı veya ses düzeniyle ilgili yorumlarda sahne kaynakları korunur. Bu işler için ComfyUI ve görüntü modelleri gerekmez. Yerel yazım, ses ve video araçlarının hazır olması gerekir.
 
@@ -28,6 +31,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Fikirler** için en fazla üç öneri yerel cihazda incelenir. Araştırma gerektiğinde kısa konu ifadesiyle Wikipedia ve Wikimedia Commons taranır. Türkçe terimle görsel bulunamazsa aynı konunun İngilizce başlığı da denenir. Ürün modeli içeren sorgular genişletilmez.
 
 ## Cloud · Dağıtım bekleyen değişiklikler
+
+- **Proje ekranı** aynı bilgisayarda son 60 günde biten en az üç benzer iş varsa kalan süreyi aralık olarak gösterir. Süre aşıldığında son bildirilen aşama görünür. Duraklatma, ek süre ve bağlantı sorunlarında tahmin gizlenir.
 
 - **Üretim sırası** yeni görüntü hazırlayamayan Windows cihazına, desteklediği dilde mevcut medyalı projeler ve yalnızca ses veya altyazı düzeni isteyen yorumlar gönderebilir. Hazırlık durumunun görünmesi için güncel Windows istemcisi gerekir.
 

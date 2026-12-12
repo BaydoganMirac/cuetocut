@@ -73,6 +73,21 @@ class Measurements:
         self.attempt_start = now
         self.attempts.append({"number": len(self.attempts) + 1})
 
+    def retry_seconds(self, motion_scene=None):
+        """A single retake should never be priced as a full production attempt."""
+        if not self.attempts:
+            return None
+        now = time.perf_counter()
+        current = [s for s in self.stages if s["attempt"] == len(self.attempts)]
+        if motion_scene:
+            prefix = f"Sahne {motion_scene} · Hareket"
+            costs = [s.get("elapsed_ms", (now - self.since) * 1000) / 1000
+                     for s in current if s["stage"].startswith(prefix)]
+            return sum(costs) or None
+        if any(s["stage"].startswith("Senaryo ve çekim planı") for s in current):
+            return now - self.attempt_start
+        return None
+
     def stage(self, label, outcome="running"):
         now = time.perf_counter()
         if self.stages:

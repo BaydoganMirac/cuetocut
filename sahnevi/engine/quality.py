@@ -35,6 +35,31 @@ class MotionRetake(ShotRetake):
     pass
 
 
+def retry_stop_reason(failures, remaining, measured):
+    """Stop a local retry when it is repeating a blocker or cannot fit its measured work."""
+    if len(failures) >= 3:
+        def blockers(entry):
+            try:
+                items = json.loads(entry)
+            except (ValueError, TypeError):
+                items = None
+            if not isinstance(items, list):
+                return {(0, "", entry.strip())} if isinstance(entry, str) and entry.strip() else set()
+            return {(item["scene"], str(item.get("category", "")), " ".join(item["detail"].split()))
+                    for item in items if isinstance(item, dict) and type(item.get("scene")) is int
+                    and isinstance(item.get("detail"), str) and item["detail"].strip()
+                    and item.get("severity") in (None, "blocking")}
+        same = set.intersection(*(blockers(entry) for entry in failures[-3:]))
+        if same:
+            scene, _, _ = min(same)
+            where = f"Sahne {scene}" if scene else "Kalite denetimi"
+            return f"{where} · Aynı sorun üç denemede de sürdü. Yeni deneme öncesinde son bulguyu incele."
+    if measured and measured > remaining:
+        return (f"Son benzer deneme {math.ceil(measured)} sn sürdü. Kalan süre {max(0, int(remaining))} sn. "
+                "Bir sonraki deneme için süre yetersiz göründüğünden işlem durdu.")
+    return None
+
+
 def keep_review_frame(jpeg, destination, finding):
     """Keep the picture and its own rejection together across replanning and interruptions."""
     try:

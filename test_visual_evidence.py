@@ -610,6 +610,74 @@ class StoryContinuityTests(unittest.TestCase):
                 editorial.compare_story("ollama", self.rows, self.shots)
 
 
+class RetryTests(unittest.TestCase):
+    def test_only_consecutive_equal_blockers_stop_the_retry(self):
+        def error(scene=3, detail="Sabit kaldı", severity="blocking"):
+            return json.dumps([dict(scene=scene, detail=detail, category="motion", severity=severity)])
+        failure = error()
+        decide = quality.retry_stop_reason
+        self.assertIn("Sahne 3", decide([failure]*3, 200, 40))
+        for other in (error(2), error(detail="Başka"), error(severity="warning"), "broken"):
+            self.assertIsNone(decide([failure, other, failure], 200, 40))
+        self.assertIsNone(decide([failure]*2, 200, 40))
+        self.assertIsNone(decide([failure], 1, None))
+        self.assertIn("Kalan süre 12 sn", decide([failure], 12, 36.5))
+        self.assertIn("Kalite denetimi", decide(["Bad plan"]*3, 100, None))
+
+    def test_single_retake_price_excludes_earlier_shots_and_review(self):
+        tracker = metrics.Measurements(Path('.'), None, Mock())
+        tracker.started = 0
+        with patch.object(metrics.time, "perf_counter", side_effect=[0, 1, 120, 144, 200, 200, 200]):
+            tracker.begin_attempt()
+            tracker.stage("Senaryo ve çekim planı · 1")
+            tracker.stage("Sahne 2 · Hareket · Görüntüsü hazır 1/4")
+            tracker.stage("Teknik ve görsel kalite kontrolü")
+            self.assertEqual(tracker.retry_seconds(2), 24)
+            self.assertIsNone(tracker.retry_seconds(3))
+            self.assertEqual(tracker.retry_seconds(), 200)
+
+    def test_repeated_motion_requests_a_new_angle_only_for_flexible_shots(self):
+        project = dict(genre="fiction", footage_search=dict(requested_scenes=[4]))
+        shots = [dict(narration="Köprü", visual="wide", **extra) for extra in
+                 ({}, {"asset_number": 1}, {"kind":"documentary"}, {}, {"original_constraints":{"model":"V2"}})]
+        failed = json.dumps([dict(scene=i, category="motion", retake_motion=True) for i in range(1,6)])
+        restaged, _ = editorial.reshoot_context(project, {"shots":shots}, [failed]*2)
+        self.assertIn("simpler camera angle", restaged["shots"][0]["reshoot"])
+        self.assertEqual(restaged["shots"][1:], shots[1:])
+        self.assertEqual(shots[0]["visual"], "wide")
+        protected, _ = editorial.reshoot_context(dict(project, existing_only=True), {"shots":shots}, [failed]*2)
+        self.assertEqual(protected["shots"], shots)
+
+    def test_runner_stops_identical_failures_before_media_and_persists_the_report(self):
+        import time
+        from production_runner import LocalProduction
+        from sahnevi.engine import production
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            job = dict(kind="produce", id="job", workspace="work", project_id="project", provider="ollama",
+                       elapsed=0, started=time.time())
+            local = LocalProduction(job, base, base / "status.json")
+            local.inputs = Mock(return_value=(dict(language="tr", genre="fiction", brief="Atölye"), {}, [], [], None, []))
+            error = ValueError("Aynı plan hatası")
+            with (patch.object(production.config, "project_dir", return_value=base),
+                  patch("sahnevi.storage.require_space"), patch.object(production, "turkish_narrator", return_value="ema"),
+                  patch.object(editorial, "plan", side_effect=[error]*3) as plan,
+                  patch.object(production, "make_media", side_effect=AssertionError()) as media,
+                  self.assertRaisesRegex(quality.QualityFailure, "üç denemede")):
+                production.produce(job, local)
+            self.assertEqual(plan.call_count, 3)
+            media.assert_not_called()
+            self.assertEqual(json.loads(local.status.read_text(encoding="utf8"))["error"], str(error))
+            self.assertEqual(len(json.loads((base/"work/job-plan.json").read_text(encoding="utf8"))["failures"]), 3)
+
+    def test_visual_stage_explicitly_identifies_reused_sources(self):
+        from sahnevi.engine.production import visual_progress
+        self.assertEqual(visual_progress([], 4), "")
+        detail = visual_progress([dict(reused_source=True), {}, dict(reused_source=True)], 4)
+        self.assertIn("3/4", detail)
+        self.assertIn("Korunan sahneler 1, 3", detail)
+
+
 class InstalledWriterTests(unittest.TestCase):
     def test_local_package_must_be_complete_before_skipping_download(self):
         import hashlib
