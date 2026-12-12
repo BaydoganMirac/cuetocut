@@ -5,6 +5,10 @@ param(
     [string]$MakeNsis,
     [switch]$Portable,
     [switch]$Both,
+    [switch]$SignedRelease,
+    [string]$PublisherThumbprint,
+    [string]$TimestampUrl,
+    [string]$SignTool,
     [string]$WorkDirectory = $env:CUETOCUT_BUILD_DIRECTORY,
     [string]$OutputDirectory
 )
@@ -12,6 +16,15 @@ param(
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows -and $env:OS -ne 'Windows_NT') { throw 'Windows is required to build this installer.' }
 if ($Portable -and $Both) { throw 'Choose either -Portable or -Both.' }
+$signing = $null
+if ($SignedRelease) {
+    . (Join-Path $PSScriptRoot 'installer/signing.ps1')
+    $signing = Get-CueToCutSigningProfile -Thumbprint $PublisherThumbprint -TimestampUrl $TimestampUrl -SignTool $SignTool
+} elseif ($PublisherThumbprint -or $TimestampUrl -or $SignTool) {
+    throw 'Use -SignedRelease when passing signing arguments.'
+} else {
+    Write-Warning 'Unsigned preview. Do not distribute as a signed release.'
+}
 if (-not $Portable) {
     if (-not $MakeNsis) { $MakeNsis = (Get-Command makensis.exe -ErrorAction Stop).Source }
     $MakeNsis = (Resolve-Path -LiteralPath $MakeNsis).Path
@@ -109,6 +122,9 @@ try {
         (Join-Path $PSScriptRoot 'cuetocut_client.py')
     if ($LASTEXITCODE -ne 0) { throw 'The Windows application could not be built.' }
 
+    if ($signing) {
+        Set-CueToCutSignature -File (Join-Path $bundle 'CueToCut.exe') -Signing $signing
+    }
     $runtime = & python -c 'from pathlib import Path; import sys; print(Path(sys.base_prefix))'
     if ($LASTEXITCODE -ne 0) { throw 'The Python runtime path could not be resolved.' }
     $licenses = (New-Item -ItemType Directory -Path (Join-Path $bundle 'Licenses')).FullName
@@ -124,7 +140,7 @@ try {
 
     if (!$Portable) {
         & (Join-Path $PSScriptRoot 'installer/build-setup.ps1') -Version $Version -Bundle $bundle -Icon $icon `
-            -MakeNsis $MakeNsis -OutputDirectory $staging | Out-Null
+            -MakeNsis $MakeNsis -OutputDirectory $staging -Signing $signing | Out-Null
     }
 
     if ($Portable -or $Both) {

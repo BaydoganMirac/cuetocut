@@ -427,6 +427,29 @@ def verify_windows_package(path, release):
         raise CloudError("Dosyanın içeriği yayımlanan paketle eşleşmiyor. Paketi yeniden indir.")
 
 
+def windows_publisher_check(path):
+    """Report Windows' trust result independently of the release digest. Never execute the selected file."""
+    if path.suffix.lower() != ".exe":
+        return "ZIP’in içindeki uygulamanın imzası denetlenmedi.", False
+    shell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    try:
+        result = subprocess.run(
+            [str(shell), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
+             "$ErrorActionPreference='Stop'; (Get-AuthenticodeSignature -LiteralPath $env:CUETOCUT_SETUP_CHECK).Status.ToString()"],
+            env={**os.environ, "PSModulePath":str(shell.parent / "Modules"),
+                 "CUETOCUT_SETUP_CHECK":str(path.resolve())}, capture_output=True,
+            creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0), check=True, timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError):
+        raise CloudError("Windows imzayı denetleyemedi. Dosyanın özelliklerinden dijital imzayı kontrol et.") from None
+    status = result.stdout.strip()
+    if status == b"Valid":
+        return "Windows dosyanın imzasını geçerli buldu.", True
+    if status == b"NotSigned":
+        return "Bu önizleme imzasız. Windows yayıncıyı doğrulayamıyor.", False
+    raise CloudError("Windows bu dosyanın imzasını doğrulamadı. Kurulumu durdur ve sürüm kaynağını kontrol et.")
+
+
 def download_windows_package(folder, release, progress, stopped):
     if release.size is None or release.sha256 is None:
         raise CloudError("Bu paket için doğrulama bilgisi bulunamadı. Sürüm sayfasını aç.")
@@ -4873,14 +4896,16 @@ def run(*, sign_in=False):
 
         start(lookup, display, "")
 
-    def show_verified_update(path, release):
+    def show_verified_update(path, release, signature):
         nonlocal verified_update
         verified_update = path, release
         instruction = (
             "Kurulum için kapat’a basınca CueToCut, sürmekte olan işi bitirip paketin klasörünü açacak."
             if path.suffix.lower() == ".exe" else "Paketi yeni bir klasöre çıkarıp CueToCut.exe dosyasını açabilirsin."
         )
-        update_summary.configure(text=f"{path.name} doğrulandı. {instruction}", fg=success)
+        status, signed = signature
+        update_summary.configure(text=f"{path.name} · SHA-256 eşleşti. {status} {instruction}",
+                                 fg=success if signed else muted)
 
     def save_update():
         nonlocal update_downloading, download_thread, verified_update
@@ -4907,9 +4932,10 @@ def run(*, sign_in=False):
 
         def download():
             try:
-                return download_windows_package(Path(folder), release, record, stop_download.is_set), None
+                path = download_windows_package(Path(folder), release, record, stop_download.is_set)
+                return path, windows_publisher_check(path), None
             except CloudError as error:
-                return None, str(error)
+                return None, None, str(error)
 
         def display(result):
             nonlocal update_downloading
@@ -4917,11 +4943,11 @@ def run(*, sign_in=False):
             update_progress.pack_forget()
             update_progress.set_fraction(0)
             update_download.configure(text="İndir ve doğrula")
-            path, problem = result
+            path, signature, problem = result
             if problem:
                 update_summary.configure(text=problem, fg=error_color)
             else:
-                show_verified_update(path, release)
+                show_verified_update(path, release, signature)
 
         def show_progress():
             if not update_downloading or download_thread is not thread:
@@ -4931,7 +4957,7 @@ def run(*, sign_in=False):
                 update_progress.pack(fill="x", pady=(0, 10), before=update_actions)
             update_progress.set_fraction(1.0 if verified else (done / max(1, size)))
             status = "İndirme durduruluyor…" if stop_download.is_set() else (
-                "Doğrulanan paket kaydediliyor…" if verified else f"İndiriliyor · {size_label(done)} / {size_label(size)}"
+                "Dosya özeti eşleşti. Paket kontrol ediliyor…" if verified else f"İndiriliyor · {size_label(done)} / {size_label(size)}"
             )
             update_summary.configure(text=status, fg=muted)
             schedule(150, show_progress)
@@ -4958,14 +4984,16 @@ def run(*, sign_in=False):
                 if path.suffix.lower() != suffix:
                     raise CloudError(f"{suffix} uzantılı paketi seç.")
                 verify_windows_package(path, release)
+                return windows_publisher_check(path), None
             except CloudError as error:
-                return str(error)
+                return None, str(error)
 
-        def display(problem):
+        def display(result):
+            signature, problem = result
             if problem:
                 update_summary.configure(text=problem, fg=error_color)
             else:
-                show_verified_update(path, release)
+                show_verified_update(path, release, signature)
 
         update_summary.configure(text="İndirilen dosya denetleniyor…", fg=muted)
         start(verify, display, "")
@@ -5011,6 +5039,7 @@ def run(*, sign_in=False):
             def verify_again():
                 try:
                     verify_windows_package(path, release)
+                    windows_publisher_check(path)
                 except CloudError as error:
                     return str(error)
 

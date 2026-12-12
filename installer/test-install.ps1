@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory)][string]$Installer,
     [string]$ExpectedBundle,
+    [ValidatePattern('^[A-Fa-f0-9]{40}$')][string]$PublisherThumbprint,
     [string]$PreviousInstaller,
     [string]$WorkDirectory = $env:CUETOCUT_BUILD_DIRECTORY,
     [switch]$VerifyStartup,
@@ -10,6 +11,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Installer = (Resolve-Path -LiteralPath $Installer).Path
+if ($PublisherThumbprint) {
+    . (Join-Path $PSScriptRoot 'signing.ps1')
+    Assert-CueToCutSignature -File $Installer -Thumbprint $PublisherThumbprint
+}
 if ($ExpectedBundle) { $ExpectedBundle = (Resolve-Path -LiteralPath $ExpectedBundle).Path }
 if ($PreviousInstaller) { $PreviousInstaller = (Resolve-Path -LiteralPath $PreviousInstaller).Path }
 if ($VerifyRetiredRuntime -and !$PreviousInstaller) { throw 'Provide the published 0.2.75 installer for the retired runtime test.' }
@@ -95,6 +100,7 @@ try {
         if ($blockedCode -ne 32) { throw "The installer reported exit code $blockedCode while this file was in use: $lockedPath" }
     }
     if ($PreviousInstaller) { Run-Checked $Installer @('/S', "/D=$scratch") }
+    if ($PublisherThumbprint) { Assert-CueToCutSignature -File $app -Thumbprint $PublisherThumbprint }
     foreach ($path in $retired) {
         if (Test-Path -LiteralPath $path) { throw "The upgrade left a retired runtime file: $path" }
     }

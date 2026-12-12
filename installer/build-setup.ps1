@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)][string]$Bundle,
     [Parameter(Mandatory)][string]$Icon,
     [Parameter(Mandatory)][string]$MakeNsis,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [hashtable]$Signing
 )
 
 $ErrorActionPreference = 'Stop'
@@ -56,6 +57,11 @@ try {
     }
 }
 
+if ($Signing) {
+    . (Join-Path $PSScriptRoot 'signing.ps1')
+    Assert-CueToCutSignature -File (Join-Path $Bundle 'CueToCut.exe') -Thumbprint $Signing.Publisher
+    Set-CueToCutSignature -File $artifact -Signing $Signing
+}
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $artifact).Hash.ToLowerInvariant()
 Set-Content -LiteralPath "$artifact.sha256" -Encoding ascii -Value "$hash  $([IO.Path]::GetFileName($artifact))"
 Write-Output $artifact

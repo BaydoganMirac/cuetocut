@@ -457,7 +457,9 @@ class WindowsReleaseTests(unittest.TestCase):
         window.withdraw()
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         package = root / "CueToCut-Setup-0.2.88-x64.exe"
-        contents = b"verified test package"
+        # Windows rejects a text file renamed to .exe even when its checksum matches.
+        # Exercise the real trust check on a PE file without launching it.
+        contents = Path(sys.executable).read_bytes()
         package.write_bytes(contents)
         release = desktop.WindowsRelease("0.2.88", "", "", "", package.name, len(contents),
                                          hashlib.sha256(contents).hexdigest())
@@ -590,6 +592,26 @@ class WindowsReleaseTests(unittest.TestCase):
             self.assertEqual(request.kwargs["headers"]["Accept"], "application/vnd.github.text+json")
             self.assertNotIn("Authorization", request.kwargs["headers"])
             self.assertEqual(connection.close.call_count, 3)
+
+    def test_windows_signature_is_independent_of_the_release_checksum(self):
+        name = Path("CueToCut $test [1].exe")
+        with patch.object(desktop.subprocess,"run") as check:
+            self.assertFalse(desktop.windows_publisher_check(Path("preview.zip"))[1])
+            check.assert_not_called()
+            for status, expected in [(b"NotSigned",False),(b"Valid",True)]:
+                check.return_value.stdout = status
+                self.assertIs(desktop.windows_publisher_check(name)[1],expected)
+                args = check.call_args
+                self.assertEqual(args.kwargs["env"]["CUETOCUT_SETUP_CHECK"],str(name.resolve()))
+                self.assertNotIn(name.name,args.args[0][-1])
+                self.assertIn("-LiteralPath",args.args[0][-1])
+            for status in (b"HashMismatch",b"NotTrusted",b"UnknownError",b""):
+                check.return_value.stdout = status
+                with self.assertRaises(CloudError):
+                    desktop.windows_publisher_check(name)
+            check.side_effect = OSError()
+            with self.assertRaises(CloudError):
+                desktop.windows_publisher_check(name)
 
     def test_checks_a_local_package_against_published_bytes(self):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))

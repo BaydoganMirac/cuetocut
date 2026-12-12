@@ -12,6 +12,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- Sürüm ve güncelleme ekranında indirilen kurulumun dosya özeti ve Windows yayıncı imzası ayrı görünür. Geçersiz imzada hazırlık durur. İmzasız önizlemeler açıkça belirtilir. Taşınabilir ZIP için yalnızca arşivin özeti denetlenir.
+
 - Yorumları uygularken korumaya aldığın sahnelerin kaynakları ve kurgu ayarları denetleniyor. Önceki ses bulunamazsa işlem yeni ses üretmeden duruyor. Kalite raporunda eski sürümler için hangi karşılaştırmaların eksik kaldığını görebilirsin.
 
 - **Altyazı yerleşimi** yeni çalışmalarda yüz, gösterilen parça ve grafiklerin konumunu tahmin eder. Instagram ve TikTok için diğer konum uygunsa yazıyı sahne boyunca aynı yerde tutarak taşır. Açıkça istediğin konumlar ve önceki sürümdeki tercihler korunur.
