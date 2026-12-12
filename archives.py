@@ -460,13 +460,93 @@ def save_receipt(workspace, receipt):
     write_local(path, json.dumps(receipt).encode())
 
 
-def check_versions(base, snapshot, *, problem="integrity", hashes=None, for_archive=False):
+def mismatch_message(relative):
+    if relative.endswith("/video.mp4"):
+        return VIDEO_MISMATCH
+    if relative.startswith("work/voice/") or Path(relative).name.startswith(("source-", "layer-")):
+        return "Bir sahne kaynağı veya ses kaydı değişmiş. Özgün dosyayı geri yükle."
+    return PUBLICATION_MISMATCH
+
+
+def check_feedback(snapshot, scenes, problem):
+    # Earlier archives lack the job's list of selected comments.
+    try:
+        notes = {}
+        for note in snapshot.get("comments", []):
+            numbers = scenes[note["version"]]
+            if note["id"] in notes or note.get("scene") is not None and note["scene"] not in numbers:
+                raise ValueError
+            notes[note["id"]] = note["version"]
+        for version in snapshot["versions"]:
+            origin = version.get("base")
+            if origin is not None and (origin == version["id"] or origin not in scenes):
+                raise ValueError
+            if "feedback" not in version:
+                continue
+            feedback = version["feedback"]
+            selected, locks = feedback["comments"], feedback["locks"]
+            if (origin is None or not isinstance(selected, list) or len(selected) != len(set(selected))
+                    or any(notes[n] != origin for n in selected)
+                    or not isinstance(locks, dict) or locks != (version.get("details") or {}).get("preserved", {})
+                    or any(k not in {str(n) for n in scenes[origin]} or v not in ("visual", "sound", "both")
+                           for k, v in locks.items())):
+                raise ValueError
+    except (ValueError, TypeError, KeyError, AttributeError) as error:
+        raise ArchiveError("Bir yorum, koruma veya sürüm doğru sahneye bağlanamadı.", code=problem) from error
+
+
+def check_sources(base, folder, saved, details, expected, problem, cleanup, voices):
+    recorded = (saved or {}).get("manifest", {}).get("scenes", [])
+    numbers = {s["number"] for s in recorded}
+    cloud = {s["number"] for s in details.get("scenes", [])}
+    if len(numbers) != len(recorded) or cloud and numbers != cloud and (numbers or cleanup):
+        raise ArchiveError("Sürümdeki sahneler üretim kaydıyla eşleşmiyor.", code=problem)
+
+    def require(path, sha):
+        relative = path.relative_to(base).as_posix()
+        info = file_stat(path)
+        if (not info or not stat.S_ISREG(info.st_mode) or not isinstance(sha, str)
+                or not DIGEST.fullmatch(sha) or expected.setdefault(relative, sha) != sha):
+            raise ArchiveError("Bir sahne kaynağı veya ses kaydı eksik ya da değişmiş.", code=problem)
+
+    for scene in recorded:
+        name, sha = scene.get("source_file"), scene.get("source_sha256")
+        if sha or cleanup:
+            if not isinstance(name, str) or not safe_component(name):
+                raise ArchiveError("Sahnenin görüntü kaynağı doğrulanamadı.", code=problem)
+            require(folder / name, sha)
+        for layer in scene.get("layers", {}).values():
+            if not isinstance(layer, str) or not re.fullmatch(r"layer-[0-9a-f]{32}\.png", layer):
+                raise ValueError("Invalid layer")
+            path = folder / layer
+            info = file_stat(path)
+            if not info or not stat.S_ISREG(info.st_mode):
+                raise ValueError("Missing layer")
+            digest = verify_file_digest(path, file_identity(info), info.st_ctime_ns)
+            if digest[:32] != layer[6:-4]:
+                raise ValueError("Changed layer")
+            require(path, digest)
+        if "voice_files" not in scene:
+            # Legacy recordings have no per-scene index. Retain the project's speech cache.
+            voices.add(None)
+        for voice, digest in scene.get("voice_files", {}).items():
+            if (not archive_stream.VOICE_NAME.fullmatch(voice)
+                    or not file_stat(base / "work") or not file_stat(base / "work" / "voice")):
+                raise ValueError("Invalid voice file")
+            voices.add(voice)
+            require(base / "work" / "voice" / voice, digest)
+    return numbers or cloud
+
+
+def check_versions(base, snapshot, *, problem="integrity", hashes=None, for_archive=False, cleanup=False, voices=None):
     versions = snapshot["versions"]
     expected = {disk_key(version["id"]): version for version in versions}
     found = {folder.name for folder in directories(base / "versions")}
     if not expected or len(expected) != len(versions) or found != expected.keys():
         raise ArchiveError("Projenin tüm sürümleri bu bilgisayarda bulunamadı.", code=problem)
-    expected_hashes = {}
+    expected_hashes, scenes = {}, {}
+    if voices is None:
+        voices = set()
     for key, version in expected.items():
         folder = base / "versions" / key
         details = version.get("details") or {}
@@ -478,6 +558,7 @@ def check_versions(base, snapshot, *, problem="integrity", hashes=None, for_arch
         proof = folder / "receipt.json"
         try:
             saved, data = read_production_receipt(proof)
+            scenes[version["id"]] = check_sources(base, folder, saved, details, expected_hashes, problem, cleanup, voices)
             if saved is not None:
                 approved_digest = saved.get("video_sha256")
                 if "artifact_sha256" in saved:
@@ -492,7 +573,7 @@ def check_versions(base, snapshot, *, problem="integrity", hashes=None, for_arch
                 if digest is None:
                     digest = approved_digest
                 expected_hashes[proof.relative_to(base).as_posix()] = hashlib.sha256(data).hexdigest()
-        except (OSError, ValueError, KeyError, TypeError) as error:
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             raise ArchiveError("Bir sürümün doğrulama kaydı okunamadı.", code=problem) from error
         for name, size in required.items():
             info = file_stat(folder / name)
@@ -502,10 +583,11 @@ def check_versions(base, snapshot, *, problem="integrity", hashes=None, for_arch
             if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
                 raise ArchiveError(VIDEO_MISMATCH, code=problem)
             expected_hashes[(folder / "video.mp4").relative_to(base).as_posix()] = digest
+    check_feedback(snapshot, scenes, problem)
     if for_archive:
         return expected_hashes
     for relative, digest in expected_hashes.items():
-        mismatch = VIDEO_MISMATCH if relative.endswith("/video.mp4") else PUBLICATION_MISMATCH
+        mismatch = mismatch_message(relative)
         try:
             if hashes is not None:
                 actual = hashes.get(relative)
@@ -539,12 +621,15 @@ def archive_project(root, workspace, snapshot, target, *, free_local=None, sched
                 staged = reclaim_path(base, previous["sha256"])
                 if (info := file_stat(staged)) and stat.S_ISDIR(info.st_mode):
                     staged.rename(base)
-        expected_hashes = check_versions(base, snapshot, problem="files", for_archive=True)
-        files = archive_stream.media_files(base, complete=free_local is not None)
+        voices = set()
+        expected_hashes = check_versions(base, snapshot, problem="files", for_archive=True,
+                                         cleanup=free_local is not None, voices=voices)
+        files = archive_stream.media_files(base, complete=free_local is not None,
+                                           voices=None if None in voices else voices)
         try:
             digest, size = archive_stream.write_bundle(base, files, records, expected_hashes=expected_hashes)
         except archive_stream.MemberDigestMismatch as error:
-            message = VIDEO_MISMATCH if str(error).endswith("/video.mp4") else PUBLICATION_MISMATCH
+            message = mismatch_message(str(error))
             raise ArchiveError(message, code="files") from error
         key = remote_key(target, identifier, digest)
         parent, name = key.rsplit("/", 1)
@@ -672,7 +757,7 @@ def finish_scheduled_cleanup(root, workspace, receipt, target, confirm):
             snapshot = saved["snapshot"]
             if not saved.get("staged") or saved["sha256"] != digest or snapshot["project"]["id"] != identifier:
                 raise ValueError("Cleanup proof does not match")
-            check_versions(source, snapshot, problem="cleanup")
+            check_versions(source, snapshot, problem="cleanup", cleanup=True)
             records = json.dumps(snapshot, ensure_ascii=False, sort_keys=True).encode()
             if archive_stream.write_bundle(source, archive_stream.media_files(source, complete=True), records) != (digest, size):
                 raise ValueError("Local files do not match the verified archive")

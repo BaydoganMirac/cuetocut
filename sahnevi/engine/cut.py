@@ -45,6 +45,16 @@ def seconds_wav(path):
         return w.getnframes() / w.getframerate()
 
 
+def voice_fingerprints(files):
+    result = {}
+    for wav in files.values():
+        result[wav.name] = digest(wav)
+        words = wav.with_suffix(".words.json")
+        if words.is_file():
+            result[words.name] = digest(words)
+    return result
+
+
 def spoken_audio(voice, shot):
     for line in spoken_lines(shot["narration"], voice.pronunciations.keep_together):
         yield line, voice.speak(line, shot.get("pace", 1))
@@ -505,6 +515,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                     "number": i + 1,
                     "source_detail": source_detail.measure(metadata, source, shot, dx, dy),
                     **({"speech_review": speech_review} if speech_review else {}),
+                    "voice_files": {} if narration_audio else voice_fingerprints(files),
                     "picture_sha256": picture_digest,
                     "start": cursor / FPS,
                     "end": (cursor + frames) / FPS,

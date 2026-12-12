@@ -12,6 +12,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- Arşivden geri yüklediğinde önceki sürümün konuşma kayıtlarını ve kelime zamanlarını da kullanabilirsin. Windows sahne kaynaklarını, seçilen yorumları ve korunan sahneleri denetler. Doğrulama başarısızsa yerel kopyayı korur. Eski yedeklere sonradan eksik ses eklenmez.
+
 - Sürüm ve güncelleme ekranında indirilen kurulumun dosya özeti ve Windows yayıncı imzası ayrı görünür. Geçersiz imzada hazırlık durur. İmzasız önizlemeler açıkça belirtilir. Taşınabilir ZIP için yalnızca arşivin özeti denetlenir.
 
 - Yorumları uygularken korumaya aldığın sahnelerin kaynakları ve kurgu ayarları denetleniyor. Önceki ses bulunamazsa işlem yeni ses üretmeden duruyor. Kalite raporunda eski sürümler için hangi karşılaştırmaların eksik kaldığını görebilirsin.
@@ -60,6 +62,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Fikirler** için en fazla üç öneri yerel cihazda incelenir. Araştırma gerektiğinde kısa konu ifadesiyle Wikipedia ve Wikimedia Commons taranır. Türkçe terimle görsel bulunamazsa aynı konunun İngilizce başlığı da denenir. Ürün modeli içeren sorgular genişletilmez.
 
 ## Cloud · Dağıtım bekleyen değişiklikler
+
+- Proje arşivi artık her revizyonda kullanılan yorumları ve koruma seçimlerini de saklar. Yedek alınırken kayıtlar değiştiyse veya güncelliği doğrulanmadıysa Cloud yerel dosyaları kaldırma isteğini reddeder.
 
 - Kanal bağlantılarında Instagram yayınlarını, TikTok gelen kutusundaki taslakları ve doğrulanan paylaşımları ayrı görebilirsin. Planlı Reels için son 15 dakikada izin, cihaz ve dosya erişimi kontrol edilir. Sonucu ve varsa gereken işlemi yayın paketinde bulabilirsin.
 

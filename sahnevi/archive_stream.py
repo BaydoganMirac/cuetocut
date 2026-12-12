@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -29,10 +30,13 @@ class ArchiveStream:
             self.destination.flush()
 
 
-def media_files(base, *, complete=False):
+VOICE_NAME = re.compile(r"[0-9a-f]{64}\.(?:wav|words\.json)")
+
+
+def media_files(base, *, complete=False, voices=None):
     excluded = {".import-verified", ".restore-verified"}
     if not complete:
-        excluded.update(("work", "staging"))
+        excluded.add("staging")
     if linked(base):
         raise ValueError("Arşivde bağlantılı klasör bulunamaz.")
 
@@ -40,9 +44,21 @@ def media_files(base, *, complete=False):
         for item in sorted(folder.iterdir()):
             if folder == base and item.name in excluded:
                 continue
+            # Standard backups keep reusable speech, never unfinished scenes or model caches.
+            if not complete and item.is_relative_to(base / "work"):
+                if folder == base / "work" and item.name != "voice":
+                    continue
+                if folder == base / "work" / "voice" and (
+                    not VOICE_NAME.fullmatch(item.name) or voices is not None and item.name not in voices
+                ):
+                    continue
             if linked(item):
                 raise ValueError("Arşivde bağlantılı dosya bulunamaz.")
+            if not complete and item in (base / "work", base / "work" / "voice") and not item.is_dir():
+                continue
             if item.is_dir():
+                if not complete and folder == base / "work" / "voice":
+                    raise ValueError("Ses kaydı yerine klasör bulundu.")
                 yield from walk(item)
             elif item.is_file():
                 yield item
