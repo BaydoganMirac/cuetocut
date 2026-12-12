@@ -10,6 +10,18 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.96-preview) · [Tüm Windows sürümleri](https://github.com/BaydoganMirac/cuetocut/releases)
 
+## Windows · Yayın bekleyen değişiklikler
+
+- **Yerel stüdyo** konuyu yazarken Öykü veya Bilgilendirici türünü önerir. Elle seçtiğin tür korunur. Kaynak araştırması gereken iş çevrimdışıyken sırada bekler.
+- **Görüntü denetimi** altyazı eklenmeden önce her çekimden beş kareyi senaryoyu göstermeden inceler. Karakterin ölçeği sahneler arasında doğrulanamadığında yeniden inceleme ister. Hareket gerektiren açılışlarda ve zamanlanmış eylemlerde uzun donmalar daha erken yakalanır.
+- **Üretim hazırlığı → Bilgisayar bilgileri** son denemenin en uzun aşamasını, tekrarların süresini, model ve medya işlemlerini, bellek ve disk ölçümlerini gösterir. Geçici dosya diskinde de boş alan kontrol edilir.
+
+## Cloud · Dağıtım bekleyen değişiklikler
+
+- **Yeni video** konuya göre video türü önerir. Öneriyi değiştirebilirsin. Windows’ta başlatılan bilgilendirici projeler de aynı türle eşitlenir.
+- **Proje → Kalite raporu** yeni Windows istemcisinin eylem, görsel devamlılık veya kaynak konusunda işaretlediği sahneleri gösterir. Denetim raporu eksikse veya inceleme gerekiyorsa otomatik Instagram paylaşımı durur. Mevcut Windows önizlemesi bu raporu göndermez.
+- **Sürüm karşılaştırması** her yorumun altında değişen alanları gösterir. Aynı sahnede iki farklı yorum tek değişiklikle eşleştiğinde her iki talebi ayrı ayrı incelemeye bırakır.
+
 ## 12 Aralık 2026 · Windows 0.2.96 önizlemesi
 
 [Vitrin kurulum paketi](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-Setup-0.2.96-x64.exe) · [Taşınabilir ZIP](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-Portable-0.2.96-x64.zip) · [Sürüm notları ve SHA-256 dosyaları](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.96-preview)

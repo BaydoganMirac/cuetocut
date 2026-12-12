@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from .. import config
 from .media import LocalComfy, digest
+from .metrics import measure
 
 
 class StudioComfy(LocalComfy):
@@ -43,7 +44,8 @@ class StudioComfy(LocalComfy):
         return name
 
     def wait_for_output(self, prompt_id, output_node, suffix):
-        item = super().wait_for_output(prompt_id, output_node, suffix)
+        with measure("comfy_wait"):
+            item = super().wait_for_output(prompt_id, output_node, suffix)
         self.last_output = item
         return item
 

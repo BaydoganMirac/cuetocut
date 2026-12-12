@@ -21,6 +21,7 @@ from .framing import (
     remove_printed_border,
 )
 from .media import MATERIAL_STYLES, Graphics, digest, extract_frame, frame_fingerprint, probe, reference_frame
+from .metrics import measure
 from .providers import INT, STRING, generate, obj
 from .quality import (
     MotionRetake,
@@ -732,6 +733,7 @@ def produce(job, local=None):
     missing_originals = prior_attempt.get('missing_originals', {})
     motion_retries = set(prior_attempt.get("motion_retries", []))
 
+    @measure("file_write")
     def save_candidate():
         tmp = checkpoint.with_suffix(".tmp")
         tmp.write_text(
@@ -757,6 +759,8 @@ def produce(job, local=None):
     import itertools
 
     for attempt in itertools.count(1):
+        if local and getattr(local, "metrics", None):
+            local.metrics.begin_attempt()
         visual_notes = ()
         try:
             if not candidate or phase not in ("review_plan", "film"):
@@ -873,9 +877,10 @@ def produce(job, local=None):
             with tempfile.TemporaryDirectory(dir=staging) as t:
                 out = Path(t) / "revision"
                 caption_checks = []
+                observation = Path(t) if local and not presentation_revision else None
                 scenes = assemble(story, media, out, cache, p["language"], audio, notify, recorded,
                                   platform_exports=bool(local), inspect_motion=check_edited_motion,
-                                  caption_checks=caption_checks)
+                                  caption_checks=caption_checks, observation=observation)
                 cut_key = rejected_cut_key(out / "video.mp4", story)
                 if cut_key == last_rejected_cut.get("key") and last_rejected_cut.get("issues"):
                     notify("Kurgu aynı kaldı · önceki bulgu yeniden çekime gönderiliyor", 85)
@@ -902,6 +907,10 @@ def produce(job, local=None):
                 for scene in scenes:
                     if scene["number"] in positions:
                         scene["measured_motion"] = positions[scene["number"]]
+                observations = {}
+                if observation:
+                    notify("Altyazısız çekimlerde hareket ve devamlılık denetleniyor", 88)
+                    observations = editorial.observe_cut(job["provider"], observation, len(scenes))
                 opening_count = next((i for i, s in enumerate(scenes) if s["animated"]), len(scenes))
                 review = editorial.critique(
                     job["provider"],
@@ -914,6 +923,7 @@ def produce(job, local=None):
                     original_story,
                     audience=profile.get("audience", ""),
                     measured_positions=positions,
+                    observations=observations,
                     still_scenes=[s["number"] for s in scenes if not s["animated"]],
                     opening_hold=(scenes[opening_count - 1]["end"] - scenes[0]["start"] if job["kind"] == "produce"
                                   and p.get("motion", 0) > 0 and opening_count else None),
@@ -926,6 +936,7 @@ def produce(job, local=None):
                         (s["action"].get("cue") or (p["genre"] == "fiction" and s.get("source_method") == "generated_video"))
                     },
                 )
+                editorial.apply_observations(review, observations, story["shots"])
                 targets = {
                     issue["scene"]
                     for issue in review["issues"]
@@ -957,6 +968,10 @@ def produce(job, local=None):
                     last_rejected_cut = {"key": cut_key, "issues": review["issues"]}
                     shutil.copyfile(sheet, rejected_sheet)
                     raise QualityFailure(json.dumps(review["issues"], ensure_ascii=False))
+                if observations:
+                    checks.insert(0, {"name": "Görüntü ve devamlılık", "passed": True,
+                                      "detail": f"{len(scenes)} sahnede altyazısız beşer kare incelendi. "
+                                                f"Ayrıntılı incelenen sahne sayısı {len(grids)}."})
                 checks.append(
                     {"name": "Editoryal ve görsel inceleme", "passed": True, "detail": review["summary"]}
                 )
@@ -966,14 +981,16 @@ def produce(job, local=None):
                     for role, part in source.get("layers", {}).items():
                         part_name = f"layer-{digest(part)[:32]}.png"
                         if not (out / part_name).exists():
-                            shutil.copyfile(part, out / part_name)
+                            with measure("file_write"):
+                                shutil.copyfile(part, out / part_name)
                         scene.setdefault("layers", {})[role] = part_name
                     name = f"source-{scene['number']}{source['path'].suffix.lower()}"
                     dest = out / name
                     try:
                         os.link(source["path"], dest)
                     except OSError:
-                        shutil.copyfile(source["path"], dest)
+                        with measure("file_write"):
+                            shutil.copyfile(source["path"], dest)
                     scene["source_file"] = name
                     scene["source_sha256"] = digest(dest)
                     if source.get("reference_scene"):
@@ -997,6 +1014,9 @@ def produce(job, local=None):
                     "provider": job["provider"],
                     "review_notes": review.get("notes", []),
                 }
+                if observations:
+                    manifest["visual_observations"] = observations
+                    manifest["original_required"] = p.get("footage_search", {}).get("requested_scenes", [])
                 if review.get("preference_checks"):
                     manifest["preference_checks"] = review["preference_checks"]
                 if caption_report:

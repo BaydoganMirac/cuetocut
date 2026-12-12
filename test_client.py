@@ -57,6 +57,7 @@ class ProductionCleanupTests(unittest.TestCase):
 
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.comfy = comfy
+        self.enterContext(patch("sahnevi.engine.metrics.sample_resources", return_value={}))
         self.config = config
         self.enterContext(patch.object(config, "DATA", self.root))
         self.enterContext(patch.object(config, "COMFY_URL", "http://127.0.0.1:8188"))
@@ -1437,6 +1438,9 @@ class ProductionLocationTests(unittest.TestCase):
             self.assertNotIn("memory", status["checks"])
             self.assertEqual(status["message"], hold)
 
+            usage.side_effect = [Mock(free=2 * gib), Mock(free=gib - 1)]
+            self.assertIn("geçici dosya diskinde", worker.check_work_resources())
+            usage.side_effect = None
             usage.return_value.free = 2 * gib
             memory.return_value = (8 * gib, gib)
             self.assertIsNone(worker.work_hold())
@@ -3329,6 +3333,10 @@ class LocalPlaybackTests(unittest.TestCase):
             field, = fields
             self.assertEqual(field.get("1.0", "end-1c"), draft["topic"])
             self.assertTrue(shown(button("Görsel tarz · Guaj illüstrasyon")))
+            genre, = [w for w in widgets(window) if isinstance(w, ttk.Combobox) and shown(w) and w.get() == "Öykü"]
+            self.assertGreaterEqual(genre.winfo_width(), genre.winfo_reqwidth() - 4)
+            genre.current(1)
+            genre.event_generate("<<ComboboxSelected>>")
             self.assertIn("15 saniye", [w.get() for w in widgets(window) if isinstance(w, ttk.Combobox) and shown(w)])
             self.assertTrue(any(w.cget("text") == source.name for w in widgets(window) if isinstance(w, tk.Label)))
             button("Senaryoyu düzenle").invoke()
@@ -3376,7 +3384,7 @@ class LocalPlaybackTests(unittest.TestCase):
             raise failures[0]
         self.assertEqual(complete, [True])
         restored = worker.load_studio_draft()
-        expected = {**draft, "topic": draft["topic"] + " Ölçümden önce temizle. Son düzenleme.",
+        expected = {**draft, "genre": "factual", "topic": draft["topic"] + " Ölçümden önce temizle. Son düzenleme.",
                     "media": [str(device_path(source))]}
         self.assertEqual(restored, expected)
         self.assertEqual(worker.local_jobs(), [])
@@ -3431,6 +3439,11 @@ class LocalPlaybackTests(unittest.TestCase):
             return buttons
 
         def submit(label, expected, topic):
+            genre, = [w for w in widgets(window) if isinstance(w, ttk.Combobox)
+                      and w.winfo_ismapped() and w.get() == "Öykü"]
+            if not submitted:
+                genre.current(1)
+                genre.event_generate("<<ComboboxSelected>>")
             pick()[label].invoke()
             self.assertIn("Görsel tarz · " + label, controls(window))
             editor, = [field for field in widgets(window) if type(field) is tk.Text and field.winfo_ismapped()]
@@ -3446,6 +3459,7 @@ class LocalPlaybackTests(unittest.TestCase):
                 return
             project = production_runner.LocalProduction(current, root, root / "status.json").inputs()[0]
             self.assertEqual(project["style"], expected)
+            self.assertEqual(project["genre"], "factual" if not submitted else "fiction")
             self.assertEqual(current["options"]["style"], expected)
             self.assertIn("Görsel tarz · Mürekkep çizim", controls(window))
             submitted.append(expected)
@@ -4506,6 +4520,36 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertEqual(restarted.local_sync_problem(first["id"]), "")
         self.assertEqual(restarted.local_jobs(), [])
         self.assertIn((first["id"], first["title"], "Hazır"), restarted.studio_rows())
+
+    def test_suggest_genre_for_new_projects(self):
+        for topic in ("Kumpas nasıl okunur?", "Multistrada V2 S motor özelliklerini anlat", "ÖZELLİKLERİ",
+                      "How does an engine work?", "Az bilinen bilgiler"):
+            self.assertEqual(desktop.suggested_genre(topic), "factual", topic)
+        for topic in ("", "Tilkinin macerası", "Öyküde usta nasıl kazandı?", "A short story about facts"):
+            self.assertEqual(desktop.suggested_genre(topic), "fiction", topic)
+
+    def test_factual_draft_waits_for_sources_then_sends_the_same_genre_to_cloud_and_engine(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        client = Client("http://127.0.0.1:8765")
+        worker = JobAgent(LocalPlayback(client, root / "index.json"), threading.Event())
+        channel = str(uuid4())
+        worker.channels = [{"id": channel, "name": "Atölye", "concept": "Teknik", "language": "tr"}]
+        with self.assertRaises(CloudError):
+            worker.create_local_job(channel, "Test", 15, genre="technical")
+        job = worker.create_local_job(channel, "Kumpas nasıl okunur?", 15, genre="factual", visual_style="ink")
+        story = worker.create_local_job(channel, "Bir aletin öyküsü", 15, visual_style="technical")
+        self.assertTrue(worker.local_start_due(story))
+        self.assertFalse(worker.start_local_job(job))
+        self.assertIn((job["id"], job["title"], "Kaynaklar için bağlantı bekleniyor"), worker.studio_rows())
+        self.assertTrue(worker.can_remove_local_job(job["id"]))
+        queued = worker.local_jobs()[0]
+        self.assertEqual(production_runner.LocalProduction(queued, root, root / "status.json").inputs()[0]["genre"], "factual")
+        worker.local.online.set()
+        with (patch.object(client, "request", return_value={"id": job["id"], "state": "running"}) as send,
+              patch.object(worker, "run_ready") as begin):
+            self.assertTrue(worker.start_local_job(queued))
+            begin.assert_called_once_with(queued, local_job=True)
+            self.assertEqual(json.loads(send.call_args.args[2])["genre"], "factual")
 
     def test_a_rejected_start_waits_until_cloud_accepts_the_same_local_job(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

@@ -105,6 +105,17 @@ VISUAL_SOURCES = {
     "youtube": ("YouTube", "YouTube Data API anahtarıyla video adaylarını ve lisans bilgilerini ara.",
                 "https://developers.google.com/youtube/data/getting-started"),
 }
+LOCAL_GENRES = {"fiction": "Öykü", "factual": "Bilgilendirici"}
+
+
+def suggested_genre(topic):
+    """Suggest research for explicit questions, keeping fiction requests in story mode."""
+    text = topic.translate(str.maketrans("İIıŞşÇçÜüÖöĞğ", "iiissccuuoogg")).lower()
+    if re.search(r"\b(?:masal\w*|kurgu\w*|oyku\w*|hayali|fiction\w*|fairy tale|short story)\b", text):
+        return "fiction"
+    return "factual" if re.search(r"\b(?:nedir|nasil|neden|ne zaman|kac|gercek(?:ler)?|teknik|ozellikleri(?:ni)?|karsilastir\w*|tarihcesi\w*|bilgiler\w*|belgesel|how|why|what is|facts?|specifications?|specs|explainer|documentary)\b", text) else "fiction"
+
+
 LOCAL_STYLES = {"auto": "Stüdyo seçsin", "gouache": "Guaj illüstrasyon", "cinema": "Sinematik gerçekçilik",
                 "documentary": "Belgesel", "ink": "Mürekkep çizim", "clay": "Kil animasyonu", "technical": "Teknik şema",
                 "collage": "Editoryal kolaj", "pastel": "Yumuşak pastel", "retro": "Retro baskı", "noir": "Siyah beyaz"}
@@ -998,6 +1009,43 @@ def read_json(path):
         return None
 
 
+def latest_measurements(workspace):
+    """Summarize the last run locally. Never include project or stage text in support exports."""
+    try:
+        path = max((workspace / "jobs").glob("*/metrics.json"), key=lambda p: p.stat().st_mtime_ns, default=None)
+        if path is None:
+            return []
+        data = read_json(path)
+        tools, samples = data["tools_ms"], data["samples"]
+        state = {"done": "tamamlandı", "stopped": "durdu", "running": "son ara kayıt"}[data["state"]]
+        lines = ["", f"Son üretim denemesi · {state} · {data['elapsed_ms'] / 1000:.1f} sn"]
+        stages = [s for s in data["stages"] if "elapsed_ms" in s]
+        if stages:
+            longest = max(stages, key=lambda s: s["elapsed_ms"])
+            lines.append(f"En uzun adım · {longest['stage'][:80]} · {longest['elapsed_ms'] / 1000:.1f} sn")
+        retries = data.get("attempts", [])[1:]
+        if retries:
+            seconds = sum(attempt.get("elapsed_ms", 0) for attempt in retries) / 1000
+            lines.append(f"Tekrar denemeleri · {len(retries)} kez · {seconds:.1f} sn")
+        for key, label in (("ollama", "Yerel dil ve görüntü modeli"), ("load_duration", "Bunun içinde model yükleme"),
+                           ("prompt_eval_duration", "Girdi işleme"), ("eval_duration", "Yanıt oluşturma"),
+                           ("comfy_wait", "Görsel üretim bekleme"), ("ffmpeg", "Medya işlemleri"),
+                           ("file_write", "Çekim ve plan kaydı"), ("archive_write", "Yayın arşivi yazımı")):
+            if key in tools:
+                lines.append(f"{label} · {tools[key] / 1000:.1f} sn")
+        for key, label in (("system_ram_used_mib", "Sistem belleği, en yüksek"),
+                           ("max_gpu_used_mib", "Ekran kartı belleği, en yüksek"),
+                           ("project_free_mib", "Üretim diskinde en az boş alan"),
+                           ("temp_free_mib", "Geçici dosya diskinde en az boş alan")):
+            if key in samples:
+                lines.append(f"{label} · {samples[key] / 1024:.2f} GiB")
+        if samples:
+            lines.append("Bellek ölçümleri diğer uygulamaları da kapsar.")
+        return lines
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
+        return []
+
+
 def measure_job_duration(elapsed, limit):
     return {"elapsed_seconds": max(0, min(limit, int(elapsed))), "limit_seconds": limit}
 
@@ -1231,6 +1279,7 @@ class JobAgent:
         self.platform_assets = False
         self.platform_diagnostics = False
         self.quality_checks = False
+        self.release_checks = False
         self.caption_contrast = False
         self.caption_safe_area = False
         self.music_track = False
@@ -1582,6 +1631,8 @@ class JobAgent:
                 video.pop("platform_assets", None)
             if not self.platform_diagnostics:
                 video.pop("platform_issue", None)
+            if not self.release_checks:
+                video.pop("release_checks", None)
             if not self.quality_checks:
                 video.pop("quality_checks", None)
             reports = video.get("caption_contrast") or {}
@@ -1976,7 +2027,7 @@ class JobAgent:
         identifier = job["id"]
         if self.local.online.is_set():
             return time.monotonic() >= self.local_start_retry_at.get(identifier, 0)
-        return not self.local_sync_problem(identifier)
+        return job.get("options", {}).get("genre") != "factual" and not self.local_sync_problem(identifier)
 
     def start_local_job(self, job, *, queue_revision=None):
         with self.local_queue_lock:
@@ -2041,6 +2092,9 @@ class JobAgent:
                 stage = "Cloud’da duraklatıldı"
             elif self.is_held_local_job(job):
                 stage = "Beklemede"
+            elif (job.get("options", {}).get("genre") == "factual" and not self.local.online.is_set()
+                  and not (directory / "status.json").exists()):
+                stage = "Kaynaklar için bağlantı bekleniyor"
             else:
                 try:
                     status = read_json(directory / "status.json") or {}
@@ -2130,7 +2184,7 @@ class JobAgent:
             return None
         if (not isinstance(draft, dict) or not isinstance(draft.get("id"), str) or
                 not isinstance(draft.get("topic"), str) or not isinstance(draft.get("script"), str) or
-                draft.get("seconds") not in (15, 30) or
+                draft.get("seconds") not in (15, 30) or draft.get("genre", "fiction") not in tuple(LOCAL_GENRES) or
                 (draft.get("style") is not None and
                  (not isinstance(draft["style"], str) or draft["style"] not in LOCAL_STYLES))):
             raise ValueError("Invalid studio draft")
@@ -2151,12 +2205,14 @@ class JobAgent:
     def save_studio_draft(self, draft):
         write_local(self.studio_draft_path, json.dumps(draft, ensure_ascii=False).encode("utf-8"))
 
-    def create_local_job(self, channel, topic, seconds, source=None, *, script="", visual_style=None, draft_id=None):
+    def create_local_job(self, channel, topic, seconds, source=None, *, script="", visual_style=None, genre="fiction", draft_id=None):
         jid = str(UUID(draft_id)) if draft_id else str(uuid4())
         if draft_id and self.has_studio_job(jid):
             return {"id": jid}
         topic = topic.strip()
         script = script.strip()
+        if not isinstance(genre, str) or genre not in LOCAL_GENRES:
+            raise CloudError("Video türünü seç.")
         if visual_style is not None and (not isinstance(visual_style, str) or visual_style not in LOCAL_STYLES):
             raise CloudError("Galeriden bir görsel tarz seç.")
         if seconds in (15, 30) and (problem := local_script_error(script, seconds)):
@@ -2177,7 +2233,7 @@ class JobAgent:
                "topic": topic, "channel": channel, "channel_name": profile["name"], "concept": profile["concept"],
                "language": profile["language"], "base": None, "comments": [], "local_created": time.time(),
                "preferences": profile.get("preferences", []),
-               "options": {"language": profile["language"], "target_seconds": seconds, "genre": "fiction",
+               "options": {"language": profile["language"], "target_seconds": seconds, "genre": genre,
                            "style": channel_style(profile) if visual_style is None else visual_style}}
         if audience := profile.get("audience"):
             job["audience"] = audience
@@ -2437,6 +2493,8 @@ class JobAgent:
             reserve = max(0, int(os.environ.get("STUDIO_DISK_RESERVE_MIB", "1024"))) * 1024**2
             if shutil.disk_usage(self.storage_volume()).free < reserve:
                 wait = ("disk", "Yeni işler için boş disk alanı bekleniyor. Windows’ta Depolama bölümünden yer aç.")
+            elif shutil.disk_usage(tempfile.gettempdir()).free < reserve:
+                wait = ("disk", "Windows geçici dosya diskinde boş alan bekleniyor. Yer açınca sıra devam eder.")
         except CloudError as error:
             wait = ("disk", str(error))
         except (OSError, ValueError):
@@ -2540,6 +2598,7 @@ class JobAgent:
                 self.platform_assets = False
                 self.platform_diagnostics = False
                 self.quality_checks = False
+                self.release_checks = False
                 self.caption_contrast = False
                 self.caption_safe_area = False
                 self.music_track = False
@@ -2606,6 +2665,7 @@ class JobAgent:
                     self.platform_assets = status.get("platform_assets") is True
                     self.platform_diagnostics = status.get("platform_diagnostics") is True
                     self.quality_checks = status.get("quality_checks") is True
+                    self.release_checks = status.get("release_checks") is True
                     self.caption_contrast = status.get("caption_contrast") is True
                     self.caption_safe_area = status.get("caption_safe_area") is True
                     self.music_track = status.get("music_track") is True
@@ -3791,6 +3851,7 @@ def run(*, sign_in=False):
             studio_draft_id = None
             studio_draft_dirty = False
             studio_topic.delete("1.0", "end")
+            set_studio_genre()
             studio_topic.edit_modified(False)
             set_studio_script("")
             clear_studio_media()
@@ -3983,14 +4044,22 @@ def run(*, sign_in=False):
     studio_top_grid = tk.Frame(studio, bg=surface)
     studio_top_grid.pack(fill="x", pady=(0, 8))
     studio_top_grid.columnconfigure(0, weight=3)
-    studio_top_grid.columnconfigure(1, weight=2)
+    studio_top_grid.columnconfigure(1, weight=1)
     studio_channel_box = tk.Frame(studio_top_grid, bg=surface)
     studio_channel_box.grid(row=0, column=0, sticky="ew", padx=(0, 10))
     label(studio_channel_box, "Kanal", weight="bold").pack(fill="x")
-    studio_channel = ttk.Combobox(studio_channel_box, state="readonly", height=8)
+    studio_channel = ttk.Combobox(studio_channel_box, state="readonly", height=8, width=10)
     studio_channel.pack(fill="x", pady=(3, 0))
+    studio_genre_box = tk.Frame(studio_top_grid, bg=surface)
+    studio_genre_box.grid(row=0, column=1, sticky="ew", padx=(0, 10))
+    studio_genre_auto = True
+    studio_genre_title = label(studio_genre_box, "Video türü", weight="bold")
+    studio_genre_title.pack(fill="x")
+    studio_genre = ttk.Combobox(studio_genre_box, values=tuple(LOCAL_GENRES.values()), state="readonly", width=14)
+    studio_genre.current(0)
+    studio_genre.pack(fill="x", pady=(3, 0))
     studio_duration_box = tk.Frame(studio_top_grid, bg=surface)
-    studio_duration_box.grid(row=0, column=1, sticky="ew")
+    studio_duration_box.grid(row=0, column=2, sticky="ew")
     label(studio_duration_box, "Hedef süre", weight="bold").pack(fill="x")
     studio_duration = ttk.Combobox(studio_duration_box, values=("30 saniye", "15 saniye"), state="readonly", width=12)
     studio_duration.current(0)
@@ -3998,7 +4067,7 @@ def run(*, sign_in=False):
 
     studio_topic_row = tk.Frame(studio, bg=surface)
     studio_topic_row.pack(fill="x", pady=(2, 0))
-    label(studio_topic_row, "Hikâyenin konusu", weight="bold").pack(side="left")
+    label(studio_topic_row, "Video konusu", weight="bold").pack(side="left")
     studio_topic_count = label(studio_topic_row, "0 / 1600", color=muted, size=9)
     studio_topic_count.pack(side="left", padx=(8, 0))
     studio_topic = tk.Text(studio, height=3, wrap="word", undo=True, font=("Segoe UI", 11), bg=field, fg=text, bd=0, padx=12, pady=8,
@@ -5437,7 +5506,8 @@ def run(*, sign_in=False):
         channel = studio_channels[index]["id"] if index >= 0 else None
         selected_files = studio_channel_media[1] if studio_channel_media[0] == channel else ()
         try:
-            if not submitting and not (topic.strip() or studio_script or studio_media or selected_files or studio_style_override):
+            if not submitting and not (topic.strip() or studio_script or studio_media or selected_files
+                                       or studio_style_override or studio_genre.current() > 0):
                 if studio_draft_id:
                     agent.studio_draft_path.unlink(missing_ok=True)
                     studio_draft_id = None
@@ -5447,6 +5517,7 @@ def run(*, sign_in=False):
             agent.save_studio_draft({
                 "id": studio_draft_id, "channel": channel, "topic": topic, "script": studio_script,
                 "seconds": int(studio_duration.get().split()[0]), "style": studio_style_override,
+                "genre": tuple(LOCAL_GENRES)[studio_genre.current()],
                 "media": list(map(str, studio_media)), "channel_media": list(map(str, selected_files)),
                 "submitting": submitting,
             })
@@ -5476,6 +5547,7 @@ def run(*, sign_in=False):
         studio_media = tuple(map(device_path, draft["media"]))
         studio_style_override = draft["style"]
         studio_duration.current(int(draft["seconds"] == 15))
+        set_studio_genre(draft.get("genre", "fiction"))
         set_studio_script(draft["script"])
         studio_topic.insert("1.0", draft["topic"])
         studio_topic.edit_modified(False)
@@ -5497,10 +5569,23 @@ def run(*, sign_in=False):
         studio_topic_count.configure(text=f"{length} / 1600",
                                      fg=error_color if length > 1600 else muted)
 
+    def set_studio_genre(selected=None):
+        nonlocal studio_genre_auto
+        studio_genre_auto = selected is None
+        topic = studio_topic.get("1.0", "end-1c").strip()
+        studio_genre.set(LOCAL_GENRES[selected or suggested_genre(topic)])
+        studio_genre_title.configure(text="Video türü · Öneri" if studio_genre_auto and topic else "Video türü")
+
+    def choose_studio_genre(_):
+        set_studio_genre(tuple(LOCAL_GENRES)[studio_genre.current()])
+        remember_studio_draft()
+
     def studio_topic_changed(_):
         if studio_topic.edit_modified():
             studio_topic.edit_modified(False)
             update_studio_topic_counter()
+            if studio_genre_auto:
+                set_studio_genre()
             remember_studio_draft()
 
     def select_studio_channel(_):
@@ -6077,6 +6162,7 @@ def run(*, sign_in=False):
         studio_topic.configure(state="disabled" if saving_studio_job else "normal")
         studio_channel.configure(state="disabled" if saving_studio_job else "readonly")
         studio_duration.configure(state="disabled" if saving_studio_job else "readonly")
+        studio_genre.configure(state="disabled" if saving_studio_job else "readonly")
         enabled(studio_submit, bool(studio_channels) and studio_draft_loaded and not busy)
         enabled(studio_style, bool(studio_channels) and not busy)
         enabled(style_action, bool(studio_channels) and not busy)
@@ -6100,6 +6186,7 @@ def run(*, sign_in=False):
         media = studio_input_paths()
         script = studio_script
         visual_style = studio_style_override
+        genre = suggested_genre(topic) if studio_genre_auto else tuple(LOCAL_GENRES)[studio_genre.current()]
 
         def complete(job):
             nonlocal studio_style_override, studio_draft_id
@@ -6111,6 +6198,7 @@ def run(*, sign_in=False):
             studio_draft_id = None
             studio_topic.configure(state="normal")
             studio_topic.delete("1.0", "end")
+            set_studio_genre()
             studio_topic.edit_modified(False)
             set_studio_script("")
             clear_studio_media()
@@ -6133,7 +6221,7 @@ def run(*, sign_in=False):
 
         saving_studio_job = True
         start(lambda: worker.create_local_job(channel, topic, seconds, media, script=script,
-                                               visual_style=visual_style, draft_id=identifier),
+                                               visual_style=visual_style, genre=genre, draft_id=identifier),
               complete, "Yerel proje kaydediliyor…", finished=finished)
 
     def open_studio_clip(clip):
@@ -6519,6 +6607,8 @@ def run(*, sign_in=False):
     def show_computer_information():
         details = (agent.readiness or {}).get("hardware", [])
         if details:
+            if not agent.storage_problem():
+                details = [*details, *latest_measurements(agent.workspace)]
             messagebox.showinfo("Bilgisayar bilgileri", "\n".join(details), parent=window)
 
     def save_diagnostics(notify=message):
@@ -6700,6 +6790,7 @@ def run(*, sign_in=False):
     studio_topic.bind("<Shift-Tab>", lambda _: (studio_script_button.focus_set(), "break")[1])
     studio_channel.bind("<<ComboboxSelected>>", select_studio_channel)
     studio_duration.bind("<<ComboboxSelected>>", remember_studio_draft)
+    studio_genre.bind("<<ComboboxSelected>>", choose_studio_genre)
     studio_list.bind("<Double-1>", watch_studio_job)
     studio_list.bind("<Return>", watch_studio_job)
 

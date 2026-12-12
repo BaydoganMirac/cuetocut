@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import textwrap
 import time
 import traceback
@@ -360,6 +361,30 @@ def source_link(value):
     return None
 
 
+def release_checks(manifest):
+    """Scenes that need human review even though a technically valid preview exists."""
+    pending = {"action": [], "continuity": [], "source": []}
+    observed = manifest.get("visual_observations", {})
+    licensed = {c.get("scene") for c in manifest["credits"] if c.get("license")
+                and c.get("role") not in ("narrator", "sound") and source_link(c.get("source"))}
+    requested = set(manifest.get("original_required", []))
+    for scene, shot in zip(manifest["scenes"], manifest["story"]["shots"], strict=True):
+        number = scene["number"]
+        action = scene.get("action") or {}
+        observation = observed.get(str(number))
+        if (shot.get("action_cue") or action.get("cue")) and action.get("state") != "visible":
+            pending["action"].append(number)
+        if (not observation or observation["risk"] != "none" or observation.get("scale_reference")
+                or (shot.get("show_character") and observation.get("actor_scale") == "unknown")):
+            pending["continuity"].append(number)
+        method = scene.get("source_method")
+        if (number in requested or 0 in requested or method in ("catalog", "upload", "animated_upload")) and (
+            method != "catalog" or number not in licensed
+        ):
+            pending["source"].append(number)
+    return pending
+
+
 def review_sources(manifest):
     shots = manifest["story"]["shots"]
     records = {}
@@ -453,6 +478,7 @@ class LocalProduction:
         self.project_dir = project_dir
         self.status = status
         self.measure_duration = measure_duration
+        self.metrics = None
         self.last_report = ""
         previous = read_json(status) or {}
         self.quality_findings = recorded_quality_findings(previous.get("quality_findings", []))
@@ -526,6 +552,8 @@ class LocalProduction:
         label = concise(stage, 120)
         if label and self.recent_stages[-1:] != [label]:
             self.recent_stages = (self.recent_stages + [label])[-6:]
+            if self.metrics:
+                self.metrics.stage(label)
         save(self.status, {"state": "running", "stage": label, "progress": progress, "recent_stages": self.recent_stages,
                            "error": self.last_report or None, "quality_findings": sorted(self.quality_findings)})
 
@@ -585,6 +613,8 @@ class LocalProduction:
                         and len(url) <= 350][:3],
             "scenes": [scene_details(scene, duration_ms) for scene in manifest["scenes"]],
         }
+        if manifest.get("visual_observations"):
+            summary["release_checks"] = release_checks(manifest)
         measured = [{"name": concise(check["name"], 80), "detail": concise(check["detail"], 280)}
                     for check in checks if check.get("detail", "").strip()]
         if measured:
@@ -707,10 +737,11 @@ def run(path):
         workspace = disk_key(details["scope"])
         project_id, job_id = disk_key(job["project"]), disk_key(job["id"])
         project_dir = config.project_dir(workspace, project_id)
-        storage.require_space()
         final = project_dir / "versions" / job_id
         if (final / "receipt.json").is_file() and (final / "video.mp4").is_file():
             return
+        storage.require_space()
+        storage.require_space(path=tempfile.gettempdir())
         if os.name == "nt" and (device := comfy_device()) and device["type"] == "cpu":
             raise ValueError(COMFY_CPU_DETAIL)
         if any(shutil.which(bin_name) is None for bin_name in ("ffmpeg", "ffprobe")):
@@ -746,7 +777,11 @@ def run(path):
                 save(marker, {"endpoint": endpoint})
             complete = False
             try:
-                produce(engine_job, local=local)
+                from sahnevi.engine.metrics import Measurements
+
+                local.metrics = Measurements(path.parent, physical_memory, save)
+                with local.metrics.track():
+                    produce(engine_job, local=local)
                 complete = True
             finally:
                 cleanup_gpu(path, engine_job, interrupt=not complete)

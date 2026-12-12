@@ -241,7 +241,7 @@ def reframe_video(source, destination, dx, dy):
 
 
 def assemble(story, media, output, cache, language, narration_audio, notify, recorded=None, *,
-             platform_exports=False, inspect_motion=None, caption_checks=None):
+             platform_exports=False, inspect_motion=None, caption_checks=None, observation=None):
     output.mkdir(parents=True, exist_ok=True)
     voice = Voice(language, cache, story.get("narrator"), story.get("pronunciations", ()))
     subtitles = []
@@ -453,6 +453,10 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                 }
             )
             cursor += frames
+        if observation is not None:
+            from .quality import observation_sheets
+
+            observation_sheets(videos, scene_map, observation)
         write_captions(
             work, subtitles, title_on_screen, (720, 1280), columns=24,
             styles=caption_styles, margins=(65, 108, 220), social=story.get("social_caption_layout", False),

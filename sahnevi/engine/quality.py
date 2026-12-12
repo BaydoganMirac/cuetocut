@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .captions import caption_contrast, fast_caption_starts
 from .media import FPS, digest, extract_frame, ff, probe
+from .metrics import measure
 
 
 class QualityFailure(ValueError):
@@ -105,6 +106,22 @@ def retain_visual_findings(history, review, scenes, inspected):
                     review["passed"] = False
 
 
+def observation_sheets(videos, scenes, folder):
+    """Five uncaptioned frames per shot. Keep the endpoints and bracket the timed action."""
+    for index, (video, scene) in enumerate(zip(videos, scenes, strict=True), 1):
+        count = round((scene["end"] - scene["start"]) * FPS)
+        last = count - 1
+        if count < 5:
+            raise QualityFailure(f"Sahne {index} · Görüntü denetimi için çok kısa.", category="technical")
+        at = (scene.get("action") or {}).get("target_seconds")
+        middle = last // 2 if at is None else max(2, min(last - 2, round(at * FPS)))
+        delta = max(1, min(last // 4 if at is None else round(.18 * FPS), middle - 1, last - middle - 1))
+        frames = (0, middle - delta, middle, middle + delta, last)
+        selection = "+".join(f"eq(n,{n})" for n in frames)
+        ff("-abort_on", "empty_output", "-i", video, "-vf",
+           f"select='{selection}',scale=224:-2,tile=5x1", "-frames:v", 1, folder / f"shot-{index}.jpg")
+
+
 def scene_grid(video, scene, folder):
     """Show nine chronological samples from this scene of the final, subtitled film."""
     sheet = folder / f"scene-{scene['number']}-detail.jpg"
@@ -173,6 +190,7 @@ def picture_motion(video, duration):
         raise ValueError("Altyazı öncesi görüntüde kare okunamadı.")
     anchors = [0, *times, duration]
     measurement = {"changed_frames": len(times) - 1,
+                   "initial_hold": round(times[1] if len(times) > 1 else duration, 2),
                    "longest_hold": round(max(end - start for start, end in zip(anchors, anchors[1:])), 2),
                    "tail_hold": round(max(0, duration - times[-1]), 2)}
     # A shot can hold before its first action without freezing during the action.
@@ -194,14 +212,23 @@ def check_edited_motion(shot, source, video, number, start, duration):
     except ValueError as exc:
         raise QualityFailure(f"Sahne {number} · {exc}", category="technical") from exc
     end = start + duration
+    # Allow explanatory diagrams to hold a pose. Opening action and timed events need tighter cuts.
+    active = shot.get("kind") != "diagram" and (number == 1 or shot.get("action_cue"))
+
+    def frozen(seconds):
+        return excessive_hold(seconds, duration) or (active and seconds > max(1.25, min(2.0, duration * .45)))
+
     if not measurement["changed_frames"]:
         detail = (f"{start:.1f}–{end:.1f} sn aralığında hareket bekleniyordu. "
                   "Altyazı ve geçiş eklenmeden önce sahnenin görüntüsü sabit kaldı.")
-    elif excessive_hold(measurement["tail_hold"], duration):
+    elif active and number == 1 and measurement.get("initial_hold", 0) > 1.5:
+        detail = (f"İlk sahnede hareket {measurement['initial_hold']:.1f} saniye gecikiyor. "
+                  "Girişteki beklemeyi kısalt veya eylemi daha erken göster.")
+    elif frozen(measurement["tail_hold"]):
         freeze_start = end - measurement["tail_hold"]
         detail = (f"{freeze_start:.1f}–{end:.1f} sn aralığında görüntü son karede sabit kaldı. "
                   "Sahnenin büyük bölümünde beklenen hareket görünmüyor.")
-    elif (hold := measurement.get("internal_hold")) and excessive_hold(hold[1] - hold[0], duration):
+    elif (hold := measurement.get("internal_hold")) and frozen(hold[1] - hold[0]):
         detail = (f"{start + hold[0]:.1f}–{start + hold[1]:.1f} sn aralığında görüntü sabit kaldı. "
                   "Hareket yeniden başlamadan önce sahnenin büyük bölümü durağan kaldı.")
     else:
@@ -401,7 +428,7 @@ def package(folder, story, credits, *, expect_platforms=False, caption_checks=No
     (folder / "sources.json").write_text(
         json.dumps(public, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    with zipfile.ZipFile(
+    with measure("archive_write"), zipfile.ZipFile(
         folder / "publish.zip", "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1
     ) as z:
         for name in [

@@ -8,6 +8,7 @@ from functools import cached_property
 from pathlib import Path
 
 from .. import config, storage
+from .metrics import measure
 
 sys.path.insert(0, str(config.PILOT))
 from flux import SceneImages, image_graph as image_graph
@@ -57,7 +58,8 @@ def command(args, cwd=None, timeout=180):
 
 
 def ff(*args, cwd=None):
-    return command(["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", *args], cwd)
+    with measure("ffmpeg"):
+        return command(["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", *args], cwd)
 
 
 def probe(path):
