@@ -635,6 +635,10 @@ For intentional stills leave visible_result empty."""
 mechanism for a view inside it, other for unrelated views. For a real exterior requirement include
 at least one exterior shot with documentary footage and the exact model and year in the query.
 When internal_only is set, never illustrate a non-mechanism view."""
+    if types := (project.get("footage_search") or {}).get("requested_types"):
+        prompt += ("\nUse documentary sources for these shot numbers (0 means the whole film, or only exteriors "
+                   "if exterior is specified). Video requires an actual moving clip, photo requires a still. "
+                   "Do not substitute one for the other. " + json.dumps(types))
     value = generate(provider, prompt, schema, [*images, *([rejected_sheet] if rejected_sheet else [])])
     shots = value.get("shots", [])
     if not 3 <= len(shots) <= 8 or not value.get("title", "").strip():

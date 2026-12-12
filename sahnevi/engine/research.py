@@ -53,6 +53,22 @@ class MissingOriginal(NoEvidence):
         if search.get("publisher_gallery"):
             checks["publisher"] = "access_required" if self.publisher_access else "gallery_found"
         self.source_report = {"scene": scene, "checks": checks}
+        counts = {key: dict(row) for key, row in search.get("counts", {}).items() if key in checks}
+        for catalog in self.video_catalogs:
+            if catalog.get("name") != "YouTube" or not catalog.get("videos"):
+                continue
+            # A watch page cannot supply the original media file, even if the licence is known.
+            links = catalog["videos"]
+            counts["youtube"] = {"pages":len(links), "no_file":len(links),
+                                 "unknown_license":sum(v.get("license") in (None, "unverified") for v in links)}
+        if self.google_images and self.google_images.get("pages"):
+            counts.setdefault("google_images", {})["pages"] = self.google_images["pages"]
+        if photos.get("checked"):
+            counts.setdefault("photos", {})["pages"] = photos["checked"]
+        if search.get("publisher_gallery") and not self.publisher_access:
+            counts["publisher"] = {"unknown_license":1}
+        if counts or "counts" in search:
+            self.source_report["counts"] = counts
         if search.get("state") == "unavailable":
             reason = "Bazı görsel arşivlere ulaşılamadı veya dosya bilgileri doğrulanamadı."
         elif self.publisher_access:
@@ -340,7 +356,15 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
     """Reuse reviewed evidence only for this job and the same editorial brief."""
     from .providers import STRING, array, generate, obj
 
+    from .brief import fits_source, media_requests
     topic = [project["title"], project["brief"], project["language"]]
+    requested_types = media_requests(project["brief"], notes)
+    type_filter = set(requested_types.values())
+    constraints = dict(project.get("brief_rules") or {})
+    if len(type_filter) == 1:
+        constraints["required_media"] = next(iter(type_filter))
+    if requested_types:
+        topic.append({"requested_types": requested_types})
     exterior = "exterior" in project.get("brief_rules", {})
     if exterior:
         topic.append({"exterior_constraints": project["brief_rules"]})
@@ -356,11 +380,31 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
     if saved_links:
         topic.append({"source_links": saved_links})
 
-    def identify(options, subject, sources):
-        if exterior:
-            from .brief import fits_source
+    counts = {}
+    origins = {}
+    counted = set()
 
-            options = [item for item in options if fits_source(item, project["brief_rules"])]
+    def identify(options, subject, sources, catalog=None):
+        applicable = []
+        for item in options:
+            origin = catalog or {"archive_item_metadata":"internet_archive", "peertube_api":"peertube",
+                                 "publisher_image_object":"photos", "wikimedia_imageinfo":"commons"}.get(item.get("license_proof"))
+            identity = (origin, item.get("download") or item.get("source"))
+            stats = None
+            if origin and identity not in counted:
+                counted.add(identity)
+                stats = counts.setdefault(origin, {})
+                stats["candidates"] = stats.get("candidates", 0) + 1
+            if (exterior or requested_types) and not fits_source(item, constraints):
+                if stats:
+                    key = ("wrong_type" if constraints.get("required_media") and
+                           item.get("media_type") != constraints["required_media"] else "wrong_model")
+                    stats[key] = stats.get(key, 0) + 1
+                continue
+            if origin and item.get("source"):
+                origins[item["source"]] = origin
+            applicable.append(item)
+        options = applicable
         if not options:
             return []
         identification = generate(
@@ -480,9 +524,15 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
         except OSError as error:
             connection_error = error
     publisher_query = query_plan.get("publisher_query", "").strip()[:220]
+    publisher_terms = [name.strip()[:140] for name in [query_plan.get("visual_query", ""), *terms] if name.strip()]
+    def publisher_sources(query):
+        return primary_sources.discover(query, provider, terms=publisher_terms, language=project["language"],
+                                        rules=project.get("brief_rules"))
+    if not publisher_query and constraints.get("model") and publisher_terms:
+        publisher_query = publisher_terms[0]
     if publisher_query:
         try:
-            for source in primary_sources.discover(publisher_query, provider):
+            for source in publisher_sources(publisher_query):
                 candidates[source["url"]] = source
         except OSError as error:
             connection_error = error
@@ -507,7 +557,7 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
 
     sources = select(candidates.values())
     if not sources and not publisher_query and terms and not museum_query:
-        sources = select(primary_sources.discover(terms[0][:220], provider))
+        sources = select(publisher_sources(terms[0][:220]))
     selected_urls = {s["url"] for s in sources}
     assets.extend(a for a in museum_assets if a["source"] in selected_urls)
     if not sources:
@@ -515,20 +565,22 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
             raise connection_error
         raise NoEvidence("Konunun temel iddiasını destekleyen güvenilir kaynak bulunamadı.")
     visual_query = (query_plan.get("visual_query", "").strip() or (project["title"] if saved_links else ""))[:140]
-    if exterior:
+    if exterior or requested_types:
         # Keep model and year in search terms even when the planner shortened the name.
         from .brief import matches
 
-        rules = project["brief_rules"]
+        rules = project.get("brief_rules", {})
+        if not visual_query and requested_types:
+            visual_query = (terms[0] if terms else project["title"])[:140]
         missing = [rules[key] for key in ("family", "model", "year") if key in rules
                    and not matches(visual_query, rules[key])]
         if missing:
             visual_query = " ".join([visual_query[:90].strip(), *missing]).strip()[:140]
     phrase = query_plan.get("original_request", "").strip()
-    coverage = {"query": visual_query, "state": "no_match"}
+    coverage = {"query": visual_query, "state": "no_match", "counts": counts}
     if 4 <= len(phrase) <= 600:
         applies_to = {i for n in notes if n['channel'] in {'visual', 'scene'} and phrase in n['text'] for i in n['scenes']}
-        if not applies_to and not exterior and phrase in project['brief']:
+        if not applies_to and not exterior and not requested_types and phrase in project['brief']:
             applies_to.add(0)  # The original project brief applies throughout the film.
         if applies_to and (not exterior or (previous and applies_to != set(range(1, len(previous["shots"]) + 1)))):
             coverage['requested_scenes'] = sorted(applies_to)
@@ -536,6 +588,11 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
                 visual_query = coverage["query"] = project["title"][:140]
     if exterior:
         coverage["exterior_required"] = True
+    if requested_types:
+        coverage["requested_types"] = requested_types
+        specific = {int(key) for key in requested_types if key != "0" or not exterior}
+        if specific:
+            coverage["requested_scenes"] = sorted(specific.union(coverage.get("requested_scenes", [])))
     required = exterior or bool(coverage.get("requested_scenes"))
 
     if required:
@@ -549,7 +606,7 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
         checked = unavailable = False
         if not assets:
             try:
-                assets.extend(identify(commons_candidates(aliases[0]), visual_query, sources))
+                assets.extend(identify(commons_candidates(aliases[0]), visual_query, sources, "commons"))
                 checked = True
             except (OSError, SourceTooLarge):
                 coverage["state"] = "unavailable"
@@ -564,7 +621,7 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
                     unavailable = True
                     continue
                 checked = True
-                assets.extend(identify(options, visual_query, sources))
+                assets.extend(identify(options, visual_query, sources, "commons"))
                 if assets:
                     break
         if required and (checked or unavailable):
@@ -582,7 +639,7 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
                 coverage["wikidata_check"] = "unavailable"
             else:
                 coverage["wikidata_check"] = "checked"
-                assets.extend(identify(options, visual_query, sources))
+                assets.extend(identify(options, visual_query, sources, "wikidata"))
         if required and not assets:
             coverage["openverse_checked"] = True
             try:
@@ -592,12 +649,12 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
                 coverage["openverse_check"] = "unavailable"
             else:
                 coverage["openverse_check"] = "checked"
-                assets.extend(identify(options, visual_query, sources))
+                assets.extend(identify(options, visual_query, sources, "openverse"))
         if required and not assets:
             from . import google_images
 
             options, coverage["google_images"] = google_images.discover(visual_query)
-            assets.extend(identify(options, visual_query, sources))
+            assets.extend(identify(options, visual_query, sources, "google_images"))
         if required and not assets:
             from . import image_sources, video_catalogs
 
@@ -623,6 +680,8 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
         coverage['state'] = 'supplied' if project.get('uploaded_visuals') else 'matched'
         project['footage_search'] = coverage
     assets = [dated_catalog_license(asset) for asset in assets]
+    if assets and origins:
+        coverage["origins"] = {a["source"]:origins[a["source"]] for a in assets if a.get("source") in origins}
     sources = catalog_rights(sources, assets)
     save_receipt(sources, assets, project.get("footage_search"))
     return sources, assets

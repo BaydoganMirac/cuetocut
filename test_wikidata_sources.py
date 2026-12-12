@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from sahnevi.engine import research, wikidata
+from sahnevi.engine import primary_sources, research, wikidata
 
 
 def file_page(name, license_name="CC BY 4.0", artist="Photo creator", license_url=None, **fields):
@@ -22,6 +22,71 @@ def file_page(name, license_name="CC BY 4.0", artist="Photo creator", license_ur
 
 def claim(value, rank="normal"):
     return {"rank": rank, "mainsnak": {"datavalue": {"value": value}}}
+
+
+class PublisherDirectoryTests(unittest.TestCase):
+    def test_exact_identity_and_manufacturer_site_only(self):
+        with patch.object(wikidata, "wikidata_request", side_effect=[
+            {"search":[{"id":"Q12", "label":"Camera X2"}]},
+            {"entities":{"Q12":{"claims":{"P176":[claim({"id":"Q23"}),claim({"id":"Q45"}, "deprecated")]}}}},
+            {"entities":{"Q23":{"claims":{"P856":[claim("http://other.example"), claim("https://owner.example/")]}}}},
+        ]) as requests:
+            self.assertEqual(wikidata.publisher_sites(["Camera X2"], "en"), ["https://owner.example/"])
+            self.assertEqual(requests.call_args.kwargs["ids"], "Q23")
+        with patch.object(wikidata, "exact_claims", return_value={"P176":[claim({"id":"Q4"}), claim({"id":"Q7"})]}):
+            self.assertEqual(wikidata.publisher_sites(["Mixed"], "en"), [])
+
+    def test_two_product_families_skip_wrong_year_or_variant_before_model_sees_a_page(self):
+        from email.message import Message
+        for family, model in (("Touring", "V2 S"), ("Camera", "X3")):
+            with self.subTest(family=family):
+                rules = dict(family=family, model=model, year="2026")
+                title = f"2026 {family} {model}"
+                host = "https://catalog.example"
+                directory = (f'<title>All products</title><a href="/old">2024 {family} {model}</a>'
+                             f'<a href="/another">2026 {family} A9</a>'
+                             f'<a href="https://unrelated.example/item">{title}</a>'
+                             f'<a href="/wrong-page">{title}</a>'
+                             f'<a href="/good"><em>{title}</em></a>')
+                html = {host:directory, host+"/wrong-page":f"<title>2025 {family} {model}</title>{title}",
+                        host+"/good":f"<title>{title}</title><p>Measured mass 20 kg</p>"}
+                def read(url, accept, limit, *, same_host):
+                    self.assertTrue(same_host)
+                    headers = Message()
+                    headers["Content-Type"] = "text/html"
+                    return url, headers, html[url].encode()
+                with (patch.object(wikidata, "publisher_sites", return_value=[host]),
+                      patch.object(primary_sources, "read_public", side_effect=read) as access,
+                      patch.object(primary_sources.providers, "generate", return_value={
+                          "url":"https://invented.example", "phrases":[title, "Measured mass 20 kg", "999 kg"]
+                      }) as writer):
+                    sources = primary_sources.discover(title, "ollama", terms=[family], rules=rules)
+                    self.assertEqual([c.args[0] for c in access.call_args_list], list(html))
+                    writer.assert_called_once()
+                    self.assertEqual([s["url"] for s in sources], [host+"/good"])
+                    self.assertNotIn("999", sources[0]["excerpt"])
+                    self.assertEqual(len(sources[0]["page_text_sha256"]), 64)
+                    self.assertNotIn("media_license", sources[0])
+
+    def test_trailing_slash_and_language_alias_are_not_additional_evidence(self):
+        host = "https://maker.example"
+        def page(url, *, directory):
+            directory.update({"/":"Camera X2", "/en":"Camera X2"})
+            return url, "Camera X2", "Camera X2 technical description"
+        with (patch.object(wikidata, "publisher_sites", return_value=[host]),
+              patch.object(primary_sources, "read_page", side_effect=page) as reader):
+            pages = list(primary_sources.directory_pages(["Camera X2"], "en", {}))
+        self.assertEqual(len(pages), 1)
+        self.assertEqual([call.args[0] for call in reader.call_args_list], [host, host + "/en"])
+
+    def test_unavailable_or_unknown_directory_never_invites_guessed_urls(self):
+        with (patch.object(wikidata, "publisher_sites", return_value=[]) as sites,
+              patch.object(primary_sources.providers, "generate", side_effect=AssertionError("No page to read")),
+              patch.object(primary_sources, "read_page", side_effect=OSError("offline"))):
+            self.assertEqual(primary_sources.discover("Camera X2", "ollama", terms=["Camera X2"]), [])
+            sites.return_value = ["https://catalog.example"]
+            with self.assertRaises(OSError):
+                primary_sources.discover("Camera X2", "ollama", terms=["Camera X2"])
 
 
 class WikidataSourceTests(unittest.TestCase):

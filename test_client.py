@@ -278,6 +278,7 @@ class ProductionCleanupTests(unittest.TestCase):
         definition.parent.mkdir(parents=True, exist_ok=True)
         definition.write_text(json.dumps({"job": job, "scope": agent.scope, "started": 0}), encoding="utf-8")
         failure = MissingOriginal(2, {"commons_check": "partial", "google_images": {"state": "quota"},
+                                      "counts": {"commons": {"candidates": 3, "wrong_type": 3}},
                                       "video_catalogs": [{"name": "YouTube", "state": "authorization"}]})
         steps = ["Sahne planı hazırlanıyor", "Sahne 2 · Görüntü aranıyor"]
 
@@ -296,6 +297,7 @@ class ProductionCleanupTests(unittest.TestCase):
             agent.execute(job, result_only=True)
             legacy_headers = request.call_args.args[-1]
             agent.source_diagnostics = True
+            agent.source_counts = True
             agent.execute(job, result_only=True)
         method, path, payload, headers = request.call_args.args
         self.assertEqual((method, path), ("PUT", f"/api/v1/jobs/{job['id']}"))

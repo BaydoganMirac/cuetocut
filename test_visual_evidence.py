@@ -312,6 +312,77 @@ class IdeaAvailabilityTests(unittest.TestCase):
             search.assert_not_called()
 
 
+class DocumentaryTypeTests(unittest.TestCase):
+    def test_explicit_type_and_scene_scopes_survive_a_revision(self):
+        from sahnevi.engine import brief
+        for text in ("Bir video hazırla", "Sürüş çekimi istemiyorum", "Gerçek fotoğraf veya sürüş çekimi"):
+            self.assertIsNone(brief.required_media(text))
+        self.assertEqual(brief.required_media("Gerçek fotoğraflar kullan"), "photo")
+        self.assertEqual(brief.required_media("Real footage of the event"), "video")
+        self.assertEqual(brief.media_requests("2. sahnede sürüş çekimi kullan.", []), {"2":"video"})
+        self.assertFalse(brief.fits_source({"title":"2024 Multistrada V2 S", "description":"posted in 2025"},
+                                           {"year":"2025", "model":"V2 S"}))
+        story = dict(shots=[dict(narration="A", kind="diagram"), dict(narration="B", kind="documentary")])
+        notes = [dict(channel="visual", text="Buraya sürüş çekimi ekle.", scenes=[2])]
+        brief.bind_media(story, {"brief":"Motoru anlat"}, None, notes)
+        self.assertNotIn("required_media", story["shots"][0])
+        self.assertEqual(brief.check({}, story), [2])
+        scenes = [dict(source_method="diagram"), dict(source_method="catalog", video=False)]
+        with self.assertRaisesRegex(ValueError, "kaynak türü"):
+            brief.check({}, story, scenes, [dict(scene=2, media_type="photo")])
+        scenes[1]["video"] = True
+        self.assertEqual(brief.check({}, story, scenes, [dict(scene=2, media_type="video")]), [2])
+        previous = dict(shots=[dict(s) for s in story["shots"]])
+        brief.bind_media(story, {"brief":"Motoru anlat"}, previous, [dict(channel="captions", text="Üste", scenes=[2])])
+        self.assertEqual(story["shots"][1]["required_media"], "video")
+
+    def test_search_rejects_a_photo_and_a_wrong_year_before_selecting_the_clip(self):
+        from sahnevi.engine import brief, wikidata
+        text = "2025 Multistrada V2 S sürüş çekimi kullan"
+        project = dict(title="Motor", brief=text, language="tr", brief_rules=brief.collect(text))
+        plan = dict(queries=["Multistrada"], visual_query="Multistrada V2 S")
+        article = dict(title="Teknik katalog", url="https://publisher.example", excerpt="2025 Multistrada V2 S")
+        clip = dict(source="https://catalog.example/clip", title="2025 Multistrada V2 S", media_type="video", license="CC0")
+        photo = dict(clip, source="https://catalog.example/photo", media_type="photo")
+        old = dict(clip, source="https://catalog.example/old", title="2023 Multistrada V2 S")
+        with (tempfile.TemporaryDirectory() as tmp, patch.object(research,"evidence",return_value=[article]),
+              patch.object(research.primary_sources, "discover", return_value=[]) as directory,
+              patch.object(research,"commons_candidates",return_value=[photo, old]),
+              patch.object(wikidata,"discover",return_value=[clip]),
+              patch("sahnevi.engine.providers.generate",side_effect=[plan, {"ids":["S1"]}, {"indices":[0]}])):
+            _, assets = research.project_evidence(project, "ollama", Path(tmp) / "sources.json")
+        self.assertEqual(directory.call_args.kwargs["rules"]["year"], "2025")
+        self.assertEqual([item["source"] for item in assets], [clip["source"]])
+        details = project["footage_search"]
+        self.assertEqual(details["counts"]["commons"], dict(candidates=2, wrong_model=1, wrong_type=1))
+        self.assertNotIn("ready",details["counts"]["wikidata"])
+        self.assertEqual(details["requested_types"], {"0":"video"})
+
+    def test_mislabeled_or_frozen_files_cannot_pass_motion_or_publication(self):
+        shot = dict(required_media="video", motion_value=0, original_constraints=dict(model="V2 S", year="2025"))
+        source = dict(video=True, reused_source=True)
+        with patch.object(quality, "picture_motion", return_value={"changed_frames":0}):
+            with self.assertRaises(quality.QualityFailure):
+                quality.check_edited_motion(shot, source, Path("unused"), 1, 0, 3)
+        scene = dict(number=1, animated=True, source_method="catalog", source_sha256="a"*64)
+        credit = dict(scene=1, media_type="video", title="2025 Multistrada V2 S", source="https://catalog.example/clip",
+                      license="CC0", license_checked_on="2026-01-01", license_proof="wikimedia_imageinfo",
+                      license_url="https://creativecommons.org/publicdomain/zero/1.0/", sha256="a"*64)
+        manifest = dict(scenes=[scene], credits=[credit], story={"shots":[shot]})
+        self.assertEqual(release_checks(manifest)["source"], [])
+        for field, wrong in (("title","2024 Multistrada V2 S"), ("media_type","photo")):
+            with patch.dict(credit, {field:wrong}):
+                self.assertEqual(release_checks(manifest)["source"], [1])
+        scene["animated"] = False
+        self.assertEqual(release_checks(manifest)["source"], [1])
+
+    def test_watch_links_never_turn_into_ready_clips(self):
+        search = dict(video_catalogs=[dict(name="YouTube",state="discovery",
+                      videos=[dict(license="creativeCommon"), dict(license="unverified")])])
+        counts = research.MissingOriginal(1, search).source_report["counts"]
+        self.assertEqual(counts, {"youtube":dict(pages=2,no_file=2,unknown_license=1)})
+
+
 class BriefTests(unittest.TestCase):
     text = "2025 Multistrada V2 S, gerçek dış görünüş şart, teknik çizim yalnızca iç mekanizmada."
 
@@ -357,6 +428,7 @@ class BriefTests(unittest.TestCase):
         credit = dict(title="2025 Multistrada V2 S", source="https://example.org/photo", license="CC0")
         with (tempfile.TemporaryDirectory() as tmp,
               patch.object(research, "evidence", return_value=[source]),
+              patch.object(research.primary_sources, "discover", return_value=[]),
               patch.object(research, "commons_candidates", return_value=[{**credit, "title": "2025 Multistrada V2"}]),
               patch.object(wikidata, "discover", return_value=[credit]) as linked,
               patch("sahnevi.engine.providers.generate", side_effect=[terms, {"ids": ["S1"]}, {"indices": [0]}])):

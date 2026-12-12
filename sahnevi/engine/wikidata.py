@@ -31,11 +31,11 @@ def media_claims(claims, key):
     return list(dict.fromkeys(value for rank, value in usable if not preferred or rank == "preferred"))
 
 
-def discover(term, language):
-    """Treat the item association as a lead and read rights only from Commons."""
+def exact_claims(term, language):
+    """Only accept an unambiguous label or alias."""
     label = normalize(term)
     if not label:
-        return []
+        return {}
     for locale in dict.fromkeys(("tr" if language == "tr" else "en", "en")):
         response = wikidata_request("wbsearchentities", language=locale, search=term[:140], limit=5, type="item")
         rows = response.get("search")
@@ -46,11 +46,37 @@ def discover(term, language):
         if items:
             break
     if len(items) != 1:
-        return []
+        return {}
 
     item = next(iter(items))
     data = wikidata_request("wbgetentities", ids=item, props="claims")
-    claims = data.get("entities", {}).get(item, {}).get("claims", {})
+    return data.get("entities", {}).get(item, {}).get("claims", {})
+
+
+def publisher_sites(terms, language):
+    """Follow the official website or the listed manufacturer's website. Neither grants media rights."""
+    for term in list(dict.fromkeys(terms))[:2]:
+        claims = exact_claims(term, language)
+        urls = media_claims(claims, "P856")
+        manufacturers = []
+        for row in claims.get("P176", []):
+            value = row.get("mainsnak", {}).get("datavalue", {}).get("value")
+            if (row.get("rank") in {"preferred", "normal"} and isinstance(value, dict)
+                    and re.fullmatch(r"Q[1-9]\d{0,11}", str(value.get("id")))):
+                manufacturers.append(value["id"])
+        if not urls and len(set(manufacturers)) == 1:
+            owner = manufacturers[0]
+            data = wikidata_request("wbgetentities", ids=owner, props="claims")
+            urls = media_claims(data.get("entities", {}).get(owner, {}).get("claims", {}), "P856")
+        sites = [url for url in urls if url.startswith("https://")]
+        if sites:
+            return sites[:2]
+    return []
+
+
+def discover(term, language):
+    """Treat the item association as a lead and read rights only from Commons."""
+    claims = exact_claims(term, language)
     files = media_claims(claims, "P18")[:4]
     categories = media_claims(claims, "P373")[:1]
     lookups = []

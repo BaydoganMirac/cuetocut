@@ -414,6 +414,8 @@ def verified_media_credit(credit, scene):
 
 def release_checks(manifest):
     """Scenes that need human review even though a technically valid preview exists."""
+    from sahnevi.engine.brief import fits_source
+
     pending = {"action": [], "continuity": [], "source": []}
     observed = manifest.get("visual_observations", {})
     requested = set(manifest.get("original_required", []))
@@ -432,8 +434,12 @@ def release_checks(manifest):
                 or (shot.get("show_character") and observation.get("actor_scale") == "unknown")):
             pending["continuity"].append(number)
         method = scene.get("source_method")
-        if (number in requested or 0 in requested or method in ("catalog", "upload", "animated_upload")) and (
-            method != "catalog" or not any(verified_media_credit(c, scene) for c in manifest["credits"])
+        constraints = dict(shot.get("original_constraints") or {})
+        if kind := shot.get("required_media"):
+            constraints["required_media"] = kind
+        if (constraints or number in requested or 0 in requested or method in ("catalog", "upload", "animated_upload")) and (
+            method != "catalog" or (kind and scene.get("animated") is not (kind == "video"))
+            or not any(verified_media_credit(c, scene) and fits_source(c, constraints) for c in manifest["credits"])
         ):
             pending["source"].append(number)
     return pending

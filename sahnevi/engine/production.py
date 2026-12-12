@@ -674,6 +674,7 @@ def produce(job, local=None):
             from .. import source_links
 
             p["source_links"] = [asset["source"] for asset in source_links.read(wid, pid)]
+        coverage = None
         previous_credits = previous.get("credits", []) if previous else []
         sources = research.revision_evidence(previous_credits)
         cited = {ref for shot in (original_story or {}).get("shots", []) for ref in shot.get("references", [])}
@@ -724,6 +725,9 @@ def produce(job, local=None):
                 frame = cache / (original.stem + "-preview.jpg")
                 if not frame.is_file():
                     extract_frame(original, frame, duration / 2, 480)
+            if coverage and (origin := coverage.get("origins", {}).get(asset["source"])):
+                stats = coverage.setdefault("counts", {}).setdefault(origin, {})
+                stats["ready"] = stats.get("ready", 0) + 1
             input_frames.append(frame)
             catalog_frames.append((asset["source"], frame))
             p["linked_preview_count"] += 1
@@ -914,11 +918,14 @@ def produce(job, local=None):
                 save_candidate()
             rules = p.get("brief_rules", {})
             fixed_voice = bool(recorded or supplied_narration)
+            if local and p["genre"] == "factual":
+                requirements.bind_media(story, p, original_story, notes)
             protected = requirements.check(rules, story, fixed_voice=fixed_voice)
-            if rules:
+            if rules or protected:
                 for number, shot in enumerate(story["shots"], 1):
                     if number in protected:
-                        shot["original_constraints"] = rules
+                        shot["original_constraints"] = ({**rules, "required_media":shot["required_media"]}
+                                                        if shot.get("required_media") else rules)
                     else:
                         shot.pop("original_constraints", None)
             visual_notes = notes if not localized_feedback_tried else ()
@@ -1007,8 +1014,9 @@ def produce(job, local=None):
                         (s["action"].get("cue") or (p["genre"] == "fiction" and s.get("source_method") == "generated_video"))
                     },
                 )
-                if rules:
+                if rules or protected:
                     requirements.check(rules, story, scenes, credits, fixed_voice=fixed_voice)
+                if rules:
                     checks.insert(0, {"name": "İstekteki koşullar", "passed": True, "detail": requirements.describe(rules)})
                 editorial.apply_observations(review, observations, story["shots"])
                 targets = {

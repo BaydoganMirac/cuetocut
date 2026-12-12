@@ -258,7 +258,10 @@ def excessive_hold(seconds, duration):
 
 
 def check_edited_motion(shot, source, video, number, start, duration):
-    if not source["video"] or not shot.get("motion_value", 1) or source.get("reused_source"):
+    required = shot.get("required_media") == "video"
+    if required and not source["video"]:
+        raise QualityFailure(f"Sahne {number} · Hareketli çekim yerine fotoğraf seçildi.", category="motion")
+    if not required and (not source["video"] or not shot.get("motion_value", 1) or source.get("reused_source")):
         return None
     try:
         measurement = picture_motion(video, duration)

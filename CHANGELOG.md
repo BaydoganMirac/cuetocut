@@ -12,6 +12,9 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Bilgilendirici projelerde** Windows resmî ürün veya üretici adresini Wikidata’dan arar. Bulduğu yayıncı sayfasında geçen ifadeleri kontrol eder. Dizin eşleşmesi yoksa yerel yazım modelinden sayfa adresi istemez.
+- **Görüntü araması ve sahne yorumları** açıkça sürüş çekimi istediğinde fotoğrafı eler. Belirtilen model, yıl ve kaynak türü kurgu sırasında ve otomatik yayın denetiminde tekrar karşılaştırılır. Yeniden kullanılan kliplerde de istenen hareket kontrol edilir.
+
 - **Üretim durumunda** kaç sahnenin görüntüsünün hazır olduğunu ve önceki sürümden hangi kaynakların korunduğunu görebilirsin.
 - **Kalite düzeltmeleri** tekrarlanan hareket sorunlarında uygun sahneler için daha yalın bir açı ister. Aynı engel üç denemede de sürerse veya ölçülen tekrar süresi kalan zamanı aşıyorsa iş durur. Son bulgu ve durma nedeni proje ekranında görünür.
 
@@ -31,6 +34,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Fikirler** için en fazla üç öneri yerel cihazda incelenir. Araştırma gerektiğinde kısa konu ifadesiyle Wikipedia ve Wikimedia Commons taranır. Türkçe terimle görsel bulunamazsa aynı konunun İngilizce başlığı da denenir. Ürün modeli içeren sorgular genişletilmez.
 
 ## Cloud · Dağıtım bekleyen değişiklikler
+
+- **Proje → Görüntü araması** arama nedeniyle duran işlerde her kaynağın erişim durumunu ve Windows’un bildirebildiği sayıları gösterir. İzleme sayfası, uygun aday ve açılabilen dosya ayrı görünür. Model, yıl veya dosya türü yüzünden elenenler ayrıca belirtilir.
 
 - **Proje ekranı** aynı bilgisayarda son 60 günde biten en az üç benzer iş varsa kalan süreyi aralık olarak gösterir. Süre aşıldığında son bildirilen aşama görünür. Duraklatma, ek süre ve bağlantı sorunlarında tahmin gizlenir.
 

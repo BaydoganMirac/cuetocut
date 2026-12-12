@@ -31,6 +31,54 @@ def collect(text):
     return rules
 
 
+def required_media(text):
+    """A request for a video about a topic alone does not require documentary footage."""
+    kinds = set()
+    for clause in re.split(r"[,.;\n]", text):
+        if re.search(r"\b(?:değil\w*|olmasın|istemiyorum|gerekmez|optional|not|avoid|veya|or)\b", clause, re.I):
+            continue
+        if re.search(r"\b(?:sürüş (?:çekim\w*|görüntü\w*|kayd\w*)|(?:gerçek|orijinal) hareketli (?:çekim\w*|görüntü\w*)|"
+                     r"(?:gerçek|orijinal) (?:video (?:kayd\w*|görüntü\w*)|klip\w*)|"
+                     r"(?:real|original|actual|driving|riding) footage|live[- ]action footage)\b", clause, re.I):
+            kinds.add("video")
+        if re.search(r"\b(?:(?:gerçek|orijinal|sadece|yalnızca) fotoğraf\w*|(?:real|original|only) photo(?:s|graphs)?)\b",
+                     clause, re.I):
+            kinds.add("photo")
+    return next(iter(kinds)) if len(kinds) == 1 else None
+
+
+def media_requests(text, notes):
+    result = {}
+    if kind := required_media(text):
+        scopes = re.findall(r"\b([1-8])\.\s*sahne\w*|\bscene\s+([1-8])\b", text, re.I)
+        if scopes:
+            for first, second in scopes:
+                result[first or second] = kind
+        else:
+            result["0"] = kind
+    for note in notes:
+        if note["channel"] in {"visual", "scene"} and (kind := required_media(note["text"])):
+            for number in note["scenes"]:
+                result[str(number)] = kind
+    return result
+
+
+def bind_media(story, project, previous, notes):
+    """Carry explicit clip/photo requests into the selected scene, including comment-only revisions."""
+    requests = media_requests(project["brief"], notes)
+    exterior = "exterior" in project.get("brief_rules", {})
+    for number, shot in enumerate(story["shots"], 1):
+        kind = requests.get(str(number))
+        if not kind and previous and number <= len(previous["shots"]):
+            kind = previous["shots"][number-1].get("required_media")
+        if not kind and (not exterior or shot.get("subject_view") == "exterior"):
+            kind = requests.get("0")
+        if kind:
+            shot["required_media"] = kind
+        else:
+            shot.pop("required_media", None)
+
+
 def describe(rules):
     return " · ".join(rules[key] for key in ("year", "family", "model", "exterior", "internal_only") if key in rules)
 
@@ -43,13 +91,38 @@ def matches(text, value):
 
 def fits_source(credit, rules):
     evidence = " ".join(credit.get(key) or "" for key in ("title", "description"))
+    if rules.get("required_media") and credit.get("media_type") != rules["required_media"]:
+        return False
+    if rules.get("year"):
+        years = set(re.findall(r"(?<!\d)(?:19|20)\d{2}(?!\d)", credit.get("title") or ""))
+        if years and years != {rules["year"]}:
+            return False
     return all(matches(evidence, rules[key]) for key in ("family", "model", "year") if key in rules)
 
 
 def check(rules, story, scenes=None, credits=(), *, fixed_voice=False):
     """Fail before making media and verify again against the actual cut. Never patch the script here."""
+    typed = []
+    for number, shot in enumerate(story["shots"], 1):
+        kind = shot.get("required_media")
+        if not kind:
+            continue
+        name = "gerçek hareketli çekim" if kind == "video" else "gerçek fotoğraf"
+        if shot.get("kind") != "documentary":
+            raise ValueError(f"{number}. sahnede {name} gerekli.")
+        if scenes is not None:
+            scene = scenes[number-1]
+            method = scene.get("source_method")
+            if method not in {"catalog", "upload"} or scene.get("video", scene.get("animated")) is not (kind == "video"):
+                raise ValueError(f"{number}. sahnenin kaynak türü yanlış. İstenen tür {name}.")
+            if method == "catalog" and not any(
+                c.get("scene") == number and c.get("role") not in ("narrator", "sound")
+                and fits_source(c, {**rules, "required_media":kind}) for c in credits
+            ):
+                raise ValueError(f"{number}. sahnenin model, yıl veya dosya türü doğrulanamadı.")
+        typed.append(number)
     if not rules:
-        return []
+        return typed
     lines = " ".join(shot.get("narration", "") for shot in story["shots"])
     # A supplied voice can spell out digits. Preserve it and check the exact identifier in the title.
     identity = story.get("title", "") if fixed_voice else lines
@@ -58,7 +131,7 @@ def check(rules, story, scenes=None, credits=(), *, fixed_voice=False):
             where = "başlıkta" if fixed_voice else "anlatımda"
             raise ValueError(f"İstenen {rules[key]} {where} doğrulanamadı. Modeli ve yılı aynen koru.")
     if not ("exterior" in rules or "internal_only" in rules):
-        return []
+        return typed
     originals = []
     for number, shot in enumerate(story["shots"], 1):
         view = shot.get("subject_view")
@@ -79,4 +152,4 @@ def check(rules, story, scenes=None, credits=(), *, fixed_voice=False):
                 raise ValueError(f"{number}. sahnede çizim kullanılamaz. Yalnız iç mekanizmada çizime izin verildi.")
     if "exterior" in rules and not originals:
         raise ValueError("Dış görünüş için en az bir gerçek çekim gerekli. Bu bölümü çizimle değiştirme.")
-    return originals
+    return sorted(set(originals).union(typed))
