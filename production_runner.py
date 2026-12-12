@@ -587,7 +587,7 @@ def portable_production_record(job, manifest):
     sources = []
     for credit in manifest["credits"]:
         item = {key: credit[key] for key in ("id", "title", "artist", "license", "license_url", "license_proof",
-                                             "license_checked_on", "changes", "role", "scene") if credit.get(key)}
+                                             "license_checked_on", "asset_sha256", "changes", "role", "scene") if credit.get(key)}
         for key in ("source", "url"):
             if isinstance(credit.get(key), str) and credit[key].startswith("https://"):
                 item[key] = credit[key]

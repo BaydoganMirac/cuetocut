@@ -1,5 +1,6 @@
 """Prepare effects, ambience and music for the narration mix."""
 
+import hashlib
 import math
 import random
 import sys
@@ -7,7 +8,16 @@ import wave
 from array import array
 from pathlib import Path
 
+# Hashes identify the packaged, mono conversions, not the publishers' masters.
+ASSETS = {
+    "music-calm.ogg":"3da6bfac76851ba4491c3671fa194a4124a7258210364194383f7c806a344205",
+    "music-reveal.ogg":"e2fd844e76dfce026d3bae4c2c611db3c0fdfffd34da891b43b8659e917f4e96",
+    "shore.ogg":"ab10ca29a25fbdc8abd4c6b0d8b8e07e693c053de659f12a93c838a7b623463e",
+}
+
 SHORE_CREDIT = {
+    "license_proof": "creator_source_page", "license_checked_on":"2026-12-12",
+    "asset_sha256":ASSETS["shore.ogg"],
     "title": "Water lapping at shore on McClintock Bay",
     "artist": "SoundsLikeYukon",
     "license": "CC0 1.0",
@@ -16,10 +26,15 @@ SHORE_CREDIT = {
     "changes": "Kıyı kaydından otuz saniye seçildi, mono döngü hazırlandı ve anlatımın altına miksaj yapıldı.",
 }
 
-MUSIC = {
+RECORDED = {
     "calm": ("Overworld (BGM)", "Another Page Studio", "https://opengameart.org/content/overworld-bgm"),
     "reveal": ("Quantum Stone", "Chris Murphy", "https://opengameart.org/content/quantum-stone"),
 }
+
+
+MUSIC = (*RECORDED, "pulse", "drift")
+EFFECTS = ("none", "water", "shore", "wind", "bell", "steps", "rain", "room", "clock_start",
+           "clock", "workshop", "wood", "latch", "sweep")
 
 
 def music_credits(story):
@@ -27,9 +42,10 @@ def music_credits(story):
     return [
         {"title": title, "artist": artist, "source": source, "role": "sound", "license": "CC0 1.0",
          "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
-         "license_proof": "creator_source_page", "license_checked_on": "2026-12-07",
+         "license_proof": "creator_source_page", "license_checked_on": "2026-12-12",
+         "asset_sha256":ASSETS[f"music-{cue}.ogg"],
          "changes": "Mono dönüştürüldü, seviyesi ayarlandı ve anlatımın altında kullanıldı."}
-        for cue, (title, artist, source) in MUSIC.items() if cue in used
+        for cue, (title, artist, source) in RECORDED.items() if cue in used
     ]
 
 
@@ -37,6 +53,8 @@ def read_mono(name, rate):
     from .media import command
 
     path = Path(__file__).with_name("assets") / name
+    if name not in ASSETS or not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != ASSETS[name]:
+        raise ValueError("Paketli ses doğrulanamadı. Windows uygulamasını yeniden kur.")
     samples = array("h", command(["ffmpeg", "-v", "error", "-i", path, "-ac", 1, "-ar", rate, "-f", "s16le", "-"]))
     if sys.byteorder != "little":
         samples.byteswap()
@@ -55,12 +73,38 @@ def write_mono(path, samples, rate):
         out.writeframes(samples.tobytes())
 
 
+def score(cue, rate):
+    """Two original looping parts. Notes ring into the next bar, including at the loop boundary."""
+    if cue == "pulse":
+        beat = round(rate * .375)
+        notes = [45, 57, 64, 60, 48, 55, 62, 64, 41, 53, 60, 64, 43, 55, 62, 59]
+        length, rise = .68, .018
+    elif cue == "drift":
+        beat = round(rate * 1.125)
+        notes = [50, 57, 64, 66, 47, 59, 62, 69, 43, 55, 59, 66, 45, 57, 64, 59]
+        length, rise = 3.4, .34
+    else:
+        raise ValueError("Müzik seçimi tanınmadı.")
+    mix = array("h", [0]) * (len(notes)*beat)
+    for k, note in enumerate(notes):
+        step = math.tau * 440 * 2**((note-69)/12) / rate
+        amplitude = 5200 if k%4 == 0 else 3200
+        for i in range(round(length*rate)):
+            t = i/rate
+            gain = min(1,t/rise,(length-t)/.06)*math.exp(-3*t/length)
+            sample = math.sin(i*step) + .17*math.sin(i*step*2.002)
+            pos = (k*beat+i) % len(mix)
+            mix[pos] += round(sample*gain*amplitude)
+    return mix
+
+
 def write_music(path, story, scenes):
     cues = [shot.get("music", "none") for shot in story["shots"]]
     if all(cue == "none" for cue in cues):
         return []
     rate = 32000
-    tracks = {cue: read_mono(f"music-{cue}.ogg", rate) for cue in MUSIC if cue in cues}
+    tracks = {cue: read_mono(f"music-{cue}.ogg", rate) if cue in RECORDED else score(cue,rate)
+              for cue in set(cues) if cue != "none"}
     music = array("h")
     extents = []
     track_start = 0
@@ -100,10 +144,32 @@ def clock_cycle(rate):
     return cycle
 
 
+def accent(cue, t, noise, level):
+    if t < 0:
+        return 0
+    if cue == "sweep":
+        if t >= .38:
+            return 0
+        return math.sin(math.pi*t/.38)**2 * (2.8*level + .09*noise)
+    if t >= .28:
+        return 0
+    if cue == "wood":
+        return min(1,t/.002) * (math.sin(math.tau*313*t) * .6*math.exp(-33*t)
+                                + math.sin(math.tau*538*t) * .25*math.exp(-57*t)
+                                + noise*.32*math.exp(-170*t))
+    # A small spring latch has two transients, followed by a short metallic decay.
+    phase = t if t < .072 else t-.072
+    pitch = 1510 if t < .072 else 2160
+    return min(1,phase/.001) * (noise*.47*math.exp(-210*phase)
+                               + math.sin(math.tau*pitch*phase)*.51*math.exp(-80*phase))
+
+
 def write_effects(path, story, scenes):
     rate = 16000
     sound = array("h")
     cues = [shot.get("sound", "none") for shot in story["shots"]]
+    if any(cue not in EFFECTS for cue in cues):
+        raise ValueError("Efekt seçimi tanınmadı.")
     clock_cues = {"clock_start", "clock"}
     ticks = clock_cycle(rate) if clock_cues.intersection(cues) else None
     clock_start = None
@@ -141,6 +207,8 @@ def write_effects(path, story, scenes):
         level = 0.0
         sound_at = (timing.get("action") or {}).get("target_seconds")
         if sound_at is None:
+            sound_at = timing.get("effect_onset")
+        if sound_at is None:
             sound_at = min(1.4, count / rate * 0.4)
         for n in range(count):
             t = n / rate
@@ -153,6 +221,18 @@ def write_effects(path, story, scenes):
                     "room": 0.3 * level,
                     "rain": 0.24 * noise + 0.4 * level,
                 }[cue]
+            elif cue == "workshop":
+                # A continuous low motor and a quieter belt harmonic, not a recording of a product.
+                elapsed = len(sound) / rate
+                hum = math.sin(math.tau*98*elapsed) + .3*math.sin(math.tau*197*elapsed)
+                sample = .08*hum + .43*level
+                if i and cues[i-1] == cue:
+                    env = min(1, (count-n-1)/rate/.25)
+                if i+1 < len(cues) and cues[i+1] == cue:
+                    env = 1 if i and cues[i-1] == cue else min(1,t/.12)
+            elif cue in {"wood","latch","sweep"}:
+                sample = accent(cue, t if cue == "sweep" else t-sound_at, noise, level)
+                env = min(1,(count-n-1)/rate/.015)
             elif cue == "steps":
                 phase = max(0, t - 0.3) % 0.72
                 sample = (

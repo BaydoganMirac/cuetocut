@@ -369,9 +369,9 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                 audios.append(audio)
             subtitles.extend(captions)
             anchor = spoken_anchor(source.get("action"), spoken_cues, cursor, speech_files, voice.pronunciations)
+            cue = spoken_time(shot.get("action_cue") or "", spoken_cues, cursor, speech_files, voice.pronunciations)
             speech_review = []
             if not narration_audio:
-                cue = spoken_time(shot.get("action_cue") or "", spoken_cues, cursor, speech_files, voice.pronunciations)
                 speech_review = voice_review.scene(spoken_cues, files, voice.pronunciations, FPS, cursor, cue)
             clock_onset = None
             if shot.get("sound") == "clock_start" and speech_files:
@@ -501,6 +501,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                     "animated": source["video"],
                     **({"picture_motion": measurement} if inspect_motion else {}),
                     **({"clock_onset": clock_onset} if clock_onset is not None else {}),
+                    **({"effect_onset":cue} if shot.get("sound") in ("wood","latch") and cue is not None else {}),
                     **({"flat_reframing": source["flat_reframing"]} if source.get("flat_reframing") else {}),
                     **({"source_method": source["source_method"]} if source.get("source_method") else {}),
                     **({"transition_from_sha256": transition_from} if transition_from else {}),

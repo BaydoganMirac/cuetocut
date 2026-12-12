@@ -11,7 +11,12 @@ from .providers import IDEAS, INT, PLAN, REVIEW, SHOT, STRING, ProviderUnavailab
 MUSIC_DIRECTION = (
     "Set music to none for silence, dense instruction, or a scene led by a key sound effect. "
     "Use calm for a quiet emotional beat or reveal for a moment of mystery or discovery. "
-    "Keep the same choice through adjacent beats when the music should continue. Respect requests for no music."
+    "Use pulse for a precise mechanical rhythm or drift for a spacious, slow passage. "
+    "Keep the same choice through adjacent beats when the music should continue. Respect requests for no music. "
+    "For an intentional break in the soundtrack, set both music and sound to none. "
+    "For a visible wood impact use wood, for a spring latch use latch. Place the hit at action_cue. "
+    "Use workshop for a steady distant machine. It cannot reproduce the sound of a specific product. "
+    "Use sweep only for a deliberate transition into this shot. Do not add a sweep to ordinary cuts."
 )
 
 PREFERENCE_GUIDANCE = """Treat a timestamped correction as feedback on the named film. In a comparison
@@ -291,6 +296,29 @@ def whole_film_feedback(previous, notes):
     )
 
 
+def named_effect(notes):
+    """Only disambiguate one literal request. Leave comparisons and cancellations to the editor."""
+    choices = set()
+    patterns = {
+        "workshop": r"\b(?:makine|motor|machine)\w* (?:uğultu|hum)\w*",
+        "wood": r"\b(?:tahta|ahşa[pb]|wood)\w* (?:çarp|vur|tık|hit|knock|impact)\w*",
+        "latch": r"\b(?:mandal|latch)\w* (?:sesi|tık|duyul|klik|click)\w*",
+        "sweep": r"\b(?:geçiş ses|transition (?:sound|whoosh))\w*",
+    }
+    for note in notes:
+        if note["channel"] != "sound":
+            continue
+        for clause in re.split(r"[,.;!?\n]+", note["text"].replace("İ","i").lower()):
+            if re.search(r"\b(?:değil\w*|olmasın|kaldır\w*|istem\w*|sustur\w*|çıkar\w*|yerine|"
+                         r"(?:kullan|duyul|çal|ekle|ver|koy|gel)(?:ma|me)(?:yın|yin|sın|sin)?|no|not|remove|without|instead|mute)\b", clause):
+                if re.search(r"\b(?:müzik\w*|music)\b",clause) and not any(
+                        re.search(pattern,clause) for pattern in patterns.values()):
+                    continue
+                return None
+            choices.update(key for key,pattern in patterns.items() if re.search(pattern,clause))
+    return next(iter(choices)) if len(choices) == 1 else None
+
+
 def presentation_edit(provider, previous, feedback):
     requested = {}
     for note in feedback:
@@ -312,7 +340,10 @@ def presentation_edit(provider, previous, feedback):
                         "notes": [note["text"] for note in notes]}
     edits = generate(provider, """Apply the creator's timed presentation comments to the affected scenes.
 Return only the requested fields. Keep the same values when a field has no requested change.
-For requests about background music, change music (none, calm or reveal) and retain the existing effect in sound.
+For background music, change music (none, calm, reveal, pulse for a technical rhythm, drift for a slow
+passage) and retain the existing effect in sound. Sound can use wood for a wooden impact, latch for a
+spring click, sweep for a transition into the scene or workshop for distant machinery. Do not use these
+to imitate a specific product. For narration alone both music and sound must be none.
 For requests about effects, keep the current music unless the creator also asks to change it.
 For Turkish, 'üst alana', 'üste' and 'yukarı' mean upper. 'Alt alana', 'alta' and 'aşağı' mean lower.
 Caption size must be between 32 and 43 pixels. For caption repositioning choose upper or lower.
@@ -340,7 +371,9 @@ Keep the spoken text, timing and footage unchanged. Current values and comments:
             lower = re.search(r"\b(?:alt alana|alta|aşağı|bottom of the frame|lower area)\b", note)
             if bool(upper) != bool(lower) and not re.search(r"\b(?:değil|taşıma|koyma|not|don't)\b", note):
                 values["caption_position"] = "upper" if upper else "lower"
-        story["shots"][scene - 1].update(values)
+        if "sound" in values and (effect := named_effect(requested[scene])):
+            values = {**values, "sound":effect}
+        story["shots"][scene - 1] = {**story["shots"][scene - 1], **values}
     return story
 
 
@@ -813,6 +846,8 @@ When internal_only is set, never illustrate a non-mechanism view."""
     original_scenes = coverage.get('requested_scenes', [])
     visual_edits = {i for n in (feedback or ()) if n['channel'] in {'scene', 'visual'} for i in n['scenes']}
     for index, shot in enumerate(shots):
+        if shot.get("sound", "none") not in SHOT["properties"]["sound"]["enum"]:
+            raise ValueError(f"{index + 1}. sahnede efekt seçimi geçersiz.")
         if shot.get("music", "none") not in SHOT["properties"]["music"]["enum"]:
             raise ValueError(f"{index + 1}. sahnede müzik seçimi geçersiz.")
         if project.get("provided_narration"):
@@ -1435,7 +1470,8 @@ Preserve all facts, units and timing cues. Do not infer how a voice actually sou
             stage += """\nThe soundtrack will be a synthesized narrator plus each shot's sound field. Check whether
 the written cue supplies a sound central to the creator's brief where its cause or a listener's response
 requires it. Saying the name of a sound supplies speech, not an effect. The editor can play a single drop
-(water), waves (shore), footsteps, bell, wind, rain, room tone, or a mechanical clock starting on the action
+(water), waves (shore), footsteps, bell, wind, rain, room tone, machinery (workshop), a wooden hit (wood),
+a spring click (latch), a cut transition (sweep), or a mechanical clock starting on the action
 (clock_start) and continuing (clock). A character approaching a working clock can hear it from the start
 of the shot. A stopped clock should be quiet. If a supported and essential sound is missing or starts
 before its cause, identify the affected scene, quote the brief, and request the appropriate sound field.

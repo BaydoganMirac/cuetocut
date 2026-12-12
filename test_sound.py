@@ -96,7 +96,7 @@ class SoundRevisionTests(unittest.TestCase):
                          [{"number": 1, "aspects": ["sound"], "requested": True}])
         records = review_sources({"story": updated, "credits": music_credits(updated)})
         self.assertEqual([(x["artist"], x["license"]) for x in records], [("Another Page Studio", "CC0 1.0")])
-        self.assertEqual(records[0]["license_checked_on"], "2026-12-07")
+        self.assertEqual(records[0]["license_checked_on"], "2026-12-12")
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg is required")

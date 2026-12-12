@@ -16,7 +16,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 from .. import config
 from .metrics import measure, record
 from .piston import VIEWS as PISTON_VIEWS
-from .sound import MUSIC
+from .sound import EFFECTS, MUSIC
 
 
 class ProviderUnavailable(RuntimeError):
@@ -96,7 +96,7 @@ SHOT = obj(
     piston_view={"type": "string", "enum": ["none", *PISTON_VIEWS]},
     query=STRING,
     references=array(STRING),
-    sound={"type": "string", "enum": ["none", "water", "shore", "wind", "bell", "steps", "rain", "room", "clock_start", "clock"]},
+    sound={"type": "string", "enum": list(EFFECTS)},
     music={"type": "string", "enum": ["none", *MUSIC]},
     pace={"type": "number"},
     caption_size=INT,

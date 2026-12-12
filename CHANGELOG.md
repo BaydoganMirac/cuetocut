@@ -12,6 +12,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Sahne yorumu → Ses** bölümünden atölye uğultusu, ahşap vuruşu, mandal veya kısa bir geçiş sesi isteyebilirsin. İki yeni fon müziği, mekanik ritim ve yavaş akış seçeneklerini ekler. Yalnızca anlatıcı istediğinde müzik ve efektler kapatılabilir. Paketli kayıtların bütünlüğü kullanılmadan önce kontrol edilir.
+
 - **Taslak dosyaları → Anlatım kaydını hazırla** ile yerel konuşma çözümlemesini kurduğunda Windows, bitmiş videonun sesini senaryoyu göstermeden dinler. İsim, model kodu, sayı ve ölçüleri zamanlarıyla karşılaştırır. Eşleşmeyen sözleri dinleyebilmen için işaretler. Model eksikse kendiliğinden indirme yapmaz.
 
 - **Senaryo kontrolü** otomatik yazılan cümleleri konuşma dili ve bilgi yoğunluğu açısından inceler. Aynı cümlede üç farklı ölçü birimi veya duraksız 26 sözcüğü aşan bir bölüm varsa o sahne tekrar yazılır. **Üretim kaydı** EMA Lightning’in okuma hızını, durakları, eylem anındaki ses düzeyini ve kanal sözlüğünün kaç kez kullanıldığını gösterir.
