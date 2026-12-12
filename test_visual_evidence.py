@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 from cuetocut_client import latest_measurements
 from production_runner import release_checks, save
-from sahnevi.engine import editorial, metrics, quality
+from sahnevi.engine import editorial, metrics, quality, research
 from sahnevi.engine.providers import ProviderUnavailable
 
 
@@ -262,3 +262,49 @@ class MetricsTests(unittest.TestCase):
                 with metrics.measure("ffmpeg"):
                     pass
         self.assertIsNone(metrics.active.get())
+
+
+class IdeaAvailabilityTests(unittest.TestCase):
+    idea = dict(title="Multistrada V2 S", topics="Multistrada V2 S", angle="Motor özellikleri")
+
+    @staticmethod
+    def image(title, license_name="CC0"):
+        return dict(title="File:" + title, imageinfo=[dict(
+            mime="image/jpeg", thumburl="https://upload.wikimedia.org/sample.jpg",
+            descriptionurl="https://commons.wikimedia.org/wiki/File:" + title.replace(" ", "_"),
+            extmetadata=dict(LicenseShortName={"value": license_name},
+                             LicenseUrl={"value": "https://creativecommons.org/publicdomain/zero/1.0/"}))])
+
+    def test_factual_candidates_require_relevant_text_and_reusable_media_for_the_exact_variant(self):
+        page = dict(title="Multistrada V2 S", extract="Teknik bilgiler " * 12, fullurl="https://example.org")
+        for photo, expected in ((self.image("Multistrada V2 S.jpg"), "candidate"),
+                                (self.image("Multistrada V2.jpg"), "missing"),
+                                (self.image("Multistrada V2 S.jpg", "CC BY-NC"), "missing")):
+            with patch.object(research, "query", side_effect=[[page], [photo]]) as query:
+                result = research.idea_availability(self.idea, "tr", "factual")
+            self.assertEqual(result, dict(genre="factual", source="candidate", visual=expected))
+            self.assertEqual([call.args[0] for call in query.call_args_list], ["tr.wikipedia.org", "commons.wikimedia.org"])
+
+    def test_alternate_title_requires_the_same_page_and_cannot_drop_a_variant(self):
+        idea = dict(title="Kumpas", topics="Kumpas", angle="Ölçüm")
+        page = dict(title="Kumpas", extract="Teknik bilgiler " * 12, fullurl="https://example.org",
+                    langlinks=[dict(lang="en", title="Calipers")])
+        with patch.object(research, "query", side_effect=[[page], [], [self.image("Calipers.jpg")]]) as query:
+            self.assertEqual(research.idea_availability(idea, "tr", "factual")["visual"], "candidate")
+        self.assertEqual([call.kwargs["gsrsearch"] for call in query.call_args_list], ["Kumpas", "Kumpas", "Calipers"])
+        for topic, title in ((idea, "Kumpas yıldızları"), (self.idea, self.idea["title"])):
+            with patch.object(research, "query", side_effect=[[{**page, "title": title}], []]) as query:
+                self.assertEqual(research.idea_availability(topic, "tr", "factual")["visual"], "missing")
+                self.assertEqual(query.call_count, 2)
+
+    def test_outage_is_not_no_match_and_local_fiction_does_not_search(self):
+        with patch.object(research, "query", side_effect=[[], [], OSError("offline")]):
+            report = research.idea_availability(self.idea, "tr", "factual")
+        self.assertEqual(report["source"], "missing")
+        self.assertEqual(report["visual"], "unavailable")
+        with patch.object(research, "query") as search:
+            self.assertEqual(research.idea_availability(self.idea, "tr", "fiction")["visual"], "local")
+            for bad in ("Multistrada", "https://unrelated", "hidden@example.org", "555555555"):
+                self.assertEqual(research.idea_availability({**self.idea, "topics": bad}, "en", "factual")["visual"],
+                                 "unavailable")
+            search.assert_not_called()

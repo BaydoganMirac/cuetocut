@@ -90,7 +90,8 @@ PAIRING_CODE = re.compile(r"[A-HJ-NP-Z2-9]{12}")
 WINDOWS_VERSION = r"[0-9]{1,4}(?:\.[0-9]{1,4}){2}"
 RELEASES_PAGE = "https://github.com/BaydoganMirac/cuetocut/releases"
 CHANGELOG_PAGE = "https://github.com/BaydoganMirac/cuetocut/blob/main/CHANGELOG.md"
-JOB_HEADERS = {"X-CueToCut-Related-Ideas": "1", "X-CueToCut-Script-Input": "1", "X-CueToCut-Draft-Media": "1",
+JOB_HEADERS = {"X-CueToCut-Idea-Availability": "1",
+               "X-CueToCut-Related-Ideas": "1", "X-CueToCut-Script-Input": "1", "X-CueToCut-Draft-Media": "1",
                "X-CueToCut-Continue-Job": "1", "X-CueToCut-Idea-Performance": "1", "X-CueToCut-Idea-TikTok": "1",
                "X-CueToCut-Post-Example-Guidance": "1", "X-CueToCut-Pronunciations": "1",
                "X-CueToCut-Channel-Boundaries": "1", "Content-Type": "application/json"}
@@ -2518,7 +2519,7 @@ class JobAgent:
         try:
             reserve = disk_reserve()
             free = shutil.disk_usage(self.storage_volume()).free
-            seconds = (job or {}).get("options", {}).get("target_seconds", 0)
+            seconds = ((job or {}).get("options") or {}).get("target_seconds", 0)
             if free < reserve:
                 wait = ("disk", "Yeni işler için boş disk alanı bekleniyor. Windows’ta Depolama bölümünden yer aç.")
             elif (type(seconds) is int and seconds > 0 and job.get("kind") in ("produce", "revise")

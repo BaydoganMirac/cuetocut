@@ -735,6 +735,9 @@ def run(path):
             stage = "Konular arasındaki bağlantı aranıyor" if related else "Fikirler hazırlanıyor"
             save(status, {"state": "running", "stage": stage, "progress": 25})
             profile = {**{key: job[key] for key in ("concept", "language")}, "name": job["channel_name"]}
+            mode = job.get("idea_mode")
+            if mode in ("fiction", "factual"):
+                profile["required_genre"] = mode
             excerpts = job.get("post_examples", [])
             if excerpts and not related:
                 profile["post_examples"] = excerpts
@@ -747,8 +750,18 @@ def run(path):
                     suggestions = propose("ollama", profile, job["topic"], 3, history, performance)
             limits = {"title": 100, "hook": 220, "angle": 260, "reason": 220}
             ideas = []
-            for item in suggestions:
+            for index, item in enumerate(suggestions, 1):
                 result = {key: concise(item[key], size) for key, size in limits.items()}
+                if mode in ("auto", "fiction", "factual"):
+                    from sahnevi.engine.research import idea_availability
+
+                    save(status, {"state": "running", "stage": f"Kaynak ve görsel taraması · {index}/{len(suggestions)}",
+                                  "progress": 40 + 15 * index})
+                    genre = item.get("genre")
+                    if genre not in ("fiction", "factual"):
+                        genre = mode if mode != "auto" else "factual"
+                    result["availability"] = idea_availability({**result, "topics": item.get("topics")},
+                                                              job["language"], genre)
                 if related:
                     connection = item["connection"]
                     result["connection"] = {"topics": connection["topics"],

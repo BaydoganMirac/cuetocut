@@ -151,6 +151,8 @@ and editorial rationale. Keep titles under 70 characters and each other field to
 Use recent projects and saved ideas as subjects already covered. For a requested subject in that history, propose a different
 specific question, scene or mechanism. In the reason, identify what will keep the channel's audience watching and how it can be shown.
 Use ordinary words that clearly identify the subject and the visible action. Factual ideas will require sources later.
+In topics give only the specific public subject, copied literally from the title or angle, up to eight words.
+Include exact model identifiers. Omit private details. If required_genre is present, all ideas must use that genre.
 {PREFERENCE_GUIDANCE}
 {guidance_request}
 {idea_performance_context(performance)}

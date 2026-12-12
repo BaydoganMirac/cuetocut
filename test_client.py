@@ -3108,6 +3108,35 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertIn("\"kind\": \"saved\"", prompt)
         self.assertIn(history[0]["title"], prompt)
 
+    def test_idea_worker_checks_three_candidates_only_for_a_compatible_cloud(self):
+        from sahnevi import config
+        from sahnevi.engine import editorial, research
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(config, "DATA", root))
+        self.enterContext(patch.object(config, "OLLAMA_URL", "http://localhost:11434"))
+        self.enterContext(patch.dict(os.environ))
+        cards = [dict(title=name, hook="Soruyu göster", angle="Yaklaş", reason="Görsel anlatım",
+                      topics=name, genre="factual") for name in ("Kumpas", "Çark", "Pusula")]
+        job = dict(id=str(uuid4()), kind="ideas", topic="Aletler", language="tr", concept="Atölye",
+                   channel_name="Aletler", options=None)
+        definition = root / "job.json"
+        report = dict(genre="factual", source="candidate", visual="missing")
+        with (patch.object(editorial, "generate", return_value={"ideas": cards}) as model,
+              patch.object(research, "idea_availability", return_value=report) as lookup):
+            definition.write_text(json.dumps({"job": job}), encoding="utf-8")
+            production_runner.run(definition)
+            lookup.assert_not_called()
+            job["idea_mode"] = "factual"
+            definition.write_text(json.dumps({"job": job}), encoding="utf-8")
+            production_runner.run(definition)
+            self.assertEqual(lookup.call_count, 3)
+            result = json.loads((root / "status.json").read_bytes())
+            self.assertEqual([item["availability"] for item in result["ideas"]], [report] * 3)
+            self.assertEqual([item["title"] for item in result["ideas"]], [item["title"] for item in cards])
+            self.assertNotIn("topics", result["ideas"][0])
+            self.assertIn('"required_genre": "factual"', model.call_args.args[1])
+
     def test_idea_worker_returns_reviewable_guidance_from_a_real_example_number(self):
         from sahnevi import config
         from sahnevi.engine import editorial
@@ -5480,7 +5509,7 @@ child.wait()
             agent.run_ready(job)
             execute.assert_not_called()
             self.assertIn("90 MiB", send.call_args.args[-1]["stage"])
-            self.assertIsNone(agent.check_work_resources({**job, "kind": "ideas"}))
+            self.assertIsNone(agent.check_work_resources({**job, "kind": "ideas", "options": None}))
             self.assertIsNone(agent.check_work_resources({**job, "options": {"target_seconds": 15}}))
             saved.return_value = {"state": "done"}
             self.assertIsNone(agent.check_work_resources(job))

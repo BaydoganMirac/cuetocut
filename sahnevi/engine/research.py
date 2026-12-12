@@ -665,6 +665,71 @@ def resolve_media_leads(links, *, fresh=False):
     return list(assets.values()), unavailable
 
 
+def idea_availability(idea, language, genre):
+    """Look for candidate records only. The production search still verifies each chosen asset."""
+    text = f"{idea['title']} {idea['angle']}"
+    original = re.search(r"\b(?:gerçek|orijinal)\s+(?:görüntü|çekim|fotoğraf)|\b(?:real|original)\s+(?:footage|photo)",
+                         text.casefold())
+    report = {"genre": genre, "source": "unavailable" if genre == "factual" else "not_required",
+              "visual": "unavailable" if original or genre == "factual" else "local"}
+    if report["visual"] == "local":
+        return report
+    # No script, private examples, account name, feedback or source link goes into these queries.
+    term = idea.get("topics") or idea["title"]
+    if not isinstance(term, str) or not re.fullmatch(r"[\w .'-]{2,80}", term) or len(term.split()) > 8:
+        return report
+
+    def words(value):
+        return set(re.findall(r"[^\W_]+", value.casefold().replace("ı", "i").replace("\u0307", "")))
+
+    tokens = words(term)
+    identifiers = re.findall(r"\b(?:[a-zA-Z]+\d+\w*|\d+[a-zA-Z]+)(?:\s+[A-Z]\b)?", text)
+    if (not tokens or not tokens.issubset(words(text)) or re.search(r"\d{7}", term)
+            or any(not words(identifier).issubset(tokens) for identifier in identifiers)):
+        return report
+    search_terms = [term]
+    if genre == "factual":
+        for lang in dict.fromkeys((language, "en")):
+            try:
+                source_options = (dict(prop="extracts|info|langlinks", lllang="en", lllimit=5)
+                                  if lang == "tr" else dict(prop="extracts|info"))
+                rows = query("tr.wikipedia.org" if lang == "tr" else "en.wikipedia.org",
+                             generator="search", gsrsearch=term, gsrlimit=5, **source_options,
+                             inprop="url", explaintext=1, exintro=1, exlimit=5, exchars=900)
+                for row in rows:
+                    title, excerpt = row.get("title", ""), row.get("extract", "")
+                    if len(excerpt) < 100 or not row.get("fullurl") or not tokens.issubset(words(title + " " + excerpt)):
+                        continue
+                    report["source"] = "candidate"
+                    # Only the exact same page may supply a second title. Never broaden a model identifier.
+                    if lang == "tr" and not identifiers and title.casefold() == term.casefold():
+                        for link in row.get("langlinks", []):
+                            alias = link.get("title", "")
+                            if (link.get("lang") == "en" and re.fullmatch(r"[\w .'-]{2,80}", alias)
+                                    and words(alias) and words(alias) != tokens):
+                                search_terms.append(alias)
+                                break
+                if report["source"] == "candidate":
+                    break
+            except (OSError, ValueError):
+                break
+        else:
+            report["source"] = "missing"
+    for subject in search_terms:
+        try:
+            pages = query("commons.wikimedia.org", generator="search", gsrnamespace=6,
+                          gsrlimit=8, gsrsearch=subject, **COMMONS_INFO)
+            if any(words(subject).issubset(words(item["title"] + " " + item["description"]))
+                   for item in commons_media(pages)):
+                report["visual"] = "candidate"
+                break
+        except (OSError, ValueError):
+            break
+    else:
+        report["visual"] = "missing"
+    return report
+
+
 def commons_candidates(term):
     pages = {}
     for suffix in (" filetype:video", ""):
