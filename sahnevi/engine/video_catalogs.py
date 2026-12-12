@@ -19,8 +19,8 @@ PEERTUBE_LICENSES = {1: ("CC BY 4.0", CC + "licenses/by/4.0/"), 7: ("CC0", CC + 
 NETWORK_ERRORS = (OSError, ValueError, HTTPException)
 
 
-def archive_item(identifier):
-    record = json.loads(research.fetch("https://archive.org/metadata/" + identifier))
+def archive_item(identifier, *, fresh=False):
+    record = json.loads(research.fetch("https://archive.org/metadata/" + identifier, fresh=fresh))
     meta = record.get("metadata") or {}
     if meta.get("identifier") != identifier or any(
         str(flag).casefold() in {"1", "true", "yes"}

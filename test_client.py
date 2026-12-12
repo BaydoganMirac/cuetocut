@@ -4010,13 +4010,14 @@ class LocalPlaybackTests(unittest.TestCase):
                  "quality_checks": [{"name": "Ses düzeyi", "detail": "-18.0 LUFS"}],
                  "caption_contrast": {"instagram": {"at_ms": 1250, "ratio": 8.6}},
                  "source_records": [{"title": "Atölye", "kind": "reference", "scenes": [1]}],
+                 "media_index": {"2": {"type": "video", "view": "exterior", "sha256": "c"*64}},
                  "claim_evidence": [{"scene": 1, "source": 1, "statement": "12 kg.", "quote": "Mass 12 kg.", "values": ["12 kg"]}],
                  "platform_assets": {"reels_cover": 80, "tiktok_video": 1600, "tiktok_cover": 100},
                  "captions_size": 75, "publication_copy": {"instagram": "Metin #Kare\nAtıf\n", "tiktok": "Diğer metin\n"}}
         update = {"state": "done", "stage": "İncelemeye hazır", "progress": 100, "video": video}
         agent.send("PUT", "job", update)
         old_body = json.loads(client.request.call_args.args[2])
-        optional = {"captions_size", "publication_copy", "production_size", "source_records", "claim_evidence", "platform_assets",
+        optional = {"captions_size", "publication_copy", "production_size", "source_records", "claim_evidence", "media_index", "platform_assets",
                     "quality_checks", "caption_contrast"}
         self.assertEqual(old_body["video"], {k: v for k, v in video.items() if k not in optional})
         agent.publication_assets = True
@@ -4026,6 +4027,8 @@ class LocalPlaybackTests(unittest.TestCase):
         agent.project_export = True
         agent.source_records = True
         self.assertNotIn("claim_evidence", agent.job_update(update)[0]["video"])
+        self.assertNotIn("media_index", agent.job_update(update)[0]["video"])
+        agent.media_index = True
         agent.claim_evidence = True
         agent.platform_assets = True
         agent.quality_checks = True
@@ -4067,10 +4070,12 @@ class LocalPlaybackTests(unittest.TestCase):
         links = ["https://commons.wikimedia.org/wiki/File:Workshop.jpg"]
         job = {"id": str(uuid4()), "project": str(uuid4()), "channel": str(uuid4()), "base": None, "kind": "produce",
                "title": "Tezgâh", "topic": "Tezgâh bakımı", "channel_name": "Atölye", "concept": "Bakım",
-               "language": "tr", "options": {"genre": "factual", "language": "tr"}, "source_links": links}
+               "language": "tr", "options": {"genre": "factual", "language": "tr"}, "source_links": links,
+               "media_history": {"expected": {links[0]: "a"*64}}}
         local = production_runner.LocalProduction(job, root, root / "status.json")
         project, *_ = local.inputs()
         self.assertEqual(project["source_links"], links)
+        self.assertEqual(project["media_history"], job["media_history"])
         self.assertNotIn("source_links", job["options"])
 
     def test_presentation_revision_requires_the_original_scene_sources(self):

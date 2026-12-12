@@ -502,6 +502,35 @@ def review_sources(manifest):
     return selected
 
 
+def media_index(manifest, records):
+    """Index only an original whose digest and rights can be tied to the delivered scene."""
+    from sahnevi.engine.brief import fits_source
+
+    scenes = {row["number"]: row for row in manifest.get("scenes", [])}
+    index = {}
+    for number, record in enumerate(records, 1):
+        if record["kind"] != "media" or not record.get("url"):
+            continue
+        matches = []
+        for credit in manifest["credits"]:
+            scene = scenes.get(credit.get("scene"))
+            if (not scene or scene["number"] not in record["scenes"] or scene.get("source_method") != "catalog"
+                    or credit.get("source") != record["url"] or credit.get("license") != record.get("license")
+                    or credit.get("media_type") not in {"video", "photo"} or not verified_media_credit(credit, scene)):
+                continue
+            shot = manifest["story"]["shots"][scene["number"]-1]
+            view = shot.get("subject_view")
+            item = {"sha256": credit["sha256"], "type": credit["media_type"],
+                    "view": view if view in {"exterior", "mechanism"} else "other"}
+            rules = shot.get("original_constraints") or manifest.get("brief_rules") or {}
+            if rules.get("model") and fits_source(credit, rules):
+                item["variant"] = concise(" ".join(rules[k] for k in ("family", "model", "year") if k in rules), 90)
+            matches.append(item)
+        if matches and len({m["sha256"] for m in matches}) == 1:
+            index[str(number)] = matches[0]
+    return index
+
+
 def claim_evidence(manifest, records):
     """Refer to the exact source record uploaded with this cut, never a guessed or local URL."""
     urls = {c["id"]:source_link(c.get("url")) for c in manifest["credits"] if c.get("id")}
@@ -589,6 +618,8 @@ class LocalProduction:
         }
         if self.job.get("source_links"):
             project["source_links"] = self.job["source_links"]
+        if self.job.get("media_history"):
+            project["media_history"] = self.job["media_history"]
         if self.job.get("pronunciations"):
             project["pronunciations"] = self.job["pronunciations"]
         script = project.pop("script", None)
@@ -715,6 +746,8 @@ class LocalProduction:
             summary["changes"] = revision_changes(manifest, previous, notes)
         if source_records := review_sources(manifest):
             summary["source_records"] = source_records
+            if index := media_index(manifest, source_records):
+                summary["media_index"] = index
         if evidence := claim_evidence(manifest, source_records):
             summary["claim_evidence"] = evidence
         save(out / "production.json", portable_production_record(self.job, manifest))

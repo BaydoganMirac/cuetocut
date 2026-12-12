@@ -377,9 +377,14 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
         topic.append({"revision_requests": changes, "total_scenes": len(old_shots),
                       "prior_lines": [{"scene": i, "line": shot["narration"]}
                                       for i, shot in enumerate(old_shots, 1) if i in targeted]})
-    saved_links = project.get("source_links", [])
+    history = project.get("media_history") or {}
+    saved_links = [url for url in project.get("source_links", []) if url not in history.get("recent", ())]
+    # Cache identity includes channel constraints. Keep other project URLs and hashes out of prompts.
+    receipt_topic = list(topic)
     if saved_links:
-        topic.append({"source_links": saved_links})
+        receipt_topic.append({"source_links": saved_links})
+    if history:
+        receipt_topic.append({"media_history": history})
 
     counts = {}
     origins = {}
@@ -388,6 +393,8 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
     def identify(options, subject, sources, catalog=None):
         applicable = []
         for item in options:
+            if item.get("source") in history.get("recent", ()):
+                continue
             origin = catalog or {"archive_item_metadata":"internet_archive", "peertube_api":"peertube",
                                  "publisher_image_object":"photos", "wikimedia_imageinfo":"commons"}.get(item.get("license_proof"))
             identity = (origin, item.get("download") or item.get("source"))
@@ -396,7 +403,7 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
                 counted.add(identity)
                 stats = counts.setdefault(origin, {})
                 stats["candidates"] = stats.get("candidates", 0) + 1
-            if (exterior or requested_types) and not fits_source(item, constraints):
+            if (exterior or requested_types or item.get("source") in saved_links) and not fits_source(item, constraints):
                 if stats:
                     key = ("wrong_type" if constraints.get("required_media") and
                            item.get("media_type") != constraints["required_media"] else "wrong_model")
@@ -423,7 +430,7 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
 
     def save_receipt(sources, assets, search):
         temp = receipt.with_suffix(".tmp")
-        temp.write_text(json.dumps({"topic": topic, "sources": sources, "assets": assets,
+        temp.write_text(json.dumps({"topic": receipt_topic, "sources": sources, "assets": assets,
                                     "visual_search_version": VISUAL_SEARCH_VERSION, "footage_search": search},
                                    ensure_ascii=False), encoding="utf-8")
         temp.replace(receipt)
@@ -439,7 +446,7 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
                             and version != VISUAL_SEARCH_VERSION)
         old_negative = (search.get("requested_scenes") and search.get("state") in {"no_match", "unavailable"}
                         and not project.get("uploaded_visuals") and receipt.stat().st_mtime < search_since)
-        if (saved["topic"] == topic and saved["sources"] and current_search and not old_negative
+        if (saved["topic"] == receipt_topic and saved["sources"] and current_search and not old_negative
                 and not (saved_links and receipt.stat().st_mtime < search_since)):
             assets = saved["assets"]
             sources = saved["sources"]
@@ -596,6 +603,8 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
             coverage["requested_scenes"] = sorted(specific.union(coverage.get("requested_scenes", [])))
     required = exterior or bool(coverage.get("requested_scenes"))
 
+    if history:
+        assets = [a for a in assets if a["source"] not in history.get("recent", ())]
     if required:
         assets = identify(assets, visual_query, sources)
     if visual_query and not assets and not project.get("uploaded_visuals"):
@@ -722,8 +731,14 @@ def media_link(url, *, fresh=False):
         if not match:
             raise ValueError("The Met arşivindeki eserin kendi sayfasının bağlantısını gir.")
         _, media = museum_object(match[1], fresh=fresh)
+    elif host == "archive.org":
+        from .video_catalogs import ARCHIVE_ITEM, archive_item
+        match = ARCHIVE_ITEM.fullmatch(url)
+        if not match:
+            raise ValueError("Internet Archive kayıt sayfası gerekli.")
+        media = archive_item(match[1], fresh=fresh)
     else:
-        raise ValueError("Şu anda Wikimedia Commons, Flickr ve The Met dosya sayfaları doğrulanabiliyor.")
+        raise ValueError("Wikimedia Commons, Flickr, The Met ve Internet Archive kayıt sayfaları doğrulanabiliyor.")
     if not media:
         raise ValueError("Bu dosyanın türü, kullanım izni veya gereken atıf doğrulanamadı.")
     return media
@@ -1044,6 +1059,24 @@ def museum_candidates(term):
         if candidate:
             results.append(candidate)
     return results
+
+
+class RepeatedMedia(ValueError):
+    pass
+
+
+def checked_download(candidate, folder, history):
+    """A new URL may still yield a recently used clip. A catalog may replace the file in place."""
+    url = candidate["source"]
+    if url in history.get("recent", ()):
+        raise RepeatedMedia("Bu görüntü son iki projede kullanıldı.")
+    original, credit = download(candidate, folder)
+    expected = history.get("expected", {}).get(url)
+    if expected and expected != credit["sha256"]:
+        raise RepeatedMedia("Kütüphanedeki görüntünün kaynak dosyası değişti.")
+    if credit["sha256"] in history.get("digests", ()):
+        raise RepeatedMedia("Aynı dosya son iki projede başka bir adresten kullanıldı.")
+    return original, credit
 
 
 def download(candidate, folder):

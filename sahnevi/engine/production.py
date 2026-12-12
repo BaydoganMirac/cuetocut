@@ -72,18 +72,24 @@ def choose_photo(provider, shot, candidates):
     return candidates[index]
 
 
-def documentary_media(provider, shot, cache, linked=()):
+def documentary_media(provider, shot, cache, linked=(), history=None):
+    history = history or {}
     failures = []
     limited = None
-    if linked:
+    excluded = set(history.get("recent", ()))
+    for catalog in (None, research.commons_candidates, research.museum_candidates):
+        if catalog is None and not linked:
+            continue
         try:
-            return research.download(research.dated_catalog_license(choose_photo(provider, shot, linked)), cache)
-        except QualityFailure:
-            pass
-    for catalog in (research.commons_candidates, research.museum_candidates):
-        try:
-            candidate = choose_photo(provider, shot, catalog(shot["query"]))
-            return research.download(research.dated_catalog_license(candidate), cache)
+            options = linked if catalog is None else catalog(shot["query"])
+            for _ in range(3):
+                candidates = [item for item in options if item["source"] not in excluded]
+                candidate = choose_photo(provider, shot, candidates)
+                try:
+                    return research.checked_download(research.dated_catalog_license(candidate), cache, history)
+                except research.RepeatedMedia as error:
+                    excluded.add(candidate["source"])
+                    failures.append(str(error))
         except OSError as error:
             limited = error
         except QualityFailure as error:
@@ -387,7 +393,8 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
             progress = 25 + int(28 * i / len(story["shots"]))
             try:
                 path, credit = research.retry_within_deadline(
-                    partial(documentary_media, job["provider"], s, cache, project_info.get("linked_assets", [])),
+                    partial(documentary_media, job["provider"], s, cache, project_info.get("linked_assets", []),
+                            project_info.get("media_history")),
                     job.get("started", 0) + config.JOB_LIMIT - job.get("elapsed", 0),
                     lambda message, progress=progress: notify(message, progress),
                 )
@@ -715,7 +722,7 @@ def produce(job, local=None):
         p["linked_preview_count"] = 0
         for asset in p["linked_assets"][:2]:
             try:
-                original, credit = research.download(asset, cache)
+                original, credit = research.checked_download(asset, cache, p.get("media_history", {}))
             except (OSError, ValueError):
                 continue
             duration = float(probe(original)["format"]["duration"]) if asset.get("media_type") == "video" else 0

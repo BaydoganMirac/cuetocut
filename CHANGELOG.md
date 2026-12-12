@@ -12,6 +12,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Bilgi videosu** için Cloud’dan gelen kaynaklar seçilirken Windows izni, konuyu ve dosyanın değişip değişmediğini kontrol eder. Son iki projeden aynı dosya başka adreste karşısına çıkarsa başka bir aday dener. Internet Archive kayıtları da desteklenir.
+
 - **Bilgilendirici projeler** için anlatımdaki sayı, ölçü birimi ve yıllar sahnenin kendi kaynaklarıyla karşılaştırılır. Uyuşmazlık varsa kurgu öncesinde düzeltme istenir. Kurgu bitince anlatım ve kaynak bağlantısı tekrar denetlenir.
 
 - **Bilgilendirici projelerde** Windows resmî ürün veya üretici adresini Wikidata’dan arar. Bulduğu yayıncı sayfasında geçen ifadeleri kontrol eder. Dizin eşleşmesi yoksa yerel yazım modelinden sayfa adresi istemez.
@@ -36,6 +38,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Fikirler** için en fazla üç öneri yerel cihazda incelenir. Araştırma gerektiğinde kısa konu ifadesiyle Wikipedia ve Wikimedia Commons taranır. Türkçe terimle görsel bulunamazsa aynı konunun İngilizce başlığı da denenir. Ürün modeli içeren sorgular genişletilmez.
 
 ## Cloud · Dağıtım bekleyen değişiklikler
+
+- **Kanallar → Kaynaklar** bölümünde önceki görüntüleri konu, model, görüntü ve plan türü, son kullanım tarihi ve proje sayısıyla ara. Yeni bilgi videolarında uygun kaynaklar otomatik önerilir. Son iki projede kullanılan görüntülere ara verilir. Dosya geçmişi için güncel Windows uygulaması gerekir.
 
 - **Proje ayrıntıları → Kaynaklar** bölümünde sayısal bilgi içeren cümleyi ve kaynaktaki ifadeyi birlikte inceleyebilirsin. Zaman düğmesi ilgili sahneye gider. Yeni Windows sürümünden gelen kayıtlar yayın paketine de eklenir.
 
