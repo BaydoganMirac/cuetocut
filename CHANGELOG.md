@@ -61,6 +61,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen değişiklikler
 
+- Kanal bağlantılarında Instagram yayınlarını, TikTok gelen kutusundaki taslakları ve doğrulanan paylaşımları ayrı görebilirsin. Planlı Reels için son 15 dakikada izin, cihaz ve dosya erişimi kontrol edilir. Sonucu ve varsa gereken işlemi yayın paketinde bulabilirsin.
+
 - Kanal değerlendirmesi → Otomatik üretim’de gözetimli prova başlatabilirsin. İlk sürümü Yorumlar’da değerlendirene kadar kanal bekler. Son 10 işte 8 teslim ve 7 ilk sürüm kabulü sağlandığında karar beklemeden üretime geçmeyi sen seçersin. Instagram paylaşımı için ayrıca izin vermen gerekir.
 
 - Kanal tercihleri → Kayıtlı tercihler’de aynı tercihin uygulandığı ilk beş ayrı projeyi inceleyebilirsin. Sahneyi açıp **Uygun** veya **Aynı sorun var** seçimiyle otomatik gözlemi değerlendirebilir, seçime tekrar basarak geri alabilirsin. Tercihi düzenlediğinde ölçüm yenilenir.
