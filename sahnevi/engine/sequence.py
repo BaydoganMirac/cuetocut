@@ -1,0 +1,94 @@
+"""Review how successive shots add information before production and after assembly."""
+import json
+from .providers import STRING, ProviderUnavailable, generate, obj
+from .quality import QualityFailure
+
+ROLES = {"question":"Soru", "setup":"Durum", "evidence":"Kanıt", "change":"Değişim", "answer":"Sonuç",
+         "repeat":"Tekrar", "overload":"Birden çok konu"}
+DISTANCES = ("wide", "medium", "close", "detail", "graphic", "unknown")
+LINKS = ("new_view", "continued_action", "comparison", "reveal", "redundant")
+
+
+def audit(provider, shots, genre, observations=None):
+    """Ask for one purpose and one edit decision per shot. Never feed planned pictures as observations."""
+    schema = obj(role={"type":"string","enum":list(ROLES)}, distance={"type":"string","enum":list(DISTANCES)},
+                 link={"type":"string","enum":list(LINKS)}, reason=STRING)
+    rows = {}
+    for number, shot in enumerate(shots, 1):
+        if observations is None:
+            visual = {k:shot[k] for k in ("visual","motion","query","visible_result","detail_crop") if shot.get(k)}
+            rows[str(number)] = dict(line=shot.get("narration", ""), picture=visual)
+        else:
+            observed = observations.get(str(number))
+            if not observed:
+                raise ProviderUnavailable(f"{number}. sahnenin kurgu gözlemi eksik.")
+            visual = {k:observed[k] for k in ("subject","before","after","change","setting","prop","distance") if k in observed}
+            rows[str(number)] = dict(picture=visual)
+    prompt = """Review a vertical film as an editor. Give each shot exactly one role. Use question for the hook,
+setup for context, evidence for a distinct example or proof, change for a new consequence or action,
+answer for the resolution or insight. A shot can advance the story without speech.
+Use repeat only if neither the line nor picture adds anything. Use overload only for unrelated beats that
+cannot share one shot. Judge the distance to the central subject. For link compare only with the preceding shot.
+Use new_view for the first shot, a new subject or a changed distance. For the same subject and distance,
+choose continued_action for the next step of one event, comparison for a visible before/after comparison,
+reveal for a new visible detail, redundant for a repeated view that adds no visual information.
+In reason state in one short Turkish sentence what changed or why this cut is needed. A new line alone
+cannot justify repeating an unchanged view. Never assume an offscreen action.
+"""
+    if observations is not None:
+        prompt += """Judge only the recorded silent observations. Do not invent movement between frames.
+If the camera distance is unclear, use unknown. Describe the visible evidence for the cut.\n"""
+    report = generate(provider, prompt + genre + "\n" + json.dumps(rows,ensure_ascii=False),
+                      obj(**{key:schema for key in rows}), temperature=0, max_tokens=160*len(shots))
+    if not isinstance(report, dict) or report.keys() != rows.keys():
+        raise ProviderUnavailable("Kurgu denetiminde sahne sayısı eşleşmedi.")
+    decisions = []
+    for number in rows:
+        item = report[number]
+        if (not isinstance(item,dict) or item.get("role") not in tuple(ROLES) or item.get("distance") not in DISTANCES
+                or item.get("link") not in LINKS or not isinstance(item.get("reason"),str)
+                or not 0 < len(item["reason"].strip()) <= 360):
+            raise ProviderUnavailable(f"{number}. sahnenin kurgu gerekçesi alınamadı.")
+        decision = {**item, "scene":int(number)}
+        if observations is not None:
+            visual = rows[number]["picture"]
+            decision["observed"] = visual.get("change") or " → ".join(visual[k] for k in ("before", "after") if k in visual)
+            if visual.get("distance") in DISTANCES:
+                decision["distance"] = visual["distance"]
+        decisions.append(decision)
+    return decisions
+
+
+def findings(decisions, shots, scenes=None):
+    issues = []
+    for i, item in enumerate(decisions):
+        why = ""
+        if item["role"] == "overload":
+            why = "Bu planı tek bir eyleme veya bilgiye indir."
+        elif i and item["role"] == "repeat":
+            why = "Önceki bilginin tekrarı yerine yeni bir sonuç göster."
+        elif i and item["link"] == "redundant":
+            why = "Aynı konuyu aynı mesafeden tekrarlama. Yeni ayrıntıya yaklaş veya sonucu göster."
+        if i and scenes is not None:
+            current = scenes[i].get("picture_sha256")
+            if current and current == scenes[i-1].get("picture_sha256"):
+                why = "Önceki planın görüntüsü aynen tekrarlandı. Farklı bir görüntü seç."
+        if i and scenes is None:
+            keys = ("visual", "motion", "query", "narration", "detail_region", "asset_number")
+            if shots[i].get("visual") and all(shots[i].get(k) == shots[i-1].get(k) for k in keys):
+                why = "Görüntü ve anlatım önceki planla aynı. İkincisini birleştir veya yeni bir sonuç göster."
+        if why:
+            issues.append(dict(scene=i+1, category="pacing", severity="blocking",
+                               detail=why + " " + (item.get("observed") or item["reason"])[:230]))
+    return issues
+
+
+def review_plan(provider, shots, genre):
+    decisions = audit(provider, shots, genre)
+    if issues := findings(decisions, shots):
+        raise QualityFailure(json.dumps(issues,ensure_ascii=False))
+    return decisions
+
+
+def describe(decisions):
+    return " → ".join(f"{d['scene']}. {ROLES[d['role']]}" for d in decisions)

@@ -12,6 +12,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Sahne akışı** bölümünde her planın anlatıma katkısını görebilirsin. Windows, çekim öncesinde yazılı planı ve kurgu sonunda sessiz görüntü gözlemlerini ayrı değerlendirir. Yeni bir ayrıntı göstermeyen tekrarlar ve tek plana sıkışan ilgisiz konular için sahne numarasıyla düzeltme ister.
+
 - **İlk iki saniye** için kalite raporuna sessiz açılış kontrolü eklendi. Yeni kurguda beş kare ses ve altyazı olmadan incelenir. Öyküde olay seçilemiyorsa veya ürün incelemesi yanlış modelle açılıyorsa düzeltme istenir. Gözlem üretim kaydında görülebilir.
 
 - **Bilgi videosu** için Cloud’dan gelen kaynaklar seçilirken Windows izni, konuyu ve dosyanın değişip değişmediğini kontrol eder. Son iki projeden aynı dosya başka adreste karşısına çıkarsa başka bir aday dener. Internet Archive kayıtları da desteklenir.

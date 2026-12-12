@@ -398,7 +398,11 @@ def plan(
     project = {key: value for key, value in project.items() if key not in {"media_history", "source_links"}}
     prompt = f"""Direct and write a complete ready-to-record short vertical video. Narration, title, platform copy and hashtags
 must be in {narration_language}. Write visual and motion prompts in English. Make 4 to 6 scenes, one concrete visible beat
-and 1–2 short spoken sentences per scene. Use consistent identity and prop geometry. Vary compositions. Restrain motion
+and 1–2 short spoken sentences per scene. Give each cut one job. Establish a concrete question, then
+show evidence or an action that changes the situation. Make the ending resolve or reframe the opening.
+Reuse a subject at the same distance only for a visible comparison, a continuing action or a reveal.
+If an earlier review flags a redundant shot, merge it or change what the viewer learns from the image.
+Use consistent identity and prop geometry. Vary compositions. Restrain motion
 to one visible change per shot; score motion_value from 0 to 3. Zero requests a deliberately still shot.
 Give a positive score when the viewer needs to see a change. Aim for around {project.get('target_seconds') or 30} seconds in total. style must be a key from
 {list(config.STYLES)[1:]}. Respect the requested style unless auto. For factual work each scene cites supplied IDs, all claims
@@ -1197,12 +1201,16 @@ Write the evidence in Turkish. Check the actual narration in the input directly.
 
 def observe_cut(provider, folder, count, *, track_story=False):
     """Inspect one silent shot at a time so descriptions cannot leak between shots."""
+    from .sequence import DISTANCES
+
     risks = ["none", "identity", "scale", "disappears", "unclear"]
     scales = ["person", "miniature", "partial", "other", "unknown"]
     schema = obj(subject=STRING, actor_scale={"type": "string", "enum": scales},
+                 distance={"type":"string", "enum":list(DISTANCES)},
                  before=STRING, after=STRING, risk={"type": "string", "enum": risks},
                  missing_sample={"type": "integer", "enum": [0, 2, 3, 4]})
     prompt = """Inspect this ONE silent shot. Five frames from left to right. Ignore text.
+In distance estimate the camera framing of the central subject: wide, medium, close, detail or graphic.
 Describe only the visible subject and its physical scale against nearby objects. Classify a full-sized
 human as person, a toy-sized human figure as miniature, a hand or other isolated body part as partial.
 Use unknown if relative size cannot be established. For before and after, state in concise Turkish
@@ -1232,6 +1240,8 @@ if unknown. Do not invent hidden parts."""
                 or any(not isinstance(row.get(field), str) or not 0 < len(row[field].strip()) <= 400
                        for field in fields)):
             raise ProviderUnavailable(f"Sahne {number} · Bağımsız görüntü gözlemi eksik kaldı.")
+        if row.get("distance", "unknown") not in DISTANCES:
+            raise ProviderUnavailable(f"Sahne {number} · Çekim mesafesi doğrulanamadı.")
         sample = row.get("missing_sample", 0)
         if type(sample) is not int or sample not in (0, 2, 3, 4) or (sample and row["risk"] != "disappears"):
             raise ProviderUnavailable(f"Sahne {number} · Görüntü bulgusunun kare numarası doğrulanamadı.")

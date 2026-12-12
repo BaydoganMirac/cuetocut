@@ -460,8 +460,9 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             extract_frame(vid, cover, min(0.3, frames / FPS / 2), 320)
             cues = [(start - cursor, end - cursor, text) for start, end, text in subtitles[first_cue:]]
             caption_styles.extend([(shot.get("caption_size", 37), caption_position)] * len(cues))
+            picture_digest = digest(vid)
             visual_edit = [
-                digest(vid),
+                picture_digest,
                 title_on_screen if i == 0 else story["title"],
                 shot["narration"],
                 shot.get("caption_size", 37),
@@ -472,6 +473,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             scene_map.append(
                 {
                     "number": i + 1,
+                    "picture_sha256": picture_digest,
                     "review_sha256": hashlib.sha256(json.dumps(visual_edit).encode()).hexdigest(),
                     "caption_sha256": hashlib.sha256(json.dumps([cues, shot.get("caption_size", 37), caption_position,
                                                                  story.get("social_caption_layout", False)]).encode()).hexdigest(),

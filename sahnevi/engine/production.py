@@ -13,7 +13,7 @@ from ..db import database, project, rows, uid
 from ..library import event, mark_applied, publish_version
 from ..preferences import preference_history
 from . import brief as requirements
-from . import action, claims, cutout, editorial, footage, opening, paint, piston, research, retouch, schematic, surface
+from . import action, claims, cutout, editorial, footage, opening, paint, piston, research, retouch, schematic, sequence, surface
 from .captions import CaptionTimingError
 from .cut import assemble, check_story_timing, narration_order_options, opening_duration
 from .framing import (
@@ -932,6 +932,10 @@ def produce(job, local=None):
             fixed_voice = bool(recorded or supplied_narration)
             if local and p["genre"] == "factual":
                 requirements.bind_media(story, p, original_story, notes)
+            sequence_plan = None
+            if local and not presentation_revision and len(story["shots"]) > 1:
+                notify("Her sahnenin anlatıma katkısı denetleniyor", 21)
+                sequence_plan = sequence.review_plan(job["provider"], story["shots"], p["genre"])
             protected = requirements.check(rules, story, fixed_voice=fixed_voice)
             if factual and not presentation_revision and opening.product_review(p["brief"], rules):
                 if story["shots"][0].get("kind") != "documentary":
@@ -1071,6 +1075,13 @@ def produce(job, local=None):
                 # A later full-scene review must not excuse a late reveal in the first two seconds.
                 if opening_check:
                     opening.apply(review, opening_check)
+                sequence_cut = None
+                if sequence_plan and review["passed"]:
+                    notify("Kurgu, sahnelerde görülenlerle karşılaştırılıyor", 91)
+                    sequence_cut = sequence.audit(job["provider"], story["shots"], p["genre"], observations)
+                    if repeats := sequence.findings(sequence_cut, story["shots"], scenes):
+                        review["passed"] = False
+                        review["issues"].extend(repeats)
                 retain_visual_findings(visual_history, review, scenes, grids)
                 if not review["passed"]:
                     keep_review_copy(out / "video.mp4", cache / (jid + "-review.mp4"), scenes, review["issues"])
@@ -1083,6 +1094,8 @@ def produce(job, local=None):
                     last_rejected_cut = {"key": cut_key, "issues": review["issues"]}
                     shutil.copyfile(sheet, rejected_sheet)
                     raise QualityFailure(json.dumps(review["issues"], ensure_ascii=False))
+                if sequence_cut:
+                    checks.insert(0, {"name": "Sahne akışı", "passed": True, "detail": sequence.describe(sequence_cut)})
                 if opening_check:
                     checks.insert(0, {"name": "İlk iki saniye", "passed": True,
                                       "detail": "Sessiz ve altyazısız izlendi. " + opening_check["detail"]})
@@ -1132,6 +1145,8 @@ def produce(job, local=None):
                     "provider": job["provider"],
                     "review_notes": review.get("notes", []),
                 }
+                if sequence_cut:
+                    manifest["sequence_review"] = {"plan":sequence_plan, "cut":sequence_cut}
                 if opening_check:
                     manifest["opening_check"] = opening_check
                 if evidence:
