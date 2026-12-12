@@ -59,6 +59,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen değişiklikler
 
+- Kanal değerlendirmesi → Otomatik üretim’de gözetimli prova başlatabilirsin. İlk sürümü Yorumlar’da değerlendirene kadar kanal bekler. Son 10 işte 8 teslim ve 7 ilk sürüm kabulü sağlandığında karar beklemeden üretime geçmeyi sen seçersin. Instagram paylaşımı için ayrıca izin vermen gerekir.
+
 - Kanal tercihleri → Kayıtlı tercihler’de aynı tercihin uygulandığı ilk beş ayrı projeyi inceleyebilirsin. Sahneyi açıp **Uygun** veya **Aynı sorun var** seçimiyle otomatik gözlemi değerlendirebilir, seçime tekrar basarak geri alabilirsin. Tercihi düzenlediğinde ölçüm yenilenir.
 
 - Proje → Sahneler’de **Görüntüyü koru** veya **Sesi koru** ile sonraki revizyonda korunacak bölümleri seçebilirsin. Yorumlar sekmesi çakışan sahneyi gösterir. Bağlantı kesilirse aynı isteği seçimlerinle yeniden gönderebilirsin. Korunan işler için Windows uygulamasının güncel olması gerekir.
