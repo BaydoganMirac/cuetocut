@@ -1060,6 +1060,62 @@ def read_json(path):
         return None
 
 
+STYLE_USES = {
+    "cinema":"Karakter ve mekân odaklı öyküler", "documentary":"Ürün, yer ve olay anlatıları",
+    "technical":"Mekanizmalar ve ölçüler", "gouache":"Masallar ve doğa öyküleri",
+    "ink":"Portreler ve tarih", "clay":"El yapımı hissi taşıyan öyküler", "collage":"Arşiv ve belge anlatıları",
+    "pastel":"Sakin ve yumuşak anlatılar", "retro":"Dönem öyküleri", "noir":"Gizem ve gerilim",
+}
+
+
+def style_history(workspace, channel, genre, seconds):
+    """Use receipts in this device workspace. Do not open or hash large videos during discovery."""
+    from statistics import median
+
+    results = {}
+    paths = sorted((workspace / "jobs").glob("*/job.json"), key=lambda p:p.stat().st_mtime_ns, reverse=True)
+    for path in paths[:200]:
+        try:
+            job = read_json(path)["job"]
+            if (job.get("channel") != channel or job.get("kind") != "produce"
+                    or disk_key(job["id"]) != path.parent.name):
+                continue
+            folder = workspace / "projects" / disk_key(job["project"]) / "versions" / path.parent.name
+            receipt = read_json(folder / "receipt.json")
+            summary, digest, _ = archives.production_integrity(receipt)
+            sample = summary["style_sample"]
+            key = sample["style"]
+            checks = summary.get("release_checks")
+            if (key not in STYLE_USES or sample["genre"] != genre or sample["target_seconds"] != seconds
+                    or type(sample["elapsed_seconds"]) is not int or not 0 < sample["elapsed_seconds"] <= 4500
+                    or summary.get("quality_passed") is not True or not checks or any(checks.values())):
+                continue
+            scene = next((row for row in summary["scenes"] if row["number"] == sample["scene"]),None)
+            clip = folder / "video.mp4"
+            if (not scene or scene["end_ms"]-scene["start_ms"] < 1000 or clip.stat().st_size < 16
+                    or not digest
+                    or (read_json(path.parent / "status.json") or {}).get("stage") == VIDEO_VERIFICATION_FAILED):
+                continue
+            match = results.setdefault(key, dict(path=clip, sha256=digest, scene=sample["scene"],
+                                                 start_ms=scene["start_ms"], elapsed=sample["elapsed_seconds"], times=[]))
+            if len(match["times"]) < 7:
+                match["times"].append(sample["elapsed_seconds"])
+        except (AttributeError, KeyError, OSError, ValueError, TypeError):
+            continue
+    for row in results.values():
+        times = row.pop("times")
+        row["estimate"] = round(median(times)) if len(times) >= 3 else None
+    return results
+
+
+def verified_style_clip(sample):
+    path = sample["path"]
+    with path.open("rb") as stream:
+        if current_clip_digest(path, stream) != sample["sha256"]:
+            raise CloudError("Bu örneğin dosyası değişmiş. Orijinal sürümü geri yükle.")
+    return path
+
+
 def latest_measurements(workspace):
     """Summarize the last run locally. Never include project or stage text in support exports."""
     try:
@@ -1338,6 +1394,7 @@ class JobAgent:
         self.source_records = False
         self.claim_evidence = False
         self.media_index = False
+        self.style_samples = False
         self.source_diagnostics = False
         self.source_counts = False
         self.platform_assets = False
@@ -1719,6 +1776,8 @@ class JobAgent:
                 video.pop("platform_issue", None)
             if not self.release_checks:
                 video.pop("release_checks", None)
+            if not self.style_samples or not self.release_checks or not update.get("video_sha256"):
+                video.pop("style_sample", None)
             if not self.quality_checks:
                 video.pop("quality_checks", None)
             reports = video.get("caption_contrast") or {}
@@ -2690,6 +2749,7 @@ class JobAgent:
                 self.source_records = False
                 self.claim_evidence = False
                 self.media_index = False
+                self.style_samples = False
                 self.source_diagnostics = False
                 self.source_counts = False
                 self.platform_assets = False
@@ -2764,6 +2824,7 @@ class JobAgent:
                     self.source_records = status.get("source_records") is True
                     self.claim_evidence = status.get("claim_evidence") is True
                     self.media_index = status.get("media_index") is True
+                    self.style_samples = status.get("style_samples") is True
                     self.source_diagnostics = status.get("source_diagnostics") is True
                     self.source_counts = status.get("source_counts") is True
                     self.platform_assets = status.get("platform_assets") is True
@@ -6175,7 +6236,8 @@ def run(*, sign_in=False):
         apply_windows_chrome(picker, dark_titlebar=not light)
         body = tk.Frame(picker, bg=surface, padx=18, pady=15)
         body.pack(fill="both", expand=True)
-        label(body, "Aynı sahnenin farklı tarzları", size=14, weight="bold").pack(fill="x", pady=(0, 10))
+        heading = label(body, "Görsel tarzlar", size=14, weight="bold")
+        heading.pack(fill="x", pady=(0, 6))
         gallery = tk.Frame(body, bg=surface)
         gallery.pack(fill="x")
 
@@ -6194,9 +6256,16 @@ def run(*, sign_in=False):
 
         columns = 4 if window.winfo_screenwidth() >= 720 else 3
         selected_card = None
+        samples = {}
+        cards = {}
+        active = current if current != "auto" else "cinema"
+        expanded = False
         styles = [(key, caption) for key, caption in LOCAL_STYLES.items() if key != "auto"]
         for position, (key, caption) in enumerate(styles):
             tile = button(gallery, caption, lambda key=key: choose(key), primary=key == current)
+            cards[key] = tile
+            tile.bind("<Enter>", lambda event, key=key: describe(key))
+            tile.bind("<FocusIn>", lambda event, key=key: describe(key))
             tile.configure(style="Preview." + tile.cget("style"))
             try:
                 tile.preview = style_images[key]
@@ -6210,6 +6279,76 @@ def run(*, sign_in=False):
             if key == current:
                 selected_card = tile
 
+        sample_info = tk.Frame(body, bg=surface)
+        sample_info.pack(fill="x", pady=(6,0))
+        summary = label(sample_info, color=accent, wraplength=410)
+        summary.pack(side="left",fill="x",expand=True)
+
+        def watch_sample():
+            sample = samples.get(active)
+            if sample and not busy:
+                dismiss()
+                start(lambda:verified_style_clip(sample),open_studio_clip,"Örnek dosyası doğrulanıyor…")
+
+        watch = button(sample_info,"Klibi aç",watch_sample)
+
+        def describe(key):
+            nonlocal active
+            active = key
+            sample = samples.get(key)
+            timing = "Temsili kapak · Bu seçim için henüz ölçüm yok"
+            if sample:
+                seconds = sample["estimate"] or sample["elapsed"]
+                stamp = sample["start_ms"] // 1000
+                timing = ("Tahmini üretim" if sample["estimate"] else "Son üretim") + f" · {seconds//60} dk {seconds%60} sn"
+                watch.configure(text=f"Klibi aç · {stamp//60:02}:{stamp%60:02}")
+                watch.pack(side="right")
+            else:
+                watch.pack_forget()
+            summary.configure(text=LOCAL_STYLES[key] + " · " + STYLE_USES[key] + "\n" + timing)
+
+        def layout_samples():
+            visible = [key for key in cards if not samples or expanded or key in samples or key == current]
+            for card in cards.values():
+                card.grid_remove()
+            for i, key in enumerate(visible):
+                row, column = divmod(i,columns)
+                cards[key].grid(row=row,column=column)
+            heading.configure(text="Bu bilgisayardan örnekler" if samples and not expanded else "Görsel tarzlar")
+            more.configure(text="Örnekli tarzlar" if expanded else "Tüm tarzlar")
+            if samples and len(samples)<len(cards):
+                more.pack(side="right",padx=(6,0))
+            describe(active if active in visible and (not samples or active in samples or expanded) else next(iter(samples or cards)))
+
+        def toggle_samples():
+            nonlocal expanded
+            expanded = not expanded
+            layout_samples()
+
+        more = button(sample_info,"Tüm tarzlar",toggle_samples)
+        describe(active)
+        results = Queue()
+        genre = list(LOCAL_GENRES)[studio_genre.current()]
+        seconds = 15 if studio_duration.current() == 1 else 30
+        def load_samples():
+            try:
+                results.put(style_history(agent.workspace,channel["id"],genre,seconds))
+            except (OSError, CloudError, ValueError):
+                results.put({})
+
+        def ready_samples():
+            if closing or not picker.winfo_exists():
+                return
+            try:
+                samples.update(results.get_nowait())
+            except Empty:
+                schedule(100, ready_samples)
+            else:
+                if samples:
+                    layout_samples()
+
+        threading.Thread(target=load_samples,daemon=True).start()
+        schedule(100, ready_samples)
         actions = tk.Frame(body, bg=surface)
         actions.pack(fill="x", pady=(11, 0))
         automatic = button(actions, LOCAL_STYLES["auto"], lambda: choose("auto"), primary=current == "auto")

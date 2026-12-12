@@ -12,6 +12,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Stüdyo → Görsel tarz** bölümünde bilgisayarında aynı kanal, video türü ve süreyle tamamlanmış örnekleri inceleyebilirsin. Örnekli tarzın üzerine geldiğinde kullanım alanı, süre ve klibin sahne zamanı görünür. **Klibi aç** ile doğrulanmış yerel videoyu oynatıcıda açabilirsin. Tek kayıtta son üretim süresi, en az üç benzer işte tahmin gösterilir.
+
 - **Teknik şema** tarzındaki bilgi videolarında karşılaştırma, ortak uzunluk ölçeği, dairesel boru kesiti ve yıllara göre değişim için ölçüler sahnenin doğrulanmış kaynaklarından hesaplanır. Farklı birimler, ters çaplar veya kaynağı belirsiz yıl ve değer çiftleri düzeltmeye döner. Kalite raporunda hangi sahnelerde ölçülü çizim kullanıldığını görebilirsin.
 
 - **Sahne akışı** bölümünde her planın anlatıma katkısını görebilirsin. Windows, çekim öncesinde yazılı planı ve kurgu sonunda sessiz görüntü gözlemlerini ayrı değerlendirir. Yeni bir ayrıntı göstermeyen tekrarlar ve tek plana sıkışan ilgisiz konular için sahne numarasıyla düzeltme ister.
@@ -44,6 +46,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Fikirler** için en fazla üç öneri yerel cihazda incelenir. Araştırma gerektiğinde kısa konu ifadesiyle Wikipedia ve Wikimedia Commons taranır. Türkçe terimle görsel bulunamazsa aynı konunun İngilizce başlığı da denenir. Ürün modeli içeren sorgular genişletilmez.
 
 ## Cloud · Dağıtım bekleyen değişiklikler
+
+- **Yeni video → Görünüm** adımında kapak ve hareketli örnek ayrıldı. Seçili bilgisayarda denetimden geçen tarzların örnek sahnelerini cihazdan izleyebilirsin. **Tüm tarzları göster** ile diğer tarzları da açabilirsin. Örnekler bu özelliği destekleyen Windows sürümüyle tamamlanmış işlerden gelir. Herhangi bir tarzın ölçümü yoksa tahmin verilmez.
 
 - **Kanallar → Kaynaklar** bölümünde önceki görüntüleri konu, model, görüntü ve plan türü, son kullanım tarihi ve proje sayısıyla ara. Yeni bilgi videolarında uygun kaynaklar otomatik önerilir. Son iki projede kullanılan görüntülere ara verilir. Dosya geçmişi için güncel Windows uygulaması gerekir.
 

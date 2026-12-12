@@ -4010,6 +4010,7 @@ class LocalPlaybackTests(unittest.TestCase):
                  "quality_checks": [{"name": "Ses düzeyi", "detail": "-18.0 LUFS"}],
                  "caption_contrast": {"instagram": {"at_ms": 1250, "ratio": 8.6}},
                  "source_records": [{"title": "Atölye", "kind": "reference", "scenes": [1]}],
+                 "style_sample": {"style": "clay", "scene": 1, "genre": "fiction", "target_seconds": 15, "elapsed_seconds":120},
                  "media_index": {"2": {"type": "video", "view": "exterior", "sha256": "c"*64}},
                  "claim_evidence": [{"scene": 1, "source": 1, "statement": "12 kg.", "quote": "Mass 12 kg.", "values": ["12 kg"]}],
                  "platform_assets": {"reels_cover": 80, "tiktok_video": 1600, "tiktok_cover": 100},
@@ -4017,7 +4018,7 @@ class LocalPlaybackTests(unittest.TestCase):
         update = {"state": "done", "stage": "İncelemeye hazır", "progress": 100, "video": video}
         agent.send("PUT", "job", update)
         old_body = json.loads(client.request.call_args.args[2])
-        optional = {"captions_size", "publication_copy", "production_size", "source_records", "claim_evidence", "media_index", "platform_assets",
+        optional = {"captions_size", "publication_copy", "production_size", "source_records", "claim_evidence", "style_sample", "media_index", "platform_assets",
                     "quality_checks", "caption_contrast"}
         self.assertEqual(old_body["video"], {k: v for k, v in video.items() if k not in optional})
         agent.publication_assets = True
@@ -4029,6 +4030,11 @@ class LocalPlaybackTests(unittest.TestCase):
         self.assertNotIn("claim_evidence", agent.job_update(update)[0]["video"])
         self.assertNotIn("media_index", agent.job_update(update)[0]["video"])
         agent.media_index = True
+        self.assertNotIn("style_sample",agent.job_update(update)[0]["video"])
+        agent.style_samples = True
+        agent.release_checks = True
+        with_digest = dict(update,video_sha256="a"*64)
+        self.assertEqual(agent.job_update(with_digest)[0]["video"]["style_sample"],video.pop("style_sample"))
         agent.claim_evidence = True
         agent.platform_assets = True
         agent.quality_checks = True

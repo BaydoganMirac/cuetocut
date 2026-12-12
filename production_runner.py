@@ -412,6 +412,30 @@ def verified_media_credit(credit, scene):
     ))
 
 
+def style_sample(job, manifest, summary, timing):
+    """Only a finished original take with an observed moving scene can represent a style."""
+    options = job.get("options") or {}
+    style = manifest["story"].get("style")
+    seconds = options.get("target_seconds")
+    elapsed = (timing or {}).get("elapsed_seconds")
+    checks = summary.get("release_checks")
+    if (job.get("kind") != "produce" or not style or style == "auto" or seconds not in (15,30)
+            or options.get("genre") not in ("fiction","factual") or not checks or any(checks.values())
+            or not summary.get("quality_passed") or type(elapsed) is not int or not 1 <= elapsed <= 4500):
+        return None
+    methods = {"generated_video", "layers", "water_impact"}
+    if style == "technical":
+        methods.update({"schematic","diagram","library"})
+    if style == "documentary":
+        methods.add("catalog")
+    for scene in manifest["scenes"]:
+        n = scene["number"]
+        row = manifest.get("visual_observations",{}).get(str(n),{})
+        if (scene.get("animated") and scene.get("source_method") in methods and row.get("risk") == "none"
+                and not scene.get("flat_reframing") and scene["end"] - scene["start"] >= 1):
+            return dict(style=style, scene=n, genre=options["genre"], target_seconds=seconds, elapsed_seconds=elapsed)
+
+
 def release_checks(manifest):
     """Scenes that need human review even though a technically valid preview exists."""
     from sahnevi.engine.brief import fits_source
@@ -802,6 +826,8 @@ class LocalProduction:
                    "quality_findings": sorted(self.quality_findings)}
         if self.measure_duration is not None:
             receipt["timing"] = self.measure_duration()
+            if sample := style_sample(self.job, manifest, summary, receipt["timing"]):
+                summary["style_sample"] = sample
         save(out / "receipt.json", receipt)
         out.rename(final)
 
