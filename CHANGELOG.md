@@ -59,6 +59,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Dağıtım bekleyen değişiklikler
 
+- Kanal tercihleri → Kayıtlı tercihler’de aynı tercihin uygulandığı ilk beş ayrı projeyi inceleyebilirsin. Sahneyi açıp **Uygun** veya **Aynı sorun var** seçimiyle otomatik gözlemi değerlendirebilir, seçime tekrar basarak geri alabilirsin. Tercihi düzenlediğinde ölçüm yenilenir.
+
 - Proje → Sahneler’de **Görüntüyü koru** veya **Sesi koru** ile sonraki revizyonda korunacak bölümleri seçebilirsin. Yorumlar sekmesi çakışan sahneyi gösterir. Bağlantı kesilirse aynı isteği seçimlerinle yeniden gönderebilirsin. Korunan işler için Windows uygulamasının güncel olması gerekir.
 
 - **Proje → Ayrıntılar → Kalite raporu** bölümünden altyazının hangi sahnede taşındığını ve olası çakışmaları görebilirsin. Sahne zamanına dokunarak görüntüyü inceleyebilirsin. Çözülemeyen çakışma veya geçersiz konum ölçümü otomatik Instagram paylaşımını durdurur.
