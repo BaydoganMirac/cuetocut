@@ -73,6 +73,13 @@ try {
     }
     $priorHash = (Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash
     $priorVersion = (Get-ItemProperty -LiteralPath $registryKey).DisplayVersion
+    $checkEngine = $PreviousInstaller -and $priorVersion -eq '0.2.96'
+    if ($checkEngine) {
+        $oldEngine = Join-Path $scratch '_internal/engine'
+        $oldPackages = 'sahnevi', 'yerel-masal-pilot' | ForEach-Object { Join-Path $oldEngine $_ }
+        $retired = @(Get-ChildItem -LiteralPath $oldPackages -Recurse -File -Force).FullName
+        if ($retired.Count -ne 45) { throw 'Unexpected 0.2.96 engine contents.' }
+    }
     if ($VerifyRetiredRuntime) {
         if ($priorVersion -ne '0.2.75') { throw 'The retired runtime test requires 0.2.75 as its starting version.' }
         foreach ($path in $retired) {
@@ -103,6 +110,9 @@ try {
     if ($PublisherThumbprint) { Assert-CueToCutSignature -File $app -Thumbprint $PublisherThumbprint }
     foreach ($path in $retired) {
         if (Test-Path -LiteralPath $path) { throw "The upgrade left a retired runtime file: $path" }
+    }
+    if ($checkEngine -and ($oldPackages | Where-Object { Test-Path -LiteralPath $_ })) {
+        throw 'The upgrade left an empty engine directory.'
     }
     if ($PreviousInstaller -and (!(Test-Path -LiteralPath $keep) -or (Get-Content -LiteralPath $keep) -ne $sentinel)) {
         throw 'The upgrade changed a file outside the installer manifest.'
@@ -153,7 +163,7 @@ try {
             throw 'Rolling back did not restore the previous version and preserve the user file.'
         }
         Run-Checked $app @('--self-test')
-        if ($VerifyRetiredRuntime) {
+        if ($VerifyRetiredRuntime -or $checkEngine) {
             Set-Content -LiteralPath $retired[-1] -Value $sentinel
         }
         Run-Checked $Installer @('/S', "/D=$scratch")
@@ -195,8 +205,8 @@ if ((Test-Path -LiteralPath $registryKey) -or (Test-Path -LiteralPath $shortcut)
 if (!(Test-Path -LiteralPath $keep) -or (Get-Content -LiteralPath $keep) -ne $sentinel) {
     throw 'The uninstaller changed a file it did not install.'
 }
-if ($VerifyRetiredRuntime) {
-    foreach ($path in $retired[0..2]) {
+if ($VerifyRetiredRuntime -or $checkEngine) {
+    foreach ($path in $retired[0..($retired.Count - 2)]) {
         if (Test-Path -LiteralPath $path) { throw "A retired runtime file survived reinstall or uninstall: $path" }
     }
     if (!(Test-Path -LiteralPath $retired[-1]) -or (Get-Content -LiteralPath $retired[-1]) -ne $sentinel) {
@@ -204,7 +214,10 @@ if ($VerifyRetiredRuntime) {
     }
     Remove-Item -LiteralPath $retired[-1]
     $runtime = Split-Path -Parent $retired[-1]
-    if (!(Get-ChildItem -LiteralPath $runtime -Force | Select-Object -First 1)) { Remove-Item -LiteralPath $runtime }
+    while ($runtime -ne $scratch -and !(Get-ChildItem -LiteralPath $runtime -Force | Select-Object -First 1)) {
+        [IO.Directory]::Delete($runtime)
+        $runtime = Split-Path -Parent $runtime
+    }
     Write-Output 'Published retired files removed, modified file preserved.'
 }
 Remove-Item -LiteralPath $keep

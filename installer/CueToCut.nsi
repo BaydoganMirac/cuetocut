@@ -69,6 +69,18 @@ LangString InstallFileBlocked ${LANG_TURKISH} "Kurulum bir CueToCut dosyasını 
     !endif
 !macroend
 
+!macro CheckRetiredDirectory Name
+    System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\_internal\${Name}") i.r0'
+    IntOp $0 $0 & 0x410
+    ${If} $0 != 16 ; Not a regular directory, or a junction.
+        Return
+    ${EndIf}
+!macroend
+
+Function RemoveRetiredEngine
+    !include "retired-0.2.96.nsh"
+FunctionEnd
+
 Function RemoveRetiredRuntime
     ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
     ${If} $0 != $INSTDIR
@@ -88,6 +100,8 @@ Function RemoveRetiredRuntime
     !insertmacro RemoveRetiredFile "libtommath.dll" "2d760fefb452665b6af8c8d9d29f3a8378f10fc0847cdd9938ea0cb5edf1d573"
     !insertmacro RemoveRetiredFile "tcl90.dll" "a1fb45f963b05cb083a97df1449c2023b484eb921d40a463da7501b0f60e0f70"
     !insertmacro RemoveRetiredFile "tcl9tk90.dll" "31f625c52e65d29d126e710ed8bab2ec964cb770e4fc59bc329dfff02cb6ddcf"
+    Call RemoveRetiredEngine
+    ClearErrors
     SetOutPath "$INSTDIR"
 FunctionEnd
 
