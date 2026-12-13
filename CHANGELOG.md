@@ -5,11 +5,19 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
 | macOS | Apple Silicon için 0.2.96 önizlemesi indirilebilir. | [Mac sürüm notları](#12-aralık-2026--macos-0296-önizlemesi) |
-| Windows | Vitrin 0.2.97 önizlemesi indirilebilir. | [Son Windows sürüm notları](#13-aralık-2026--windows-0297-önizlemesi) |
+| Windows | Vitrin 0.2.98 önizlemesi indirilebilir. | [Son Windows sürüm notları](#13-aralık-2026--windows-0298-önizlemesi) |
 | Cloud | E-posta koduyla kayıt, giriş ve mevcut hesabı taşıma yayında. | [Cloud güncellemesi](#13-aralık-2026--cloud-güncellemesi) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.97 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.97-preview/CueToCut-Setup-0.2.97-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.98 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.98-preview/CueToCut-Setup-0.2.98-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
+
+## 13 Aralık 2026 · Windows 0.2.98 önizlemesi
+
+- **Windows kurulum paketi** ile 0.2.96’dan yükselttiğinde eski motorun değişmemiş dosyaları kaldırılır. Düzenlediğin dosyalar korunur.
+
+- Masaüstünde bir konu yazıp **Codex ile planla** seçeneğine tıklayabilirsin. Yalnızca onayladığın konu ve seçimler Codex’e gönderilir. Çekim planı yerel kontrollerden geçer. Codex CLI oturumu ve Ollama gerekir. **Yerelde üret** harici asistan kullanmaz.
+
+- **Üretim hazırlığı → Grafikler** ile HyperFrames’i açarak teknik çizimleri ve ölçülü karşılaştırmaları cihazında hareketlendirebilirsin. Node.js 22.19 veya üstü ve Chrome ya da Edge gerekir. Standart grafiklere aynı yerden dönebilirsin.
 
 ## 13 Aralık 2026 · Windows 0.2.97 önizlemesi
 
@@ -18,12 +26,6 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Üretim hazırlığı → Yeni görüntü** bölümünde bilgisayarına önerilen paketi görebilir, görsel ve hareket dosyalarını ayrı indirebilirsin. İndirme öncesinde gereken alanı ve kalan dosyaları kontrol edebilirsin.
 
 ## Windows · Yayın bekleyen değişiklikler
-
-- **Windows kurulum paketi** ile 0.2.96’dan yükselttiğinde eski motorun değişmemiş dosyaları kaldırılır. Düzenlediğin dosyalar korunur.
-
-- Masaüstünde bir konu yazıp **Codex ile planla** seçeneğine tıklayabilirsin. Yalnızca onayladığın konu ve seçimler Codex’e gönderilir. Çekim planı yerel kontrollerden geçer. Codex CLI oturumu ve Ollama gerekir. **Yerelde üret** harici asistan kullanmaz.
-
-- **Üretim hazırlığı → Grafikler** ile HyperFrames’i açarak teknik çizimleri ve ölçülü karşılaştırmaları cihazında hareketlendirebilirsin. Node.js 22.19 veya üstü ve Chrome ya da Edge gerekir. Standart grafiklere aynı yerden dönebilirsin.
 
 - **Üretim hazırlığı → Bileşenleri kur** adımında yalnızca masaüstünde gereken paketler kurulur. Bilgisayarını Cloud’a bağlamak için veritabanı sürücüsü indirmen gerekmez. Mevcut projelerin ve seçtiğin üretim klasörü korunur.
 
