@@ -667,6 +667,10 @@ class LocalProduction:
         if self.job.get("pronunciations"):
             project["pronunciations"] = self.job["pronunciations"]
         script = project.pop("script", None)
+        project.pop("scene_guide", None)
+        if not previous and not script and self.job.get("scene_guide"):
+            from cuetocut.engine.director import validate
+            project["scene_guide"] = validate({"shots": self.job["scene_guide"]}, project["target_seconds"])
         if script and not any(note["channel"] == "narration" for note in notes):
             project["provided_narration"] = ([shot["narration"] for shot in previous["story"]["shots"]] if previous
                                              else script_passages(script, project["target_seconds"]))

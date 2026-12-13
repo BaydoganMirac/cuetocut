@@ -3533,6 +3533,12 @@ class LocalPlaybackTests(unittest.TestCase):
             self.assertIn("Görsel tarz · " + label, controls(window))
             editor, = [field for field in widgets(window) if type(field) is tk.Text and field.winfo_ismapped()]
             editor.insert("1.0", topic)
+            with (patch("tkinter.messagebox.askyesno", return_value=False) as confirm,
+                  patch.object(desktop.director, "plan", side_effect=AssertionError("Cancelled planning")) as external):
+                controls(window)["Codex ile planla"].invoke()
+                self.assertIn(topic, confirm.call_args.args[1])
+                self.assertEqual(confirm.call_args.kwargs["default"], "no")
+                external.assert_not_called()
             controls(window)["Yerelde üret"].invoke()
             window.after(40, lambda: verify(expected, topic))
 

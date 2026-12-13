@@ -27,7 +27,7 @@ from websockets.sync.client import connect
 # The development launcher can run this script directly from the client directory.
 if not __package__ and not getattr(sys, "frozen", False) and Path(__file__).resolve().parent.name == "client":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cuetocut.engine import hyperframes, source_api
+from cuetocut.engine import director, hyperframes, source_api
 from cuetocut.engine.scene_route import supports_sources
 from cuetocut.engine.ema_assets import EMA_FILES, EMA_MODELS_ENV, EMA_REPO, EMA_REVISION, managed_ema_file
 
@@ -2426,7 +2426,8 @@ class JobAgent:
     def save_studio_draft(self, draft):
         write_local(self.studio_draft_path, json.dumps(draft, ensure_ascii=False).encode("utf-8"))
 
-    def create_local_job(self, channel, topic, seconds, source=None, *, script="", visual_style=None, genre="fiction", draft_id=None):
+    def create_local_job(self, channel, topic, seconds, source=None, *, script="", visual_style=None, genre="fiction",
+                         draft_id=None, codex=False, confirmed_language=None):
         jid = str(UUID(draft_id)) if draft_id else str(uuid4())
         if draft_id and self.has_studio_job(jid):
             return {"id": jid}
@@ -2460,6 +2461,14 @@ class JobAgent:
             job["audience"] = audience
         if script:
             job["options"]["script"] = script
+        # The external call can only be made here, by the interactive creator. A queued job
+        # (including one received from Cloud) can never trigger another call on a retry.
+        if codex:
+            if script or source:
+                raise CloudError("Codex planlaması yalnızca konu ile başlar. Hazır metin ve dosyalar için Yerelde üret’i seç.")
+            if confirmed_language and confirmed_language != profile["language"]:
+                raise CloudError("Kanalın dili değişti. Güncel seçimlerle Codex planını yeniden başlat.")
+            job["scene_guide"] = director.plan(self.root, topic, seconds, genre, profile["language"], job["options"]["style"])
         if pronunciations := [rule for rule in profile.get("pronunciations", ()) if rule["language"] == job["language"]]:
             job["pronunciations"] = pronunciations
         sources = (source,) if isinstance(source, (str, os.PathLike)) else source or ()
@@ -6556,6 +6565,7 @@ def run(*, sign_in=False):
         studio_duration.configure(state="disabled" if saving_studio_job else "readonly")
         studio_genre.configure(state="disabled" if saving_studio_job else "readonly")
         enabled(studio_submit, bool(studio_channels) and studio_draft_loaded and not busy)
+        enabled(studio_codex, bool(studio_channels) and studio_draft_loaded and not busy)
         enabled(studio_style, bool(studio_channels) and not busy)
         enabled(style_action, bool(studio_channels) and not busy)
         for tile in style_tiles:
@@ -6566,7 +6576,7 @@ def run(*, sign_in=False):
         enabled(studio_clear, not busy)
         enabled(studio_back, not busy)
 
-    def queue_studio_job():
+    def queue_studio_job(codex=False):
         nonlocal saving_studio_job
         channel_index = studio_channel.current()
         if channel_index < 0 or busy or not save_studio_draft(submitting=True):
@@ -6579,6 +6589,22 @@ def run(*, sign_in=False):
         script = studio_script
         visual_style = studio_style_override
         genre = suggested_genre(topic) if studio_genre_auto else tuple(LOCAL_GENRES)[studio_genre.current()]
+        if codex:
+            if script or media:
+                message("Codex yalnızca konuyla başlar. Hazır metin veya dosyalar için Yerelde üret’i seç.", error_color)
+                return
+            if not 3 <= len(topic.strip()) <= 2500:
+                message("Önce video konusunu 3–2500 karakterle yaz.", error_color)
+                return
+            profile = studio_channels[channel_index]
+            visual_style = visual_style or channel_style(profile)
+            description = (f"{seconds} sn · {LOCAL_GENRES[genre]} · {LOCAL_STYLES[visual_style]} · "
+                           f"{profile['language'].upper()}\n\n{topic}\n\n"
+                           "Yukarıdaki metin ve seçimler planlama için Codex hesabına gönderilecek. "
+                           "Kullanım limitlerin geçerli. Görüntüler, ses ve kontroller yerelde işlenir. "
+                           "Ollama gerekli. Plan hazır olunca yerel üretim sırasına eklensin mi?")
+            if not messagebox.askyesno("Codex ile planla ve yerelde üret", description, parent=window, default="no"):
+                return
 
         def complete(job):
             nonlocal studio_style_override, studio_draft_id
@@ -6613,8 +6639,9 @@ def run(*, sign_in=False):
 
         saving_studio_job = True
         start(lambda: worker.create_local_job(channel, topic, seconds, media, script=script,
-                                               visual_style=visual_style, genre=genre, draft_id=identifier),
-              complete, "Yerel proje kaydediliyor…", finished=finished)
+                                               visual_style=visual_style, genre=genre, draft_id=identifier, codex=codex,
+                                               confirmed_language=profile["language"] if codex else None),
+              complete, "Codex çekim planını hazırlıyor…" if codex else "Yerel proje kaydediliyor…", finished=finished)
 
     def open_studio_clip(clip):
         try:
@@ -7213,6 +7240,8 @@ def run(*, sign_in=False):
     studio_script_button.pack(side="right")
     studio_style = button(studio_options, "Görsel tarz", choose_studio_style)
     studio_style.pack(side="left")
+    studio_codex = button(studio_options, "Codex ile planla", lambda: queue_studio_job(True))
+    studio_codex.pack(side="right")
     studio_asset = button(studio_actions, "Dosya ekle", select_studio_media, icon="plus")
     studio_asset.pack(side="left")
     studio_files = button(studio_media_row, "Kanal dosyaları", select_studio_channel_files)

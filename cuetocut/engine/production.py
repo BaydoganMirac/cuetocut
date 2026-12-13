@@ -758,6 +758,9 @@ def produce(job, local):
         plan_inputs.append({"existing_only": True})
     if p.get("sources_only"):
         plan_inputs.append({"sources_only": True})
+    if p.get("scene_guide"):
+        plan_inputs.append({"scene_guide": p["scene_guide"]})
+        notify("Codex çekim planı yerelde denetleniyor", 12)
     if p.get("brief_rules"):
         plan_inputs.append(p["brief_rules"])
     if pronunciations:

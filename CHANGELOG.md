@@ -19,6 +19,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- Masaüstünde bir konu yazıp **Codex ile planla** seçeneğine tıklayabilirsin. Yalnızca onayladığın konu ve seçimler Codex’e gönderilir. Çekim planı yerel kontrollerden geçer. Codex CLI oturumu ve Ollama gerekir. **Yerelde üret** harici asistan kullanmaz.
+
 - **Üretim hazırlığı → Grafikler** ile HyperFrames’i açarak teknik çizimleri ve ölçülü karşılaştırmaları cihazında hareketlendirebilirsin. Node.js 22.19 veya üstü ve Chrome ya da Edge gerekir. Standart grafiklere aynı yerden dönebilirsin.
 
 - **Üretim hazırlığı → Bileşenleri kur** adımında yalnızca masaüstünde gereken paketler kurulur. Bilgisayarını Cloud’a bağlamak için veritabanı sürücüsü indirmen gerekmez. Mevcut projelerin ve seçtiğin üretim klasörü korunur.

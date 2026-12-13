@@ -15,6 +15,8 @@ Dağıtımda `CUETOCUT_CLOUD_URL` ile başlangıç Cloud adresi verilebilir. HTT
 
 ## Yerel üretim
 
+**Codex ile planla** yalnızca masaüstünde açıkça seçilen, dosyasız bir konu için çalışır. Cihazdaki Codex CLI oturumu kullanılır. İstek konu, süre, dil, tür, tarz ve sabit yönetmen kurallarını içerir. İstemci çalışma klasörünü ayırır, komut araçlarını kapatır, yapılandırılmış yanıtı doğrular ve yerel sıraya ekler. Olağan proje eşitlemesi ayrıca devam eder. İstemci kendi başına tekrar Codex çağrısı yapmaz. Planlama için hesap limitleri geçerlidir. Kontroller ve sahne düzenleme Ollama ile yapılır. [Planlama kuralları](cuetocut/engine/assets/cuetocut-director/SKILL.md).
+
 **Üretim hazırlığı → Grafikler** isteğe bağlı HyperFrames 0.10.42 desteğini açar. Node.js 22.19+ ile npm ve Chrome veya Edge gerekir. Kurulum sürümleri ve dosya bütünlükleri sabitlenmiştir. Teknik çizim için yalnızca doğrulanmış geometriler ve yazılar yerel şablona verilir. Kurulum kapalıyken standart çizim motoru kullanılır. Açıkken süre, boyut veya hareket kontrolü başarısız olursa ilgili sahne bildirilir. Hazırlık ekranından kapatmak kurulu paketi silmez.
 
 Gerçek grafik entegrasyon testi için `CUETOCUT_TEST_HYPERFRAMES` değerini kurulu çalışma dizinine ayarla ve `python -B -m unittest tests.test_hyperframes` çalıştır. Sınama yalnızca geçici bir ölçü grafiği üretir.

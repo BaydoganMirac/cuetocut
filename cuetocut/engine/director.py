@@ -1,0 +1,76 @@
+"""Explicit one-project text planning, independent of the local media and QA providers."""
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+
+METHODS = ("footage", "diagram", "illustration", "layers", "video")
+FIELDS = {"narration": 270, "opening": 400, "action": 400, "method": 20}
+SKILL = Path("cuetocut/engine/assets/cuetocut-director/SKILL.md")
+
+
+def schema(count):
+    props = {key: {"type": "string"} for key in FIELDS}
+    props["method"]["enum"] = list(METHODS)
+    shot = {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
+    return {"type": "object", "additionalProperties": False, "required": ["shots"],
+            "properties": {"shots": {"type": "array", "minItems": count, "maxItems": count, "items": shot}}}
+
+
+def validate(plan, seconds):
+    invalid = ValueError("Codex çekim planı doğrulanamadı. Yeniden dene veya yerel planlamayı kullan.")
+    if not isinstance(plan, dict) or set(plan) != {"shots"} or not isinstance(plan["shots"], list):
+        raise invalid
+    if seconds not in (15, 30) or len(plan["shots"]) != (4 if seconds == 15 else 6):
+        raise invalid
+    for shot in plan["shots"]:
+        if not isinstance(shot, dict) or shot.keys() != FIELDS.keys() or shot["method"] not in METHODS:
+            raise invalid
+        for key, limit in FIELDS.items():
+            text = shot[key]
+            if (not isinstance(text, str) or not text.strip() or len(text) > limit
+                    or any(ord(char) < 32 for char in text) or "://" in text or "<" in text or ">" in text):
+                raise invalid
+    return plan["shots"]
+
+
+def plan(root, topic, seconds, genre, language, style):
+    binary = shutil.which("codex.exe" if os.name == "nt" else "codex")
+    if not binary:
+        raise ValueError("Codex CLI bulunamadı. Codex’i kurup hesabını bağla veya Yerelde üret’i seç.")
+    if not topic.strip() or len(topic) > 2500 or seconds not in (15, 30) or language not in ("tr", "en"):
+        raise ValueError("Konu, süre ve anlatım dilini kontrol et.")
+    brief = dict(topic=topic, seconds=seconds, genre=genre, language=language, style=style)
+    prompt = (root / SKILL).read_text(encoding="utf-8") + "\n\n" + json.dumps(brief, ensure_ascii=False)
+    allowed = ("PATH", "HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "SYSTEMROOT", "COMSPEC",
+               "WINDIR", "TEMP", "TMP", "PATHEXT", "PROGRAMFILES", "PROGRAMFILES(X86)", "SYSTEMDRIVE",
+               "HOMEDRIVE", "HOMEPATH", "CODEX_HOME")
+    env = {k:v for k,v in os.environ.items() if k.upper() in allowed}
+    with tempfile.TemporaryDirectory(prefix="ctc-plan-") as temp:
+        folder = Path(temp)
+        (folder / "schema.json").write_text(json.dumps(schema(4 if seconds == 15 else 6)),encoding="utf-8")
+        output = folder / "plan.json"
+        command = [binary, "exec", "--sandbox", "read-only", "--ephemeral", "--ignore-user-config",
+                   "--skip-git-repo-check", "-c", 'web_search="disabled"',
+                   "--disable", "shell_tool", "--disable", "unified_exec", "--disable", "apps",
+                   "--disable", "hooks", "--disable", "plugins", "--disable", "multi_agent",
+                   "--output-schema", "schema.json", "--output-last-message", "plan.json", "-"]
+        try:
+            result = subprocess.run(command, cwd=folder, env=env, input=prompt.encode("utf-8"),
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=150,
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except subprocess.TimeoutExpired as error:
+            raise ValueError("Codex zamanında yanıt vermedi. Taslağın korundu.") from error
+        if result.returncode or not output.is_file():
+            raise ValueError("Codex yanıt vermedi. CLI oturumunu, bağlantını ve kullanım limitini kontrol et.")
+        if output.stat().st_size > 48_000:
+            raise ValueError("Çekim planı çok uzun. Taslağın korundu.")
+        try:
+            answer = json.loads(output.read_text(encoding="utf-8"))
+        except (UnicodeError, json.JSONDecodeError) as error:
+            raise ValueError("Çekim planı okunamadı. Taslağın korundu.") from error
+        return validate(answer, seconds)
