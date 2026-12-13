@@ -5,17 +5,19 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
 | macOS | Apple Silicon için 0.2.96 önizlemesi indirilebilir. | [Mac sürüm notları](#12-aralık-2026--macos-0296-önizlemesi) |
-| Windows | Vitrin 0.2.96 önizlemesi indirilebilir. | [Son Windows sürüm notları](#12-aralık-2026--windows-0296-önizlemesi) |
+| Windows | Vitrin 0.2.97 önizlemesi indirilebilir. | [Son Windows sürüm notları](#13-aralık-2026--windows-0297-önizlemesi) |
 | Cloud | E-posta koduyla kayıt, giriş ve mevcut hesabı taşıma yayında. | [Cloud güncellemesi](#13-aralık-2026--cloud-güncellemesi) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-Setup-0.2.96-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.97 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.97-preview/CueToCut-Setup-0.2.97-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
 
-## Windows · Yayın bekleyen değişiklikler
+## 13 Aralık 2026 · Windows 0.2.97 önizlemesi
 
 - Masaüstünde **Bilgilendirici** türünde **Stüdyo seçsin**, **Teknik şema** veya **Belgesel** tarzını seçtiğinde görsel modelleri hazır olmasa da izinli kaynaklar ve çizimlerle çalışabilirsin. Doğrulanamayan ölçülerin hangi sahnede olduğunu görebilirsin.
 
 - **Üretim hazırlığı → Yeni görüntü** bölümünde bilgisayarına önerilen paketi görebilir, görsel ve hareket dosyalarını ayrı indirebilirsin. İndirme öncesinde gereken alanı ve kalan dosyaları kontrol edebilirsin.
+
+## Windows · Yayın bekleyen değişiklikler
 
 - **Üretim hazırlığı → Bileşenleri kur** adımında yalnızca masaüstünde gereken paketler kurulur. Bilgisayarını Cloud’a bağlamak için veritabanı sürücüsü indirmen gerekmez. Mevcut projelerin ve seçtiğin üretim klasörü korunur.
 
