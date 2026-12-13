@@ -13,6 +13,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- Masaüstünde **Bilgilendirici** türünde **Stüdyo seçsin**, **Teknik şema** veya **Belgesel** tarzını seçtiğinde görsel modelleri hazır olmasa da izinli kaynaklar ve çizimlerle çalışabilirsin. Doğrulanamayan ölçülerin hangi sahnede olduğunu görebilirsin.
+
 - **Üretim hazırlığı → Yeni görüntü** bölümünde bilgisayarına önerilen paketi görebilir, görsel ve hareket dosyalarını ayrı indirebilirsin. İndirme öncesinde gereken alanı ve kalan dosyaları kontrol edebilirsin.
 
 - **Üretim hazırlığı → Bileşenleri kur** adımında yalnızca masaüstünde gereken paketler kurulur. Bilgisayarını Cloud’a bağlamak için veritabanı sürücüsü indirmen gerekmez. Mevcut projelerin ve seçtiğin üretim klasörü korunur.

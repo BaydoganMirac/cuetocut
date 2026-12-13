@@ -589,6 +589,13 @@ Do not request new artwork, artificial movement or a shot that does not exist.""
     elif project.get("use_local_media"):
         prompt += "\nUse the creator's local media in at least one shot with asset_number 1. Match its narration to what is visible."
     local_footage = not existing and provider == "ollama" and can_use_piston and project.get("style") == "technical"
+    if project.get("sources_only"):
+        prompt += """\nThis device uses licensed documentary footage and verified motion graphics only.
+Use documentary and a precise English search query for actual objects, people and places.
+For sourced measurements use a comparison bar chart, a timeline chart, or a technical diagram.
+Do not request illustrations, invented footage or a generated camera move."""
+        if not local_footage:
+            shot_schema["properties"]["kind"] = {"type": "string", "enum": ["documentary", "diagram"]}
     fixed_narration = project.get("recorded_narration") or project.get("provided_narration")
     local_story = (provider == "ollama" and can_use_cutout and project.get("device_draft")
                    and not previous and not project.get("uploaded_visuals") and not fixed_narration)

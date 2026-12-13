@@ -26,6 +26,8 @@ class StudioComfy(LocalComfy):
             out.write(json.dumps(entry) + "\n")
 
     def request(self, route, body=None, content_type="application/json"):
+        if os.environ.get("CUETOCUT_EXISTING_ONLY") == "1":
+            raise RuntimeError("Bu işte yalnızca kaynak görüntü ve yerel çizim kullanılabilir.")
         if route != "/prompt":
             return super().request(route, body, content_type)
         payload = json.loads(body)

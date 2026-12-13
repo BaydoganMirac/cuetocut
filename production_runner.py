@@ -142,7 +142,7 @@ def cleanup_stopped_job(path):
         return
     details = json.loads(path.read_text(encoding="utf-8"))
     job = details["job"]
-    if not pending and (details.get("existing_only") or presentation_edit(job)):
+    if not pending and (details.get("existing_only") or details.get("sources_only") or presentation_edit(job)):
         return
     try:
         with device_slot(config.DATA):
@@ -698,6 +698,11 @@ class LocalProduction:
         if any(asset["kind"] in ("image", "video") for asset in assets):
             project["use_local_media"] = True
         project.pop("existing_only", None)
+        project.pop("sources_only", None)
+        if getattr(self, "sources_only", False):
+            project["sources_only"] = True
+            if project["style"] == "auto":
+                project["style"] = "technical"
         if self.existing_only:
             if self.job["kind"] == "produce":
                 if not project.get("use_local_media"):
@@ -981,7 +986,9 @@ def run(path):
             save(status, {"state": "done", "stage": stage, "progress": 100, "ideas": ideas})
             return
         existing_only = presentation_edit(job) or (job["kind"] == "produce" and details.get("existing_only") is True)
-        if existing_only:
+        from cuetocut.engine.scene_route import supports_sources
+        sources_only = not existing_only and details.get("sources_only") is True and supports_sources(job)
+        if existing_only or sources_only:
             if not local_endpoint(config.OLLAMA_URL):
                 raise ValueError("Kurgu için Ollama bu bilgisayarda çalışmalı.")
         elif not local_services(config):
@@ -999,7 +1006,7 @@ def run(path):
             return
         storage.require_space()
         storage.require_space(path=tempfile.gettempdir())
-        if not existing_only and os.name == "nt" and (device := comfy_device()) and device["type"] == "cpu":
+        if not (existing_only or sources_only) and os.name == "nt" and (device := comfy_device()) and device["type"] == "cpu":
             raise ValueError(COMFY_CPU_DETAIL)
         if any(shutil.which(bin_name) is None for bin_name in ("ffmpeg", "ffprobe")):
             raise ValueError("Bu bilgisayarda FFmpeg ve FFprobe kurulmalı.")
@@ -1011,6 +1018,7 @@ def run(path):
 
         local = LocalProduction(job, project_dir, status, existing_only=existing_only,
                                 measure_duration=lambda: measure_job_duration(elapsed(), config.JOB_LIMIT))
+        local.sources_only = sources_only
         engine_job = {
             "workspace": workspace, "project_id": project_id, "id": job_id, "kind": job["kind"],
             "provider": "ollama", "created": started, "started": time.time(),
@@ -1019,7 +1027,7 @@ def run(path):
         from cuetocut.engine.metrics import Measurements
         with device_slot(config.DATA), writer_service():
             local.metrics = Measurements(path.parent, physical_memory, save)
-            if existing_only:
+            if existing_only or sources_only:
                 # Do not claim, interrupt or flush ComfyUI for a job that only edits existing media.
                 previous_mode = os.environ.get("CUETOCUT_EXISTING_ONLY")
                 os.environ["CUETOCUT_EXISTING_ONLY"] = "1"

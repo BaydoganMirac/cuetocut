@@ -372,9 +372,12 @@ class ProductionCleanupTests(unittest.TestCase):
         from cuetocut import storage
         definition = self.root / "job.json"
         self.runtime_device.return_value = {"type": "cpu"}
-        for kind in ("produce", "revise"):
+        for kind in ("produce", "revise", "sources"):
             job = {"id":str(uuid4()), "project":str(uuid4()), "kind":kind, "comments":[{"channel":"captions"}]}
             details = dict(job=job, scope=str(uuid4()), started=time.time(), existing_only=kind=="produce")
+            if kind == "sources":
+                job.update(kind="produce", options={"genre": "factual", "style": "technical"})
+                details["sources_only"] = True
             definition.write_text(json.dumps(details), encoding="utf-8")
             producer = Mock()
             with (patch.dict(sys.modules, {"cuetocut.engine.production":Mock(produce=producer)}),
@@ -384,7 +387,8 @@ class ProductionCleanupTests(unittest.TestCase):
                 production_runner.run(definition)
                 production_runner.cleanup_stopped_job(definition)
             producer.assert_called_once()
-            self.assertTrue(producer.call_args.kwargs["local"].existing_only)
+            self.assertEqual(producer.call_args.kwargs["local"].existing_only, kind != "sources")
+            self.assertEqual(producer.call_args.kwargs["local"].sources_only, kind == "sources")
             self.runtime_device.assert_not_called()
             release.assert_not_called()
             idle.assert_not_called()

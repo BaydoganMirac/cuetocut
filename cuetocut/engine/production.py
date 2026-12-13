@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .. import config
 from . import brief as requirements
+from . import scene_route
 from . import action, audible, caption_focus, claims, cutout, editorial, footage, measured_diagram, opening, paint, piston, preservation, research, retouch, schematic, sequence, surface, voice_review
 from .captions import CaptionTimingError
 from .cut import assemble, check_story_timing, narration_order_options, opening_duration
@@ -269,11 +270,12 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
     gfx = None if existing_only else Graphics(cache, project_info, story, job["id"])
     visuals = [a for a in assets if a["kind"] in ("image", "video")]
     refs = [a for a in assets if a["kind"] == "reference"]
-    animated = set() if existing_only else set(editorial.animated_shots(story, project_info["motion"]))
+    routes = [scene_route.choose(project_info, story, shot) for shot in story["shots"]]
+    animated = set() if existing_only else scene_route.moving(story, routes, project_info["motion"], visuals)
     diagrams = {}
-    if not existing_only and project_info["genre"] == "factual" and story["style"] == "technical":
+    if not existing_only and project_info["genre"] == "factual":
         for i, shot in enumerate(story["shots"]):
-            if shot["kind"] == "diagram" and not shot.get("asset_number") and shot.get("piston_view") not in piston.VIEWS:
+            if routes[i] == "measured":
                 diagrams[i] = measured_diagram.plan(shot, evidence, project_info["language"], i+1, i in animated)
     media = []
     def notify(stage, progress):
@@ -377,7 +379,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
             layers = cast.previous[i]
             excerpt = previous["scenes"][i].get("excerpt")
             credits.extend(c for c in previous.get("credits", []) if c.get("scene") == i + 1)
-        elif visuals and s.get("asset_number", 0) > 0:
+        elif routes[i] == "upload":
             a = visuals[s["asset_number"] - 1]
             path = base / a["relpath"]
             source_method = "upload"
@@ -388,7 +390,10 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                                                            len(appearances), project_info.get("target_seconds", 30),
                                                            len(story["shots"]))
             credits.append({"title": a["filename"], "source": "Kullanıcı yüklemesi", "scene": i + 1})
-        elif s["kind"] == "documentary":
+        elif routes[i] == "catalog":
+            if not s.get("query", "").strip():
+                raise RequestedFootageMissing(i + 1, s.get("visual", ""))
+            notify(f"Sahne {i + 1} · İzinli gerçek görüntü aranıyor", 25 + int(28 * i / len(story["shots"])))
             source_method = "catalog"
             progress = 25 + int(28 * i / len(story["shots"]))
             try:
@@ -416,7 +421,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                         # The excerpt editor already inspected the full source and chose a vertical crop.
                         s.update(offset_x=0, offset_y=0, match_subject=False)
             credits.append({**credit, "scene": i + 1})
-        elif s.get("piston_view") in piston.VIEWS:
+        elif routes[i] == "mechanism":
             source_method = "library" if s["piston_view"] in ("v_model", *piston.CAD_VIEWS) else "diagram"
             notify(f"Sahne {i + 1} · Motor kesiti", 32 + int(24 * i / len(story["shots"])))
             path = piston.render(cache, s["piston_view"], project_info["language"], i in animated)
@@ -433,14 +438,14 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                 elif project_info["genre"] == "fiction" and (job["kind"] == "produce" or changed_reference):
                     continuity_frame = ref
             take = None
-            if s.get("cutout") and i in animated:
+            if routes[i] == "layers" and i in animated:
                 notify(f"Sahne {i + 1} · Katman animasyonu", 32 + int(24 * i / len(story["shots"])))
                 take = checked_layers(job, gfx, s, cast.film(gfx, i, s["cutout"], ref), next_shot, continuity_frame)
             if take:
                 path, layers = take
             else:
                 path = None
-                if project_info["genre"] == "factual" and s["kind"] == "diagram" and story["style"] == "technical":
+                if routes[i] in ("measured", "schematic"):
                     notify(f"Sahne {i + 1} · Teknik çizim", 32 + int(24 * i / len(story["shots"])))
                     measured = diagrams.get(i)
                     if measured:
@@ -453,10 +458,15 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                         source_method = "schematic"
                         first = reference_frame({"path": path, "video": i in animated}, "start", cache)
                         checked_drawing(job, gfx, i + 1, s, first)
+                if not path and routes[i] in ("measured", "schematic"):
+                    raise QualityFailure(json.dumps([dict(scene=i + 1, category="visual", severity="blocking",
+                        detail="Çizim için doğrulanmış kaynak veya ölçü eksik. Kaynaklı bir çizim ya da gerçek görüntü seç.")],
+                        ensure_ascii=False))
                 if not path:
                     path = gfx.draw(i + 1, s, ref)
         is_video = path.suffix.lower() in {".mov", ".mp4", ".webm", ".mkv", ".ogv"}
-        generated_motion = i in animated and not is_video and not prior and s["kind"] != "documentary"
+        generated_motion = (i in animated and not is_video and not prior and
+                            routes[i] in ("illustration", "upload", "layers") and not project_info.get("sources_only"))
         drawn_still = not existing_only and project_info["genre"] == "fiction" and s["kind"] == "illustration" and not is_video and not prior
         if (generated_motion or drawn_still) and not s.get("asset_number"):
             notify(f"Sahne {i + 1} · İlk kare kontrolü", 30 + int(24 * i / len(story["shots"])))
@@ -484,7 +494,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
             is_video = True
         elif layers and not prior:
             source_method = "layers"
-        source = {"path": path, "video": is_video, "documentary": s["kind"] == "documentary",
+        source = {"path": path, "video": is_video, "documentary": routes[i] == "catalog",
                   "source_method": source_method, "reused_source": bool(prior),
                   "can_retake_motion": generated_motion and not water_take}
         if diagram_kind:
@@ -746,6 +756,8 @@ def produce(job, local):
         plan_inputs.append({"revision_locks": locks})
     if p.get("existing_only"):
         plan_inputs.append({"existing_only": True})
+    if p.get("sources_only"):
+        plan_inputs.append({"sources_only": True})
     if p.get("brief_rules"):
         plan_inputs.append(p["brief_rules"])
     if pronunciations:

@@ -28,6 +28,7 @@ from websockets.sync.client import connect
 if not __package__ and not getattr(sys, "frozen", False) and Path(__file__).resolve().parent.name == "client":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cuetocut.engine import source_api
+from cuetocut.engine.scene_route import supports_sources
 from cuetocut.engine.ema_assets import EMA_FILES, EMA_MODELS_ENV, EMA_REPO, EMA_REVISION, managed_ema_file
 
 if __package__:
@@ -3054,7 +3055,7 @@ class JobAgent:
         if edits := self.edit_capabilities:
             source = job.get("kind") == "produce" and any(
                 isinstance(item, dict) and item.get("kind") in ("image", "video") for item in items)
-            if not (source or presentation_edit(job)):
+            if not (source or presentation_edit(job) or (job.get("local_created") and supports_sources(job))):
                 return "Yeni görüntü için görsel üretim hazırlığı bekleniyor."
             if recorded:
                 return None if "recording" in edits else "Anlatım kaydı hazırlığı bekleniyor."
@@ -3185,7 +3186,12 @@ class JobAgent:
             overlap = max(0., paused_total - local_pause["cloud_seconds"])
             inputs["started"] = float(inputs["started"]) + max(0., time.time() - local_pause["at"] - overlap)
         existing = presentation_edit(job) or (job.get("kind") == "produce" and bool(self.edit_capabilities))
-        if existing and not inputs.get("existing_only"):
+        if (existing and local_job and supports_sources(job) and not inputs.get("existing_only")
+                and not (job.get("media") or {}).get("items")
+                and not (self.workspace / "projects" / disk_key(job["project"]) / "inputs.json").exists()):
+            inputs["sources_only"] = True
+            write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
+        elif existing and not inputs.get("existing_only") and not inputs.get("sources_only"):
             inputs["existing_only"] = True
             write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
         if local_pause or paused != inputs.get("paused_seconds", 0):
@@ -6730,7 +6736,7 @@ def run(*, sign_in=False):
         for key, control in route_buttons.items():
             control.configure(style=("Primary" if key == setup_existing else "Secondary") + ".Action.TButton")
             enabled(control, not busy and not setup_download)
-        need = ("Kendi görüntülerinle kurgu, altyazı ve ses düzeltmeleri için ekran kartı gerekmez."
+        need = ("Kendi görüntülerini düzenle veya masaüstünde bilgi videosu için izinli çekim ve çizimleri kullan."
                 if setup_existing else graphics.get("recommendation") or
                 "Yeni görüntüler ve hareket için ComfyUI ile uyumlu ekran kartı gerekir.")
         if not setup_existing and choice == "auto" and graphics.get("recommended") == "image" and graphics.get("missing"):
