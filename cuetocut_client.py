@@ -32,7 +32,7 @@ from cuetocut.engine.ema_assets import EMA_FILES, EMA_MODELS_ENV, EMA_REPO, EMA_
 
 if __package__:
     from . import archives
-    from .comfy_models import (MODELS, Model, ModelSetupError, clean_model_partials, download_size, install_models, missing_models,
+    from .comfy_models import (MODELS, PACKAGES, PACKAGE_NAMES, package_selection, Model, ModelSetupError, clean_model_partials, download_size, install_models, missing_models,
                                model_download_lock, model_partials, models_directory)
     from .ffmpeg_tools import WINDOWS_VIDEO_TOOLS, VideoToolsError, install_video_tools, installed_video_tools
     from .local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
@@ -44,7 +44,7 @@ if __package__:
     from .storage_move import MOVE_RECORD, mapped_path, move_production, resume_production_move
 else:
     import archives
-    from comfy_models import (MODELS, Model, ModelSetupError, clean_model_partials, download_size, install_models, missing_models,
+    from comfy_models import (MODELS, PACKAGES, PACKAGE_NAMES, package_selection, Model, ModelSetupError, clean_model_partials, download_size, install_models, missing_models,
                               model_download_lock, model_partials, models_directory)
     from ffmpeg_tools import WINDOWS_VIDEO_TOOLS, VideoToolsError, install_video_tools, installed_video_tools
     from local_storage import (PRODUCTION_DISCONNECTED, DeviceBusy, clean_staging, device_path, device_slot, disk_key,
@@ -157,10 +157,22 @@ def presentation_edit(job):
                 all(comment.get("channel") in ("captions", "sound") for comment in comments))
 
 
-def setup_route(report, existing):
+def setup_route(report, existing, choice="auto"):
     """Report known model sizes separately from tools, temporary storage and project files."""
     report = report or {}
     checks = report.get("checks", {})
+    graphics = checks.get("graphics", {})
+    package, missing_files = package_selection(graphics, choice)
+    if not existing and graphics.get("action") == "comfy-models" and graphics.get("recommended"):
+        if package == "edit":
+            checks = {**checks, "graphics": {**graphics, "action": None, "missing": [],
+                      "detail": graphics["recommendation"] + " İstersen yukarıdan bir paket seç."}}
+        else:
+            detail = (f"{PACKAGE_NAMES[package]} · {len(missing_files)} dosya eksik." if missing_files
+                      else f"{PACKAGE_NAMES[package]} paketi kurulu. Tüm üretim için diğer paketi de hazırla.")
+            device = graphics["detail"].partition("\n")[2]
+            checks = {**checks, "graphics": {**graphics, "missing": missing_files, "ready": not missing_files,
+                      "action": "comfy-models" if missing_files else None, "detail": detail + "\n" + device}}
     if existing:
         checks = {key: value for key, value in checks.items() if key != "graphics"}
     languages = report.get("edit_languages" if existing else "production_languages") or ()
@@ -178,12 +190,12 @@ def setup_route(report, existing):
     standard_writer = writer.get("model", "qwen3.5:4b") == "qwen3.5:4b"
     voice_bytes = sum(size for size, _ in EMA_FILES.values())
     base = ((writer.get("model_bytes") or 4_000_000_000) if standard_writer else 0) + voice_bytes
-    total = base + (0 if existing else sum(model.size for model in MODELS))
+    total = base + (0 if existing else sum(model.size for model in PACKAGES.get(package, ())))
     unknown = not standard_writer or not writer or (not writer.get("ready") and not writer.get("model"))
     missing = 0 if writer.get("ready") else base - voice_bytes
     if not checks.get("voice", {}).get("ready"):
         missing += voice_bytes
-    if not existing and not graphics.get("ready"):
+    if not existing and package != "edit" and not graphics.get("ready"):
         names = graphics.get("missing", ())
         known = {"models/" + model.path: model.size for model in MODELS}
         if names and set(names) <= known.keys():
@@ -4362,6 +4374,9 @@ def run(*, sign_in=False):
         control = button(route_switch, caption, lambda value=path: prepare_work(value))
         control.pack(side="left", padx=(0, 6))
         route_buttons[path] = control
+    package_picker = ttk.Combobox(route_switch, state="readonly", width=15, values=list(PACKAGE_NAMES.values()))
+    package_picker.current(0)
+    package_picker.bind("<<ComboboxSelected>>", lambda event: render_preparation())
     route_hint = label(preparation, color=muted, size=9, wraplength=510)
     route_hint.pack(fill="x", pady=(0, 8))
     preparation_top = tk.Frame(preparation, bg=surface)
@@ -6700,15 +6715,27 @@ def run(*, sign_in=False):
     def render_preparation():
         nonlocal rendered_setup
         current = agent.preparation_status() if agent else None
-        route = setup_route(current, setup_existing)
-        if setup_existing and current:
+        choice = list(PACKAGE_NAMES)[package_picker.current()]
+        route = setup_route(current, setup_existing, choice)
+        if current and (setup_existing or route["checks"] != current.get("checks", {})):
             current = {**current, **route}
         checks = route["checks"]
+        graphics = checks.get("graphics", {})
+        if not setup_existing and graphics.get("recommended") and graphics.get("problem") is None:
+            if not package_picker.winfo_manager():
+                package_picker.pack(side="left")
+            package_picker.configure(state="disabled" if busy or setup_download else "readonly")
+        else:
+            package_picker.pack_forget()
         for key, control in route_buttons.items():
             control.configure(style=("Primary" if key == setup_existing else "Secondary") + ".Action.TButton")
             enabled(control, not busy and not setup_download)
         need = ("Kendi görüntülerinle kurgu, altyazı ve ses düzeltmeleri için ekran kartı gerekmez."
-                if setup_existing else "Yeni görüntüler ve hareket için ComfyUI ile uyumlu ekran kartı gerekir.")
+                if setup_existing else graphics.get("recommendation") or
+                "Yeni görüntüler ve hareket için ComfyUI ile uyumlu ekran kartı gerekir.")
+        if not setup_existing and choice == "auto" and graphics.get("recommended") == "image" and graphics.get("missing"):
+            if package_selection(graphics, choice)[0] == "motion":
+                need = "Görsel paketi kurulu. Yeni çekim için hareket paketini ekleyebilirsin."
         route_hint.configure(text=need + "\n" + route["size"] + ". Araçlar ve proje dosyaları hariç.")
         if current != rendered_setup:
             previous = readiness_list.selection()
@@ -6816,7 +6843,7 @@ def run(*, sign_in=False):
         enabled(recheck_button, not busy)
         enabled(prep_back, not (closing or close_after_media) and (not busy or setup_download is not None))
 
-    def run_setup(work=None, pending="Üretim hazırlığı denetleniyor…", download=None):
+    def run_setup(work=None, pending="Üretim hazırlığı denetleniyor…", download=None, requested=()):
         nonlocal setup_download, download_thread
         if not agent or busy or (work and agent.current is not None):
             return
@@ -6838,9 +6865,13 @@ def run(*, sign_in=False):
                 _, current.message = current.check_runtime()
                 if hold := current.check_work_resources():
                     current.message = hold
-                if download == "models" and not current.readiness.get("checks", {}).get("graphics", {}).get("ready"):
-                    raise CloudError("Dosyalar doğrulandı. ComfyUI’nin seçtiğin klasörü kullandığını kontrol et, "
-                                     "ComfyUI’ı yeniden aç ve tekrar denetle.")
+                if download == "models":
+                    graphics = current.readiness.get("checks", {}).get("graphics", {})
+                    if not graphics.get("ready"):
+                        if graphics.get("missing") and not set(requested).intersection(graphics["missing"]):
+                            return "Seçtiğin paket hazır. Diğer dosyaları daha sonra ekleyebilirsin."
+                        raise CloudError("Dosyalar doğrulandı. ComfyUI’nin seçtiğin klasörü kullandığını kontrol et, "
+                                         "ComfyUI’ı yeniden aç ve tekrar denetle.")
                 if download == "pull-writer" and not current.ideas_ready:
                     raise CloudError("Yazım modeli hazır görünmüyor. Ollama’yı açık tutup Yeniden denetle’yi seç.")
             finally:
@@ -6912,7 +6943,7 @@ def run(*, sign_in=False):
             except ModelSetupError as error:
                 raise CloudError(str(error)) from error
 
-        run_setup(download, setup_work["comfy-models"][1], download="models")
+        run_setup(download, setup_work["comfy-models"][1], download="models", requested=item["missing"])
 
     def cancel_setup_download():
         stop_download.set()

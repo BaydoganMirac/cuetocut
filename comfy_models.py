@@ -42,6 +42,36 @@ MODELS = (
           1409400960, "e40321bd36b9709991dae2530eb4ac303dd168276980d3e9bc4b6e2b75fed156"),
 )
 FOLDERS = {model.path.split("/", 1)[0] for model in MODELS}
+PACKAGES = {"image": MODELS[:3], "motion": MODELS[3:], "full": MODELS}
+PACKAGE_NAMES = {"auto": "Cihaza göre", "image": "Görsel", "motion": "Hareket", "full": "İkisi birlikte"}
+
+
+def device_plan(device, memory=None):
+    """Choose the first download, never infer a working GPU from a card name alone."""
+    kind = (device or {}).get("type")
+    total = (device or {}).get("vram_total", 0)
+    gib = 1024**3
+    if kind == "cpu" or (kind == "cuda" and total and total < 7.5*gib):
+        return "edit", "Bu cihazda önce mevcut görüntülerle kurgu önerilir. Görsel modeli gerekmez."
+    if kind != "cuda" or not total:
+        return "edit", "Hızlandırıcı doğrulanana kadar mevcut görüntülerle başlayabilirsin."
+    if memory and memory[0] < 12*gib:
+        return "edit", "Sistem belleği sınırlı. Önce mevcut görüntülerle çalış."
+    if total < 11.5*gib or (memory and memory[0] < 16*gib):
+        return "image", "Önce görselleri hazırla. Hareket paketini ihtiyaç olduğunda ayrıca ekleyebilirsin."
+    return "full", "Bu cihaz için görsel ve hareket paketlerini birlikte öneriyoruz."
+
+
+def package_selection(graphics, choice):
+    recommended = graphics.get("recommended", "full")
+    package = recommended if choice == "auto" else choice
+    if package == "edit":
+        return package, []
+    names = {"models/" + m.path for m in PACKAGES[package]}
+    missing = graphics.get("missing", ())
+    if package == "image" and choice == "auto" and missing and not names.intersection(missing):
+        return "motion", list(dict.fromkeys(missing))
+    return package, list(dict.fromkeys(p for p in missing if p in names))
 
 
 class ModelSetupError(ValueError):
@@ -125,6 +155,12 @@ def model_files(root, model):
         existing = target.lstat()
         if stat.S_ISREG(existing.st_mode) and existing.st_size == model.size:
             return target, None, model.size
+        if (stat.S_ISREG(existing.st_mode) and model.path == "vae/flux2-vae.safetensors"
+                and existing.st_size == 336213556):
+            with target.open("rb") as source:
+                if hashlib.file_digest(source, "sha256").hexdigest() == "d64f3a68e1cc4f9f4e29b6e0da38a0204fe9a49f2d4053f0ec1fa1ca02f9c4b5":
+                    raise ModelSetupError("Bu klasörde eski FLUX.2 dev sürümü var. Dosya korundu. "
+                                          "Klein paketi için ayrı bir ComfyUI model klasörü seç.")
         raise ModelSetupError(f"{target.name} seçilen klasörde zaten var. ComfyUI’nin bu klasörü kullandığını kontrol et.")
     try:
         current = part.lstat()

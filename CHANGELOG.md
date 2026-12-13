@@ -13,6 +13,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Üretim hazırlığı → Yeni görüntü** bölümünde bilgisayarına önerilen paketi görebilir, görsel ve hareket dosyalarını ayrı indirebilirsin. İndirme öncesinde gereken alanı ve kalan dosyaları kontrol edebilirsin.
+
 - **Üretim hazırlığı → Bileşenleri kur** adımında yalnızca masaüstünde gereken paketler kurulur. Bilgisayarını Cloud’a bağlamak için veritabanı sürücüsü indirmen gerekmez. Mevcut projelerin ve seçtiğin üretim klasörü korunur.
 
 - Windows, öykülerde karakterin son karede kaybolduğu veya ölçeğinin değiştiği durumları ayrıca inceler. Yüzün yeri belirsizse altyazıyı kendiliğinden taşımaz. Kanalında otomatik yayın açıksa çözülemeyen şüpheler inceleme için bekler.

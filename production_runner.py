@@ -20,14 +20,14 @@ from pathlib import Path
 from urllib.parse import urlsplit
 if __package__:
     from .archives import PLATFORM_FILES, VERSION_FILES, publication_file_sizes
-    from .comfy_models import MODELS, configured_model_directories
+    from .comfy_models import MODELS, configured_model_directories, device_plan
     from .cuetocut_client import (VISUAL_CLEANUP_PENDING, disk_key, draft_media_manifest, draft_media_metadata,
                                  measure_job_duration, presentation_edit, read_json, stop_child_process, visual_cleanup_endpoint, write_local)
     from .ffmpeg_tools import DOWNLOAD_BYTES as VIDEO_DOWNLOAD_BYTES
     from .local_storage import DeviceBusy, device_slot, file_digest, file_identity, physical_memory
 else:
     from archives import PLATFORM_FILES, VERSION_FILES, publication_file_sizes
-    from comfy_models import MODELS, configured_model_directories
+    from comfy_models import MODELS, configured_model_directories, device_plan
     from cuetocut_client import (VISUAL_CLEANUP_PENDING, disk_key, draft_media_manifest, draft_media_metadata,
                                 measure_job_duration, presentation_edit, read_json, stop_child_process, visual_cleanup_endpoint, write_local)
     from ffmpeg_tools import DOWNLOAD_BYTES as VIDEO_DOWNLOAD_BYTES
@@ -244,7 +244,11 @@ def check_setup():
               directories=configured_model_directories(config.COMFY_URL, folders=folders) if os.name == "nt" else [])
     else:
         check("graphics", False, "ComfyUI’ı bu bilgisayarda aç ve yeniden denetle.", "comfy")
-    if (device := graphics.get("device")) and device["type"] != "cpu":
+    device = graphics.get("device")
+    if device:
+        package, recommendation = device_plan(device, physical_memory())
+        checks["graphics"].update(recommended=package, recommendation=recommendation)
+    if device and device["type"] != "cpu":
         selected = "ComfyUI ekran kartı · " + device.get("name", device["type"])
         if "vram_total" in device:
             selected += f" · Boş {device['vram_free'] / 1024**3:.1f} / {device['vram_total'] / 1024**3:.1f} GiB"
