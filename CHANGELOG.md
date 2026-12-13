@@ -6,7 +6,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 | --- | --- | --- |
 | macOS | Apple Silicon için 0.2.96 önizlemesi indirilebilir. | [Mac sürüm notları](#12-aralık-2026--macos-0296-önizlemesi) |
 | Windows | Vitrin 0.2.96 önizlemesi indirilebilir. | [Son Windows sürüm notları](#12-aralık-2026--windows-0296-önizlemesi) |
-| Cloud | Yeni ana sayfa, giriş ve kayıt pencereleri yayında. | [Cloud güncellemesi](#12-aralık-2026--cloud-güncellemesi) |
+| Cloud | E-posta koduyla kayıt, giriş ve mevcut hesabı taşıma yayında. | [Cloud güncellemesi](#13-aralık-2026--cloud-güncellemesi) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-Setup-0.2.96-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
@@ -65,6 +65,12 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Yerel öykü üretimi** art arda gelen senaryo kontrollerinde aynı modeli bellekte kısa süre tutarak tekrar yükleme süresini azaltır.
 - **Bilgilendirici videolarda** tek bir ürün modeli ve yılı belirttiğinde senaryo bu bilgileri korur. Hazır ses veya metin kullanırsan tam ad başlıkta denetlenir. Gerçek dış çekim istediğinde, örneğin yalnız iç mekanizma için çizime izin verdiğinde, kurgu bu ayrımı gözetir. Katalogdan alınan dış çekimde ad ve yıl kaydı eşleşmelidir.
 - **Fikirler** için en fazla üç öneri yerel cihazda incelenir. Araştırma gerektiğinde kısa konu ifadesiyle Wikipedia ve Wikimedia Commons taranır. Türkçe terimle görsel bulunamazsa aynı konunun İngilizce başlığı da denenir. Ürün modeli içeren sorgular genişletilmez.
+
+## 13 Aralık 2026 · Cloud güncellemesi
+
+- [Giriş yap](https://cuetocut.baydoganmirac.net/#giris) ve [Kayıt ol](https://cuetocut.baydoganmirac.net/#kayit) adımlarında e-postana gelen 6 haneli kodla devam edebilirsin. Kod 5 dakika geçerli. Yeni hesabın ilk doğrulamada açılır.
+- Mevcut projelerin için önce **Eski kullanıcı adımla giriş yap** seçeneğini kullan. **Profil → E-posta ile girişe geç** ile adresini doğruladığında projelerin ve cihazların korunur, eski parolan ve kurtarma kodun geçersiz olur.
+- E-posta ile açtığın hesabını silmek için **Profil → Veriler ve gizlilik** bölümünden ayrı bir doğrulama kodu isteyebilirsin.
 
 ## 12 Aralık 2026 · macOS 0.2.96 önizlemesi
 
