@@ -101,6 +101,7 @@ try {
             "--add-data=$($module.FullName);engine/cuetocut/engine"
         }
         "--add-data=$(Join-Path $repo 'cuetocut/engine/voice.ps1');engine/cuetocut/engine"
+        "--add-data=$(Join-Path $repo 'cuetocut/engine/assets/hyperframes');engine/cuetocut/engine/assets/hyperframes"
         "--add-data=$(Join-Path $repo 'cuetocut/engine/assets/shore.ogg');engine/cuetocut/engine/assets"
         "--add-data=$(Join-Path $repo 'cuetocut/engine/assets/music-calm.ogg');engine/cuetocut/engine/assets"
         "--add-data=$(Join-Path $repo 'cuetocut/engine/assets/music-reveal.ogg');engine/cuetocut/engine/assets"

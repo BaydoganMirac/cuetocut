@@ -15,6 +15,10 @@ Dağıtımda `CUETOCUT_CLOUD_URL` ile başlangıç Cloud adresi verilebilir. HTT
 
 ## Yerel üretim
 
+**Üretim hazırlığı → Grafikler** isteğe bağlı HyperFrames 0.10.42 desteğini açar. Node.js 22.19+ ile npm ve Chrome veya Edge gerekir. Kurulum sürümleri ve dosya bütünlükleri sabitlenmiştir. Teknik çizim için yalnızca doğrulanmış geometriler ve yazılar yerel şablona verilir. Kurulum kapalıyken standart çizim motoru kullanılır. Açıkken süre, boyut veya hareket kontrolü başarısız olursa ilgili sahne bildirilir. Hazırlık ekranından kapatmak kurulu paketi silmez.
+
+Gerçek grafik entegrasyon testi için `CUETOCUT_TEST_HYPERFRAMES` değerini kurulu çalışma dizinine ayarla ve `python -B -m unittest tests.test_hyperframes` çalıştır. Sınama yalnızca geçici bir ölçü grafiği üretir.
+
 Kurulum dosyası masaüstü istemcisini ve üretim motoru kaynaklarını taşır. Windows’ta **Üretim hazırlığı** ekranını aç. **Bileşenleri kur**, `requirements-engine.txt` paketleri için ayrı bir Python ortamı hazırlar. Bu ekranda video araçlarını ve depolamayı denetleyebilir, gereken modelleri indirebilirsin. Yerel dosyalar ve iş durumları cihazda saklanır. PostgreSQL Cloud’da çalışır.
 
 1. **Üretim hazırlığı → Python’u kur**, Python 3.14 x64’ü yaklaşık 24 MB indirir ve doğrulayıp CueToCut profiline açar. Uygun Python zaten kuruluysa **Yeniden denetle** onu bulur. Python hazır olunca **Bileşenleri kur** seçeneğiyle devam et. **Video araçları → Video araçlarını kur** ile FFmpeg ve FFprobe’u CueToCut içinden indir. CueToCut, Gyan’ın Windows paketini kayıtlı SHA-256 değeriyle doğrular ve kendi klasöründe kullanır. İlk indirme yaklaşık 105 MB. Kurulum için yaklaşık 351 MB boş alan gerekir. İndirme kesilirse aynı üretim diskinde **Video araçlarını kur** ile devam edebilirsin. Mevcut bir kurulumun varsa **Video araçlarının klasörünü seç** ile paketi ya da `bin` klasörünü göster. [Astral Python paketi](https://github.com/astral-sh/python-build-standalone/releases/tag/20261201) · [FFmpeg Windows paketi](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) · [FFmpeg kaynak kodu](https://github.com/FFmpeg/FFmpeg/tree/74e4393595)

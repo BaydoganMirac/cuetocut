@@ -3,7 +3,9 @@
 import hashlib
 import json
 import math
+import os
 import re
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -196,6 +198,15 @@ def measured_take(design, cache, moving):
 
 
 def render_cached(design, folder, key, moving):
+    from . import hyperframes
+    if moving and (runtime := os.environ.get(hyperframes.ENV)):
+        output = folder / (key + "-hf-" + hyperframes.VERSION + ".mp4")
+        if not output.is_file():
+            try:
+                hyperframes.render(Path(runtime), design, PALETTE, output, FPS)
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+                raise ValueError("Hareketli grafik doğrulanamadı. Grafikler bölümünden standart çizime geçebilirsin.") from error
+        return output
     target = folder / (key + (".mp4" if moving else ".png"))
     if not target.is_file():
         render(design, target, moving)

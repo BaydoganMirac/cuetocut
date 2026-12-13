@@ -27,7 +27,7 @@ from websockets.sync.client import connect
 # The development launcher can run this script directly from the client directory.
 if not __package__ and not getattr(sys, "frozen", False) and Path(__file__).resolve().parent.name == "client":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cuetocut.engine import source_api
+from cuetocut.engine import hyperframes, source_api
 from cuetocut.engine.scene_route import supports_sources
 from cuetocut.engine.ema_assets import EMA_FILES, EMA_MODELS_ENV, EMA_REPO, EMA_REVISION, managed_ema_file
 
@@ -1620,12 +1620,33 @@ class JobAgent:
 
     def production_environment(self, **options):
         environment = self.engine_environment(**options)
+        if self.graphics_enabled():
+            environment[hyperframes.ENV] = str(self.graphics_runtime())
         for provider, variable in source_api.KEY_ENV.items():
             try:
                 environment[variable] = self.source_key(provider)
             except (OSError, UnicodeError):
                 pass
         return environment
+
+    def graphics_runtime(self):
+        return self.tools_root / ("graphics-" + hyperframes.VERSION)
+
+    def graphics_enabled(self):
+        return (self.graphics_runtime() / ".enabled").is_file() and hyperframes.installed(self.graphics_runtime())
+
+    def graphics_switch(self, enable):
+        self.tool_install_root()
+        root = self.graphics_runtime()
+        marker = root / ".enabled"
+        if not enable:
+            marker.unlink(missing_ok=True)
+            return
+        try:
+            hyperframes.install(root, self.root / "cuetocut/engine/assets/hyperframes")
+        except subprocess.TimeoutExpired as error:
+            raise CloudError("Grafik kurulumu zaman aşımına uğradı. Bağlantını denetleyip tekrar dene.") from error
+        marker.touch()
 
     def prepare_dependencies(self, stopped=None):
         stopped = self.stop.is_set if stopped is None else stopped
@@ -6847,6 +6868,7 @@ def run(*, sign_in=False):
         else:
             model_folder_button.pack_forget()
         enabled(recheck_button, not busy)
+        enabled(graphics_button, not busy and agent is not None and agent.current is None)
         enabled(prep_back, not (closing or close_after_media) and (not busy or setup_download is not None))
 
     def run_setup(work=None, pending="Üretim hazırlığı denetleniyor…", download=None, requested=()):
@@ -6996,6 +7018,25 @@ def run(*, sign_in=False):
             stop_worker = agent.stop
             run_setup(lambda: prepare(lambda: stop_download.is_set() or stop_worker.is_set()),
                       setup_work[action][1], download=action)
+
+    def choose_graphics():
+        if busy or not agent or agent.current is not None:
+            return
+        active = agent.graphics_enabled()
+        if active:
+            prompt = ("HyperFrames açık. Teknik çizimlerde standart grafiklere dönmek ister misin? "
+                      "İndirilen dosyaları tekrar kullanabilirsin.")
+        else:
+            prompt = ("Doğrulanmış ölçüleri, karşılaştırmaları ve kesitleri HyperFrames ile hareketlendir. "
+                      "Kurulum için internet, Node.js 22.19 veya üstü, Chrome ya da Edge gerekiyor. "
+                      "Grafikler bu bilgisayarda işlenir. HyperFrames açılsın mı?")
+        if messagebox.askyesno("Hareketli grafikler", prompt, parent=window):
+            worker = agent
+            def switch():
+                worker.graphics_switch(not active)
+                return "Standart grafikler etkin." if active else "HyperFrames hazır. Teknik çizimlerde otomatik kullanılacak."
+            run_setup(switch,
+                      "Standart çizime geçiliyor…" if active else "HyperFrames hazırlanıyor…")
 
     def prepare_work(existing=False):
         nonlocal setup_existing, rendered_setup
@@ -7213,6 +7254,8 @@ def run(*, sign_in=False):
     prep_back = button(setup_actions_row, "Kliplere dön", lambda: show("library"))
     recheck_button = button(setup_actions_row, "Yeniden denetle", run_setup)
     recheck_button.pack(side="left")
+    graphics_button = button(setup_actions_row, "Grafikler", choose_graphics)
+    graphics_button.pack(side="left", padx=(8, 0))
     button(setup_actions_row, "Tanılama raporu", lambda: save_diagnostics(show_setup_feedback)).pack(side="left", padx=(8, 0))
     setup_action = button(preparation_primary, "Hazırlık adımı", choose_setup_action, primary=True)
     setup_action.pack(side="left")
