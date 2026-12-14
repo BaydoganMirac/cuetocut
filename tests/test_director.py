@@ -88,10 +88,27 @@ class DirectorTests(unittest.TestCase):
             self.create(codex=True)
         self.assertFalse(self.worker.local_jobs())
 
+    def test_fresh_outline_uses_only_the_original_brief_after_recurring_rejections(self):
+        project, profile, preferences, *_ = self.inputs(self.create())
+        draft = {"title":"Rejected title", "style":"gouache", "shots":[dict(visual="rejected prop",
+                 motion="It floats", narration="Eski cümle", reference_shot=0, motion_value=2,
+                 transition="cut", sound="none") for _ in range(4)]}
+        fresh = {"title":"New title", "style":"gouache",
+                 "shots":[dict(shot, visual="A boat", narration="Yeni cümle") for shot in draft["shots"]]}
+        failures = [json.dumps([dict(scene=n, category=category) for n in (1,2)])
+                    for category in ("pacing", "continuity", "narration")]
+        with patch.object(editorial, "generate", return_value=fresh) as writer:
+            result = editorial.plan("ollama", project, profile, [], preferences, failures=failures, candidate=draft)
+        self.assertIn(TOPIC, writer.call_args.args[1])
+        self.assertNotIn("rejected prop", writer.call_args.args[1])
+        self.assertEqual(result["shots"][3]["narration"], "Yeni cümle")
+        self.assertEqual(draft["shots"][3]["narration"], "Eski cümle")
+
     def test_local_editor_uses_the_shot_guide(self):
         with patch.object(director, "plan", return_value=example()["shots"]):
             project, profile, preferences, *_ = self.inputs(self.create(codex=True))
-        def respond(provider, prompt, schema, images):
+        def respond(provider, prompt, schema, images, *, keep_alive):
+            self.assertEqual(keep_alive, 30)
             self.assertIn("A paper boat.", prompt)
             self.assertEqual(schema["properties"]["shots"]["maxItems"],4)
             return {"title":"Tekne", "style":"gouache", "shots":[dict(visual="A boat",motion="It floats",

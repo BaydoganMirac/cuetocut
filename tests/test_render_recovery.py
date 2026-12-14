@@ -8,6 +8,29 @@ from cuetocut.engine import editorial, providers, schematic
 
 
 class RenderRecoveryTests(unittest.TestCase):
+    def test_outline_recovery_requires_widespread_recurring_plan_findings(self):
+        def rejected(*scenes, category="narration", **other):
+            return json.dumps([dict(scene=i, category=category, **other) for i in scenes])
+        first = [rejected(1, 2, category="shot_duration"), rejected(2, 3, 4)]
+        self.assertTrue(editorial.needs_new_outline(first + [rejected(2, 3)], 4))
+        for last in (rejected(2), rejected(1, 2, source_grid=True), rejected(2, 3, category="sound"), "bad"):
+            self.assertFalse(editorial.needs_new_outline(first + [last], 4))
+        self.assertFalse(editorial.needs_new_outline(first, 4))
+
+    def test_review_compares_the_visible_result_and_releases_before_media(self):
+        story = {"shots": [dict(narration="Kapı kapandı.", visual="Open door",
+                                motion="Door swings shut.", visible_result="Latch engaged")]}
+        review = dict(issues=[dict(scene=1, category="visual", detail="Unclear ending")])
+        verdict = dict(finding=1, explanation="Kapı halen açık.", confirmed=True, sound_only=False)
+        with patch.object(editorial, "generate", return_value={"decisions":[verdict]}) as generate:
+            result = editorial.verify_fiction_plan("ollama", review, story, "Kapı kapanır.")
+            self.assertFalse(result["passed"])
+            self.assertIn("Latch engaged", generate.call_args.args[1])
+            self.assertEqual(generate.call_args.kwargs["keep_alive"], 30)
+            generate.return_value = {"findings":[]}
+            editorial.changed_story_details("ollama", story, "Kapı kapanır.")
+            self.assertEqual(generate.call_args.kwargs.get("keep_alive", 0), 0)
+
     def test_two_plan_rejections_restage_only_the_repeated_original_story_beat(self):
         project = dict(genre="fiction", device_draft=True)
         draft = dict(shots=[dict(narration="A", visual="same view"), dict(narration="B", visual="wide")])

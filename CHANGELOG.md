@@ -27,6 +27,10 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Öykü** üretirken aynı sahneler üç plan denemesinde farklı sorunlarla geri dönüyorsa stüdyo ilk isteğini temel alarak yeni bir akış deneyebilir. Hazır metinler, yüklenen görüntüler ve mevcut videolara yapılan yorumlar bu değişikliğin dışında kalır.
+
+- **Yerel stüdyo** senaryo yazımı ve ardışık kontroller sırasında yerel modeli 30 saniyeye kadar açık tutar. Öykü denetiminde hareketin sonunda görünmesi gereken sonucu da inceler.
+
 - **Yerel stüdyo** bir öyküde sesin çekime sığmadığını ölçtüğünde önce yalnızca uzun cümleyi kısaltıp süreyi tekrar denetler. Art arda gelen sahnelerde neyin değiştiğini karşılaştırır.
 
 - **Teknik şema** sahnelerinde eksik hareket tarifleri çizimden önce kontrol edilir. Modelin çizim yanıtı yarım kalırsa daha sade bir çizimle bir kez daha dener.

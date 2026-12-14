@@ -214,6 +214,31 @@ Account, numbered topics, recent projects and saved ideas:
     return [idea]
 
 
+def needs_new_outline(failures, count):
+    """A draft can bounce between timing, continuity and narration fixes for the same scenes."""
+    if len(failures) < 3 or count < 3:
+        return False
+    scopes = []
+    for entry in failures[-3:]:
+        try:
+            issues = json.loads(entry)
+        except (TypeError, ValueError):
+            return False
+        if not isinstance(issues, list) or not issues:
+            return False
+        scenes = set()
+        for item in issues:
+            if (not isinstance(item, dict) or item.get("category") not in
+                    {"shot_duration", "pacing", "narration", "continuity", "visual"}
+                    or item.get("source_grid") or item.get("redraw") or item.get("retake_motion")
+                    or type(item.get("scene")) is not int or not 1 <= item["scene"] <= count):
+                return False
+            scenes.add(item["scene"])
+        scopes.append(scenes)
+    recurring = {i for i in scopes[-1] if i in scopes[0] or i in scopes[1]}
+    return len(recurring) * 2 >= count
+
+
 def reshoot_context(project, candidate, failures):
     """Restage a generated scene when successive attempts fail to depict its action."""
     if not candidate or len(failures) < 2:
@@ -637,6 +662,18 @@ in the shot direction and answer their question in your own spoken words."""
     if local_story:
         if candidate and failures and (shorter := fit_spoken_shots(provider, project, candidate, failures[-1])):
             return shorter
+        restart = (candidate and not project.get("scene_guide") and not project.get("existing_only")
+                   and not project.get("use_local_media") and not rejected_sheet
+                   and not any(s.get("asset_number") or s.get("motion_take") or s.get("drawing_take")
+                               for s in candidate["shots"])
+                   and needs_new_outline(failures, len(candidate["shots"])))
+        if restart:
+            # Omit the rejected prose and its invented props. Keep the original request and account rules.
+            writing_candidate = candidate = None
+            writing_failures = ["The previous outline repeatedly failed review. Use a simpler chain of visible "
+                                "actions with a different opening. Keep the requested outcome. Each spoken line "
+                                "must agree with the direction and end position shown in that shot."]
+            expected = 0
         uses_layers = project["style"] == "collage"
         fields = (
             "narration", "visual", "motion", "visible_result", "action_cue", "motion_value", "show_character",
@@ -715,7 +752,9 @@ When internal_only is set, never illustrate a non-mechanism view."""
 story beats, action and narration where possible. Adapt its preferred rendering method to the
 device and available media. Correct QA findings and unsupported facts. Never treat the guide
 as evidence or override source, license, caption, or timing constraints. Guide:\n""" + json.dumps(guide, ensure_ascii=False)
-    value = generate(provider, prompt, schema, [*images, *([rejected_sheet] if rejected_sheet else [])])
+    # The first review follows immediately. The last check before rendering still releases the GPU.
+    value = generate(provider, prompt, schema, [*images, *([rejected_sheet] if rejected_sheet else [])],
+                     keep_alive=30 if project.get("device_draft") else 0)
     shots = value.get("shots", [])
     if guide and len(shots) != len(guide):
         raise ValueError("Yerel çekim planının sahne sayısı Codex planıyla eşleşmiyor.")
@@ -981,7 +1020,7 @@ Brief, language, narration, character limits and affected shots: """
     inputs = [project["brief"], project["language"], [s["narration"] for s in shots], limits,
               {i: shots[i-1] for i in limits}]
     schema = obj(**{f"scene_{i}": dict(STRING, minLength=1, maxLength=n) for i, n in limits.items()})
-    edits = generate(provider, prompt + json.dumps(inputs, ensure_ascii=False), schema, max_tokens=720)
+    edits = generate(provider, prompt + json.dumps(inputs, ensure_ascii=False), schema, max_tokens=720, keep_alive=30)
     draft = deepcopy(candidate)
     for i, limit in limits.items():
         line = edits.get(f"scene_{i}") if isinstance(edits, dict) else None
@@ -1868,7 +1907,7 @@ def verify_fiction_plan(provider, review, story, brief):
     if not issues:
         return {**review, "passed": not channel_issues, "issues": channel_issues, "notes": notes}
     shots = {
-        i: {key: shot.get(key, "") for key in ("narration", "visual", "motion", "action_cue", "sound", "music")
+        i: {key: shot.get(key, "") for key in ("narration", "visual", "motion", "visible_result", "action_cue", "sound", "music")
             if requested_sound or key not in {"sound", "music"} or shot.get(key, "none") != "none"}
         for i, shot in enumerate(story["shots"], 1)
     }
@@ -1881,6 +1920,8 @@ Bir kaymayı durdurmak gibi bir eylem aynı sahnenin farklı anlarında hareket 
 Bir eylemin başlangıcı ve sonucu farklı fiillerle anlatılabilir. Anlamı bozmayan sözcük tercihi
 bir hata değildir. Dil bulgusu için bu cümleyi ilk kez duyan kişinin neyi yanlış anlayacağını belirt.
 Anlatıcı bir olayı söylerken görüntü o olayın anlaşılır bir anını gösterebilir.
+Görselin açılış anını, hareketi ve görünür sonucu sırayla değerlendir. Öyküdeki yardımcı bir
+ayrıntı istekte geçmese de istenen özne, eylem ve sonucu değiştirmiyorsa tek başına hata sayılmaz.
 Yaratıcının istemediği yeni bir kuralı zorunlu sayma. Dil hatasında sorunlu ifadeyi,
 olay uyuşmazlığında çelişen iki ayrıntıyı açıklamana ekle. Bir bulgu önceki metni
 yanlış yorumladıysa açıklayıp confirmed=false yaz. Belirsiz bir bulgu için karar verme.
@@ -1892,12 +1933,12 @@ Bu denetim yalnızca senaryoya ait. Gerçek görüntü denetimi daha sonra yapı
 İstek, sahne metinleri ve denetlenecek bulgular: """ + json.dumps([brief, shots, issues], ensure_ascii=False)
     schema = obj(decisions=array(obj(
         finding={"type": "integer", "enum": list(issues)},
+        explanation=STRING,
         confirmed={"type": "boolean"},
         sound_only={"type": "boolean"},
-        explanation=STRING,
     )))
     decisions = [
-        item for item in generate(provider, prompt, schema, max_tokens=1400).get("decisions", [])
+        item for item in generate(provider, prompt, schema, max_tokens=1400, keep_alive=30).get("decisions", [])
         if isinstance(item, dict) and type(item.get("finding")) is int and item["finding"] in issues
     ]
     counts = Counter(item["finding"] for item in decisions)
@@ -1955,11 +1996,12 @@ def repair_fiction_narration(provider, story, brief, issues):
 seslendirmesini düzelt. Görüntüde gösterilen hareketi ve sonucunu açık, doğal bir cümleyle anlat.
 Görüntü planında bulunmayan yeni hareket, nesne veya yön ekleme. Görüntüde bir eylemin
 sonucu gösteriliyorsa onun gerçekleştiğini söyle. Cümleleri hikâyenin seslendirme dilinde yaz.
+Tek kısa cümle kur. Hareketin yönünü ve varış noktasını koru. Dört saniyeye sığacak şekilde yaz.
 İstek, mevcut sahneler ve doğrulanmış bulgular: """ + json.dumps([
         brief, {i: story["shots"][i - 1] for i in scenes}, issues,
     ], ensure_ascii=False)
     schema = obj(edits=array(obj(scene={"type": "integer", "enum": scenes}, narration=STRING)))
-    result = generate(provider, prompt, schema, max_tokens=850).get("edits", [])
+    result = generate(provider, prompt, schema, max_tokens=850, keep_alive=30).get("edits", [])
     if not isinstance(result, list):
         return False
     edits = {}
