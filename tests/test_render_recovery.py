@@ -1,0 +1,85 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+from cuetocut.engine import editorial, providers, schematic
+
+
+class RenderRecoveryTests(unittest.TestCase):
+    def test_two_plan_rejections_restage_only_the_repeated_original_story_beat(self):
+        project = dict(genre="fiction", device_draft=True)
+        draft = dict(shots=[dict(narration="A", visual="same view"), dict(narration="B", visual="wide")])
+        issues = [json.dumps([dict(scene=1, category=c, detail="bad framing")]) for c in ("pacing", "visual")]
+        revised, _ = editorial.reshoot_context(project, draft, issues)
+        self.assertIn("reshoot", revised["shots"][0])
+        between = json.dumps([dict(scene=2, category="narration")])
+        retry, _ = editorial.reshoot_context(project, draft, [issues[0], between, issues[1]])
+        self.assertEqual(retry, revised)
+        self.assertEqual(editorial.reshoot_context(project, draft, [*issues, between])[0], draft)
+        self.assertEqual(revised["shots"][1], draft["shots"][1])
+        for attr in ("existing_only", "recorded_narration", "provided_narration", "uploaded_visuals"):
+            kept, _ = editorial.reshoot_context({**project, attr:True}, draft, issues)
+            self.assertEqual(kept, draft)
+        self.assertEqual(draft["shots"][0]["visual"], "same view")
+
+    def test_unfinished_structured_answer_is_distinct_from_connection_failure(self):
+        with patch.object(providers, "build_opener") as opener:
+            response = MagicMock()
+            response.__iter__.return_value = [json.dumps(dict(done=True, message={"content": '{"layers": ['}))]
+            opener.return_value.open.return_value.__enter__.return_value = response
+            with self.assertRaises(providers.IncompleteReply):
+                providers.ollama("draw", {})
+
+    def test_schematic_retries_one_compact_reply_and_never_draws_invalid_data(self):
+        for outcomes, error, count in [
+                ([providers.IncompleteReply(), {"suitable": False}], None, 2),
+                ([providers.IncompleteReply(), providers.IncompleteReply()], ValueError, 2),
+                ([providers.ProviderUnavailable()], providers.ProviderUnavailable, 1)]:
+            with (self.subTest(count=count, error=error), tempfile.TemporaryDirectory() as folder,
+                  patch.object(schematic, "generate", side_effect=outcomes) as generate,
+                  patch.object(schematic, "render_cached") as draw):
+                def attempt():
+                    return schematic.take("ollama", "test", dict(visual="x", motion="y", narration="z",
+                                          references=["R"]), [{"id":"R", "excerpt":"text"}], "tr", Path(folder), True)
+                if error:
+                    with self.assertRaises(error):
+                        attempt()
+                else:
+                    self.assertIsNone(attempt())
+                self.assertEqual(generate.call_count, count)
+                if count == 2:
+                    self.assertEqual(generate.call_args.args[2]["properties"]["layers"]["maxItems"], 8)
+                self.assertEqual(schematic.DESIGN["properties"]["layers"]["maxItems"], 16)
+                draw.assert_not_called()
+
+    def test_repair_confirmed_template_only_when_compatible(self):
+        project = dict(genre="factual", motion=8)
+        shot = dict(kind="diagram", motion='{"action_cue":"compression"}',
+                    action_cue="compression", visual="Piston inside a cylinder")
+        story = dict(style="technical", shots=[shot, dict(shot, required_media="video"),
+                                                dict(shot, asset_number=1), dict(shot, kind="documentary")])
+        with patch.object(editorial, "generate", return_value={
+                "scene_1":dict(motion="The piston moves up.", piston_view="compression")}) as gen:
+            self.assertTrue(editorial.repair_shot_directions("ollama", story, project))
+            self.assertEqual(list(gen.call_args.args[2]["properties"]), ["scene_1"])
+            self.assertEqual(story["shots"][0]["piston_view"], "compression")
+            self.assertEqual(story["shots"][0]["motion"], "The piston moves up.")
+            self.assertFalse(editorial.repair_shot_directions("ollama", story, project, story))
+
+    def test_timing_fix_is_local_and_does_not_mutate_checkpoint(self):
+        shot = dict(narration="Bir yaprak yavaşça ağacın altına düştü.", caption_phrases=["Bir yaprak"],
+                    motion="A leaf falls.", action_cue="yavaşça")
+        candidate = {"shots": [dict(shot), dict(shot)]}
+        failure = json.dumps([dict(scene=2, category="shot_duration", narration_ms=5000)])
+        project = dict(brief="Sonbahar", language="tr")
+        with patch.object(editorial, "generate", return_value={"scene_2":"Yaprak düştü."}) as gen:
+            fixed = editorial.fit_spoken_shots("ollama", project, candidate, failure)
+            self.assertEqual(fixed["shots"][0], shot)
+            self.assertEqual(fixed["shots"][1], dict(shot, narration="Yaprak düştü.", caption_phrases=[], action_cue=""))
+            self.assertEqual(candidate["shots"][1], shot)
+            gen.return_value = {"scene_2":shot["narration"]}
+            self.assertIsNone(editorial.fit_spoken_shots("ollama", project, candidate, failure))
+            self.assertIsNone(editorial.fit_spoken_shots("ollama", project, candidate, failure.replace("shot_duration", "visual")))
+            self.assertEqual(gen.call_count, 2)

@@ -22,6 +22,10 @@ class LocalModelBusy(ProviderUnavailable):
     pass
 
 
+class IncompleteReply(ProviderUnavailable):
+    """The service completed a request without a parseable structured result."""
+
+
 def obj(**properties):
     return {
         "type": "object",
@@ -155,7 +159,10 @@ def ollama(prompt, schema, images=(), max_tokens=4500, keep_alive=0, temperature
                 if part.get("done") is True:
                     record(**{name: part[name] / 1e9 for name in ("load_duration", "prompt_eval_duration", "eval_duration")
                               if type(part.get(name)) is int and 0 <= part[name] < 10**14})
-                    return json.loads("".join(chunks))
+                    try:
+                        return json.loads("".join(chunks))
+                    except json.JSONDecodeError as exc:
+                        raise IncompleteReply("Yerel model yanıtı tamamlayamadı.") from exc
             raise ProviderUnavailable("Yerel modelin yanıtı yarıda kesildi. Yeniden deneyebilirsin.")
     except HTTPError as e:
         with e:

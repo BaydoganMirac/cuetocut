@@ -11,8 +11,9 @@ LINKS = ("new_view", "continued_action", "comparison", "reveal", "redundant")
 
 def audit(provider, shots, genre, observations=None):
     """Ask for one purpose and one edit decision per shot. Never feed planned pictures as observations."""
-    schema = obj(role={"type":"string","enum":list(ROLES)}, distance={"type":"string","enum":list(DISTANCES)},
-                 link={"type":"string","enum":list(LINKS)}, reason=STRING)
+    # Ground the verdict in a comparison before choosing a label in constrained decoding.
+    schema = obj(reason=STRING, role={"type":"string","enum":list(ROLES)},
+                 distance={"type":"string","enum":list(DISTANCES)}, link={"type":"string","enum":list(LINKS)})
     rows = {}
     for number, shot in enumerate(shots, 1):
         if observations is None:
@@ -32,7 +33,9 @@ cannot share one shot. Judge the distance to the central subject. For link compa
 Use new_view for the first shot, a new subject or a changed distance. For the same subject and distance,
 choose continued_action for the next step of one event, comparison for a visible before/after comparison,
 reveal for a new visible detail, redundant for a repeated view that adds no visual information.
-In reason state in one short Turkish sentence what changed or why this cut is needed. A new line alone
+First compare the end of the preceding shot to the result in this shot. In reason state the visible
+difference or the repeated state in one short Turkish sentence. If the action visibly progresses or
+concludes in this shot, choose continued_action, comparison or reveal as appropriate. A new line alone
 cannot justify repeating an unchanged view. Never assume an offscreen action.
 """
     if observations is not None:

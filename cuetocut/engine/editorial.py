@@ -223,16 +223,21 @@ def reshoot_context(project, candidate, failures):
     def failed_setup(issue):
         if not isinstance(issue, dict) or type(issue.get("scene")) is not int:
             return False
+        if (project["genre"] == "fiction" and project.get("device_draft") and not project.get("uploaded_visuals")
+                and not project.get("recorded_narration") and not project.get("provided_narration")
+                and issue.get("category") in {"visual", "continuity", "pacing"} and not issue.get("source_grid")
+                and not issue.get("adjusted_path")):
+            return True
         generated = issue.get("category") == "motion" or (project["genre"] == "fiction" and issue.get("source_grid"))
         return issue.get("redraw") or (generated and issue.get("retake_motion") and not issue.get("adjusted_path"))
 
-    for entry in failures[-2:]:
+    for entry in failures[-3:]:
         try:
             findings = json.loads(entry)
         except (ValueError, TypeError):
-            return candidate, failures
+            findings = []
         if not isinstance(findings, list):
-            return candidate, failures
+            findings = []
         rejected.append(
             {
                 issue["scene"]
@@ -240,7 +245,8 @@ def reshoot_context(project, candidate, failures):
                 if failed_setup(issue)
             }
         )
-    repeated = rejected[0] & rejected[1]
+    # A voice correction can intervene between two rejections of the same visual.
+    repeated = rejected[-1] & set().union(*rejected[:-1])
     if not repeated:
         return candidate, failures
     shots = []
@@ -629,6 +635,8 @@ in the shot direction and answer their question in your own spoken words."""
         shot_schema["properties"]["visible_result"] = {"type": "string", "maxLength": 180}
         shot_schema["required"].append("visible_result")
     if local_story:
+        if candidate and failures and (shorter := fit_spoken_shots(provider, project, candidate, failures[-1])):
+            return shorter
         uses_layers = project["style"] == "collage"
         fields = (
             "narration", "visual", "motion", "visible_result", "action_cue", "motion_value", "show_character",
@@ -654,9 +662,12 @@ in the shot direction and answer their question in your own spoken words."""
 Follow the creator's request, including the subject and ending. Write title, narration, Instagram,
 TikTok and tags in {narration_language}. Give the voice {spoken_budget} without repetition.
 Use a visible opening event, a complication, a visible resolution and the consequence.
+Vary the framing between consecutive beats when the subject stays the same. Start each shot before
+its action. Give each shot a new observable result, including the requested ending in the final shot.
 A moving take lasts about 3.4 seconds. Keep one simple action in one shot. When two things change,
 use a second close-up for the result and split the words across them. Choose more shots for continuous
 action and fewer for deliberate pauses. Keep each moving line short enough to say in four seconds.
+Prefer 6 to 9 spoken words per shot. Avoid filler and long subordinate clauses.
 The selected style is {project["style"]}; choose one of {list(config.STYLES)[1:]} only if the choice is auto.
 Describe the visible opening frame in English in visual. Describe one readable subject action
 from that moment to its result in English in motion. Keep recurring people and objects consistent.
@@ -944,6 +955,45 @@ as evidence or override source, license, caption, or timing constraints. Guide:\
     return value
 
 
+def fit_spoken_shots(provider, project, candidate, failure):
+    """Shorten only lines that exceeded their measured take. The new draft still goes through review and TTS."""
+    try:
+        issues = json.loads(failure)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(issues, list) or not issues:
+        return None
+    shots = candidate["shots"]
+    limits = {}
+    for issue in issues:
+        if not isinstance(issue, dict) or issue.get("category") != "shot_duration":
+            return None
+        index, ms = issue.get("scene"), issue.get("narration_ms")
+        if type(index) is not int or not 1 <= index <= len(shots) or type(ms) is not int or ms <= 4000:
+            return None
+        limits[index] = int(len(shots[index - 1]["narration"]) * 3600 / ms)
+    if min(limits.values()) < 12:
+        return None
+    prompt = """Shorten each flagged spoken line in the original language to fit its character budget.
+Use one complete natural sentence. Keep the requested action and result, without adding new events.
+Return only replacement lines. Other shots are context and stay fixed.
+Brief, language, narration, character limits and affected shots: """
+    inputs = [project["brief"], project["language"], [s["narration"] for s in shots], limits,
+              {i: shots[i-1] for i in limits}]
+    schema = obj(**{f"scene_{i}": dict(STRING, minLength=1, maxLength=n) for i, n in limits.items()})
+    edits = generate(provider, prompt + json.dumps(inputs, ensure_ascii=False), schema, max_tokens=720)
+    draft = deepcopy(candidate)
+    for i, limit in limits.items():
+        line = edits.get(f"scene_{i}") if isinstance(edits, dict) else None
+        if not isinstance(line, str) or not 1 <= len(line.strip()) <= limit or not any(c.isalpha() for c in line):
+            return None
+        shot = draft["shots"][i-1]
+        shot.update(narration=line.strip(), caption_phrases=[])
+        if shot.get("action_cue") and shot["action_cue"] not in line:
+            shot["action_cue"] = ""
+    return draft
+
+
 def animated_shots(story, limit):
     shots = story["shots"]
     ranked = sorted((i for i, s in enumerate(shots) if s.get("motion_value", 1) > 0),
@@ -998,9 +1048,6 @@ User brief, style and shots: """
 
 def repair_shot_directions(provider, story, project, previous=None):
     """Repair machine labels where a graphics model needs an actual direction."""
-    if project["genre"] != "fiction":
-        return False
-
     def placeholder(value):
         value = value.strip() if isinstance(value, str) else ""
         if value.startswith(("{", "[")):
@@ -1014,7 +1061,8 @@ def repair_shot_directions(provider, story, project, previous=None):
     requested = {}
     for i in animated_shots(story, project.get("motion", 8)):
         shot = story["shots"][i]
-        if shot.get("kind") != "illustration" or shot.get("asset_number"):
+        if (shot.get("kind") not in {"illustration", "diagram"} or shot.get("asset_number")
+                or shot.get("original_constraints") or shot.get("required_media")):
             continue
         # Existing footage is kept on a revision when only text or sound changed.
         old = previous["shots"][i] if previous and i < len(previous["shots"]) else None
@@ -1023,6 +1071,12 @@ def repair_shot_directions(provider, story, project, previous=None):
         fields = {}
         if placeholder(shot.get("motion")):
             fields["motion"] = STRING
+            cue = shot.get("action_cue")
+            if (project["genre"] == "factual" and story.get("style") == "technical"
+                    and shot.get("kind") == "diagram" and not shot.get("piston_view")
+                    and cue in PISTON_VIEWS and re.search(r"\b(piston|cylinder|crankshaft|crankpin)\b",
+                                                         shot.get("visual", ""), re.I)):
+                fields["piston_view"] = {"type": "string", "enum": ["none", cue]}
         if shot.get("cutout") and placeholder(shot["cutout"].get("plate")):
             fields["plate"] = STRING
         if fields:
@@ -1036,12 +1090,16 @@ subject and what changes from the start to the end of this shot. For plate, desc
 background, composition and path, excluding the moving cutout. Use a sentence for each field. Numeric
 strengths, coordinates, filenames and internal shot labels are unusable as directions. Follow the existing
 story, shot, narration and style. The brief, style and relevant shots are: """
+    if any("piston_view" in fields for fields in requested.values()):
+        prompt = PISTON_GUIDANCE + "\nConfirm a proposed take only if its exact action and geometry match. " + prompt
     edits = generate(provider, prompt + json.dumps([project.get("brief", ""), story.get("style"), context],
                                                    ensure_ascii=False), schema)
     # Validate the whole reply before mutating the checkpointed plan.
     for i, fields in requested.items():
         edit = edits.get(f"scene_{i + 1}") if isinstance(edits, dict) else None
-        if not isinstance(edit, dict) or any(placeholder(edit.get(field)) for field in fields):
+        if not isinstance(edit, dict) or any(
+                edit.get(field) not in spec["enum"] if "enum" in spec else placeholder(edit.get(field))
+                for field, spec in fields.items()):
             raise ValueError(f"{i + 1}. sahnede hareket veya arka plan talimatı hâlâ eksik. "
                              "Sayı veya dosya etiketi yerine görüntüde görülecek eylemi ve ortamı tarif et.")
     for i, fields in requested.items():
@@ -1049,6 +1107,8 @@ story, shot, narration and style. The brief, style and relevant shots are: """
         edit = edits[f"scene_{i + 1}"]
         if "motion" in fields:
             shot["motion"] = edit["motion"].strip()
+        if "piston_view" in fields and edit["piston_view"] != "none":
+            shot["piston_view"] = edit["piston_view"]
         if "plate" in fields:
             shot["cutout"] = {**shot["cutout"], "plate": edit["plate"].strip()}
         story["shots"][i] = shot

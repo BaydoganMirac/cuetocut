@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .media import FPS, ff
 from .piston import HEADER, ass_color, timestamp
-from .providers import NUMBER, STRING, array, generate, obj
+from .providers import IncompleteReply, NUMBER, STRING, array, generate, obj
 
 
 PALETTE = {
@@ -22,10 +22,11 @@ KINDS = ("rectangle", "ellipse", "polygon", "line", "dashed_line", "arrow", "dim
 COLOR = {"type": "string", "enum": list(PALETTE)}
 POINT = obj(x=NUMBER, y=NUMBER)
 LAYER = obj(shape={"type": "string", "enum": list(KINDS)}, color=COLOR,
-            points=array(POINT), end_points=array(POINT), text=STRING)
+            points=dict(array(POINT), minItems=1, maxItems=6), end_points=dict(array(POINT), maxItems=6),
+            text=dict(STRING, maxLength=32))
 ENDINGS = ("hold_last_pose", "return_to_opening_pose")
 DESIGN = obj(suitable={"type": "boolean"}, background=COLOR,
-             ending={"type": "string", "enum": list(ENDINGS)}, layers=array(LAYER))
+             ending={"type": "string", "enum": list(ENDINGS)}, layers=dict(array(LAYER), maxItems=16))
 DIGITS = r"\d+(?:[.,]\d+)*"
 NUMBERS = re.compile(r"(?<!\w)" + DIGITS)
 MEASUREMENT = re.compile(
@@ -177,9 +178,20 @@ Do not invent a product exterior or performance data. For a numerical card, use 
 a clear hierarchy; do not compare lengths of bars with different units. Return suitable=false if the
 subject needs a photograph, depth, complex articulated rotation or free-form animation these shapes
 cannot show faithfully. If a shot calls for hatching or aesthetic detail, simplify the decoration while
-preserving physical geometry, labels and motion. Use at most 40 layers. The last two inputs are retake
+preserving physical geometry, labels and motion. Use at most 16 layers and 6 vertices per polygon.
+Use an empty text string for non-label shapes. The last two inputs are retake
 indices. Inputs: """ + json.dumps(directions, ensure_ascii=False)
-        answer = generate(provider, prompt, DESIGN)
+        try:
+            answer = generate(provider, prompt, DESIGN)
+        except IncompleteReply:
+            compact = {**DESIGN, "properties": {**DESIGN["properties"],
+                       "layers": dict(DESIGN["properties"]["layers"], maxItems=8)}}
+            try:
+                answer = generate(provider, prompt + "\nThe previous response was incomplete. Use at most 8 layers. "
+                                  "Keep only essential parts and their motion. If that is inaccurate, return "
+                                  "suitable=false and no layers.", compact, temperature=0.15)
+            except IncompleteReply as error:
+                raise ValueError("Teknik çizim iki denemede de tamamlanamadı. Daha sade bir sahne planla.") from error
         design = validated(answer, " ".join(refs), moving, language)
         with tempfile.TemporaryDirectory(dir=folder) as tmp:
             staged = Path(tmp) / "design.json"

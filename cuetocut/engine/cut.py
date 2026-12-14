@@ -280,6 +280,7 @@ def check_story_timing(story, cache, project, animated, notify):
         if moving and TAKE_SECONDS * FPS / frames < 0.80 and not re.search(
                 r"\b(?:ağır çekim\w*|yavaş çekim\w*|slow[ -]motion)\b", project.get("brief", ""), re.I):
             issues.append(dict(scene=i + 1, category="shot_duration",
+                               narration_ms=round(frames * 1000 / FPS),
                                detail=f"Anlatımla birlikte {frames / FPS:.2f} sn, çekim {TAKE_SECONDS:.2f} sn. "
                                       "Eylemi ve sonucu koruyarak yalnız bu sahnenin sözünü dört saniyenin altına kısalt."))
     if issues:
