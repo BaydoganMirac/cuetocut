@@ -27,6 +27,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Teknik çizim** ile 15 veya 30 saniyelik bir anlatım hazırlarken stüdyo, seçtiği kaynaklara göre önce çekimi belirler. Hazır mekanizma çizimlerinin hareketini anlatımla karşılaştırır ve kısa kaynaklardaki işlem sırasını korur.
+
 - **Öykü** üretirken aynı sahneler üç plan denemesinde farklı sorunlarla geri dönüyorsa stüdyo ilk isteğini temel alarak yeni bir akış deneyebilir. Hazır metinler, yüklenen görüntüler ve mevcut videolara yapılan yorumlar bu değişikliğin dışında kalır.
 
 - **Yerel stüdyo** senaryo yazımı ve ardışık kontroller sırasında yerel modeli 30 saniyeye kadar açık tutar. Öykü denetiminde hareketin sonunda görünmesi gereken sonucu da inceler.

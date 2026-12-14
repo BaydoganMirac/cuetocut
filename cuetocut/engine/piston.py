@@ -6,7 +6,13 @@ from pathlib import Path
 
 from .media import FPS, digest, extract_frame, ff
 
-STROKES = ("intake", "compression", "power", "exhaust")
+STROKE_ACTIONS = {
+    "intake": "The piston descends. Fresh charge enters through the open intake valve.",
+    "compression": "The piston rises, compressing the charge with both valves closed.",
+    "power": "A spark flashes near the top. Expanding combustion gases push the piston down.",
+    "exhaust": "The piston rises, expelling spent gas through the open exhaust valve.",
+}
+STROKES = tuple(STROKE_ACTIONS)
 CAD_ACTIONS = {
     "v_exterior": "The camera arcs around the fully assembled, stationary engine.",
     "v_reveal": "The outer housings separate to expose the stationary pistons, rods and shaft.",

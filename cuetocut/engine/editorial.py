@@ -5,7 +5,7 @@ from copy import deepcopy
 
 from .. import config
 from .cutout import travel_parameters
-from .piston import CAD_ACTIONS, VIEWS as PISTON_VIEWS
+from .piston import CAD_ACTIONS, STROKE_ACTIONS, VIEWS as PISTON_VIEWS
 from .providers import IDEAS, INT, PLAN, REVIEW, SHOT, STRING, ProviderUnavailable, array, generate, obj
 
 MUSIC_DIRECTION = (
@@ -631,6 +631,12 @@ Do not request illustrations, invented footage or a generated camera move."""
     local_story = (provider == "ollama" and can_use_cutout and project.get("device_draft")
                    and not previous and not project.get("uploaded_visuals") and not fixed_narration)
     target_seconds = project.get("target_seconds")
+    local_explainer = (local_footage and project.get("device_draft") and bool(sources) and not previous
+                       and not fixed_narration and not project.get("uploaded_visuals")
+                       and (not images or (len(images) == 1 and project.get("stroke_preview")))
+                       and not project.get("brief_rules") and not project.get("use_local_media")
+                       and not (project.get("footage_search") or {}).get("requested_scenes")
+                       and not project.get("scene_guide") and not rejected_sheet and target_seconds in (15, 30))
     for field, available in (("cutout", can_use_cutout), ("piston_view", can_use_piston)):
         if not available:
             del shot_schema["properties"][field]
@@ -650,11 +656,57 @@ Do not request illustrations, invented footage or a generated camera move."""
                 shot_schema["required"].remove(field)
             shot_schema["properties"]["footage"] = {"type": "string", "enum": ["documentary", "diagram", *PISTON_VIEWS]}
             shot_schema["required"].append("footage")
-            prompt += """
+            if local_explainer:
+                cycle = (piston_relevant and re.search(
+                    r"\b(?:(?:4|four|dört)[ -]?(?:stroke|cycle|zaman)|otto\b|emme\b|egzoz\b|intake\b|exhaust\b)",
+                    project["brief"], re.I))
+                takes = list(PISTON_VIEWS) if piston_relevant or has_engine_take else []
+                if cycle:
+                    takes = list(STROKE_ACTIONS)
+                shot_schema["properties"]["footage"]["enum"] = takes + ["diagram", "documentary"]
+                fields = ("footage", "references", "narration", "action_cue", "visual", "motion", "motion_value",
+                          "query", "transition", "sound", "music")
+                shot_schema["properties"] = {key: shot_schema["properties"][key] for key in fields}
+                shot_schema["required"] = list(fields)
+                count = expected or (4 if target_seconds == 15 else 6)
+                schema["properties"]["shots"].update(minItems=count, maxItems=count)
+                catalog = PISTON_GUIDANCE.replace("piston_view", "footage").replace(
+                    "Set footage to none otherwise.", "Use diagram or documentary otherwise.") if takes else ""
+                if cycle:
+                    catalog = ("Available animated cylinder sections in cycle order for a generic spark-ignition "
+                               "engine. Only use a take if the cited source supports the action. Do not use "
+                               "for a diesel, a different mechanism or a specific model.\n"
+                               + json.dumps(STROKE_ACTIONS))
+                    if images:
+                        catalog += "\nThe reference sheet shows these four takes in order, one row per take."
+                # Keep the other steps in context when rewriting a rejected line.
+                outline = [{k: s.get(k) for k in ("piston_view", "visual", "narration")}
+                           for s in (writing_candidate or {}).get("shots", [])]
+                prompt = f"""Explain the requested subject in {count} shots for a {target_seconds}-second vertical video.
+The first shot must begin explaining the mechanism. Give each successive shot a different step or result.
+Set style to technical. Write a short title and natural narration, social copy and tags in {narration_language}.
+Base each claim on one or more supplied source IDs in references. Never invent a measurement or product.
+Choose footage BEFORE writing the line. Prefer an exact studio take if it demonstrates the action.
+For a generic cycle, show its steps in order without spending a step on a title or a summary.
+{catalog}
+Choose diagram for simple shapes and arrows that move in straight lines. For a sourced comparison use
+bar chart, length comparison, timeline chart or pipe cross-section in visual. Keep units and numbers exact.
+Choose documentary with an English query for real subjects that require licensed media.
+In English describe the opening in visual and the physical change and result in motion. Use plain sentences.
+{motion_choice} Use motion_value 1 to 3 for movement. Use action_cue only for exact words from narration.
+Write a single short spoken sentence per shot, about {7 if target_seconds == 15 else 10} words.
+Say which part moves, in which direction and why. Do not add a conflicting cause or an unrelated number.
+{PREFERENCE_GUIDANCE}
+Creator request, profile, sources, preferences, previous steps and findings to correct:
+{json.dumps([project["brief"], profile, sources, preferences, outline, list(writing_failures)[-1:]], ensure_ascii=False)}"""
+                if project["language"] == "tr":
+                    prompt += ("\nHer sahnenin narration alanına Türkçe bir cümle yaz. Kaynağın dili İngilizce "
+                               "olsa bile seslendirme, başlık ve sosyal medya metinleri Türkçe olmalı.")
+            prompt += f"""
 For this local technical plan choose footage once per shot. Use documentary for an actual named
 product or verified recording, diagram for a new drawing, or the exact identifier of a studio take
 whose visible action fits the claim. Write a plain English description in visual and motion.
-The Turkish or English narration is what the viewer hears. Keep the creator's camera instructions
+The {narration_language} narration is what the viewer hears. Keep the creator's camera instructions
 in the shot direction and answer their question in your own spoken words."""
     if provider == "ollama" and project["genre"] == "fiction" and project.get("device_draft"):
         shot_schema["properties"]["visible_result"] = {"type": "string", "maxLength": 180}
@@ -771,13 +823,21 @@ as evidence or override source, license, caption, or timing constraints. Guide:\
                     "caption_position": "lower", "caption_phrases": [], "offset_x": 0, "offset_y": 0}
         shots[:] = [{**defaults, **{key: value for key, value in shot.items() if key in fields}} for shot in shots]
     if local_footage:
+        if local_explainer and len(shots) != count:
+            raise ValueError(f"{count} sahne gerekli.")
         for index, shot in enumerate(shots, 1):
+            if local_explainer:
+                shot.update(asset_number=0, detail_crop=False, detail_region=[], match_subject=False,
+                            show_character=False, reference_shot=0, reference_moment="start", caption_phrases=[])
             choice = shot.pop("footage", None)
             if choice not in shot_schema["properties"]["footage"]["enum"]:
                 raise ValueError(f"{index}. sahnenin görüntü kaynağını çekim listesinden seç.")
             shot["kind"] = "diagram" if choice in PISTON_VIEWS else choice
             if choice in PISTON_VIEWS:
                 shot["piston_view"] = choice
+            if local_explainer and choice in STROKE_ACTIONS and shot.get("motion_value", 0) > 0:
+                # The studio take has a fixed trajectory. Review that trajectory, not a model's guess.
+                shot["motion"] = STROKE_ACTIONS[choice]
             named_view = shot.get("visual", "").strip()
             if named_view in PISTON_VIEWS:
                 if named_view == choice and choice in CAD_ACTIONS:
@@ -1707,6 +1767,12 @@ For a named product, require product evidence for any model-specific claim. In a
 inspect which connections its camera actually reveals. The geometry alone cannot establish that
 either bearing is visible.
 CAD shots, numbered in the film: """ + json.dumps(cad_shots)
+    sections = {i: STROKE_ACTIONS[s["piston_view"]] for i, s in enumerate(story["shots"], 1)
+                if s.get("piston_view") in STROKE_ACTIONS and not s.get("asset_number")}
+    if sections:
+        stage += ("\nThese cylinder drawings have the following physical actions by shot number. "
+                  "Compare the line with its own drawing. Check factual claims against the cited sources "
+                  "and verify the actual frames when present.\n" + json.dumps(sections))
     reviewed_story = story
     if editable_narration and not preview and not requested_audio:
         # Optional silent effect settings were being read as unspoken dialogue.

@@ -225,7 +225,7 @@ def evidence(topic, language):
                 explaintext=1,
                 exintro=1,
                 exlimit=3,
-                exchars=1200,
+                exchars=2000,
             )
         except (OSError, ValueError):
             unavailable = True
@@ -238,7 +238,9 @@ def evidence(topic, language):
                 def relevance(s):
                     return sum(word in s.casefold() for word in terms)
 
-                paragraphs.sort(key=relevance, reverse=True)
+                # Keep short explanations in source order. Sorting can move a later step before its cause.
+                if sum(len(p) + 1 for p in paragraphs) > 2001:
+                    paragraphs.sort(key=relevance, reverse=True)
                 sources.append(
                     {
                         "title": page["title"],

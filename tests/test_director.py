@@ -104,6 +104,32 @@ class DirectorTests(unittest.TestCase):
         self.assertEqual(result["shots"][3]["narration"], "Yeni cümle")
         self.assertEqual(draft["shots"][3]["narration"], "Eski cümle")
 
+    def test_local_technical_footage_follows_the_brief_and_uses_verified_sources(self):
+        project, profile, preferences, *_ = self.inputs(self.create())
+        project.update(style="technical", genre="factual", brief="Emme zamanında piston nasıl çalışır?")
+        sources = [dict(id="S4", title="Cycle", excerpt="An explanation")]
+        def write(footage, ref="S4"):
+            reply = dict(title="İşleyiş", style="technical", shots=[dict(
+                footage=footage, visual="A mechanism", motion="It moves", narration="Parça hareket eder.",
+                motion_value=2, transition="cut", sound="none", references=[ref]) for _ in range(4)])
+            with patch.object(editorial, "generate", return_value=reply) as writer:
+                result = editorial.plan("ollama", project, profile, sources, preferences)
+            schema = writer.call_args.args[2]["properties"]["shots"]
+            self.assertEqual((schema["minItems"], schema["maxItems"]), (4, 4))
+            self.assertEqual(next(iter(schema["items"]["properties"])), "footage")
+            return result["shots"][0]
+        shot = write("intake")
+        with self.assertRaisesRegex(ValueError, "görüntü kaynağını"):
+            write("v_exterior")
+        self.assertEqual((shot["kind"], shot["piston_view"], shot["asset_number"]), ("diagram", "intake", 0))
+        self.assertEqual(shot["motion"], editorial.STROKE_ACTIONS["intake"])
+        project.update(brief="Güneş saati nasıl çalışır?")
+        with self.assertRaisesRegex(ValueError, "görüntü kaynağını"):
+            write("intake")
+        with self.assertRaisesRegex(ValueError, "doğrulanmış kaynak"):
+            write("diagram", "S1")
+        self.assertEqual(write("diagram")["references"], ["S4"])
+
     def test_local_editor_uses_the_shot_guide(self):
         with patch.object(director, "plan", return_value=example()["shots"]):
             project, profile, preferences, *_ = self.inputs(self.create(codex=True))

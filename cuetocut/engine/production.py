@@ -880,7 +880,7 @@ def produce(job, local):
                 save_candidate()
                 notify("Hareket ve arka plan tarifleri düzeltildi", 17)
             preservation.enforce(story, original_story, locks)
-            local_narration = bool(job["kind"] == "produce" and p["genre"] == "fiction" and not audio
+            local_narration = bool(job["kind"] == "produce" and (p["genre"] == "fiction" or p.get("device_draft")) and not audio
                                    and not supplied_narration
                                    and not any(a["kind"] == "script" for a in assets))
             if local_narration and editorial.repair_narration_language(job["provider"], story, p["language"], p["brief"]):

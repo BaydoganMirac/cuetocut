@@ -15,6 +15,15 @@ def response(status, data, retry_after=None):
 
 
 class SourceApiTests(unittest.TestCase):
+    def test_short_mechanism_sources_keep_the_original_sequence(self):
+        a = "The first step sets the mechanism in motion."
+        b = "The final step opens the switch and stops the motor when it reaches the limit."
+        pages = [dict(fullurl="https://en.wikipedia.org/wiki/Motor", title="Motor", extract=a+"\n"+b)]
+        with (patch.object(research, "query", return_value=pages),
+              patch.object(research, "fetch", return_value=b'{"message":{"items":[]}}')):
+            sources = research.evidence("motor switch", "en")
+        self.assertEqual(sources[0]["excerpt"], a+" "+b)
+
     def test_temporary_failure_retries_the_same_read_request_once(self):
         connection = Mock()
         connection.getresponse.side_effect = [response(503, {}, "2"), response(200, {"images": []})]
