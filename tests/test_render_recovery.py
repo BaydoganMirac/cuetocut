@@ -8,6 +8,31 @@ from cuetocut.engine import editorial, framing, opening, piston, providers, qual
 
 
 class RenderRecoveryTests(unittest.TestCase):
+    def test_spoken_repair_cannot_copy_the_ending_or_switch_languages(self):
+        story = {"shots": [dict(narration="Kapı açıldı."), dict(narration="Bir ayak sesi duyuldu."),
+                           dict(narration="Kedi içeri girdi.")]}
+        finding = [dict(scene=2, category="narration")]
+        original = json.dumps(story)
+        for line in ("Kedi içeri girdi.", "The cat went into the room."):
+            with patch.object(editorial, "generate", return_value=dict(edits=[dict(scene=2, narration=line)])) as writer:
+                self.assertFalse(editorial.repair_spoken_lines("ollama", story, "", finding, language="tr"))
+                self.assertIn("Kedi içeri girdi.", writer.call_args.args[1])
+                self.assertIn("Seslendirme dili Türkçe", writer.call_args.args[1])
+                self.assertEqual(json.dumps(story), original)
+
+    def test_spoken_repair_keeps_the_selected_mechanism_and_cited_source(self):
+        shot = dict(narration="Gaz pistonun üstünde.", references=["S4"], piston_view="power")
+        sources = [dict(id="S4", excerpt="Otto cycle"), dict(id="S11", excerpt="Unrelated excerpt")]
+        issues = [dict(scene=1, category="narration")]
+        with patch.object(editorial, "generate", return_value=dict(edits=[
+                dict(scene=1, narration="Genleşen gaz pistonu aşağı iter.")])) as writer:
+            self.assertTrue(editorial.repair_spoken_lines("ollama", dict(shots=[shot]), "", issues, sources, "tr"))
+        prompt = writer.call_args.args[1]
+        self.assertIn("spark-ignition", prompt)
+        self.assertIn("Otto cycle", prompt)
+        self.assertNotIn("Unrelated excerpt", prompt)
+        self.assertEqual(shot["references"], ["S4"])
+
     def test_batched_seeks_preserve_jpegs_and_fail_on_an_empty_sample(self):
         from cuetocut.engine import media
         with tempfile.TemporaryDirectory() as tmp:

@@ -920,7 +920,8 @@ def produce(job, local):
                         job["provider"], story, sources, preferences, brief=p["brief"], notes=notes,
                         previous=original_story, originals=catalog_frames, opening_hold=hold, opening_count=opening_count,
                         synthesized_audio=audio is None, audience=profile.get("audience", ""),
-                        follow_up=compare_brief, brief_rules=p.get("brief_rules"), editable_narration=editable_narration,
+                        follow_up=compare_brief or (factual and local_narration and len(story["shots"]) > 1),
+                        brief_rules=p.get("brief_rules"), editable_narration=editable_narration,
                     )
                     if p["genre"] == "fiction" and not review["passed"]:
                         notify("Senaryo bulguları doğrulanıyor", 19)
@@ -934,7 +935,8 @@ def produce(job, local):
                 assessment = check_plan(planned_hold)
                 if (job["kind"] == "produce" and p["genre"] == "fiction" and not assessment["passed"]
                         and not supplied_narration
-                        and editorial.repair_spoken_lines(job["provider"], story, p["brief"], assessment["issues"])):
+                        and editorial.repair_spoken_lines(job["provider"], story, p["brief"], assessment["issues"],
+                                                          language=p["language"])):
                     if local_narration:
                         editorial.repair_narration_language(job["provider"], story, p["language"], p["brief"])
                     notify("Anlatımdaki çelişkiler düzeltildi", 19)
