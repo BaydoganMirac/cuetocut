@@ -27,6 +27,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Açılış kontrolü** küçük mekanizma ayrıntılarını ilk iki saniyenin beş farklı anında hem tam boy hem yakından karşılaştırır. Düzeltme sırasında reddedilen kurgu da çekim seçimine girer.
+
 - **Yerelde üret** kısa bir öyküde ölçülen anlatım süresi hedefin altında kalırsa ilave bir sahne planlayabilir. Hareketli teknik kesitlerin süresi de çizim öncesi hesaba katılır. Yarım kalan kalite raporu, taslağı onaylamadan önce bir kez daha istenir.
 
 - **Teknik çizimlerde** motor kesiti ve yakından gösterilen piston artık yan yana. Üst ve alt altyazılar için ayrı alan var. Stüdyo, pistonun yönünü videodaki hareketten ölçer ve itiraz edilen her hareketli sahneyi ayrıntılı karelerle inceler.

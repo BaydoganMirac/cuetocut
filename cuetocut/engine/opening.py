@@ -3,6 +3,7 @@ import json
 import re
 
 from .brief import fits_source
+from .framing import crown_positions
 from .providers import STRING, ProviderUnavailable, generate, obj
 from .quality import opening_samples
 
@@ -12,7 +13,21 @@ def product_review(brief, rules):
         r"\b(?:incele\w*|tanıt\w*|özellik\w*|review|overview|features|specs)\b", brief, re.I)))
 
 
-def observe(provider, sheet):
+def measured_travel(sheet):
+    points = crown_positions(sheet, 1, [0], columns=5)
+    if len(points) != 5:
+        return ""
+    heights = [points[i][1] for i in range(1, 6)]
+    delta = heights[-1] - heights[0]
+    sign = 1 if delta > 0 else -1
+    if abs(delta) < .06 or any((b - a)*sign < -.01 for a,b in zip(heights, heights[1:])):
+        return ""
+    direction = "aşağı" if delta > 0 else "yukarı"
+    return (f"İlk iki saniyede sağ kesitteki sarı piston kenarı {direction} hareket etti. "
+            f"Üst kenardan ölçülen beş konum {heights}.")
+
+
+def observe(provider, sheet, detail=None):
     states = ["action", "reveal", "still", "camera_only", "unclear"]
     schema = obj(subject=STRING, setting=STRING, objects=STRING, start=STRING, end=STRING, event=STRING,
                  change={"type":"string", "enum":states}, sample={"type":"integer", "enum":[0,1,2,3,4,5]})
@@ -26,12 +41,22 @@ Compare object positions against nearby objects, not screen edges. Camera moveme
 object motion. Use action for a visible interaction, reveal for an emerging detail, still for an unchanged
 pose, camera_only for camera movement alone, unclear for an unreadable subject. In sample give the earliest
 frame number (1 to 5) where the main subject is clear, or 0 if it is never clear. Do not extrapolate."""
-    row = generate(provider, prompt, schema, [sheet], temperature=0, keep_alive=30, max_tokens=350)
+    images = [sheet]
+    travel = measured_travel(sheet) if detail is not None else ""
+    if detail is not None:
+        images.append(detail)
+        prompt += """ The second strip enlarges the same five moments, in the same order. Use it
+to identify small parts and compare positions relative to the fixed housing. Describe which part
+moved and in what direction. Use the first strip to check if the subject is readable at normal size."""
+    if travel:
+        prompt += ("\nMeasured from these frames. Check whether the direction belongs to a moving part "
+                   "relative to a fixed housing. Do not infer fuel type or a full cycle. " + travel)
+    row = generate(provider, prompt, schema, images, temperature=0, keep_alive=30, max_tokens=350)
     if (not isinstance(row, dict) or row.get("change") not in states or type(row.get("sample")) is not int
             or not 0 <= row["sample"] <= 5 or any(not isinstance(row.get(k), str) or not 0 < len(row[k].strip()) <= 400
                                                  for k in ("subject", "setting", "objects", "start", "end", "event"))):
         raise ProviderUnavailable("İlk iki saniyenin sessiz gözlemi eksik kaldı.")
-    return row
+    return {**row, "measured_travel": travel} if travel else row
 
 
 def assess(provider, observed, brief, genre, shots, scenes, rules, credits):
@@ -53,6 +78,8 @@ def assess(provider, observed, brief, genre, shots, scenes, rules, credits):
     if genre == "fiction" or action:
         fields = ("start", "end", "event")
     facts = {str(i): observed[name] for i, name in enumerate(fields,1)}
+    if genre == "factual" and observed.get("measured_travel"):
+        facts[str(len(facts)+1)] = observed["measured_travel"]
     lines = [shots[n-1].get("narration","") for n in dict.fromkeys(n for n,_ in samples)]
     prompt = """Match the required opening to the independent visual facts. You may only choose a fact by number.
 The request and dialogue are NOT evidence. If the central topic is absent or unclear, choose 0.

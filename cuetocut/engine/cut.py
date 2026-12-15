@@ -555,6 +555,11 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
 
             observation_sheets(videos, scene_map, observation)
             opening_strip(videos, scene_map, observation)
+            first = story["shots"][0]
+            if (scene_map[0]["end"] >= 2 and first.get("kind") == "diagram"
+                    and first.get("piston_view") in piston.STROKES and not first.get("asset_number")
+                    and not first.get("offset_x") and not first.get("offset_y")):
+                opening_strip(videos, scene_map, observation, detail=True)
         social = story.get("social_caption_layout", False)
         observations = inspect_layout(scene_map) if social and inspect_layout else {}
         caption_styles = caption_positions(story, scene_map, scene_cues, title_on_screen, observations, placement_locked)

@@ -1051,7 +1051,9 @@ def produce(job, local):
                 opening_check = None
                 if observation:
                     notify("İlk iki saniye sessiz ve altyazısız inceleniyor", 88)
-                    first_look = opening.observe(job["provider"], observation / "opening.jpg")
+                    detail = observation / "opening-detail.jpg"
+                    first_look = opening.observe(job["provider"], observation / "opening.jpg",
+                                                 detail if detail.is_file() else None)
                     opening_check = opening.assess(job["provider"], first_look, p["brief"], p["genre"],
                                                    story["shots"], scenes, rules, credits)
                     if not observations:

@@ -636,7 +636,7 @@ Do not request illustrations, invented footage or a generated camera move."""
                        and (not images or (len(images) == 1 and project.get("stroke_preview")))
                        and not project.get("brief_rules") and not project.get("use_local_media")
                        and not (project.get("footage_search") or {}).get("requested_scenes")
-                       and not project.get("scene_guide") and not rejected_sheet and target_seconds in (15, 30))
+                       and not project.get("scene_guide") and target_seconds in (15, 30))
     if local_explainer and candidate and failures:
         # Rewriting the whole script often reproduced the same translation and changed the chosen take.
         # Only an editable draft is eligible. The caller runs language, claim, timing and plan QA again.
@@ -717,6 +717,10 @@ Creator request, profile, sources, preferences, previous steps and findings to c
                 if project["language"] == "tr":
                     prompt += ("\nHer sahnenin narration alanına Türkçe bir cümle yaz. Kaynağın dili İngilizce "
                                "olsa bile seslendirme, başlık ve sosyal medya metinleri Türkçe olmalı.")
+                if rejected_sheet:
+                    prompt += ("\nThe last image shows the rejected cut. Each row is one scene. Compare its three "
+                               "moments against the findings. Keep accurate takes for unchanged actions. If the "
+                               "requested detail is too small, choose a more legible angle or another medium.")
             prompt += f"""
 For this local technical plan choose footage once per shot. Use documentary for an actual named
 product or verified recording, diagram for a new drawing, or the exact identifier of a studio take
@@ -1794,6 +1798,11 @@ CAD shots, numbered in the film: """ + json.dumps(cad_shots)
         stage += ("\nThese cylinder drawings have the following physical actions by shot number. "
                   "Compare the line with its own drawing. Check factual claims against the cited sources "
                   "and verify the actual frames when present.\n" + json.dumps(sections))
+        if preview:
+            stage += ("\nFor each row compare all three columns. The large detail and small assembly show "
+                      "the same moment. Track the moving edge relative to the fixed wall. The first column "
+                      "only shows the starting state. A direction requires two different moments. If a named "
+                      "part or action cannot be seen, request specific numbered samples for closer inspection.")
     reviewed_story = story
     if editable_narration and not preview and not requested_audio:
         # Optional silent effect settings were being read as unspoken dialogue.

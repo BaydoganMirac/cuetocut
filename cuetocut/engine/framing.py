@@ -217,19 +217,19 @@ def consistent_regions(regions):
     )
 
 
-def crown_positions(sheet, rows, selected):
+def crown_positions(sheet, rows, selected, columns=3):
     """Measure the broad gold edge in the encoded cylinder detail. Never infer it from the script."""
     if not selected:
         return {}
     width, height = 180, 320
-    stride = width * 3 * 3
+    stride = width * columns * 3
     raw = command(["ffmpeg", "-v", "error", "-i", sheet, "-frames:v", "1",
-                   "-vf", f"scale={3*width}:{rows*height}", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"])
+                   "-vf", f"scale={columns*width}:{rows*height}", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"])
     if len(raw) != rows * height * stride:
         return {}
     positions = {}
     for row in selected:
-        for col in range(3):
+        for col in range(columns):
             detected = []
             for y in range(101, 169):
                 start = (row * height + y) * stride + (col * width + 91) * 3
@@ -239,7 +239,7 @@ def crown_positions(sheet, rows, selected):
                 if gold >= 28:
                     detected.append(y)
             if detected and detected[-1] - detected[0] <= 4:
-                positions[3*row+col+1] = (round(435/720, 3), round((median(detected)+.5)/height, 3))
+                positions[columns*row+col+1] = (round(435/720, 3), round((median(detected)+.5)/height, 3))
     return positions
 
 

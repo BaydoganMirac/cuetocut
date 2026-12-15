@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from cuetocut.engine import editorial, framing, piston, providers, quality, schematic
+from cuetocut.engine import editorial, framing, opening, piston, providers, quality, schematic
 
 
 class RenderRecoveryTests(unittest.TestCase):
@@ -15,6 +15,17 @@ class RenderRecoveryTests(unittest.TestCase):
             piston.ff("-i", clips[0], "-i", clips[1], "-filter_complex",
                       "[0:v][1:v]concat=n=2:v=1:a=0", "-an", work / "video.mp4")
             scenes = [dict(number=i+1, animated=True, start=i*4, end=i*4+4) for i in range(2)]
+            full = quality.opening_strip(clips, scenes, work)
+            detail = quality.opening_strip(clips, scenes, work, detail=True)
+            self.assertNotEqual(full, detail)
+            self.assertTrue(full.stat().st_size and detail.stat().st_size)
+            observation = dict(subject="part", setting="diagram", objects="housing", start="upper",
+                               end="lower", event="moving", change="action", sample=1)
+            with patch.object(opening, "generate", return_value=observation) as reviewer:
+                result = opening.observe("ollama", full, detail)
+            self.assertEqual(result["sample"], 1)
+            self.assertIn("aşağı", result["measured_travel"])
+            self.assertEqual(reviewer.call_args.args[3], [full, detail])
             sheet = quality.review_sheet(work, scenes)
             result = framing.motion_positions(sheet, scenes, {0, 1})
             self.assertEqual(result[1]["screen_directions"], ["down"])

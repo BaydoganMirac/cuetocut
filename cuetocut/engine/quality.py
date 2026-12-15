@@ -160,7 +160,7 @@ def opening_samples(scenes):
     return result
 
 
-def opening_strip(videos, scenes, folder):
+def opening_strip(videos, scenes, folder, *, detail=False):
     groups = {}
     for number, frame in opening_samples(scenes):
         groups.setdefault(number, []).append(frame)
@@ -168,11 +168,12 @@ def opening_strip(videos, scenes, folder):
     for index, (number, frames) in enumerate(groups.items()):
         inputs.extend(["-i", videos[number-1]])
         selection = "+".join(f"eq(n,{n})" for n in frames)
-        filters.append(f"[{index}:v]select='{selection}',scale=224:398,tile={len(frames)}x1,setpts=PTS-STARTPTS[s{index}]")
+        framing = "crop=560:364:48:338,scale=336:218" if detail else "scale=224:398"
+        filters.append(f"[{index}:v]select='{selection}',{framing},tile={len(frames)}x1,setpts=PTS-STARTPTS[s{index}]")
     if len(groups) > 1:
         streams = "".join(f"[s{i}]" for i in range(len(groups)))
         filters.append(f"{streams}hstack=inputs={len(groups)}[opening]")
-    path = folder / "opening.jpg"
+    path = folder / ("opening-detail.jpg" if detail else "opening.jpg")
     ff("-abort_on", "empty_output", *inputs, "-filter_complex", ";".join(filters),
        "-map", "[opening]" if len(groups) > 1 else "[s0]", "-frames:v", 1, "-q:v", "2", path)
     return path
