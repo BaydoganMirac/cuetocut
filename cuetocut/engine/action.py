@@ -8,7 +8,7 @@ import statistics
 import tempfile
 from pathlib import Path
 
-from .media import FPS, digest, extract_frame, ff, full_exit_framing, probe
+from .media import FPS, digest, extract_frames, ff, full_exit_framing, probe
 from .providers import INT, NUMBER, STRING, array, generate, obj, unit_box
 from .voice import caption_starts
 
@@ -378,9 +378,8 @@ def flat_reframing(folder):
 
 
 def read_samples(provider, video, times, folder, cue, narration, motion, check_artifacts=False, opening=None,
-                 shade=None, story_brief=None, later_beat=None, cylinder=False):
-    for index, stamp in enumerate(times, 1):
-        extract_frame(video, folder / f"{index}.jpg", stamp, 248)
+                 shade=None, story_brief=None, later_beat=None, cylinder=False, batch_size=9):
+    extract_frames(video, times, [folder / f"{n + 1}.jpg" for n in range(len(times))], 248, batch_size)
     sheet = folder / "action.jpg"
     ff("-i", folder / "%d.jpg", "-vf", "tile=3x3", "-frames:v", "1", sheet)
     if opening:
@@ -589,6 +588,8 @@ def inspect_action(provider, video, cue, narration, cache, motion="", check_arti
             return saved
     meta = probe(video)
     stream = next(s for s in meta["streams"] if s["codec_type"] == "video")
+    # Each input may keep its own decoded frames. Reduce parallel seeks on HD and 4K imports.
+    pixels = max(1, stream.get("width", 720) * stream.get("height", 1280))
     duration = float(stream.get("duration") or meta["format"]["duration"])
     numerator, denominator = map(int, stream.get("avg_frame_rate", "0/1").split("/"))
     frame_period = denominator / numerator if numerator and denominator else 1 / FPS
@@ -599,7 +600,8 @@ def inspect_action(provider, video, cue, narration, cache, motion="", check_arti
         receiver = shadow_target(provider, shadow_plate, narration, motion, cache) if shadow_plate else None
         shade = (shadow_plate, receiver) if receiver else None
         data = read_samples(provider, video, times, folder, cue, narration, motion, check_artifacts, opening, shade,
-                            story_brief=story_brief, later_beat=later_beat, cylinder=cylinder)
+                            story_brief=story_brief, later_beat=later_beat, cylinder=cylinder,
+                            batch_size=max(1, min(9, 9 * 720 * 1280 // pixels)))
         interval = visible_interval(data, times, cue)
         measured_shadow = data.get("shadow_target")
         reframing = data.get("flat_reframing")

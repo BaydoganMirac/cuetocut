@@ -87,6 +87,23 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def extract_frames(video, times, targets, width, batch_size=9):
+    """Keep per-frame input seeking, sharing process startup across a bounded set of samples."""
+    samples = list(zip(times, targets, strict=True))
+    for start in range(0, len(samples), batch_size):
+        group = samples[start:start + batch_size]
+        args = ["-abort_on", "empty_output+empty_output_stream"]
+        for stamp, _ in group:
+            # Seeking to zero can skip the only packet in a standalone JPEG.
+            if stamp > 0:
+                args.extend(["-ss", str(stamp)])
+            args.extend(["-threads", "1", "-i", video])
+        for i, (_, target) in enumerate(group):
+            args.extend(["-map", f"{i}:v:0", "-threads", "1", "-frames:v", "1",
+                         "-vf", f"scale={width}:-2", "-q:v", "3", target])
+        ff(*args)
+
+
 def extract_frame(video, dest, t=0, width=720):
     # Seeking to zero can skip the only packet in a standalone JPEG.
     seek = ["-ss", str(t)] if t > 0 else []

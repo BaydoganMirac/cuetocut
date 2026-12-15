@@ -8,6 +8,23 @@ from cuetocut.engine import editorial, framing, opening, piston, providers, qual
 
 
 class RenderRecoveryTests(unittest.TestCase):
+    def test_batched_seeks_preserve_jpegs_and_fail_on_an_empty_sample(self):
+        from cuetocut.engine import media
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            video = root / "moving.mp4"
+            media.ff("-f", "lavfi", "-i", "testsrc2=s=180x320:r=24:d=1", "-c:v", "libx264", video)
+            times = [0, 0.051, 0.5, 0.051, 0.83]
+            files = [root / f"{i}.jpg" for i in range(len(times))]
+            with patch.object(media, "ff", wraps=media.ff) as ff:
+                media.extract_frames(video, times, files, 122, batch_size=3)
+                self.assertEqual(ff.call_count, 2)
+            for t, target in zip(times, files):
+                media.extract_frame(video, root / "single.jpg", t, 122)
+                self.assertEqual(target.read_bytes(), (root / "single.jpg").read_bytes())
+            with self.assertRaises(RuntimeError):
+                media.extract_frames(video, [0, 2], files[:2], 122)
+
     def test_reworded_failures_cannot_loop_after_regressing_from_review(self):
         guard = quality.RetryProgress()
         for attempt, percent in enumerate([90, 18, 21, 90, 90]):

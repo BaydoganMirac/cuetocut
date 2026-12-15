@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .. import storage
 from .captions import caption_contrast, fast_caption_starts
-from .media import FPS, digest, extract_frame, ff, probe
+from .media import FPS, digest, extract_frame, extract_frames, ff, probe
 from .metrics import measure
 
 
@@ -265,14 +265,14 @@ def scene_grid(video, scene, folder, issues=()):
         times = [scene["start"] + max(0, frame - .25) / FPS for frame in indices]
     with tempfile.TemporaryDirectory(dir=folder) as scratch:
         frames = Path(scratch)
-        for n, moment in enumerate(times):
-            extract_frame(video, frames / f"{n + 1}.jpg", moment, 248)
+        extract_frames(video, times, [frames / f"{n + 1}.jpg" for n in range(len(times))], 248)
         ff("-i", frames / "%d.jpg", "-vf", "tile=3x3", "-frames:v", "1", sheet)
     return sheet
 
 
 def review_sheet(out, scenes):
     """Inspect final encoded pictures and captions before, during and after an aligned action."""
+    times = []
     for index, scene in enumerate(scenes):
         span = scene["end"] - scene["start"]
         at = (scene.get("action") or {}).get("target_seconds")
@@ -287,13 +287,8 @@ def review_sheet(out, scenes):
                 min(span - 0.05, at + 0.12),
                 max(0.85 * span, min(at + 0.35, span - 0.04)),
             )
-        for moment, offset in enumerate(moments):
-            extract_frame(
-                out / "video.mp4",
-                out / f"check-{index * 3 + moment + 1}.jpg",
-                scene["start"] + offset,
-                288,
-            )
+        times.extend(scene["start"] + offset for offset in moments)
+    extract_frames(out / "video.mp4", times, [out / f"check-{n + 1}.jpg" for n in range(len(times))], 288)
     sheet = out / "contact.jpg"
     ff(
         "-framerate",

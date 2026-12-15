@@ -41,9 +41,9 @@ class EvidenceTests(unittest.TestCase):
     def test_an_exit_needs_late_frames_and_an_explanation(self):
         issue = dict(scene=1, end_check=True, interval="early", category="continuity")
         scene = dict(number=1,start=8,end=10)
-        with tempfile.TemporaryDirectory() as tmp, patch.object(quality, "extract_frame") as extract, patch.object(quality, "ff"):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(quality, "extract_frames") as extract, patch.object(quality, "ff"):
             quality.scene_grid(Path("old.mp4"), scene, Path(tmp), [issue])
-        times = [args.args[2] for args in extract.call_args_list]
+        times = extract.call_args.args[1]
         self.assertEqual(len(set(times)),9)
         self.assertEqual(times[0],8)
         self.assertEqual(round((10 - times[-1])*quality.FPS),1)
@@ -67,9 +67,9 @@ class EvidenceTests(unittest.TestCase):
                 for target in (0,1,15):
                     scene = dict(number=1,start=8,end=8+count/quality.FPS,action={"target_seconds":target})
                     issue = dict(scene=1,end_check=True,interval=interval)
-                    with tempfile.TemporaryDirectory() as tmp, patch.object(quality,"extract_frame") as extract, patch.object(quality,"ff"):
+                    with tempfile.TemporaryDirectory() as tmp, patch.object(quality,"extract_frames") as extract, patch.object(quality,"ff"):
                         quality.scene_grid(Path("old.mp4"),scene,Path(tmp),[issue])
-                    frames = [round((call.args[2] - 8) * quality.FPS) for call in extract.call_args_list]
+                    frames = [round((t - 8) * quality.FPS) for t in extract.call_args.args[1]]
                     self.assertEqual((len(set(frames)),frames[0],frames[-1]),(9,0,count-1))
                     self.assertEqual(sorted(frames),frames)
 
@@ -145,9 +145,9 @@ class EvidenceTests(unittest.TestCase):
             observations = editorial.observe_cut("ollama", Path("clean"), 1)
         editorial.apply_observations(review, {"2": observations["1"]}, [{}, {}])
         issue, = review["issues"]
-        with tempfile.TemporaryDirectory() as tmp, patch.object(quality, "extract_frame") as extract, patch.object(quality, "ff"):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(quality, "extract_frames") as extract, patch.object(quality, "ff"):
             quality.scene_grid(Path("old.mp4"), scene, Path(tmp), review["issues"])
-        times = [args.args[2] for args in extract.call_args_list]
+        times = extract.call_args.args[1]
         self.assertEqual(len(times), 9)
         self.assertAlmostEqual(times[-1] - times[0], 8 / quality.FPS)
         self.assertEqual(issue["focus_frame"], 5)
@@ -646,7 +646,7 @@ class StoryTimingTests(unittest.TestCase):
         from cuetocut.engine import action
         bad = dict(state="visible", sample=0, detail="Hareket var.")
         for second in (dict(bad, sample=5), bad):
-            with (patch.object(action, "extract_frame"), patch.object(action, "ff"),
+            with (patch.object(action, "extract_frames"), patch.object(action, "ff"),
                   patch.object(action, "flat_reframing", return_value=None),
                   patch.object(action, "generate", side_effect=[bad, second]) as judge):
                 def inspect():
@@ -662,7 +662,7 @@ class StoryTimingTests(unittest.TestCase):
 
     def test_first_frame_cannot_prove_a_discrete_action_happened(self):
         from cuetocut.engine import action
-        with (patch.object(action, "extract_frame"), patch.object(action, "ff"), patch.object(action, "flat_reframing"),
+        with (patch.object(action, "extract_frames"), patch.object(action, "ff"), patch.object(action, "flat_reframing"),
               patch.object(action, "generate", return_value=dict(state="visible", sample=1, detail="Held."))):
             data = action.read_samples("ollama", None, range(9), Path("."), "tuttu", "Tuttu.", "")
         self.assertEqual(data["state"], "uncertain")

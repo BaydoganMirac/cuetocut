@@ -27,6 +27,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Sahne kontrolünde** stüdyo aynı klibin karelerini gruplar halinde okur. Hareket ve altyazı denetimleri aynı anları inceler. Yüksek çözünürlüklü kliplerde aynı anda daha az kare işlenir.
+
 - **Hareket kontrolü** teknik kesitlerde kurguya geçmeden önce dokuz karede pistonun konumunu ölçer. Yön bilgisini görüntü denetimine ekler. Diğer hareketler ayrı değerlendirilir.
 
 - **Üretim sırasında** aynı sorun farklı kelimelerle geri gelse bile stüdyo dört düzeltme boyunca ilerleme kaydetmezse durur. Ulaştığı aşamayı ve son bulguları gösterir. Bir sonraki aşamaya geçtiğinde veya sorunlu sahnelerin bir bölümünü düzelttiğinde denemeye devam eder.
