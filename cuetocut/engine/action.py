@@ -415,13 +415,14 @@ never evidence of what these samples show. Do not require its outcome in this cl
 Still check the action in this shot's narration and motion direction. Following planned beat: """ + json.dumps(
             later_beat, ensure_ascii=False,
         )
+    sample_number = {"type": "integer", "enum": list(range(len(times)+1))}
     fields = {
         "state": {"type": "string", "enum": ["visible", "contradicted", "uncertain"]},
-        "sample": INT,
-        "start_sample": INT,
-        "end_sample": INT,
-        "look_from": INT,
-        "look_to": INT,
+        "sample": sample_number,
+        "start_sample": sample_number,
+        "end_sample": sample_number,
+        "look_from": sample_number,
+        "look_to": sample_number,
         "detail": STRING,
     }
     reframing = flat_reframing(folder) if motion or cue else None
@@ -467,6 +468,12 @@ apply a requested later event before its scene. Creator's brief: """ + json.dump
         fields["brief_conflict"] = obj(quote=STRING, evidence=STRING,
                                        origin={"type": "string", "enum": ["opening", "motion", "none"]})
     data = generate(provider, prompt, obj(**fields), images)
+    if (cue and data.get("state") == "visible"
+            and (type(data.get("sample")) is not int or not 1 <= data["sample"] <= len(times))):
+        # A malformed frame number says nothing about the shot. Reinspect the same pixels once.
+        data = generate(provider, prompt + "\nThere is a spoken cue. Give the first frame showing the "
+                        "result in sample, from 2 to 9. If no pair proves a change, return uncertain and 0.",
+                        obj(**fields), images)
     if data.get("state") not in {"visible", "contradicted", "uncertain"} or not isinstance(
         data.get("detail"), str
     ):

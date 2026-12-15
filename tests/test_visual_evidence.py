@@ -642,6 +642,24 @@ class StoryTimingTests(unittest.TestCase):
         self.assertEqual(timing["observed_action_seconds"], 1)
         self.assertEqual(timing["sample_step_seconds"], .25)
 
+    def test_bad_action_frame_rechecks_the_same_samples_without_waiving_missing_evidence(self):
+        from cuetocut.engine import action
+        bad = dict(state="visible", sample=0, detail="Hareket var.")
+        for second in (dict(bad, sample=5), bad):
+            with (patch.object(action, "extract_frame"), patch.object(action, "ff"),
+                  patch.object(action, "flat_reframing", return_value=None),
+                  patch.object(action, "generate", side_effect=[bad, second]) as judge):
+                def inspect():
+                    return action.read_samples("ollama", None, range(9), Path("."), "tuttu", "Tuttu.", "")
+                if second is bad:
+                    with self.assertRaisesRegex(ValueError, "örnek kare"):
+                        inspect()
+                else:
+                    self.assertEqual(inspect()["sample"], 5)
+                self.assertEqual(judge.call_count, 2)
+                self.assertEqual(judge.call_args_list[0].args[3], judge.call_args_list[1].args[3])
+                self.assertEqual(judge.call_args.args[2]["properties"]["sample"]["enum"], list(range(10)))
+
     def test_first_frame_cannot_prove_a_discrete_action_happened(self):
         from cuetocut.engine import action
         with (patch.object(action, "extract_frame"), patch.object(action, "ff"), patch.object(action, "flat_reframing"),

@@ -27,6 +27,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Hareket kontrolü** sırasında model görüntüde olmayan bir kare numarası verirse stüdyo aynı kareleri bir kez daha değerlendirir. Geçerli kanıt olmadan hareketi onaylamaz.
+
 - **Açılış kontrolü** küçük mekanizma ayrıntılarını ilk iki saniyenin beş farklı anında hem tam boy hem yakından karşılaştırır. Düzeltme sırasında reddedilen kurgu da çekim seçimine girer.
 
 - **Yerelde üret** kısa bir öyküde ölçülen anlatım süresi hedefin altında kalırsa ilave bir sahne planlayabilir. Hareketli teknik kesitlerin süresi de çizim öncesi hesaba katılır. Yarım kalan kalite raporu, taslağı onaylamadan önce bir kez daha istenir.
