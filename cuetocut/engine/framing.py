@@ -243,6 +243,21 @@ def crown_positions(sheet, rows, selected, columns=3):
     return positions
 
 
+def crown_evidence(points):
+    """Describe one clear stroke only when the edge is tracked through the entire grid."""
+    if set(points) != set(range(1, 10)):
+        return ""
+    heights = [points[i][1] for i in range(1, 10)]
+    change = heights[-1] - heights[0]
+    if abs(change) < .06 or any((b - a) * change < -.001 for a, b in zip(heights, heights[1:])):
+        return ""
+    direction = "down (aşağı)" if change > 0 else "up (yukarı)"
+    return (f"\nIn these nine frames the gold top of the piston in the right detail moves {direction} "
+            f"relative to the frame. Measured distances from the top in samples 1 to 9: {heights}. "
+            "Check against the cylinder walls. The left view shows the same mechanism. "
+            "Check the gas, valve or spark independently if required by the spoken line.")
+
+
 def detail_positions(grid, number, *, cylinder=False):
     """Express the measured positions in the same 1–9 numbering used by the reviewer."""
     if cylinder:

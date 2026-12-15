@@ -27,6 +27,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Son kurgu kontrolünde** stüdyo, teknik kesitlerde hareket yönüne itiraz gelirse bitmiş videonun dokuz karesini yeniden ölçer. Eksik veya yön değiştiren bir hareket için tek yön bildirmez. Seslendirme incelemesi anlamı bozan dilbilgisi sorunlarını da arar.
+
 - **Yayın paketindeki ana videoda** ses ve görüntü aynı anda başlar. Kısa kurgularda görüntünün iki kare geç başlamasına yol açan kodlama ayarı düzeltildi.
 
 - **Senaryo düzeltmelerinde** stüdyo önceki ve sonraki sahnenin metnini dikkate alır. Komşu cümleyi aynen tekrarlayan önerileri geri çevirir. Teknik anlatımlarda kaynakların hangi düzenek ve çalışma koşulları için geçerli olduğunu karşılaştırır.

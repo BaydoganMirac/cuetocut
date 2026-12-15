@@ -8,6 +8,21 @@ from cuetocut.engine import editorial, framing, opening, piston, providers, qual
 
 
 class RenderRecoveryTests(unittest.TestCase):
+    def test_final_review_uses_measured_direction_but_cannot_dismiss_an_unverified_valve(self):
+        points = {i: (.60, .32 + i * .02) for i in range(1, 10)}
+        data = dict(cylinder=True, findings={1: dict(category="visual", detail="Valf kapalı.")},
+                    requests=[], measured_centres=points)
+        verdict = dict(finding=1, first=1, last=9, first_observation="Kapalı", last_observation="Kapalı",
+                       resolved=False)
+        with patch.object(editorial, "generate", return_value=dict(decisions=[verdict])) as model:
+            cleared, _ = editorial.inspect_visual_scene("ollama", data, "grid", "contact", None)
+        self.assertIn("moves down", model.call_args.args[1])
+        self.assertFalse(cleared)
+        self.assertFalse(framing.crown_evidence({**points, 5: (.60, .32)}))
+        self.assertFalse(framing.crown_evidence({i: (.60, .35) for i in points}))
+        del points[5]
+        self.assertFalse(framing.crown_evidence(points))
+
     def test_spoken_repair_cannot_copy_the_ending_or_switch_languages(self):
         story = {"shots": [dict(narration="Kapı açıldı."), dict(narration="Bir ayak sesi duyuldu."),
                            dict(narration="Kedi içeri girdi.")]}

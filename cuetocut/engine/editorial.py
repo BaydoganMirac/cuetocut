@@ -725,7 +725,9 @@ Creator request, profile, sources, preferences, previous steps and findings to c
 {json.dumps([project["brief"], profile, sources, preferences, outline, list(writing_failures)[-1:]], ensure_ascii=False)}"""
                 if project["language"] == "tr":
                     prompt += ("\nHer sahnenin narration alanına Türkçe bir cümle yaz. Kaynağın dili İngilizce "
-                               "olsa bile seslendirme, başlık ve sosyal medya metinleri Türkçe olmalı.")
+                               "olsa bile seslendirme, başlık ve sosyal medya metinleri Türkçe olmalı. "
+                               "Her cümlede tek bir yüklem kullan. Yönü, hareketi yapan parçayı ve "
+                               "etkilenen parçayı karıştırma.")
                 if rejected_sheet:
                     prompt += ("\nThe last image shows the rejected cut. Each row is one scene. Compare its three "
                                "moments against the findings. Keep accurate takes for unchanged actions. If the "
@@ -1976,7 +1978,9 @@ bir sorun açıklamaz. Anlatımda yabancı kalmış terimleri ve cevapsız kalan
             if sources:
                 prompt += """\nİzleyici sadece numaralı spoken_line metinlerini duyacak. production_only,
 kaynaklar ve çekim adları yabancı dilde olabilir. Bunlarla anlatımın anlamını karşılaştır.
-Dil hatasında ilgili spoken_line içinden kelimesi kelimesine alıntı ver. Teknik itiraz için hangi
+Önce cümleleri tek başına oku. Anlamı bozan eksik yüklemi, yanlış nesne ekini veya özne
+karışıklığını narration olarak işaretle. Dil hatasında ilgili spoken_line içinden kelimesi
+kelimesine alıntı ver. Teknik itiraz için hangi
 kaynakta hangi bilgiyle çeliştiğini belirt. Bir terimin kısa söylenmesi anlamı değiştirmiyorsa
 bu bir öneridir. Bilgi kaynaksızsa veya yön yanlışsa engelle. Duyulacak cümleler sırayla:\n"""
                 prompt += json.dumps([s["narration"] for s in story["shots"]], ensure_ascii=False)
@@ -2201,6 +2205,8 @@ For an alleged error in a distance or angle, identify a relevant stated specific
 geometric inconsistency. Compare the observed states without inventing dimensions for an unnamed engine."""
     if data["measured_centres"]:
         if data.get("cylinder"):
+            from .framing import crown_evidence
+            prompt += crown_evidence(data["measured_centres"])
             prompt += """ The coordinates track the gold horizontal top of the piston in the right-hand detail.
 Compare its measured height in the first and last available samples. Check valve state and ignition
 separately in the pictures. Movement of the crown alone cannot establish those other events."""
