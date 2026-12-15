@@ -588,7 +588,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                                  work / "music.wav" if music_tracks else None)
         preservation.verify(locks, previous_scenes, scene_map)
         mix = (f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:duration=first:normalize=0,"
-               f"loudnorm=I=-18:TP=-1.5:LRA=7,aresample=48000,apad,atrim=end_sample={samples}[mix]")
+               f"loudnorm=I=-18:TP=-1.5:LRA=7,aresample=48000,apad,atrim=end_sample={samples},asetpts=N/SR/TB[mix]")
         ff(
             *args,
             "-filter_complex",
@@ -613,7 +613,8 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             "128k" if platform_exports else "112k",
             "-movflags",
             "+faststart",
-            *(("-use_editlist", "0", "-maxrate", "25M", "-bufsize", "25M") if platform_exports else ()),
+            # Without edit lists, B-frame reordering moves the first picture two frames past audio.
+            *(("-bf", "0", "-use_editlist", "0", "-maxrate", "25M", "-bufsize", "25M") if platform_exports else ()),
             output / "video.mp4",
             cwd=work,
         )

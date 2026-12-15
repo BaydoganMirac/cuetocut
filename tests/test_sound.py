@@ -123,6 +123,12 @@ class MusicMixTests(unittest.TestCase):
         self.assertEqual((pcm[0], pcm[2 * rate - 1], pcm[3 * rate], pcm[-1]), (0, 0, 0, 0))
 
     def test_render_keeps_voice_above_music_and_reports_both_tracks(self):
+        self.check_mix(platform=False)
+
+    def test_platform_export_starts_both_tracks_on_the_same_frame(self):
+        self.check_mix(platform=True)
+
+    def check_mix(self, platform):
         image = self.work / "fixture.png"
         subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=0x426581:s=180x320",
                         "-frames:v", "1", str(image)], check=True, timeout=15)
@@ -136,7 +142,14 @@ class MusicMixTests(unittest.TestCase):
         recorded = {"duration": 4, "groups": [[{"text": "Önce anlatım gelir.", "start": .2, "end": 1.5}]]}
         out = self.work / "out"
         scene, = assemble(story, [{"path": image, "video": False}], out, self.work, "tr",
-                          narration, lambda *_: None, recorded)
+                          narration, lambda *_: None, recorded, platform_exports=platform)
+        if platform:
+            from cuetocut.engine.media import probe
+            streams = {s["codec_type"]: s for s in probe(out / "video.mp4")["streams"]}
+            picture, audio = streams["video"], streams["audio"]
+            self.assertEqual(int(picture["nb_frames"]), 96)
+            self.assertAlmostEqual(float(picture["start_time"]), float(audio["start_time"]), delta=.001)
+            self.assertAlmostEqual(float(picture["duration"]), float(audio["duration"]), delta=1/24)
         self.assertEqual({track["kind"] for track in scene["tracks"]}, {"narration", "captions", "music"})
         pcm = array("h", subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(out / "video.mp4"),
                                                   "-vn", "-ac", "1", "-ar", str(rate), "-f", "s16le", "-"]))
