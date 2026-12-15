@@ -35,6 +35,44 @@ class MotionRetake(ShotRetake):
     pass
 
 
+class RetryProgress:
+    """Bound failed passes that reword a finding or move it to another scene."""
+
+    def __init__(self):
+        self.best = -1
+        self.blocked = None
+        self.stalled = 0
+        self.stage = ""
+        self.current = -1
+
+    def observe(self, stage, percent):
+        if percent > self.current:
+            self.current, self.current_stage = percent, stage
+
+    def failed(self, message):
+        try:
+            findings = json.loads(message)
+        except (TypeError, ValueError):
+            findings = None
+        blocked = None
+        if isinstance(findings, list) and findings and all(
+            isinstance(f, dict) and type(f.get("scene")) is int and f["scene"] > 0 for f in findings
+        ):
+            blocked = {f["scene"] for f in findings if f.get("severity") != "note"} or None
+        improved = self.current > self.best or (
+            self.current == self.best and self.blocked and blocked and blocked < self.blocked
+        )
+        if improved:
+            self.best, self.stage = self.current, self.current_stage
+            self.blocked, self.stalled = blocked, 0
+        else:
+            self.stalled += 1
+        self.current = -1
+        if self.stalled >= 4:
+            return (f"{self.stage} · Dört düzeltme denemesinde ilerleme olmadı. "
+                    "Son kalite bulguları ve varsa inceleme görüntüsü saklandı.")
+
+
 def retry_stop_reason(failures, remaining, measured):
     """Stop a local retry when it is repeating a blocker or cannot fit its measured work."""
     if len(failures) >= 3:

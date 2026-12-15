@@ -26,6 +26,7 @@ from .providers import INT, STRING, generate, obj
 from .quality import (
     MotionRetake,
     QualityFailure,
+    RetryProgress,
     check_edited_motion,
     isolated_motion_retake,
     keep_review_copy,
@@ -548,6 +549,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                     shadow_plate=shadow_plate,
                     story_brief=brief,
                     later_beat=later_beat,
+                    cylinder=source_method == "diagram" and s.get("piston_view") in piston.STROKES,
                 )
                 if (observation.get("generated_artifact") and source_method == "generated_video"
                         and drawn_still and job["kind"] == "produce" and not observation.get("redraw")):
@@ -622,8 +624,10 @@ def produce(job, local):
     (base / "versions").mkdir(exist_ok=True)
     p, profile, preferences, assets, previous, notes = local.inputs()
     progress_detail = ""
+    progress_guard = RetryProgress()
 
     def notify(stage, progress):
+        progress_guard.observe(stage, progress)
         local.notify(stage + progress_detail, progress)
 
     original_story = previous["story"] if previous else None
@@ -1264,7 +1268,7 @@ def produce(job, local):
             tracker = getattr(local, "metrics", None)
             measured = tracker.retry_seconds(exc.scene if retry_motion else None) if tracker else None
             remaining = config.JOB_LIMIT - job.get("elapsed", 0) - (time.time() - job["started"])
-            if reason := retry_stop_reason(failures, remaining, measured):
+            if reason := retry_stop_reason(failures, remaining, measured) or progress_guard.failed(message):
                 notify("Kalite düzeltmesi durdu", 24 if retry_motion else 16)
                 raise QualityFailure(reason, category=getattr(exc, "category", None)) from exc
             if retry_motion:

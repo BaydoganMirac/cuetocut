@@ -378,7 +378,7 @@ def flat_reframing(folder):
 
 
 def read_samples(provider, video, times, folder, cue, narration, motion, check_artifacts=False, opening=None,
-                 shade=None, story_brief=None, later_beat=None):
+                 shade=None, story_brief=None, later_beat=None, cylinder=False):
     for index, stamp in enumerate(times, 1):
         extract_frame(video, folder / f"{index}.jpg", stamp, 248)
     sheet = folder / "action.jpg"
@@ -467,6 +467,18 @@ apply a requested later event before its scene. Creator's brief: """ + json.dump
                       "around the visible hint (at most three intervals). Without a hint use 0 for both."
         fields["brief_conflict"] = obj(quote=STRING, evidence=STRING,
                                        origin={"type": "string", "enum": ["opening", "motion", "none"]})
+    if cylinder:
+        from .framing import crown_positions
+        points = crown_positions(sheet, 3, range(3))
+        if len(points) == 9:
+            heights = [points[i][1] for i in range(1, 10)]
+            change = heights[-1] - heights[0]
+            direction = "down" if change > 0 else "up"
+            if abs(change) >= .06 and all((b-a)*change >= -.001 for a,b in zip(heights,heights[1:])):
+                prompt += (f"\nIn these nine frames the gold top of the piston in the right detail moves "
+                           f"{direction} relative to the frame. Measured distances from the top: {heights}. "
+                           "Check against the cylinder walls. The left view shows the same mechanism. "
+                           "Check the gas, valve or spark independently if required by the spoken line.")
     data = generate(provider, prompt, obj(**fields), images)
     if (cue and data.get("state") == "visible"
             and (type(data.get("sample")) is not int or not 1 <= data["sample"] <= len(times))):
@@ -552,9 +564,11 @@ def visible_interval(data, times, cue):
 
 
 def inspect_action(provider, video, cue, narration, cache, motion="", check_artifacts=False, opening=None,
-                   shadow_plate=None, story_brief=None, later_beat=None):
+                   shadow_plate=None, story_brief=None, later_beat=None, cylinder=False):
     revision = (8 if provider == "ollama" else 7) if check_artifacts else 5
     inputs = [revision, provider, digest(video), cue, narration, motion, {"visible_interval": 1}]
+    if cylinder:
+        inputs.append({"crown_measurement": 1})
     if (motion or cue) and importlib.util.find_spec("cv2") is not None:
         inputs.append({"flat_reframing": 1})
     if opening:
@@ -585,7 +599,7 @@ def inspect_action(provider, video, cue, narration, cache, motion="", check_arti
         receiver = shadow_target(provider, shadow_plate, narration, motion, cache) if shadow_plate else None
         shade = (shadow_plate, receiver) if receiver else None
         data = read_samples(provider, video, times, folder, cue, narration, motion, check_artifacts, opening, shade,
-                            story_brief=story_brief, later_beat=later_beat)
+                            story_brief=story_brief, later_beat=later_beat, cylinder=cylinder)
         interval = visible_interval(data, times, cue)
         measured_shadow = data.get("shadow_target")
         reframing = data.get("flat_reframing")

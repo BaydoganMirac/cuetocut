@@ -8,6 +8,24 @@ from cuetocut.engine import editorial, framing, opening, piston, providers, qual
 
 
 class RenderRecoveryTests(unittest.TestCase):
+    def test_reworded_failures_cannot_loop_after_regressing_from_review(self):
+        guard = quality.RetryProgress()
+        for attempt, percent in enumerate([90, 18, 21, 90, 90]):
+            guard.observe("Kurgu" if percent == 90 else "Taslak", percent)
+            reason = guard.failed(json.dumps([dict(scene=1 + attempt % 2, detail=f"bulgu {attempt}")]))
+            if attempt < 4:
+                self.assertIsNone(reason)
+        self.assertIn("Kurgu", reason)
+
+    def test_retry_budget_resets_for_completed_scenes_and_new_stages(self):
+        guard = quality.RetryProgress()
+        for percent, scenes in [(18,[1]), (32,[1,2]), (85,[1,2]), (85,[2]), (90,[3])]:
+            for i in range(4):
+                guard.observe("Kontrol", percent)
+                self.assertIsNone(guard.failed(json.dumps([dict(scene=n, detail=str(i)) for n in scenes])))
+        guard.observe("Taslak", 18)
+        self.assertIsNotNone(guard.failed("bozuk rapor"))
+
     def test_cylinder_direction_is_measured_from_encoded_frames(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
@@ -34,6 +52,12 @@ class RenderRecoveryTests(unittest.TestCase):
             positions = framing.detail_positions(grid, 2, cylinder=True)
             self.assertGreater(positions[1][1]-positions[9][1], 0.12)
             self.assertTrue(all(.27 < y < .54 for _,y in positions.values()))
+            from cuetocut.engine import action
+            with patch.object(action,"generate",return_value=dict(
+                    state="contradicted", detail="Farklı eylem", sample=0)) as model:
+                checked = action.inspect_action("ollama", clips[1], "", "Sıkıştırma", work, cylinder=True)
+            self.assertIn("moves up", model.call_args.args[1])
+            self.assertEqual(checked["state"], "contradicted")
             with patch.object(framing, "command", return_value=bytes(540 * 320 * 3)):
                 self.assertFalse(framing.crown_positions(sheet, 1, {0}))
 
