@@ -34,6 +34,23 @@ class RenderRecoveryTests(unittest.TestCase):
         for last in (rejected(2), rejected(1, 2, source_grid=True), rejected(2, 3, category="sound"), "bad"):
             self.assertFalse(editorial.needs_new_outline(first + [last], 4))
         self.assertFalse(editorial.needs_new_outline(first, 4))
+        self.assertTrue(editorial.needs_new_outline([rejected(3)]*3, 4))
+
+    def test_truncated_review_retries_once_without_turning_failures_into_passes(self):
+        shot = dict(narration="Burada.", motion="The boat slips.", visual="A boat")
+        finding = dict(scene=1, category="visual", severity="blocking", detail="Olay görülmüyor.")
+        failure = dict(passed=False, issues=[finding], summary="Çekim gerekli.")
+        for second in (failure, providers.IncompleteReply(), providers.ProviderUnavailable()):
+            with patch.object(editorial, "generate", side_effect=[providers.IncompleteReply(), second]) as review:
+                def inspect():
+                    return editorial.critique("ollama", dict(title="Öykü", shots=[shot]), [], [])
+                if isinstance(second, Exception):
+                    with self.assertRaises(type(second)):
+                        inspect()
+                else:
+                    self.assertEqual(inspect()["issues"], [finding])
+                self.assertEqual(review.call_count, 2)
+                self.assertIn("truncated", review.call_args.args[1])
 
     def test_review_compares_the_visible_result_and_releases_before_media(self):
         story = {"shots": [dict(narration="Kapı kapandı.", visual="Open door",

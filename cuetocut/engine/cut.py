@@ -10,7 +10,7 @@ import subprocess
 import textwrap
 import wave
 
-from . import caption_focus, preservation, source_detail, voice_review
+from . import caption_focus, piston, preservation, source_detail, voice_review
 from .action import spoken_anchor, spoken_time
 from .captions import CaptionTimingError, caption_contrast, fit_caption_cues
 from .media import (
@@ -272,6 +272,10 @@ def check_story_timing(story, cache, project, animated, notify):
     for i, shot in enumerate(story["shots"]):
         moving = i in animated and shot.get("kind") == "illustration" and not shot.get("cutout")
         minimum = math.ceil(TAKE_SECONDS * FPS / 1.35) if moving else 0
+        # The assembler keeps the full procedural take, even when the voice stops sooner.
+        if (i in animated and shot.get("kind") == "diagram" and not shot.get("asset_number")
+                and shot.get("piston_view") in (*piston.STROKES, "v_layout", "v_drive")):
+            minimum = math.ceil(piston.FRAMES / 1.35)
         _, _, _, frames = captioned_narration(
             voice, shot, cursor, minimum, i + 1, story.get("check_caption_speed", False), notify, check_delivery=True,
         )

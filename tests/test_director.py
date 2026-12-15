@@ -164,6 +164,16 @@ class DirectorTests(unittest.TestCase):
         self.assertIn('"production_only": {"motion": "The gear rotates."', prompt)
         self.assertEqual(story["shots"][0]["motion"], "The gear rotates.")
 
+    def test_measured_short_story_gets_one_more_beat(self):
+        project, profile, preferences, *_ = self.inputs(self.create())
+        draft = dict(title="Tekne", style="gouache", shots=[dict(visual="A boat", narration="Tekne ilerler.",
+                     motion="It floats.", reference_shot=0, motion_value=2) for _ in range(4)])
+        too_short = "Sesli plan 10.83 sn, hedef 15 sn. Sonucu ayrı bir detay çekiminde göster veya anlatımı genişlet."
+        reply = {**draft, "shots":draft["shots"]+[draft["shots"][0].copy()]}
+        with patch.object(editorial, "generate", return_value=reply) as writer:
+            editorial.plan("ollama",project,profile,[],preferences,failures=[too_short],candidate=draft)
+        self.assertEqual(writer.call_args.args[2]["properties"]["shots"]["minItems"], 5)
+
     def test_local_editor_uses_the_shot_guide(self):
         with patch.object(director, "plan", return_value=example()["shots"]):
             project, profile, preferences, *_ = self.inputs(self.create(codex=True))

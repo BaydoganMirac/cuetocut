@@ -6,7 +6,7 @@ from copy import deepcopy
 from .. import config
 from .cutout import travel_parameters
 from .piston import CAD_ACTIONS, STROKE_ACTIONS, VIEWS as PISTON_VIEWS
-from .providers import IDEAS, INT, PLAN, REVIEW, SHOT, STRING, ProviderUnavailable, array, generate, obj
+from .providers import IDEAS, INT, PLAN, REVIEW, SHOT, STRING, IncompleteReply, ProviderUnavailable, array, generate, obj
 
 MUSIC_DIRECTION = (
     "Set music to none for silence, dense instruction, or a scene led by a key sound effect. "
@@ -236,7 +236,7 @@ def needs_new_outline(failures, count):
             scenes.add(item["scene"])
         scopes.append(scenes)
     recurring = {i for i in scopes[-1] if i in scopes[0] or i in scopes[1]}
-    return len(recurring) * 2 >= count
+    return len(recurring) * 2 >= count or (len(recurring) == 1 and all(s == recurring for s in scopes))
 
 
 def reshoot_context(project, candidate, failures):
@@ -754,7 +754,13 @@ in the shot direction and answer their question in your own spoken words."""
         shot_schema["properties"]["motion"] = {"type": "string", "maxLength": 220}
         shot_schema["properties"]["motion_value"] = {"type": "integer", "enum": [0, 1, 2, 3]}
         low, high = (6, 8) if target_seconds == 30 else (4, 5)
-        if expected and low <= expected <= high and failures[-1].lstrip().startswith("["):
+        if (expected and low <= expected < high and failures and not project.get("scene_guide")
+                and not project.get("existing_only") and not project.get("use_local_media")
+                and failures[-1].startswith("Sesli plan ") and "anlatımı genişlet" in failures[-1]):
+            # The measured speech still leaves a gap. Budget one more beat rather than repeating a short draft.
+            low = expected + 1
+            writing_failures = [failures[-1], "Show an additional cause or consequence. Do not repeat the ending."]
+        elif expected and low <= expected <= high and failures and failures[-1].lstrip().startswith("["):
             low = high = expected  # Keep targeted fixes on the right scene.
         schema["properties"]["shots"].update(minItems=low, maxItems=high)
         count = str(low) if low == high else f"{low} to {high}"
@@ -1951,10 +1957,17 @@ bu bir öneridir. Bilgi kaynaksızsa veya yön yanlışsa engelle. Duyulacak cü
         prompt += ("\nCheck these mandatory constraints against every relevant shot. Flag substitutions, "
                    "especially drawings passed off as actual exterior views. "
                    + json.dumps(brief_rules, ensure_ascii=False))
-    for _ in range(2):
+    for attempt in range(2):
         # A new local story always has a second text check before any visual generation.
-        result = generate(provider, prompt, schema, pictures, max_tokens=1800 + 100 * len(rules),
-                          keep_alive=30 if follow_up and not preview else 0)
+        try:
+            result = generate(provider, prompt, schema, pictures, max_tokens=1800 + 100 * len(rules),
+                              keep_alive=30 if follow_up and not preview else 0)
+        except IncompleteReply:
+            if attempt:
+                raise
+            prompt += ("\nYour report was truncated. Review the same material again. Use one short sentence "
+                       "per finding and a short summary. Group related issues without omitting any blockers.")
+            continue
         if audience and isinstance(result, dict) and isinstance(result.get("issues"), list):
             findings = result.get("channel_findings")
             if isinstance(findings, list) and all(isinstance(finding, dict) for finding in findings):

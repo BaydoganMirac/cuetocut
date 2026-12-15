@@ -1,5 +1,6 @@
 """Regression tests using archived shot descriptions and measured timelines. No model or render."""
 import json
+import math
 import re
 import tempfile
 import unittest
@@ -601,6 +602,19 @@ class StoryTimingTests(unittest.TestCase):
         self.assertEqual([s["narration"] for s in plan["shots"]], ["İşlem 0", "Tuttu.", "İşlem 2", "İşlem 3"])
         self.assertEqual({s["visual"] for s in plan["shots"]}, {"A wheel rolls"})
         self.assertEqual(plan["shots"][1]["action_cue"], "Tuttu")
+
+    def test_preflight_uses_actual_length_of_animated_diagrams_only(self):
+        from cuetocut.engine import cut
+        story = self.story(4)
+        for shot in story["shots"]:
+            shot.update(kind="diagram", piston_view="compression")
+        story["shots"][1]["asset_number"] = 1
+        story["shots"][2]["piston_view"] = "v_model"
+        with (patch.object(cut, "Voice"),
+              patch.object(cut, "captioned_narration", return_value=([], {}, [], 91)) as speech):
+            cut.check_story_timing(story, None, self.draft(), [0, 1, 2], Mock())
+        self.assertEqual([c.args[3] for c in speech.call_args_list],
+                         [math.ceil(cut.piston.FRAMES / 1.35), 0, 0, 0])
 
     def test_still_and_explicit_slow_motion_are_exempt_but_total_edit_is_checked(self):
         from cuetocut.engine import cut
