@@ -130,6 +130,40 @@ class DirectorTests(unittest.TestCase):
             write("diagram", "S1")
         self.assertEqual(write("diagram")["references"], ["S4"])
 
+    def test_technical_repair_changes_only_the_reported_line_and_rechecks_values(self):
+        project, profile, preferences, *_ = self.inputs(self.create())
+        project.update(style="technical", genre="factual", brief="Dişli nasıl çalışır?")
+        sources = [dict(id="S1", title="A gear", excerpt="Evidence for the gear"),
+                   dict(id="S2", title="Other", excerpt="Unused excerpt")]
+        old = dict(title="Dişli", style="technical", shots=[dict(narration="Dişli 5 tur spin eder.",
+                   motion="It turns.", references=["S1"], action_cue="spin") for _ in range(4)])
+        issues = [dict(scene=2, category="narration", detail="İngilizce terim")]
+        def fix(n, line):
+            return patch.object(editorial, "generate", return_value={"edits":[dict(scene=n, narration=line)]})
+        with fix(2, "Dişli 5 tur döner.") as writer:
+            corrected = editorial.plan("ollama", project, profile, sources, preferences,
+                                       failures=[json.dumps(issues)], candidate=old)
+        writer.assert_called_once()
+        self.assertIn("Evidence for the gear", writer.call_args.args[1])
+        self.assertNotIn("Unused excerpt", writer.call_args.args[1])
+        self.assertEqual(corrected["shots"][1]["action_cue"], "")
+        self.assertEqual(corrected["shots"][1]["narration"], "Dişli 5 tur döner.")
+        self.assertEqual(corrected["shots"][0], old["shots"][1])
+        for scene, replacement in [(2, "Dişli 9 tur döner."), (3, "Dişli 5 tur döner.")]:
+            with fix(scene, replacement):
+                self.assertFalse(editorial.repair_spoken_lines("ollama",old,project["brief"],issues,sources,"tr"))
+        self.assertEqual(old["shots"][1]["action_cue"], "spin")
+
+    def test_technical_review_separates_spoken_text_from_english_production_cues(self):
+        shot = dict(narration="Dişli döner.", motion="The gear rotates.", visual="A gear", references=["S1"])
+        story = dict(title="Aktarım", shots=[shot])
+        with patch.object(editorial, "generate", return_value=dict(passed=True, issues=[], summary="Uygun")) as run:
+            editorial.critique("ollama", story, [dict(id="S1",excerpt="The gear turns.")], [])
+        prompt = run.call_args.args[1]
+        self.assertIn('"spoken_line": "Dişli döner."', prompt)
+        self.assertIn('"production_only": {"motion": "The gear rotates."', prompt)
+        self.assertEqual(story["shots"][0]["motion"], "The gear rotates.")
+
     def test_local_editor_uses_the_shot_guide(self):
         with patch.object(director, "plan", return_value=example()["shots"]):
             project, profile, preferences, *_ = self.inputs(self.create(codex=True))

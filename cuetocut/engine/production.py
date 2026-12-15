@@ -930,7 +930,7 @@ def produce(job, local):
                 assessment = check_plan(planned_hold)
                 if (job["kind"] == "produce" and p["genre"] == "fiction" and not assessment["passed"]
                         and not supplied_narration
-                        and editorial.repair_fiction_narration(job["provider"], story, p["brief"], assessment["issues"])):
+                        and editorial.repair_spoken_lines(job["provider"], story, p["brief"], assessment["issues"])):
                     if local_narration:
                         editorial.repair_narration_language(job["provider"], story, p["language"], p["brief"])
                     notify("Anlatımdaki çelişkiler düzeltildi", 19)
