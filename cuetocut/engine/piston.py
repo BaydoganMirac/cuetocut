@@ -134,7 +134,7 @@ def cylinder(draw, angle, axis, phase, progress, rod_color=None, elapsed=0):
             draw(DARK, bar(port, (x, HEAD + 2), 10))
             lift = 5.5 + 4 * math.sin(math.pi * progress) if active else 0
             draw(STEEL, rect(x - 2, HEAD - lift, x + 2, HEAD + 29 - lift))
-            draw(LIGHT, rect(x - 9, HEAD - lift - 2, x + 9, HEAD - lift + 1))
+            draw(COOL if active else LIGHT, rect(x - 9, HEAD - lift - 2, x + 9, HEAD - lift + 1))
             if active and 0.06 < progress < 0.94:
                 for j in range(3):
                     t = ((progress * 2 + j / 3) % 1) * 0.83
@@ -221,7 +221,7 @@ def cylinder(draw, angle, axis, phase, progress, rod_color=None, elapsed=0):
         (33, 40, "6E8688"),
     ):
         draw(color, rect(left, wrist - 7, right, crown - 1))
-    draw(LIGHT, rect(-40, crown - 4, 40, crown))
+    draw("FFD56C" if phase is not None else LIGHT, rect(-40, crown - 4, 40, crown))
     for groove in (7, 11):
         draw(DARK, rect(-40, crown - groove, 40, crown - groove + 1.5))
     for x, y, r in ((*pin, 9), (0, wrist, 7)):
@@ -244,8 +244,8 @@ def draw_frame(view, progress, language):
     if not twin:
         # Hold at dead centre so the viewer can see the valve state before the piston moves.
         progress = min(1.0, max(0.0, (progress - 0.16) / 0.77))
-    scale = (1.64 if view == "v_drive" else 1.48) if twin else 1.74
-    cx, cy = 343, 831 if twin else 871
+    scale = (1.64 if view == "v_drive" else 1.48) if twin else 0.96
+    cx, cy = (343, 831) if twin else (159, 625)
 
     def painter(axis, depth=0, origin=(cx, cy), zoom=scale, clip=""):
         cos, sin = math.cos(axis), math.sin(axis)
@@ -399,16 +399,21 @@ def draw_frame(view, progress, language):
             label(438, 296, 30, gold, "Dönen pim" if tr else "Orbiting pin")
             label(448, 348, 30, LIGHT, "Sabit eksen" if tr else "Fixed axis")
     if not twin:
-        label(343, 112, 46, LIGHT, LABELS[language][phase])
-        label(343, 158, 24, STEEL, "Silindir kapağı" if language == "tr" else "Cylinder head")
-        # Render the same cylinder twice. The inset shows the actual valve gap and spark
-        # at phone size while the full view below preserves the complete piston travel.
-        panel = painter(0, origin=(343, 285), zoom=1)
-        panel("324B50", rect(-250, -97, 250, 107))
-        panel("1B333A", rect(-248, -95, 248, 105))
-        magnified = painter(0, origin=(343, 281 + 3.95 * HEAD), zoom=3.95,
-                            clip=r"\clip(96,181,590,380)")
+        label(326, 141, 52, LIGHT, LABELS[language][phase])
+        # Side by side, both views stay between the upper and lower social caption bands.
+        # The detail includes the full travel of the crown, not just the cylinder head.
+        panel = painter(0, origin=(435, 520), zoom=1)
+        panel("476068", rect(-155, -170, 155, 170))
+        panel("1B333A", rect(-153, -168, 153, 168))
+        zoom = 2.04
+        magnified = painter(0, origin=(435, 419 + zoom * HEAD), zoom=zoom,
+                            clip=r"\clip(282,352,588,688)")
         cylinder(magnified, angle, 0, phase, progress, elapsed=elapsed)
+        # Keep the pointer attached to the physical slider, even during the initial hold.
+        _, wrist = slider(angle, 0)
+        y = 419 + zoom * (HEAD - wrist - 15)
+        marker = painter(0, origin=(267, y), zoom=1)
+        marker("FFD56C", [(-10, 11), (8, 0), (-10, -11)])
     return paths
 
 
@@ -439,7 +444,7 @@ def render(cache, view, language, animated=True):
                 image.replace(still)
         return still
     suffix = ".mp4" if animated else ".png"
-    version = 8 if view in ("v_layout", "v_drive") else 6
+    version = 8
     target = folder / f"piston-v{version}-{view}-{language}{suffix}"
     if target.is_file():
         return target
@@ -504,7 +509,7 @@ def stroke_preview(cache, language):
     """Give the director actual start, ignition and end states of the four available strokes."""
     clips = [render(cache, view, language) for view in STROKES]
     sheet = clips[0].with_name(clips[0].stem + "-cycle.jpg")
-    return sequence_preview(clips, sheet, "eq(n,0)+eq(n,16)+eq(n,84)", "crop=500:900:110:170,scale=220:396")
+    return sequence_preview(clips, sheet, "eq(n,0)+eq(n,16)+eq(n,84)", "crop=560:364:48:338,scale=336:218")
 
 
 def cad_preview(cache, language):

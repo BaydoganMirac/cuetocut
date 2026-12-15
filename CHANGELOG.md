@@ -27,6 +27,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Teknik çizimlerde** motor kesiti ve yakından gösterilen piston artık yan yana. Üst ve alt altyazılar için ayrı alan var. Stüdyo, pistonun yönünü videodaki hareketten ölçer ve itiraz edilen her hareketli sahneyi ayrıntılı karelerle inceler.
+
 - **Teknik çizim** sırasında denetim yalnızca anlatımda sorun bulursa stüdyo önce ilgili cümleleri kendi kaynaklarıyla düzeltmeyi dener. Diğer sahneleri, seçilen çizimleri ve ölçüleri korur.
 
 - **Teknik çizim** ile 15 veya 30 saniyelik bir anlatım hazırlarken stüdyo, seçtiği kaynaklara göre önce çekimi belirler. Hazır mekanizma çizimlerinin hareketini anlatımla karşılaştırır ve kısa kaynaklardaki işlem sırasını korur.

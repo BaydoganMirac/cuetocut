@@ -4,10 +4,28 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from cuetocut.engine import editorial, providers, schematic
+from cuetocut.engine import editorial, framing, piston, providers, quality, schematic
 
 
 class RenderRecoveryTests(unittest.TestCase):
+    def test_cylinder_direction_is_measured_from_encoded_frames(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            clips = [piston.render(work, view, "tr") for view in ("intake", "compression")]
+            piston.ff("-i", clips[0], "-i", clips[1], "-filter_complex",
+                      "[0:v][1:v]concat=n=2:v=1:a=0", "-an", work / "video.mp4")
+            scenes = [dict(number=i+1, animated=True, start=i*4, end=i*4+4) for i in range(2)]
+            sheet = quality.review_sheet(work, scenes)
+            result = framing.motion_positions(sheet, scenes, {0, 1})
+            self.assertEqual(result[1]["screen_directions"], ["down"])
+            self.assertEqual(result[2]["screen_directions"], ["up"])
+            grid = quality.scene_grid(work / "video.mp4", scenes[1], work)
+            positions = framing.detail_positions(grid, 2, cylinder=True)
+            self.assertGreater(positions[1][1]-positions[9][1], 0.12)
+            self.assertTrue(all(.27 < y < .54 for _,y in positions.values()))
+            with patch.object(framing, "command", return_value=bytes(540 * 320 * 3)):
+                self.assertFalse(framing.crown_positions(sheet, 1, {0}))
+
     def test_outline_recovery_requires_widespread_recurring_plan_findings(self):
         def rejected(*scenes, category="narration", **other):
             return json.dumps([dict(scene=i, category=category, **other) for i in scenes])

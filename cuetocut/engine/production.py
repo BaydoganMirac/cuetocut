@@ -1037,7 +1037,9 @@ def produce(job, local):
                     raise QualityFailure(caption_checks[0]["detail"], category="captions")
                 checks.extend(caption_checks)
                 sheet = review_sheet(out, scenes)
-                positions = motion_positions(sheet, scenes)
+                cylinders = {i for i, shot in enumerate(story["shots"]) if shot.get("kind") == "diagram"
+                             and shot.get("piston_view") in piston.STROKES and not shot.get("asset_number")}
+                positions = motion_positions(sheet, scenes, cylinders)
                 for scene in scenes:
                     if scene["number"] in positions:
                         scene["measured_motion"] = positions[scene["number"]]
@@ -1094,7 +1096,7 @@ def produce(job, local):
                     for issue in review["issues"]
                     if issue["category"] in {"visual", "continuity"}
                 }
-                inspect = [s for s in scenes if s["number"] in targets and s["animated"]][:2]
+                inspect = [s for s in scenes if s["number"] in targets and s["animated"]]
                 grids = {}
                 if inspect:
                     notify("İtiraz edilen sahnelerin ayrıntılı kare kontrolü", 90)
@@ -1108,7 +1110,7 @@ def produce(job, local):
                         grids,
                         notes,
                         prior_sheet,
-                        {i: detail_positions(grid, i) for i, grid in grids.items()},
+                        {i: detail_positions(grid, i, cylinder=i-1 in cylinders) for i, grid in grids.items()},
                     )
                 # A later full-scene review must not excuse a late reveal in the first two seconds.
                 if opening_check:

@@ -2149,6 +2149,10 @@ frames to decide whether that action reads. The opening question can be answered
 For an alleged error in a distance or angle, identify a relevant stated specification or a visible
 geometric inconsistency. Compare the observed states without inventing dimensions for an unnamed engine."""
     if data["measured_centres"]:
+        if data.get("cylinder"):
+            prompt += """ The coordinates track the gold horizontal top of the piston in the right-hand detail.
+Compare its measured height in the first and last available samples. Check valve state and ignition
+separately in the pictures. Movement of the crown alone cannot establish those other events."""
         prompt += """ Measured centres of an isolated contrasting region in the PRIMARY grid are supplied by
 frame number. x increases right, y increases down. Identify the region visually. Use its displacements
 between numbered samples as evidence for movement or settling when it is the disputed subject.
@@ -2261,6 +2265,8 @@ def verify_visual_findings(
             if shot.get("kind") == "diagram" and shot.get("piston_view") in CAD_ACTIONS and not shot.get("asset_number"):
                 data["source_take"] = CAD_ACTIONS[shot["piston_view"]]
                 data["source_id"] = shot["piston_view"]
+            if shot.get("kind") == "diagram" and shot.get("piston_view") in STROKE_ACTIONS and not shot.get("asset_number"):
+                data["cylinder"] = True
             cleared, replacements = inspect_visual_scene(provider, data, grid, contact, prior_sheet)
             resolved.update(cleared)
             retakes.update(replacements)

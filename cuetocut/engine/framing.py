@@ -217,8 +217,36 @@ def consistent_regions(regions):
     )
 
 
-def detail_positions(grid, number):
+def crown_positions(sheet, rows, selected):
+    """Measure the broad gold edge in the encoded cylinder detail. Never infer it from the script."""
+    if not selected:
+        return {}
+    width, height = 180, 320
+    stride = width * 3 * 3
+    raw = command(["ffmpeg", "-v", "error", "-i", sheet, "-frames:v", "1",
+                   "-vf", f"scale={3*width}:{rows*height}", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"])
+    if len(raw) != rows * height * stride:
+        return {}
+    positions = {}
+    for row in selected:
+        for col in range(3):
+            detected = []
+            for y in range(101, 169):
+                start = (row * height + y) * stride + (col * width + 91) * 3
+                edge = raw[start:start+35*3]
+                gold = sum(r > 185 and g > 150 and g - b > 34 and r - b > 66
+                           for r, g, b in zip(edge[::3], edge[1::3], edge[2::3]))
+                if gold >= 28:
+                    detected.append(y)
+            if detected and detected[-1] - detected[0] <= 4:
+                positions[3*row+col+1] = (round(435/720, 3), round((median(detected)+.5)/height, 3))
+    return positions
+
+
+def detail_positions(grid, number, *, cylinder=False):
     """Express the measured positions in the same 1–9 numbering used by the reviewer."""
+    if cylinder:
+        return crown_positions(grid, 3, range(3))
     tiles = sheet_regions(grid, [19 if number == 1 else 12] * 3)
     regions = [r for row in tiles for r in row]
     visible = [r for r in regions if r is not None]
@@ -227,13 +255,22 @@ def detail_positions(grid, number):
     return {i: r[0] for i, r in enumerate(regions, 1) if r is not None}
 
 
-def motion_positions(sheet, scenes):
+def motion_positions(sheet, scenes, cylinders=()):
     """Measure the actual three samples in each shot of a final review sheet."""
     if not any(scene.get("animated") for scene in scenes):
         return {}
     measured = {}
+    crowns = crown_positions(sheet, len(scenes), cylinders)
     rows = sheet_regions(sheet, [19 if i == 0 else 12 for i in range(len(scenes))])
-    for scene, regions in zip(scenes, rows):
+    for index, (scene, regions) in enumerate(zip(scenes, rows)):
+        if index in cylinders:
+            points = [crowns.get(3*index+j) for j in (1,2,3)]
+            if scene.get("animated") and None not in points:
+                shift = points[-1][1] - points[0][1]
+                direction = ["down" if shift > 0 else "up"] if abs(shift) >= .06 else []
+                measured[scene["number"]] = {"centres": points, "screen_directions": direction,
+                                             "region": "gold piston crown in right-hand detail"}
+            continue
         if not scene.get("animated") or None in regions:
             continue
         if consistent_regions(regions):
