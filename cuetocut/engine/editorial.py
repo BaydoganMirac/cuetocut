@@ -2173,8 +2173,15 @@ def verify_fiction_plan(provider, review, story, brief, *, keep_alive=30):
             if requested_sound or key not in {"sound", "music"} or shot.get(key, "none") != "none"}
         for i, shot in enumerate(story["shots"], 1)
     }
+    # Repeating an invented quote can make a second reading treat it as actual speech.
+    # For narration let the verifier reconstruct both events from the original shot.
+    questions = {i: (dict(scene=f["scene"], category="narration") if f["category"] == "narration" else f)
+                 for i, f in issues.items()}
     prompt = """Bu kısa öykü henüz taslak. Önceki inceleme somut sorunlar bildirdi.
 Her bulguyu numarasıyla kontrol et. Sorun taslakta gerçekten varsa confirmed=true yaz.
+Narration kontrolünde önce AYNI sahnede söylenen olayı ve motion alanındaki olayı ayrı ayrı yaz.
+Görsel tarifi yalnızca başlangıçtır. İki olay birlikte doğru olabilir ve cümle bağlam içinde
+anlaşılırsa confirmed=false yaz. Gerçek bir dil, tekrar veya anlam hatasını alıntıyla göster.
 Önce ilgili sahnenin kendi metninden ve hareketinden kanıtı alıntıla. Bir bulgu taslakta
 geçmeyen bir sözcüğü anlatıcıya atfediyorsa bunu doğrulama. Öneri metni delil değildir.
 Sahneler sırayla tek öykü oluşturur. Bir olay sonraki sahnede açıkça planlanmışsa,
@@ -2194,7 +2201,7 @@ efekt seçimi veya efekt zamanıyla ilgiliyse, önceki kategori ne olursa olsun 
 clock efekti sahnenin başlangıcından duyulur veya önceki sahnenin ritmini sürdürür.
 clock_start efekti sahne içinde belirtilen mekanik hareketin başlangıcına bağlanır.
 Bu denetim yalnızca senaryoya ait. Gerçek görüntü denetimi daha sonra yapılacak.
-İstek, sahne metinleri ve denetlenecek bulgular: """ + json.dumps([brief, shots, issues], ensure_ascii=False)
+İstek, sahne metinleri ve denetlenecek bulgular: """ + json.dumps([brief, shots, questions], ensure_ascii=False)
     schema = obj(decisions=array(obj(
         finding={"type": "integer", "enum": list(issues)},
         explanation=STRING,

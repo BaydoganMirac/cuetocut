@@ -78,6 +78,22 @@ class SequenceTests(unittest.TestCase):
         shots[2]["piston_view"] = "intake"
         self.assertTrue(check(scenes))
 
+    def test_conflicting_story_link_requires_both_exact_end_states(self):
+        self.shots[1].update(motion="Bubbles rise", visible_result="Bubbles visible")
+        self.shots[2].update(motion="Bubbles burst", visible_result="No bubbles")
+        self.rows["3"]["link"] = "redundant"
+        evidence = dict(before="Bubbles visible", after="No bubbles", reason="Kabarcıklar söndü.", advances=True)
+        for answer in (None, dict(evidence, before="Other"), dict(evidence, advances=False)):
+            with patch.object(sequence,"generate", side_effect=[self.rows, answer]), self.assertRaises(QualityFailure):
+                sequence.review_plan("ollama", self.shots, "fiction")
+        with patch.object(sequence,"generate", side_effect=[self.rows, evidence]):
+            decision = sequence.review_plan("ollama", self.shots, "fiction")[-1]
+        self.assertEqual(decision["link"], "continued_action")
+        self.rows["3"]["role"] = "repeat"
+        with patch.object(sequence,"generate", side_effect=[self.rows, evidence]):
+            result = sequence.review_plan("ollama", self.shots, "fiction")
+        self.assertEqual(result[-1]["role"], "change")
+
     def test_missing_or_malformed_decision_cannot_be_treated_as_pass(self):
         for response in ({"1":self.rows["1"]}, None, {**self.rows,"2":None},
                          {**self.rows,"2":dict(self.rows["2"],reason=" ")},

@@ -124,6 +124,32 @@ def findings(decisions, shots, scenes=None):
 
 def review_plan(provider, shots, genre):
     decisions = audit(provider, shots, genre)
+    if genre == "fiction":
+        for i, decision in enumerate(decisions):
+            if not i or decision["role"] == "overload" or (
+                    decision["link"] != "redundant" and decision["role"] != "repeat"):
+                continue
+            # A new result and a redundant view are competing readings. Compare the events
+            # alone, without the disputed label, captions or narration.
+            pair = [{k: s.get(k) for k in ("visual", "motion", "visible_result")} for s in shots[i-1:i+1]]
+            if pair[0] == pair[1] or not all(p["motion"] and p["visible_result"] for p in pair):
+                continue
+            prompt = """Compare two chronological shot plans. Quote the exact visible_result of each.
+Does the second motion reach a genuinely new physical state that the first shot did not show?
+Rewording or changing the camera alone is not progress. If uncertain choose false.
+Check changes to the surroundings and supporting objects as well as the main subject.
+Explain the difference in Turkish. Plans: """
+            evidence = generate(provider, prompt + json.dumps(pair, ensure_ascii=False),
+                                obj(before=STRING, after=STRING, reason=STRING, advances={"type":"boolean"}),
+                                temperature=0, max_tokens=400)
+            if (isinstance(evidence, dict) and evidence.get("advances") is True
+                    and evidence.get("before") == pair[0]["visible_result"]
+                    and evidence.get("after") == pair[1]["visible_result"]
+                    and evidence["before"] != evidence["after"]
+                    and isinstance(evidence.get("reason"), str) and 0 < len(evidence["reason"].strip()) <= 360):
+                decision.update(link="continued_action", reason=evidence["reason"])
+                if decision["role"] == "repeat":
+                    decision["role"] = "change"
     if issues := findings(decisions, shots):
         raise QualityFailure(json.dumps(issues,ensure_ascii=False))
     return decisions

@@ -183,6 +183,17 @@ class RenderRecoveryTests(unittest.TestCase):
             editorial.changed_story_details("ollama", story, "Kapı kapanır.")
             self.assertEqual(generate.call_args.kwargs.get("keep_alive", 0), 0)
 
+    def test_voice_verifier_reads_the_source_without_invented_words(self):
+        story = {"shots": [dict(narration="Kapı kapanır.", visual="Open door", motion="Door closes.")]}
+        finding = dict(scene=1, category="narration", detail="Invented reviewer quote")
+        answer = dict(finding=1, confirmed=True, explanation="wrong direction", sound_only=False)
+        with patch.object(editorial, "generate", return_value={"decisions":[answer]}) as gen:
+            review = editorial.verify_fiction_plan("ollama", {"issues":[finding]}, story, "Kapı")
+        self.assertIn("Door closes.", gen.call_args.args[1])
+        self.assertIn("Kapı kapanır.", gen.call_args.args[1])
+        self.assertNotIn(finding["detail"], gen.call_args.args[1])
+        self.assertEqual(review["issues"], [finding])
+
     def test_brief_check_uses_final_result_and_keeps_unresolved_contradictions(self):
         story = {"shots": [dict(narration="Kapı açık."), dict(narration="Kapı kapanır.", visible_result="Latch engaged")]}
         finding = dict(scene=1, requested="kapanır", substituted="açık", detail="Kapı açık kalmış.")

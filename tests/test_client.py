@@ -112,6 +112,18 @@ class ProductionCleanupTests(unittest.TestCase):
         self.assertFalse(image.exists())
         self.assertFalse(receipt.receipt.exists())
 
+    def test_local_review_waits_for_idle_renderer_and_leaves_other_jobs_alone(self):
+        with patch.object(self.comfy, "cleanup_client") as transport, patch.object(self.comfy.time, "sleep"):
+            request = transport.return_value.request
+            request.side_effect = [self.queue(), b"", b'{"devices":[{"torch_vram_total":2900000000}]}',
+                                   b'{"devices":[{"torch_vram_total":0}]}']
+            self.comfy.yield_idle_gpu(wait=True)
+            self.assertEqual([c.args[0] for c in request.call_args_list], ["/queue", "/free", "/system_stats", "/system_stats"])
+            request.reset_mock()
+            request.side_effect = [self.queue(pending=[("other", "elsewhere")])]
+            self.comfy.yield_idle_gpu(wait=True)
+            request.assert_called_once_with("/queue")
+
     def test_older_comfy_waits_without_sending_a_global_interrupt(self):
         receipt = self.comfy.StudioComfy(self.work, "job")
         receipt.record(prompt="own")

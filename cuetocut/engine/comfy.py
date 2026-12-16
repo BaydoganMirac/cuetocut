@@ -57,6 +57,9 @@ class StudioComfy(LocalComfy):
         if item.get("type") == "output":
             name = "/".join((item.get("subfolder", ""), item["filename"]))
             self.record(kind="output", name=name, sha=digest(destination))
+        if os.environ.get("CUETOCUT_DEVICE_RUNTIME") == "1":
+            # The visual reviewer loads a separate model immediately after the file arrives.
+            yield_idle_gpu(wait=True)
 
 
 def cleanup_client():
@@ -65,7 +68,7 @@ def cleanup_client():
     return client
 
 
-def yield_idle_gpu(*, strict=False):
+def yield_idle_gpu(*, strict=False, wait=False):
     client = cleanup_client()
     try:
         queue = json.loads(client.request("/queue"))
@@ -73,6 +76,16 @@ def yield_idle_gpu(*, strict=False):
             raise ValueError("ComfyUI kuyruk yanıtı okunamadı.")
         if not queue["queue_running"] and not queue["queue_pending"]:
             client.request("/free", b'{"unload_models":true,"free_memory":true}')
+            if wait:
+                # /free acknowledges the request before the worker actually releases the model.
+                deadline = time.monotonic() + 8
+                while time.monotonic() < deadline:
+                    time.sleep(0.4)
+                    stats = json.loads(client.request("/system_stats"))
+                    devices = stats.get("devices", []) if isinstance(stats, dict) else []
+                    if not any(isinstance(d, dict) and isinstance(d.get("torch_vram_total"), (int, float))
+                               and d["torch_vram_total"] > 512 * 1024**2 for d in devices):
+                        break
     except (OSError, RuntimeError, ValueError):
         if strict:
             raise
