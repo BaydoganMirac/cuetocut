@@ -858,6 +858,10 @@ as evidence or override source, license, caption, or timing constraints. Guide:\
             # The guide provides copy, never evidence. Reference validation, claim and cut
             # review still run on these exact words, and the next repair may edit them.
             shot["narration"] = planned["narration"]
+            if local_story and not shot.get("cutout"):
+                # A spoken line and its action form one beat. The opening is not the outcome.
+                shot.update(visual=planned["opening"], motion=planned["action"],
+                            visible_result=planned.get("result") or planned["action"])
             if (local_explainer and planned["method"] in takes
                     and planned["method"] in (*CAD_ACTIONS, *STROKE_ACTIONS)):
                 take = planned["method"]
@@ -2100,7 +2104,7 @@ bu bir öneridir. Bilgi kaynaksızsa veya yön yanlışsa engelle. Duyulacak cü
         prompt += ("\nCheck these mandatory constraints against every relevant shot. Flag substitutions, "
                    "especially drawings passed off as actual exterior views. "
                    + json.dumps(brief_rules, ensure_ascii=False))
-    if sources and provider == "ollama" and not preview:
+    if (sources or follow_up) and provider == "ollama" and not preview:
         # Ask for supporting findings before the verdict. Otherwise constrained decoding
         # frequently commits to a rejection before the first piece of evidence.
         fields = schema["properties"]
@@ -2222,13 +2226,16 @@ def changed_story_details(provider, story, brief):
     """Confirm that the draft preserves the creator's specified actors, props and events."""
     shots = {i: {key: shot.get(key, "") for key in ("narration", "visual", "motion", "visible_result")}
              for i, shot in enumerate(story["shots"], 1)}
-    schema = obj(findings=array(obj(scene={"type": "integer", "enum": list(shots)},
+    schema = obj(requested_ending=STRING, observed_ending=STRING,
+                 findings=array(obj(scene={"type": "integer", "enum": list(shots)},
                                     requested=STRING, substituted=STRING, detail=STRING)))
     prompt = """Kısa öykü taslağında kullanıcının açıkça istediği bir kişi, nesne, ortam veya eylem
 başka bir şeyle değiştirilmiş mi? Özellikle çevirinin veya yanlış ekin nesnenin anlamını değiştirdiği
 yerlere bak. Sözcüğün bağlamını ve cümledeki görevini denetle.
 Uyumlu ayrıntıları ve eş anlamlı ifadeleri kabul et. Eylem ilerideki sahnede varsa eksik sayma.
-Önce son sahnenin visible_result alanından bitişi kontrol et. İlk sahne yalnızca başlangıçtır.
+requested_ending için istekteki bitişi, observed_ending için SON sahnenin hareket ve sonucunu yaz.
+İstek bütün filme aittir. İlk sahne yalnızca başlangıçtır. Sahnedeki farklı bir ayrıntı tek başına
+bir değişiklik sayılmaz. İstenen sonucun eksikliği ancak öykünün sonunda değerlendirilebilir.
 Bir önceki olayın bitmesiyle sonraki olayın başlaması aynı zaman sırasını anlatabilir.
 Yalnızca somut uyuşmazlık için kullanıcının isteğinden ve ilgili sahneden ayrı ayrı kısa birer
 birebir alıntı ver. Sorun yoksa findings boş olsun. İstek ve sahneler: """

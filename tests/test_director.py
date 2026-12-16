@@ -84,6 +84,7 @@ class DirectorTests(unittest.TestCase):
     def test_story_asks_for_short_takes_without_mechanical_footage(self):
         shot = director.schema(4, story=True)["properties"]["shots"]["items"]
         self.assertIn("alternate", shot["required"])
+        self.assertIn("result", shot["required"])
         self.assertNotIn("compression", shot["properties"]["method"]["enum"])
 
     def test_only_known_mechanical_ids_are_offered_for_technical_plans(self):
@@ -124,6 +125,19 @@ class DirectorTests(unittest.TestCase):
               self.assertRaisesRegex(ValueError,"Taslağın")):
             self.create(codex=True)
         self.assertFalse(self.worker.local_jobs())
+
+    def test_first_story_pass_preserves_action_and_opening_alongside_narration(self):
+        project, profile, preferences, *_ = self.inputs(self.create())
+        project["scene_guide"] = example()["shots"]
+        raw = {"title":"Deniz", "style":"gouache",
+               "shots":[dict(visual="Dock", motion="Stationary", visible_result="Stopped",
+                             action_cue="Stationary", narration="Kıpırdamıyor.", reference_shot=0,
+                             motion_value=2, transition="cut", sound="none") for _ in range(4)]}
+        with patch.object(editorial, "generate", return_value=raw):
+            shot = editorial.plan("ollama", project, profile, [], preferences)["shots"][0]
+        self.assertEqual((shot["visual"], shot["motion"]), ("A paper boat.", "It floats."))
+        self.assertEqual(shot["action_cue"], "")
+        self.assertNotIn("Stopped", shot.get("visible_result", ""))
 
     def test_fresh_outline_uses_only_the_original_brief_after_recurring_rejections(self):
         project, profile, preferences, *_ = self.inputs(self.create())

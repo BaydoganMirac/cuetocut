@@ -13,6 +13,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Öykü kurgusunda** kısa bir cümle bittiğinde üretilen hareket kendi hızında tamamlanabilir. İlk taslakta planlanan hareket ve bitiş, seslendirmeyle birlikte çekim planına aktarılır.
+
 - **Yeni video → Öykü** akışında, sahneye sığmayan cümleler kısaltılırken konuşma süresi yeniden ölçülür. **Codex ile planla** seçeneği her sahne için kısa bir anlatım da hazırlar. Bir sahnedeki anlatım sorunu için diğer sahnelerin metni korunur.
 - **Öykü kontrolü** bir olayın eksik olduğuna karar vermeden önce son sahnedeki sonucu da inceler. İstekle çeliştiği düşünülen ayrıntıları tüm sahneler üzerinden tekrar denetler.
 

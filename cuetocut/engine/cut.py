@@ -86,6 +86,13 @@ def speech_timeline(lines, origin=0):
     return cues, files, seconds
 
 
+def take_floor(length, method):
+    # Keep the natural acting time in a generated shot even when the narrator finishes early.
+    if method in {"generated_video", "water_impact"} and abs(length - TAKE_SECONDS) <= 1 / FPS:
+        return round(length * FPS)
+    return math.ceil(length * FPS / 1.35)
+
+
 def narration_order_options(story, media, cache, language, brief):
     """Measure whether two existing lines can put their spoken cue on the observed movement."""
     if not media or language != "tr" or story.get("narrator") != "ema":
@@ -108,7 +115,7 @@ def narration_order_options(story, media, cache, language, brief):
         errors = []
         for order in (lines, lines[::-1]):
             cues, files, seconds = speech_timeline(order)
-            frames = max(narration_frames(seconds), math.ceil(length * FPS / 1.35))
+            frames = max(narration_frames(seconds), take_floor(length, source.get("source_method")))
             anchor = spoken_anchor(observed, cues, 0, files, voice.pronunciations)
             mapping = action_timing(length, frames / FPS, anchor, True)
             if not mapping:
@@ -279,7 +286,7 @@ def check_story_timing(story, cache, project, animated, notify):
     cursor, issues = 0, []
     for i, shot in enumerate(story["shots"]):
         moving = i in animated and shot.get("kind") == "illustration" and not shot.get("cutout")
-        minimum = math.ceil(TAKE_SECONDS * FPS / 1.35) if moving else 0
+        minimum = take_floor(TAKE_SECONDS, "generated_video") if moving else 0
         # The assembler keeps the full procedural take, even when the voice stops sooner.
         if (i in animated and shot.get("kind") == "diagram" and not shot.get("asset_number")
                 and shot.get("piston_view") in (*piston.STROKES, "v_layout", "v_drive")):
@@ -385,7 +392,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                 if check_caption_speed:
                     captions = fit_caption_cues(captions, cursor + frames, i + 1, FPS)
             else:
-                min_frames = math.ceil(length * FPS / 1.35) if fit_short_clip else 0
+                min_frames = take_floor(length, source.get("source_method")) if fit_short_clip else 0
                 spoken_cues, files, captions, frames = captioned_narration(
                     voice, shot, cursor, min_frames, i + 1, check_caption_speed,
                     lambda stage: notify(stage, 56 + int(25 * i / len(media))),

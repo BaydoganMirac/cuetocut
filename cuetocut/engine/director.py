@@ -22,6 +22,8 @@ def schema(count, takes=(), *, story=False):
     props = {key: {"type": "string"} for key in FIELDS}
     if takes or story:
         props["alternate"] = {"type": "string"}
+    if story:
+        props["result"] = {"type": "string"}
     props["method"]["enum"] = [*METHODS, *takes]
     shot = {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
     return {"type": "object", "additionalProperties": False, "required": ["shots"],
@@ -35,12 +37,12 @@ def validate(plan, seconds):
     if seconds not in (15, 30) or len(plan["shots"]) != (4 if seconds == 15 else 6):
         raise invalid
     for shot in plan["shots"]:
-        if (not isinstance(shot, dict) or shot.keys() - {"alternate"} != FIELDS.keys()
+        if (not isinstance(shot, dict) or shot.keys() - {"alternate", "result"} != FIELDS.keys()
                 or not isinstance(shot["method"], str)
                 or shot["method"] not in METHODS and shot["method"] not in technical_takes()):
             raise invalid
         for key in shot:
-            limit = FIELDS.get(key, FIELDS["narration"])
+            limit = 180 if key == "result" else FIELDS.get(key, FIELDS["narration"])
             text = shot[key]
             if (not isinstance(text, str) or not text.strip() or len(text) > limit
                     or any(ord(char) < 32 for char in text) or "://" in text or "<" in text or ">" in text):
@@ -61,7 +63,9 @@ def plan(root, topic, seconds, genre, language, style):
         prompt += ("\nKeep one continuous story. Each action starts from the preceding result. "
                    "Preserve the subject, setting and requested ending. Write one complete spoken "
                    "sentence per shot. In alternate give a shorter, standalone 4–5 word sentence "
-                   "in the same language with the same action and outcome. End both with punctuation.")
+                   "in the same language with the same action and outcome. End both with punctuation. "
+                   "In result describe the visible end state of that action in one short English sentence. "
+                   "Keep the opening, movement and final position physically consistent across cuts.")
         if seconds == 15:
             prompt += (" For this short story prioritize 6–8 words per shot over the total word target. "
                        "Aim for 38–50 characters per line and 25–35 for the alternate.")

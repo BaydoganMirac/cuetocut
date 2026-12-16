@@ -603,6 +603,17 @@ class StoryTimingTests(unittest.TestCase):
         self.assertEqual({s["visual"] for s in plan["shots"]}, {"A wheel rolls"})
         self.assertEqual(plan["shots"][1]["action_cue"], "Tuttu")
 
+    def test_short_story_lines_leave_time_for_the_action(self):
+        from cuetocut.engine import cut
+        def speak(voice, shot, cursor, minimum, *args, **kwargs):
+            return [], {}, [], max(minimum, 65)
+        with patch.object(cut, "Voice"), patch.object(cut, "captioned_narration", side_effect=speak) as speech:
+            cut.check_story_timing(self.story(4), None, self.draft(), range(4), Mock())
+        full = round(cut.TAKE_SECONDS * cut.FPS)
+        self.assertEqual([c.args[3] for c in speech.call_args_list], [full] * 4)
+        self.assertEqual(cut.take_floor(cut.TAKE_SECONDS, "generated_video"), full)
+        self.assertLess(cut.take_floor(cut.TAKE_SECONDS, "upload"), full)
+
     def test_preflight_uses_actual_length_of_animated_diagrams_only(self):
         from cuetocut.engine import cut
         story = self.story(4)
