@@ -14,7 +14,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 ## Windows · Yayın bekleyen değişiklikler
 
 - **Yerel üretim** sırasında istemci, görsel kontrolüne geçmeden önce boşta kalan ComfyUI kuyruğundaki modelin belleği bırakmasını bekler. Başka bir iş çalışıyorsa ya da sırada bekliyorsa o modele dokunmaz.
-- **Öykü denetimi** anlatımı gerçek sahne metninden yeniden okur. Tekrar olarak işaretlenen çekimlerde peş peşe gelen iki hareketin sonucunu karşılaştırır.
+- **Öykü denetimi** anlatımı gerçek sahne metninden yeniden okur. Tekrar olarak işaretlenen çekimlerde peş peşe gelen iki hareketin bitişini karşılaştırır. Açılış kareleri bu karşılaştırmaya karışmaz.
 
 - **Öykü kurgusunda** kısa bir cümle bittiğinde üretilen hareket kendi hızında tamamlanabilir. İlk taslakta planlanan hareket ve bitiş, seslendirmeyle birlikte çekim planına aktarılır.
 

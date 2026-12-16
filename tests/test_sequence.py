@@ -82,12 +82,15 @@ class SequenceTests(unittest.TestCase):
         self.shots[1].update(motion="Bubbles rise", visible_result="Bubbles visible")
         self.shots[2].update(motion="Bubbles burst", visible_result="No bubbles")
         self.rows["3"]["link"] = "redundant"
-        evidence = dict(before="Bubbles visible", after="No bubbles", reason="Kabarcıklar söndü.", advances=True)
-        for answer in (None, dict(evidence, before="Other"), dict(evidence, advances=False)):
+        evidence = dict(before="Bubbles visible", after="No bubbles", reason="Kabarcıklar söndü.", outcome="new_state")
+        for answer in (None, dict(evidence, before="Other"), dict(evidence, outcome="same_state"), dict(evidence, outcome="unclear"),
+                       dict(evidence, before=evidence["after"], after=evidence["before"])):
             with patch.object(sequence,"generate", side_effect=[self.rows, answer]), self.assertRaises(QualityFailure):
                 sequence.review_plan("ollama", self.shots, "fiction")
-        with patch.object(sequence,"generate", side_effect=[self.rows, evidence]):
+        with patch.object(sequence,"generate", side_effect=[self.rows, evidence]) as check:
             decision = sequence.review_plan("ollama", self.shots, "fiction")[-1]
+        self.assertNotIn('"visual"', check.call_args.args[1])
+        self.assertEqual(check.call_args.args[2]["properties"]["after"]["enum"], ["Bubbles visible", "No bubbles"])
         self.assertEqual(decision["link"], "continued_action")
         self.rows["3"]["role"] = "repeat"
         with patch.object(sequence,"generate", side_effect=[self.rows, evidence]):

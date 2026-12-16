@@ -131,18 +131,24 @@ def review_plan(provider, shots, genre):
                 continue
             # A new result and a redundant view are competing readings. Compare the events
             # alone, without the disputed label, captions or narration.
-            pair = [{k: s.get(k) for k in ("visual", "motion", "visible_result")} for s in shots[i-1:i+1]]
-            if pair[0] == pair[1] or not all(p["motion"] and p["visible_result"] for p in pair):
+            pair = [{k: s.get(k) for k in ("motion", "visible_result")} for s in shots[i-1:i+1]]
+            if not all(p["motion"] and p["visible_result"] for p in pair):
                 continue
-            prompt = """Compare two chronological shot plans. Quote the exact visible_result of each.
-Does the second motion reach a genuinely new physical state that the first shot did not show?
-Rewording or changing the camera alone is not progress. If uncertain choose false.
+            ends = [p["visible_result"] for p in pair]
+            if ends[0] == ends[1]:
+                continue
+            state = {"type":"string", "enum": ends}
+            prompt = """Compare consecutive shots. Set before to the first visible_result and after to the second.
+Classify the physical relationship between the two results. Choose "new_state" for a new
+physical event, motion, position or contact. Choose "same_state" when only wording or camera
+changes. Choose "unclear" if unsure.
 Check changes to the surroundings and supporting objects as well as the main subject.
 Explain the difference in Turkish. Plans: """
             evidence = generate(provider, prompt + json.dumps(pair, ensure_ascii=False),
-                                obj(before=STRING, after=STRING, reason=STRING, advances={"type":"boolean"}),
+                                obj(before=state, after=state, reason=STRING,
+                                    outcome={"type":"string","enum":["new_state","same_state","unclear"]}),
                                 temperature=0, max_tokens=400)
-            if (isinstance(evidence, dict) and evidence.get("advances") is True
+            if (isinstance(evidence, dict) and evidence.get("outcome") == "new_state"
                     and evidence.get("before") == pair[0]["visible_result"]
                     and evidence.get("after") == pair[1]["visible_result"]
                     and evidence["before"] != evidence["after"]
