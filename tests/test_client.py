@@ -112,6 +112,32 @@ class ProductionCleanupTests(unittest.TestCase):
         self.assertFalse(image.exists())
         self.assertFalse(receipt.receipt.exists())
 
+    def test_small_pc_splits_vision_without_moving_the_screenwriter(self):
+        from cuetocut.engine import providers
+        with patch.dict(os.environ, {}), patch.object(production_runner, "physical_memory") as memory:
+            os.environ.pop("CUETOCUT_SPLIT_REVIEW", None)
+            os.environ["STUDIO_OLLAMA_MODEL"] = "qwen3.5:4b"
+            os.environ["STUDIO_OLLAMA_CPU"] = "0"
+            memory.return_value = (16 * 1024**3, 2 * 1024**3)
+            production_runner.configure_review_device()
+            self.assertNotIn("CUETOCUT_SPLIT_REVIEW", os.environ)
+            del os.environ["STUDIO_OLLAMA_CPU"]
+            memory.return_value = (32 * 1024**3, 20 * 1024**3)
+            production_runner.configure_review_device()
+            self.assertNotIn("CUETOCUT_SPLIT_REVIEW", os.environ)
+            memory.return_value = (16 * 1024**3, 2 * 1024**3)
+            production_runner.configure_review_device()
+            frame = self.work / "frame"
+            frame.write_bytes(b"image")
+            with patch.object(providers, "build_opener") as opener:
+                send = opener.return_value.open
+                send.side_effect = InterruptedError
+                for images in ([frame], []):
+                    with self.assertRaises(providers.ProviderUnavailable):
+                        providers.ollama("Review", {}, images)
+                    options = json.loads(send.call_args.args[0].data)["options"]
+                    self.assertEqual(options.get("num_gpu"), 20 if images else None)
+
     def test_local_review_waits_for_idle_renderer_and_leaves_other_jobs_alone(self):
         with patch.object(self.comfy, "cleanup_client") as transport, patch.object(self.comfy.time, "sleep"):
             request = transport.return_value.request

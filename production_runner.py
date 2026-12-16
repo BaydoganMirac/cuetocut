@@ -929,6 +929,15 @@ def writer_service():
             stop_child_process(server)
 
 
+def configure_review_device():
+    # Windows GPU allocations also count against the system commit limit. A vision model
+    # loaded after diffusion can exhaust a 16 GiB machine even with free VRAM.
+    memory = physical_memory()
+    if (memory and memory[0] <= 16 * 1024**3 and "STUDIO_OLLAMA_CPU" not in os.environ
+            and os.environ.get("STUDIO_OLLAMA_MODEL", "qwen3.5:4b") == "qwen3.5:4b"):
+        os.environ["CUETOCUT_SPLIT_REVIEW"] = "1"
+
+
 def run(path):
     os.environ["CUETOCUT_DEVICE_RUNTIME"] = "1"
     status = path.with_name("status.json")
@@ -997,6 +1006,8 @@ def run(path):
                 raise ValueError("Kurgu için Ollama bu bilgisayarda çalışmalı.")
         elif not local_services(config):
             raise ValueError("Ollama ve ComfyUI bu bilgisayarda çalışmalı.")
+        elif os.name == "nt":
+            configure_review_device()
         config.DATA.mkdir(parents=True, exist_ok=True)
         from cuetocut import storage
         from cuetocut.engine.comfy import CleanupPending, release

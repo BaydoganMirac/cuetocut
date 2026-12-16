@@ -134,6 +134,8 @@ def ollama(prompt, schema, images=(), max_tokens=4500, keep_alive=0, temperature
     options = {"temperature": temperature, "num_ctx": 12288, "num_predict": max_tokens}
     if os.environ.get("STUDIO_OLLAMA_CPU") == "1":
         options["num_gpu"] = 0
+    elif images and os.environ.get("CUETOCUT_SPLIT_REVIEW") == "1":
+        options["num_gpu"] = 20
     data = {
         "model": os.environ.get("STUDIO_OLLAMA_MODEL", "qwen3.5:4b"),
         "stream": True,
