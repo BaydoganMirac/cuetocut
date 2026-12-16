@@ -1,13 +1,29 @@
 import json
+import re
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from cuetocut.engine import editorial, framing, opening, piston, providers, quality, schematic
+from cuetocut.engine import cut, editorial, framing, opening, piston, providers, quality, schematic
 
 
 class RenderRecoveryTests(unittest.TestCase):
+    def test_aac_transients_leave_headroom_without_shifting_the_timeline(self):
+        with tempfile.TemporaryDirectory() as folder:
+            audio = Path(folder) / "voice.m4a"
+            signal = "aevalsrc='0.06*sin(2*PI*440*t)+if(lt(mod(t,0.5),0.001),0.9,0)':s=48000:d=4"
+            subprocess.run(["ffmpeg","-nostdin","-v","error","-f","lavfi","-i",signal,
+                            "-af",cut.master_audio(192000),"-c:a","aac","-b:a","128k",str(audio)], check=True)
+            stream = cut.probe(audio)["streams"][0]
+            self.assertEqual(float(stream["start_time"]), 0)
+            self.assertAlmostEqual(float(stream["duration"]), 4, places=2)
+            scan = subprocess.run(["ffmpeg","-nostdin","-i",str(audio),"-af","ebur128=peak=true:framelog=verbose",
+                                   "-f","null","-"], capture_output=True, check=True).stderr.decode(errors="replace")
+            self.assertLess(float(re.findall(r"Peak:\s+(-?[\d.]+) dBFS",scan)[-1]), 0)
+            self.assertTrue(-27 <= float(re.findall(r"I:\s+(-?[\d.]+) LUFS",scan)[-1]) <= -12)
+
     def test_final_review_uses_measured_direction_but_cannot_dismiss_an_unverified_valve(self):
         points = {i: (.60, .32 + i * .02) for i in range(1, 10)}
         data = dict(cylinder=True, findings={1: dict(category="visual", detail="Valf kapalı.")},

@@ -32,6 +32,14 @@ from .sound import write_effects, write_music
 from .voice import Voice, caption_starts, keep_measurements_together
 
 
+def master_audio(samples):
+    # Fast speech transients can overshoot after resampling and AAC encoding. Leave
+    # headroom at the oversampled rate and compensate lookahead before the final trim.
+    return ("loudnorm=I=-18:TP=-1.5:LRA=7,"
+            "alimiter=limit=0.50:attack=5:release=50:level=0:latency=1,"
+            f"aresample=48000,apad,atrim=end_sample={samples},asetpts=N/SR/TB")
+
+
 def join_list(folder, name, files):
     path = folder / name
     path.write_text("\n".join(f"file '{p.name}'" for p in files), encoding="utf-8")
@@ -588,7 +596,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                                  work / "music.wav" if music_tracks else None)
         preservation.verify(locks, previous_scenes, scene_map)
         mix = (f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:duration=first:normalize=0,"
-               f"loudnorm=I=-18:TP=-1.5:LRA=7,aresample=48000,apad,atrim=end_sample={samples},asetpts=N/SR/TB[mix]")
+               f"{master_audio(samples)}[mix]")
         ff(
             *args,
             "-filter_complex",

@@ -27,6 +27,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Seslendirmede** kısa ve yüksek sesler kodlamadan önce sınırlandırılır. Böylece sesin taşması yüzünden aynı sahnelerin yeniden üretilmesi riski azalır. Stüdyo son videonun sesini de ölçer.
+
 - **Yorumları uygula** ile yalnızca altyazıyı değiştirdiğinde stüdyo ses, görüntü, metin ve süreleri eski sürümle karşılaştırır. Bunlar aynı kaldıysa yeni ve eski karelerde altyazının konumunu, okunabilirliğini ve önemli ayrıntıları kapatıp kapatmadığını inceler.
 
 - **Codex ile planla** teknik bir çekim için aynı istekte daha kısa bir anlatım da hazırlar. İlk metin reddedilirse stüdyo bu seçeneği yalnızca eşleşen çekimde dener. Süre, kaynak ve sayı kontrollerini yeniden çalıştırır.
