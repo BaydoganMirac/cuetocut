@@ -938,7 +938,7 @@ def produce(job, local):
                 if (job["kind"] == "produce" and p["genre"] == "fiction" and not assessment["passed"]
                         and not supplied_narration
                         and editorial.repair_spoken_lines(job["provider"], story, p["brief"], assessment["issues"],
-                                                          language=p["language"])):
+                                                          language=p["language"], guide=p.get("scene_guide"))):
                     if local_narration:
                         editorial.repair_narration_language(job["provider"], story, p["language"], p["brief"])
                     notify("Anlatımdaki çelişkiler düzeltildi", 19)

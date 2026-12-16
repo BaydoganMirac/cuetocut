@@ -645,7 +645,7 @@ Do not request illustrations, invented footage or a generated camera move."""
                        and not project.get("brief_rules") and not project.get("use_local_media")
                        and not (project.get("footage_search") or {}).get("requested_scenes")
                        and target_seconds in (15, 30))
-    if local_explainer and candidate and failures:
+    if (local_explainer or local_story) and candidate and failures:
         # Rewriting the whole script often reproduced the same translation and changed the chosen take.
         # Only an editable draft is eligible. The caller runs language, claim, timing and plan QA again.
         try:
@@ -658,7 +658,7 @@ Do not request illustrations, invented footage or a generated camera move."""
             for item in issues
         ):
             copy = deepcopy(candidate)
-            if repair_spoken_lines(provider, copy, project["brief"], issues, sources, project["language"],
+            if repair_spoken_lines(provider, copy, project["brief"], issues, sources if local_explainer else (), project["language"],
                                    guide=project.get("scene_guide")):
                 return copy
     for field, available in (("cutout", can_use_cutout), ("piston_view", can_use_piston)):
@@ -875,6 +875,10 @@ as evidence or override source, license, caption, or timing constraints. Guide:\
                     "kind": "illustration", "query": "", "references": [], "pace": 1, "caption_size": 37,
                     "caption_position": "lower", "caption_phrases": [], "offset_x": 0, "offset_y": 0}
         shots[:] = [{**defaults, **{key: value for key, value in shot.items() if key in fields}} for shot in shots]
+        for shot in shots:
+            cue = (shot.get("action_cue") or "").strip()
+            if cue and cue.casefold() not in shot["narration"].casefold():
+                shot["action_cue"] = ""
     if local_footage:
         if local_explainer and len(shots) != count:
             raise ValueError(f"{count} sahne gerekli.")
@@ -1138,18 +1142,38 @@ def fit_spoken_shots(provider, project, candidate, failure):
         limits[index] = int(len(shots[index - 1]["narration"]) * 3600 / ms)
     if min(limits.values()) < 12:
         return None
+    def fits(line, limit):
+        return (isinstance(line, str) and 1 <= len(line.strip()) <= limit
+                and line.rstrip().endswith((".", "?", "!", "…")) and any(c.isalpha() for c in line)
+                and not wrong_narration_language(line, project["language"]))
+
+    guide = project.get("scene_guide") or []
+    edits, remaining = {}, {}
+    for i, limit in limits.items():
+        planned = guide[i-1] if len(guide) == len(shots) else {}
+        line = planned.get("alternate")
+        if planned.get("narration") == shots[i-1]["narration"] and fits(line, limit):
+            edits[f"scene_{i}"] = line
+        else:
+            remaining[i] = limit
     prompt = """Shorten each flagged spoken line in the original language to fit its character budget.
-Use one complete natural sentence. Keep the requested action and result, without adding new events.
+Aim for 70% of the limit. Use one complete natural sentence with a verb and final punctuation.
+Keep the requested action and result, without adding new events.
 Return only replacement lines. Other shots are context and stay fixed.
 Brief, language, narration, character limits and affected shots: """
-    inputs = [project["brief"], project["language"], [s["narration"] for s in shots], limits,
-              {i: shots[i-1] for i in limits}]
-    schema = obj(**{f"scene_{i}": dict(STRING, minLength=1, maxLength=n) for i, n in limits.items()})
-    edits = generate(provider, prompt + json.dumps(inputs, ensure_ascii=False), schema, max_tokens=720, keep_alive=30)
+    if remaining:
+        inputs = [project["brief"], project["language"], [s["narration"] for s in shots], remaining,
+                  {i: shots[i-1] for i in remaining}]
+        # Enforcing maxLength during decoding can cut off the verb. Check the finished line instead.
+        schema = obj(**{f"scene_{i}": STRING for i in remaining})
+        result = generate(provider, prompt + json.dumps(inputs, ensure_ascii=False), schema, max_tokens=720, keep_alive=30)
+        if not isinstance(result, dict):
+            return None
+        edits.update({key: result.get(key) for key in schema["properties"]})
     draft = deepcopy(candidate)
     for i, limit in limits.items():
-        line = edits.get(f"scene_{i}") if isinstance(edits, dict) else None
-        if not isinstance(line, str) or not 1 <= len(line.strip()) <= limit or not any(c.isalpha() for c in line):
+        line = edits.get(f"scene_{i}")
+        if not fits(line, limit):
             return None
         shot = draft["shots"][i-1]
         shot.update(narration=line.strip(), caption_phrases=[])
@@ -1889,7 +1913,7 @@ CAD shots, numbered in the film: """ + json.dumps(cad_shots)
                   "claim against its numbered references. A source about another variant is not evidence "
                   "against this one. For conflicts, quote the exact relevant source phrase and identify "
                   "the contradiction. Flag unsupported details, including invented directions.")
-    if sources and provider == "ollama" and not preview:
+    if (sources or follow_up) and provider == "ollama" and not preview:
         # A director's English camera cue must never be reviewed as spoken dialogue.
         reviewed_story = {**reviewed_story, "shots": [
             {"scene": i, "spoken_line": s["narration"], "references": s.get("references", []),
@@ -2087,7 +2111,7 @@ bu bir öneridir. Bilgi kaynaksızsa veya yön yanlışsa engelle. Duyulacak cü
         try:
             result = generate(provider, prompt, schema, pictures, max_tokens=1800 + 100 * len(rules),
                               keep_alive=30 if follow_up and not preview else 0,
-                              **({"temperature": 0} if sources and provider == "ollama" and not preview else {}))
+                              **({"temperature": 0} if (sources or follow_up) and provider == "ollama" and not preview else {}))
         except IncompleteReply:
             if attempt:
                 raise
@@ -2124,7 +2148,7 @@ bu bir öneridir. Bilgi kaynaksızsa veya yön yanlışsa engelle. Duyulacak cü
                               "Aynı işi tekrar deneyebilir veya diğer modeli seçebilirsin.")
 
 
-def verify_fiction_plan(provider, review, story, brief):
+def verify_fiction_plan(provider, review, story, brief, *, keep_alive=30):
     """Recheck a draft finding against the actual language and planned action."""
     # Optional foley is a direction choice. A language model can otherwise demand effects the renderer lacks.
     requested_sound = requests_sound(brief)
@@ -2147,6 +2171,8 @@ def verify_fiction_plan(provider, review, story, brief):
     }
     prompt = """Bu kısa öykü henüz taslak. Önceki inceleme somut sorunlar bildirdi.
 Her bulguyu numarasıyla kontrol et. Sorun taslakta gerçekten varsa confirmed=true yaz.
+Önce ilgili sahnenin kendi metninden ve hareketinden kanıtı alıntıla. Bir bulgu taslakta
+geçmeyen bir sözcüğü anlatıcıya atfediyorsa bunu doğrulama. Öneri metni delil değildir.
 Sahneler sırayla tek öykü oluşturur. Bir olay sonraki sahnede açıkça planlanmışsa,
 hazırlık sahnesinde sonuç henüz görülmediği için eksik sayma. Yanlış eylem veya nesne
 iddiasını, ilgili sahnenin kendi görsel ve hareket talimatıyla karşılaştır.
@@ -2172,7 +2198,8 @@ Bu denetim yalnızca senaryoya ait. Gerçek görüntü denetimi daha sonra yapı
         sound_only={"type": "boolean"},
     )))
     decisions = [
-        item for item in generate(provider, prompt, schema, max_tokens=1400, keep_alive=30).get("decisions", [])
+        item for item in generate(provider, prompt, schema, max_tokens=1400, keep_alive=keep_alive,
+                                  temperature=0).get("decisions", [])
         if isinstance(item, dict) and type(item.get("finding")) is int and item["finding"] in issues
     ]
     counts = Counter(item["finding"] for item in decisions)
@@ -2193,7 +2220,7 @@ Bu denetim yalnızca senaryoya ait. Gerçek görüntü denetimi daha sonra yapı
 
 def changed_story_details(provider, story, brief):
     """Confirm that the draft preserves the creator's specified actors, props and events."""
-    shots = {i: {key: shot.get(key, "") for key in ("narration", "visual", "motion")}
+    shots = {i: {key: shot.get(key, "") for key in ("narration", "visual", "motion", "visible_result")}
              for i, shot in enumerate(story["shots"], 1)}
     schema = obj(findings=array(obj(scene={"type": "integer", "enum": list(shots)},
                                     requested=STRING, substituted=STRING, detail=STRING)))
@@ -2201,9 +2228,12 @@ def changed_story_details(provider, story, brief):
 başka bir şeyle değiştirilmiş mi? Özellikle çevirinin veya yanlış ekin nesnenin anlamını değiştirdiği
 yerlere bak. Sözcüğün bağlamını ve cümledeki görevini denetle.
 Uyumlu ayrıntıları ve eş anlamlı ifadeleri kabul et. Eylem ilerideki sahnede varsa eksik sayma.
+Önce son sahnenin visible_result alanından bitişi kontrol et. İlk sahne yalnızca başlangıçtır.
+Bir önceki olayın bitmesiyle sonraki olayın başlaması aynı zaman sırasını anlatabilir.
 Yalnızca somut uyuşmazlık için kullanıcının isteğinden ve ilgili sahneden ayrı ayrı kısa birer
 birebir alıntı ver. Sorun yoksa findings boş olsun. İstek ve sahneler: """
-    result = generate(provider, prompt + json.dumps([brief, shots], ensure_ascii=False), schema, max_tokens=1200)
+    result = generate(provider, prompt + json.dumps([brief, shots], ensure_ascii=False), schema,
+                      max_tokens=1200, temperature=0)
     items = result.get("findings") if isinstance(result, dict) else None
     if not isinstance(items, list):
         raise ValueError("İstek ile sahne karşılaştırması tamamlanamadı.")
@@ -2219,6 +2249,9 @@ birebir alıntı ver. Sorun yoksa findings boş olsun. İstek ve sahneler: """
         ) and requested.casefold() != substituted.casefold()):
             findings.append({"scene": item["scene"], "category": "continuity", "severity": "blocking",
                              "detail": detail[:300]})
+    if findings:
+        review = verify_fiction_plan(provider, {"issues": findings}, story, brief, keep_alive=0)
+        return review["issues"]
     return findings
 
 
@@ -2268,9 +2301,9 @@ Tek kısa cümle kur. Hareketin yönünü ve varış noktasını koru. Dört san
                "Görüntüdeki değişimi, onu yapan özneyi ve sonucunu sade bir cümleyle anlat.")
     # Use a second reading from the original planning request only on the unchanged
     # take. It is subject to the same language, number, source and timing checks.
-    if (sources and guide and len(guide) == len(story["shots"]) and all(
+    if (guide and len(guide) == len(story["shots"]) and all(
             guide[i-1].get("alternate") and guide[i-1]["narration"] == story["shots"][i-1]["narration"]
-            and guide[i-1]["method"] == story["shots"][i-1].get("piston_view") for i in scenes)):
+            and (not sources or guide[i-1]["method"] == story["shots"][i-1].get("piston_view")) for i in scenes)):
         result = [dict(scene=i, narration=guide[i-1]["alternate"]) for i in scenes]
     else:
         result = generate(provider, prompt, schema, max_tokens=850, keep_alive=30).get("edits", [])

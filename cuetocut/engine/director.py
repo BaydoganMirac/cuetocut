@@ -18,9 +18,9 @@ def technical_takes():
     return {**CAD_ACTIONS, **STROKE_ACTIONS}
 
 
-def schema(count, takes=()):
+def schema(count, takes=(), *, story=False):
     props = {key: {"type": "string"} for key in FIELDS}
-    if takes:
+    if takes or story:
         props["alternate"] = {"type": "string"}
     props["method"]["enum"] = [*METHODS, *takes]
     shot = {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
@@ -57,6 +57,14 @@ def plan(root, topic, seconds, genre, language, style):
     brief = dict(topic=topic, seconds=seconds, genre=genre, language=language, style=style)
     takes = technical_takes() if genre == "factual" and style == "technical" else {}
     prompt = (root / SKILL).read_text(encoding="utf-8")
+    if genre == "fiction":
+        prompt += ("\nKeep one continuous story. Each action starts from the preceding result. "
+                   "Preserve the subject, setting and requested ending. Write one complete spoken "
+                   "sentence per shot. In alternate give a shorter, standalone 4–5 word sentence "
+                   "in the same language with the same action and outcome. End both with punctuation.")
+        if seconds == 15:
+            prompt += (" For this short story prioritize 6–8 words per shot over the total word target. "
+                       "Aim for 38–50 characters per line and 25–35 for the alternate.")
     if takes:
         prompt += ("\nFor a generic mechanism, prefer the exact matching library method ID when one "
                    "demonstrates the spoken claim. Use the normal methods otherwise. Never use a generic "
@@ -74,7 +82,8 @@ def plan(root, topic, seconds, genre, language, style):
     env = {k:v for k,v in os.environ.items() if k.upper() in allowed}
     with tempfile.TemporaryDirectory(prefix="ctc-plan-") as temp:
         folder = Path(temp)
-        (folder / "schema.json").write_text(json.dumps(schema(4 if seconds == 15 else 6, takes)),encoding="utf-8")
+        spec = schema(4 if seconds == 15 else 6, takes, story=genre == "fiction")
+        (folder / "schema.json").write_text(json.dumps(spec), encoding="utf-8")
         output = folder / "plan.json"
         command = [binary, "exec", "--sandbox", "read-only", "--ephemeral", "--ignore-user-config",
                    "--skip-git-repo-check", "-c", 'web_search="disabled"',

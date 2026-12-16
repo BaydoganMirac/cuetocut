@@ -11,6 +11,11 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.99 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.99-preview/CueToCut-Setup-0.2.99-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
 
+## Windows · Yayın bekleyen değişiklikler
+
+- **Yeni video → Öykü** akışında, sahneye sığmayan cümleler kısaltılırken konuşma süresi yeniden ölçülür. **Codex ile planla** seçeneği her sahne için kısa bir anlatım da hazırlar. Bir sahnedeki anlatım sorunu için diğer sahnelerin metni korunur.
+- **Öykü kontrolü** bir olayın eksik olduğuna karar vermeden önce son sahnedeki sonucu da inceler. İstekle çeliştiği düşünülen ayrıntıları tüm sahneler üzerinden tekrar denetler.
+
 ## 16 Aralık 2026 · Windows 0.2.99 önizlemesi
 
 - **Sahneye özel altyazı yorumlarında** stüdyo yeni karelerde yorum yapılan sahneye odaklanır. Konum, okunabilirlik, başlık ve görüntüyle örtüşme ayrı değerlendirilir.

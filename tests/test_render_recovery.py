@@ -183,6 +183,19 @@ class RenderRecoveryTests(unittest.TestCase):
             editorial.changed_story_details("ollama", story, "Kapı kapanır.")
             self.assertEqual(generate.call_args.kwargs.get("keep_alive", 0), 0)
 
+    def test_brief_check_uses_final_result_and_keeps_unresolved_contradictions(self):
+        story = {"shots": [dict(narration="Kapı açık."), dict(narration="Kapı kapanır.", visible_result="Latch engaged")]}
+        finding = dict(scene=1, requested="kapanır", substituted="açık", detail="Kapı açık kalmış.")
+        for confirmed in (False, True, None):
+            decisions = [] if confirmed is None else [dict(finding=1, explanation="Son sahnede kapı kapanır.",
+                                                            confirmed=confirmed, sound_only=False)]
+            with patch.object(editorial, "generate", side_effect=[dict(findings=[finding]), dict(decisions=decisions)]) as gen:
+                issues = editorial.changed_story_details("ollama", story, "Kapı kapanır.")
+                self.assertEqual(bool(issues), confirmed is not False)
+                for call in gen.call_args_list:
+                    self.assertIn("Latch engaged", call.args[1])
+                    self.assertEqual(call.kwargs.get("keep_alive", 0), 0)
+
     def test_two_plan_rejections_restage_only_the_repeated_original_story_beat(self):
         project = dict(genre="fiction", device_draft=True)
         draft = dict(shots=[dict(narration="A", visual="same view"), dict(narration="B", visual="wide")])
@@ -242,6 +255,23 @@ class RenderRecoveryTests(unittest.TestCase):
             self.assertEqual(story["shots"][0]["piston_view"], "compression")
             self.assertEqual(story["shots"][0]["motion"], "The piston moves up.")
             self.assertFalse(editorial.repair_shot_directions("ollama", story, project, story))
+
+    def test_story_timing_uses_matching_alternate_and_rejects_unfinished_lines(self):
+        shot = dict(narration="Bir yaprak yavaşça ağacın altına düştü.")
+        guide = [dict(shot, alternate="Yaprak düştü."), dict(shot, alternate="Yaprağın altına")]
+        project = dict(brief="Sonbahar", language="tr", scene_guide=guide)
+        candidate = dict(shots=[dict(shot), dict(shot)])
+        failure = json.dumps([dict(scene=n, category="shot_duration", narration_ms=5000) for n in (1, 2)])
+        with patch.object(editorial, "generate", return_value={"scene_2":"Yaprağın altına"}) as gen:
+            self.assertIsNone(editorial.fit_spoken_shots("ollama", project, candidate, failure))
+            self.assertEqual(gen.call_args.args[2]["properties"], {"scene_2":editorial.STRING})
+            self.assertNotIn("maxLength", editorial.STRING)
+            gen.return_value = {"scene_2":"Yaprak yere düştü."}
+            fixed = editorial.fit_spoken_shots("ollama", project, candidate, failure)
+            self.assertEqual(fixed["shots"][0]["narration"], guide[0]["alternate"])
+            self.assertEqual(fixed["shots"][1]["narration"], gen.return_value["scene_2"])
+            guide[0]["narration"] = "Eski taslak."
+            self.assertIsNone(editorial.fit_spoken_shots("ollama", project, candidate, failure))
 
     def test_timing_fix_is_local_and_does_not_mutate_checkpoint(self):
         shot = dict(narration="Bir yaprak yavaşça ağacın altına düştü.", caption_phrases=["Bir yaprak"],

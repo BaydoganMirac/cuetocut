@@ -81,6 +81,11 @@ class DirectorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             director.validate(example(),30)
 
+    def test_story_asks_for_short_takes_without_mechanical_footage(self):
+        shot = director.schema(4, story=True)["properties"]["shots"]["items"]
+        self.assertIn("alternate", shot["required"])
+        self.assertNotIn("compression", shot["properties"]["method"]["enum"])
+
     def test_only_known_mechanical_ids_are_offered_for_technical_plans(self):
         take = example()
         take["shots"][0]["method"] = "compression"
