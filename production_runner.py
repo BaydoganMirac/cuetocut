@@ -190,6 +190,8 @@ def check_setup():
     from cuetocut.engine.voice import ENGLISH_VOICE_NEEDED, windows_english_voice
     from cuetocut.readiness import services
 
+    if os.name == "nt":
+        configure_review_device()
     checks = {}
 
     def check(key, ready, detail, action=None, **fields):
@@ -933,8 +935,10 @@ def configure_review_device():
     # Windows GPU allocations also count against the system commit limit. A vision model
     # loaded after diffusion can exhaust a 16 GiB machine even with free VRAM.
     memory = physical_memory()
-    if (memory and memory[0] <= 16 * 1024**3 and "STUDIO_OLLAMA_CPU" not in os.environ
-            and os.environ.get("STUDIO_OLLAMA_MODEL", "qwen3.5:4b") == "qwen3.5:4b"):
+    if not memory or memory[0] > 16 * 1024**3:
+        return
+    os.environ["CUETOCUT_TILED_VIDEO"] = "1"
+    if "STUDIO_OLLAMA_CPU" not in os.environ and os.environ.get("STUDIO_OLLAMA_MODEL", "qwen3.5:4b") == "qwen3.5:4b":
         os.environ["CUETOCUT_SPLIT_REVIEW"] = "1"
 
 

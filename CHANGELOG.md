@@ -13,6 +13,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Hareketli sahnelerde** 16 GB veya daha az RAM bulunan Windows cihazlar Wan çıktısını küçük, örtüşen parçalar halinde karelere dönüştürür. Üretim çözünürlüğü, kare sayısı ve oynatma hızı korunur.
+
 - **Görsel kontrolü** için 16 GB veya daha az RAM bulunan Windows cihazlarda varsayılan Qwen 3.5 4B modelinin yükü işlemci ile ekran kartı arasında paylaşılır. Metin üretiminin ayarı ve kullanıcının işlemci tercihi korunur.
 
 - **Yerel üretim** sırasında istemci, görsel kontrolüne geçmeden önce boşta kalan ComfyUI kuyruğundaki modelin belleği bırakmasını bekler. Başka bir iş çalışıyorsa ya da sırada bekliyorsa o modele dokunmaz.

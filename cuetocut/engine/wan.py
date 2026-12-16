@@ -2,6 +2,7 @@
 
 import json
 import mimetypes
+import os
 import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -105,7 +106,12 @@ def wan_workflow(image_name: str, motion: str, seed: int, output_prefix: str,
                  length=TAKE_FRAMES, batch_size=1)
     samples = add("9", "KSampler", model=model, positive=positive, negative=negative, latent_image=latent,
                   seed=seed, steps=20, cfg=5, sampler_name="uni_pc", scheduler="simple", denoise=1.0)
-    frames = add("10", "VAEDecode", vae=vae, samples=samples)
+    if os.environ.get("CUETOCUT_TILED_VIDEO") == "1":
+        # Decode overlapping spatial and temporal windows instead of allocating the full clip at once.
+        frames = add("10", "VAEDecodeTiled", vae=vae, samples=samples, tile_size=256, overlap=64,
+                     temporal_size=16, temporal_overlap=4)
+    else:
+        frames = add("10", "VAEDecode", vae=vae, samples=samples)
     video = add("11", "CreateVideo", images=frames, fps=TAKE_FPS)
     add("12", "SaveVideo", video=video, filename_prefix=output_prefix, format="mp4", **{"format.codec": "h264"})
     return nodes

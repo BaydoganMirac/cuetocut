@@ -112,6 +112,26 @@ class ProductionCleanupTests(unittest.TestCase):
         self.assertFalse(image.exists())
         self.assertFalse(receipt.receipt.exists())
 
+    def test_small_device_tiles_only_the_wan_decode_step(self):
+        from cuetocut.engine.wan import wan_workflow
+        def graph():
+            return wan_workflow("test.png", "A cloud drifts", 1, "test", (480, 832))
+        with patch.dict(os.environ, {}), patch.object(production_runner, "physical_memory") as memory:
+            os.environ.pop("CUETOCUT_TILED_VIDEO", None)
+            memory.return_value = (32 * 1024**3, 18 * 1024**3)
+            production_runner.configure_review_device()
+            large = graph()
+            memory.return_value = (16 * 1024**3, 6 * 1024**3)
+            production_runner.configure_review_device()
+            small = graph()
+            self.assertEqual(large.pop("10")["class_type"], "VAEDecode")
+            tiled = small.pop("10")
+            self.assertEqual(tiled["class_type"], "VAEDecodeTiled")
+            self.assertEqual(small, large)
+            self.assertEqual(tiled["inputs"]["samples"], ["9", 0])
+            self.assertLess(tiled["inputs"]["temporal_size"], small["8"]["inputs"]["length"])
+            self.assertGreater(tiled["inputs"]["temporal_overlap"], 0)
+
     def test_small_pc_splits_vision_without_moving_the_screenwriter(self):
         from cuetocut.engine import providers
         with patch.dict(os.environ, {}), patch.object(production_runner, "physical_memory") as memory:
