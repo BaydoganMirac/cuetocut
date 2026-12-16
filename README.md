@@ -11,7 +11,7 @@ Make short videos for Reels and TikTok. Start with a topic, choose a look and re
 | Platform | Download · İndir |
 | --- | --- |
 | macOS · Apple Silicon · 0.2.96 | [Mac disk image (.dmg)][mac] |
-| Windows · x64 · 0.2.98 | [Windows installer (.exe)][exe] · [Portable (.zip)][zip] |
+| Windows · x64 · 0.2.99 | [Windows installer (.exe)][exe] · [Portable (.zip)][zip] |
 
 [All files and checksums · Tüm dosyalar ve doğrulama kodları][release]
 
@@ -42,8 +42,8 @@ Mac paketi Apple Silicon işlemcili bilgisayarlar içindir. Windows’ta taşın
 [Yenilikler](CHANGELOG.md) · [Hizmet durumu](https://cuetocut.baydoganmirac.net/status) · [Gizlilik](https://cuetocut.baydoganmirac.net/gizlilik)
 
 [mac]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg
-[exe]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.98-preview/CueToCut-Setup-0.2.98-x64.exe
-[zip]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.98-preview/CueToCut-Portable-0.2.98-x64.zip
-[release]: https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.98-preview
+[exe]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.99-preview/CueToCut-Setup-0.2.99-x64.exe
+[zip]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.99-preview/CueToCut-Portable-0.2.99-x64.zip
+[release]: https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.99-preview
 [pair]: https://cuetocut.baydoganmirac.net/#bilgisayari-bagla
 [tools]: DEVELOPMENT.md#yerel-üretim
