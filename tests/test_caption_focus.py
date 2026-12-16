@@ -4,7 +4,36 @@ from pathlib import Path
 from unittest.mock import patch
 
 from production_runner import portable_production_record
-from cuetocut.engine import caption_focus, cut, editorial
+from cuetocut.engine import caption_focus, cut, editorial, preservation
+
+
+class CaptionRevisionTests(unittest.TestCase):
+    def test_verify_the_entire_cut_before_scoping_a_revision(self):
+        old = dict(picture_sha256="picture", audio_sha256="audio", start=0, end=2, narration="hello",
+                   caption_sha256="a", review_sha256="b")
+        new = dict(old, caption_sha256="c", review_sha256="d")
+        previous = dict(scenes=[old,old])
+        notes = [dict(channel="captions", scenes=[1], text="Altyazıyı üste taşı.")]
+        self.assertTrue(preservation.caption_revision(previous, [new,old], notes))
+        for key in ("picture_sha256","audio_sha256","start","end","narration","caption_sha256","review_sha256"):
+            self.assertFalse(preservation.caption_revision(previous, [dict(new, **{key:None}),old], notes))
+        for rows in ([new], [new,new], [old,old]):
+            self.assertFalse(preservation.caption_revision(previous, rows, notes))
+        self.assertFalse(preservation.caption_revision(previous, [new,old], notes+[dict(channel="visual")]))
+
+    def test_caption_revision_still_checks_readability_against_both_edits(self):
+        story = dict(title="Title", shots=[dict(narration="Hello",caption_position="upper")])
+        notes = [dict(channel="captions",scenes=[1],text="Move to the top")]
+        result = dict(passed=False,summary="Kapalı",issues=[dict(scene=1,category="captions",
+                      severity="blocking",detail="Altyazı başlığı kapatıyor.")])
+        with patch.object(editorial, "generate", return_value=result) as call:
+            review = editorial.critique("ollama", story, [], [], ["after","before"], "Film", notes, story,
+                                        captions_only=True)
+        self.assertFalse(review["passed"])
+        self.assertEqual(call.call_args.args[3], ["after","before"])
+        self.assertEqual(call.call_args.args[2]["properties"]["issues"]["items"]["properties"]["category"]["enum"],
+                         ["captions"])
+        self.assertIn("Move to the top", call.call_args.args[1])
 
 
 def observed(**bounds):

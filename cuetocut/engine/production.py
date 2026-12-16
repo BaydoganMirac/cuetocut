@@ -1080,6 +1080,7 @@ def produce(job, local):
                     p["brief"],
                     notes,
                     original_story,
+                    captions_only=bool(prior_sheet and preservation.caption_revision(previous, scenes, notes)),
                     audience=profile.get("audience", ""),
                     measured_positions=positions,
                     observations=observations,

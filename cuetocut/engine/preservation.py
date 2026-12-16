@@ -85,6 +85,27 @@ def stamp_audio(scenes, speech, recording, effects, music):
         scene["audio_sha256"] = hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 
+def caption_revision(previous, scenes, notes):
+    """Reuse the accepted cut only when the requested captions are the entire difference."""
+    if not previous or not notes or any(n["channel"] != "captions" for n in notes):
+        return False
+    requested = {i for n in notes for i in n["scenes"]}
+    old = previous.get("scenes", [])
+    if not requested or len(old) != len(scenes) or not requested <= set(range(1, len(scenes)+1)):
+        return False
+    for i, (before, after) in enumerate(zip(old, scenes), 1):
+        for field in ("picture_sha256", "audio_sha256", "caption_sha256", "review_sha256"):
+            if not before.get(field) or not after.get(field):
+                return False
+        for field in ("picture_sha256", "audio_sha256", "start", "end", "narration"):
+            if field not in before or before[field] != after.get(field):
+                return False
+        for field in ("caption_sha256", "review_sha256"):
+            if (before[field] != after[field]) != (i in requested):
+                return False
+    return True
+
+
 def verify(locks, old, new, *, sources=False):
     if not locks:
         return
