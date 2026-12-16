@@ -81,6 +81,16 @@ class DirectorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             director.validate(example(),30)
 
+    def test_only_known_mechanical_ids_are_offered_for_technical_plans(self):
+        take = example()
+        take["shots"][0]["method"] = "compression"
+        self.assertEqual(director.validate(take, 15)[0]["method"], "compression")
+        for catalog in ((), director.technical_takes()):
+            schema = director.schema(4, catalog)
+            choices = schema["properties"]["shots"]["items"]["properties"]["method"]["enum"]
+            self.assertEqual("compression" in choices, bool(catalog))
+            self.assertNotIn("shell", choices)
+
     def test_provider_failure_does_not_queue_or_downgrade(self):
         with (patch.object(director.shutil, "which", return_value="codex"),
               patch.object(director.subprocess,"run",side_effect=subprocess.TimeoutExpired("codex",1)),
@@ -108,9 +118,9 @@ class DirectorTests(unittest.TestCase):
         project, profile, preferences, *_ = self.inputs(self.create())
         project.update(style="technical", genre="factual", brief="Emme zamanında piston nasıl çalışır?")
         sources = [dict(id="S4", title="Cycle", excerpt="An explanation")]
-        def write(footage, ref="S4"):
+        def write(footage, ref="S4", visual="A mechanism", cue=""):
             reply = dict(title="İşleyiş", style="technical", shots=[dict(
-                footage=footage, visual="A mechanism", motion="It moves", narration="Parça hareket eder.",
+                footage=footage, visual=visual, motion="It moves", narration="Parça hareket eder.", action_cue=cue,
                 motion_value=2, transition="cut", sound="none", references=[ref]) for _ in range(4)])
             with patch.object(editorial, "generate", return_value=reply) as writer:
                 result = editorial.plan("ollama", project, profile, sources, preferences)
@@ -123,12 +133,45 @@ class DirectorTests(unittest.TestCase):
             write("v_exterior")
         self.assertEqual((shot["kind"], shot["piston_view"], shot["asset_number"]), ("diagram", "intake", 0))
         self.assertEqual(shot["motion"], editorial.STROKE_ACTIONS["intake"])
+        catalog_line = editorial.STROKE_ACTIONS["compression"]
+        restored = write("diagram", visual=catalog_line, cue="compression")
+        self.assertEqual(restored["piston_view"], "compression")
+        self.assertEqual(restored["action_cue"], "")
+        self.assertFalse(write("diagram", visual=catalog_line, cue="intake").get("piston_view"))
+        self.assertEqual(write("intake", cue="hareket")["action_cue"], "hareket")
+        project["scene_guide"] = example()["shots"]
+        guided = write("intake", cue="hareket")
+        self.assertEqual(guided["narration"], example()["shots"][0]["narration"])
+        self.assertEqual(guided["references"], ["S4"])
+        self.assertEqual(guided["action_cue"], "")
+        project["scene_guide"][0]["method"] = "compression"
+        bound = write("diagram")
+        self.assertEqual(bound["piston_view"], "compression")
+        self.assertEqual(bound["motion"], editorial.STROKE_ACTIONS["compression"])
+        self.assertEqual(bound["narration"], example()["shots"][0]["narration"])
+        with self.assertRaisesRegex(ValueError, "doğrulanmış kaynak"):
+            write("intake", "S9")
+        project.pop("scene_guide")
         project.update(brief="Güneş saati nasıl çalışır?")
+        self.assertFalse(write("diagram", visual=catalog_line, cue="compression").get("piston_view"))
         with self.assertRaisesRegex(ValueError, "görüntü kaynağını"):
             write("intake")
         with self.assertRaisesRegex(ValueError, "doğrulanmış kaynak"):
             write("diagram", "S1")
         self.assertEqual(write("diagram")["references"], ["S4"])
+
+    def test_repair_uses_the_shot_instead_of_repeating_invented_feedback(self):
+        story = {"shots": [dict(narration="Reddedilen anlatım.", motion="A spring unwinds.", references=["S1"])]}
+        issues = [dict(scene=1, category="narration", detail="Uydurma terim kullan")]
+        sources = [dict(id="S1", excerpt="The spring releases its energy.")]
+        with patch.object(editorial, "generate", return_value={"edits":[dict(
+                scene=1, narration="Yay açılırken enerjisini serbest bırakır.")]}) as writer:
+            self.assertTrue(editorial.repair_spoken_lines("ollama", story, "Yay", issues, sources, "tr"))
+        prompt = writer.call_args.args[1]
+        self.assertIn("A spring unwinds.", prompt)
+        self.assertIn("releases its energy", prompt)
+        self.assertNotIn("Reddedilen anlatım", prompt)
+        self.assertNotIn("Uydurma terim", prompt)
 
     def test_technical_repair_changes_only_the_reported_line_and_rechecks_values(self):
         project, profile, preferences, *_ = self.inputs(self.create())

@@ -13,9 +13,14 @@ FIELDS = {"narration": 270, "opening": 400, "action": 400, "method": 20}
 SKILL = Path("cuetocut/engine/assets/cuetocut-director/SKILL.md")
 
 
-def schema(count):
+def technical_takes():
+    from .piston import CAD_ACTIONS, STROKE_ACTIONS
+    return {**CAD_ACTIONS, **STROKE_ACTIONS}
+
+
+def schema(count, takes=()):
     props = {key: {"type": "string"} for key in FIELDS}
-    props["method"]["enum"] = list(METHODS)
+    props["method"]["enum"] = [*METHODS, *takes]
     shot = {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
     return {"type": "object", "additionalProperties": False, "required": ["shots"],
             "properties": {"shots": {"type": "array", "minItems": count, "maxItems": count, "items": shot}}}
@@ -28,7 +33,9 @@ def validate(plan, seconds):
     if seconds not in (15, 30) or len(plan["shots"]) != (4 if seconds == 15 else 6):
         raise invalid
     for shot in plan["shots"]:
-        if not isinstance(shot, dict) or shot.keys() != FIELDS.keys() or shot["method"] not in METHODS:
+        if (not isinstance(shot, dict) or shot.keys() != FIELDS.keys()
+                or not isinstance(shot["method"], str)
+                or shot["method"] not in METHODS and shot["method"] not in technical_takes()):
             raise invalid
         for key, limit in FIELDS.items():
             text = shot[key]
@@ -45,14 +52,24 @@ def plan(root, topic, seconds, genre, language, style):
     if not topic.strip() or len(topic) > 2500 or seconds not in (15, 30) or language not in ("tr", "en"):
         raise ValueError("Konu, süre ve anlatım dilini kontrol et.")
     brief = dict(topic=topic, seconds=seconds, genre=genre, language=language, style=style)
-    prompt = (root / SKILL).read_text(encoding="utf-8") + "\n\n" + json.dumps(brief, ensure_ascii=False)
+    takes = technical_takes() if genre == "factual" and style == "technical" else {}
+    prompt = (root / SKILL).read_text(encoding="utf-8")
+    if takes:
+        prompt += ("\nFor a generic mechanism, prefer the exact matching library method ID when one "
+                   "demonstrates the spoken claim. Use the normal methods otherwise. Never use a generic "
+                   "take for an identifiable model. Cylinder sections show spark ignition only. "
+                   "Keep one mechanism throughout and name its scope in the spoken explanation. "
+                   "For a process, explain the first visible step immediately instead of repeating "
+                   "the question. Describe one step and its consequence per shot. "
+                   "These are available actions, not factual sources.\n" + json.dumps(takes))
+    prompt += "\n\n" + json.dumps(brief, ensure_ascii=False)
     allowed = ("PATH", "HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "SYSTEMROOT", "COMSPEC",
                "WINDIR", "TEMP", "TMP", "PATHEXT", "PROGRAMFILES", "PROGRAMFILES(X86)", "SYSTEMDRIVE",
                "HOMEDRIVE", "HOMEPATH", "CODEX_HOME")
     env = {k:v for k,v in os.environ.items() if k.upper() in allowed}
     with tempfile.TemporaryDirectory(prefix="ctc-plan-") as temp:
         folder = Path(temp)
-        (folder / "schema.json").write_text(json.dumps(schema(4 if seconds == 15 else 6)),encoding="utf-8")
+        (folder / "schema.json").write_text(json.dumps(schema(4 if seconds == 15 else 6, takes)),encoding="utf-8")
         output = folder / "plan.json"
         command = [binary, "exec", "--sandbox", "read-only", "--ephemeral", "--ignore-user-config",
                    "--skip-git-repo-check", "-c", 'web_search="disabled"',

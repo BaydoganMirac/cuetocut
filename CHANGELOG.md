@@ -27,6 +27,12 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Codex ile planla** seçeneği teknik anlatımlarda yerleşik hareketli kesitleri tanır. Uygun bir kesit seçildiğinde yerel düzenleyici aynı çekimi ve ilk anlatımı kullanır. Görüntü ve kaynak kontrolleri her sahnede çalışır.
+
+- **Kaynaklı anlatımlarda** reddedilen bir cümleyi düzeltirken stüdyo, sayısal bilgi içermeyen hareketli sahneleri ilgili çekim ve kaynaklardan yeniden anlatır. Kalite kontrolünün önerdiği metni yeni anlatıma kopyalamaz.
+
+- **Teknik çizimlerde** model çekim adını ses zamanlaması alanına yazarsa stüdyo, görsel tarif de katalogla tam eşleştiğinde doğru çekimi seçer. Anlatımda geçmeyen çekim adını sesle eşleştirmeye çalışmaz.
+
 - **Art arda gelen mekanizma çizimlerinde** stüdyo, hareket kontrolünü yapan modeli sonraki çekim için en fazla 30 saniye hazır tutar. Son çekimden sonra belleği serbest bırakır.
 
 - **Hareketin gerçekleştiği anı ararken** stüdyo ilk kareyi başlangıç olarak ayırır. İlk kareyi sonuç diye işaretleyen bir modeli aynı görüntülerle yeniden sınar. Belirsiz bir hareketi onaylamaz.

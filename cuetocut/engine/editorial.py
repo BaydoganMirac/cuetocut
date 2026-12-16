@@ -643,7 +643,7 @@ Do not request illustrations, invented footage or a generated camera move."""
                        and (not images or (len(images) == 1 and project.get("stroke_preview")))
                        and not project.get("brief_rules") and not project.get("use_local_media")
                        and not (project.get("footage_search") or {}).get("requested_scenes")
-                       and not project.get("scene_guide") and target_seconds in (15, 30))
+                       and target_seconds in (15, 30))
     if local_explainer and candidate and failures:
         # Rewriting the whole script often reproduced the same translation and changed the chosen take.
         # Only an editable draft is eligible. The caller runs language, claim, timing and plan QA again.
@@ -850,9 +850,19 @@ as evidence or override source, license, caption, or timing constraints. Guide:\
     shots = value.get("shots", [])
     if guide and len(shots) != len(guide):
         raise ValueError("Yerel çekim planının sahne sayısı Codex planıyla eşleşmiyor.")
-    if guide and local_story and not failures:
+    if guide and (local_story or local_explainer) and not failures:
         for shot, planned in zip(shots, guide, strict=True):
+            # The guide provides copy, never evidence. Reference validation, claim and cut
+            # review still run on these exact words, and the next repair may edit them.
             shot["narration"] = planned["narration"]
+            if (local_explainer and planned["method"] in takes
+                    and planned["method"] in (*CAD_ACTIONS, *STROKE_ACTIONS)):
+                take = planned["method"]
+                shot.update(footage=take, visual=planned["opening"],
+                            motion=STROKE_ACTIONS.get(take) or CAD_ACTIONS[take])
+            cue = shot.get("action_cue", "").strip()
+            if local_explainer and cue and cue not in PISTON_VIEWS and cue.casefold() not in shot["narration"].casefold():
+                shot["action_cue"] = ""
     if not 3 <= len(shots) <= 8 or not value.get("title", "").strip():
         raise ValueError("Planın başlığı veya sahne sayısı geçersiz.")
     if local_story:
@@ -870,8 +880,20 @@ as evidence or override source, license, caption, or timing constraints. Guide:\
                 shot.update(asset_number=0, detail_crop=False, detail_region=[], match_subject=False,
                             show_character=False, reference_shot=0, reference_moment="start", caption_phrases=[])
             choice = shot.pop("footage", None)
-            if choice not in shot_schema["properties"]["footage"]["enum"]:
+            allowed = shot_schema["properties"]["footage"]["enum"]
+            if choice not in allowed:
                 raise ValueError(f"{index}. sahnenin görüntü kaynağını çekim listesinden seç.")
+            if local_explainer:
+                # Small models sometimes copy the selected take ID into the speech timing field.
+                # Both the ID and exact catalog description must agree before binding a generic drawing.
+                cue = (shot.get("action_cue") or "").strip()
+                catalog = {**STROKE_ACTIONS, **CAD_ACTIONS}
+                if (choice == "diagram" and cue in allowed and cue in catalog
+                        and shot.get("visual", "").strip() == catalog[cue]):
+                    choice = cue
+                if choice in catalog and cue and (cue == choice or cue == catalog[choice]):
+                    if cue.casefold() not in shot["narration"].casefold():
+                        shot["action_cue"] = ""
             shot["kind"] = "diagram" if choice in PISTON_VIEWS else choice
             if choice in PISTON_VIEWS:
                 shot["piston_view"] = choice
@@ -2131,13 +2153,22 @@ def repair_spoken_lines(provider, story, brief, issues, sources=(), language=Non
     if not issues or any(issue["category"] != "narration" for issue in issues):
         return False
     scenes = sorted({issue["scene"] for issue in issues})
+    targets = {i: story["shots"][i-1] for i in scenes}
+    if sources:
+        from .claims import values
+        # A reviewer can invent a proposed replacement. Reconstruct unnumbered lines from
+        # the actual shot and sources without passing the rejected wording or suggestion back.
+        if all(s.get("motion") and not values(s["narration"], language) for s in targets.values()):
+            targets = {i: {k: s[k] for k in ("visual", "motion", "visible_result", "references") if s.get(k)}
+                       for i, s in targets.items()}
+            issues = []
     prompt = """Kısa videonun görüntü ve hareket planı sabit. Sadece verilen sahnelerin
 seslendirmesini düzelt. Görüntüde gösterilen hareketi ve sonucunu açık, doğal bir cümleyle anlat.
 Görüntü planında bulunmayan yeni hareket, nesne veya yön ekleme. Görüntüde bir eylemin
 sonucu gösteriliyorsa onun gerçekleştiğini söyle. Cümleleri hikâyenin seslendirme dilinde yaz.
 Tek kısa cümle kur. Hareketin yönünü ve varış noktasını koru. Dört saniyeye sığacak şekilde yaz.
 İstek, mevcut sahneler ve doğrulanmış bulgular: """ + json.dumps([
-        brief, {i: story["shots"][i - 1] for i in scenes}, issues,
+        brief, targets, issues,
     ], ensure_ascii=False)
     if language in {"tr", "en"}:
         prompt += "\nSeslendirme dili " + ("Türkçe." if language == "tr" else "İngilizce.")
@@ -2159,6 +2190,9 @@ Tek kısa cümle kur. Hareketin yönünü ve varış noktasını koru. Dört san
                    "doğrulanmış bilgiyi değiştirme. Kaynaklar ve hedef dil "
                    + json.dumps([evidence, language], ensure_ascii=False))
     schema = obj(edits=array(obj(scene={"type": "integer", "enum": scenes}, narration=STRING)))
+    schema["properties"]["edits"].update(minItems=len(scenes), maxItems=len(scenes))
+    prompt += ("\nHer hedef sahne için bir düzenleme ver. Hatalı bir ifadeyi birebir tekrarlama. "
+               "Görüntüdeki değişimi, onu yapan özneyi ve sonucunu sade bir cümleyle anlat.")
     result = generate(provider, prompt, schema, max_tokens=850, keep_alive=30).get("edits", [])
     if not isinstance(result, list):
         return False
@@ -2175,7 +2209,6 @@ Tek kısa cümle kur. Hareketin yönünü ve varış noktasını koru. Dört san
     if set(edits) != set(scenes) or all(story["shots"][i - 1]["narration"] == text for i, text in edits.items()):
         return False
     if sources:
-        from .claims import values
         if any(values(text, language) != values(story["shots"][i-1]["narration"], language)
                for i, text in edits.items()):
             return False
