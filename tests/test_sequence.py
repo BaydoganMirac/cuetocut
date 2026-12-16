@@ -57,6 +57,27 @@ class SequenceTests(unittest.TestCase):
                 sequence.audit("ollama",self.shots,"fiction",observations)
             model.assert_called_once()
 
+    def test_linked_strokes_require_distinct_pictures_and_a_measured_turn_at_the_cut(self):
+        shots = [dict(kind="diagram", piston_view=view, narration=view)
+                 for view in ("intake", "compression", "power", "exhaust")]
+        scenes = [dict(picture_sha256=str(i), measured_motion=dict(
+            centres=[(.604,y) for y in heights], region="gold piston crown in right-hand detail"))
+            for i, heights in enumerate(((.347,.439,.500),(.500,.434,.347),(.347,.434,.500),(.500,.431,.347)))]
+        def check(rows, role="repeat"):
+            decisions = [self.rows["1"].copy()]
+            decisions.extend(dict(self.rows["2"], role=role, link="redundant") for _ in range(3))
+            sequence.verify_stroke_links(decisions, shots, rows)
+            return sequence.findings(decisions, shots, rows)
+        self.assertEqual(check(scenes), [])
+        self.assertTrue(check(scenes, "overload"))
+        for bad in (dict(picture_sha256="0"), dict(measured_motion=None)):
+            self.assertTrue(check([scenes[0],dict(scenes[1], **bad),*scenes[2:]]))
+        for ys in ((.500,.500,.500), (.347,.440,.500), (.405,.372,.342), (.500,.310,.347)):
+            changed = dict(scenes[1]["measured_motion"], centres=[(.604,y) for y in ys])
+            self.assertTrue(check([scenes[0],dict(scenes[1], measured_motion=changed),*scenes[2:]]))
+        shots[2]["piston_view"] = "intake"
+        self.assertTrue(check(scenes))
+
     def test_missing_or_malformed_decision_cannot_be_treated_as_pass(self):
         for response in ({"1":self.rows["1"]}, None, {**self.rows,"2":None},
                          {**self.rows,"2":dict(self.rows["2"],reason=" ")},

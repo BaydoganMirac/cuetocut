@@ -27,6 +27,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Teknik şemalarda** kurgu denetimi, aynı açıdan izlenen ardışık piston hareketlerini videodan ölçer. Farklı çekimlerde konum devamlılığı ve yön değişimi doğrulandığında bir sonraki aşamayı tekrar saymaz.
+
 - **Codex ile planla** seçeneği teknik anlatımlarda yerleşik hareketli kesitleri tanır. Uygun bir kesit seçildiğinde yerel düzenleyici aynı çekimi ve ilk anlatımı kullanır. Görüntü ve kaynak kontrolleri her sahnede çalışır.
 
 - **Kaynaklı anlatımlarda** reddedilen bir cümleyi düzeltirken stüdyo, sayısal bilgi içermeyen hareketli sahneleri ilgili çekim ve kaynaklardan yeniden anlatır. Kalite kontrolünün önerdiği metni yeni anlatıma kopyalamaz.

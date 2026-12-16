@@ -62,6 +62,42 @@ If the camera distance is unclear, use unknown. Describe the visible evidence fo
     return decisions
 
 
+def verify_stroke_links(decisions, shots, scenes):
+    """Resolve disputed edits from the encoded crown track, never the requested motion alone."""
+    from .piston import STROKES
+
+    def track(index):
+        shot, scene = shots[index], scenes[index]
+        view = shot.get("piston_view")
+        measured = scene.get("measured_motion") or {}
+        points = measured.get("centres") or []
+        if (shot.get("kind") != "diagram" or shot.get("asset_number") or view not in STROKES
+                or measured.get("region") != "gold piston crown in right-hand detail"
+                or not scene.get("picture_sha256") or len(points) != 3):
+            return None
+        phase = STROKES.index(view)
+        start, mid, end = (p[1] for p in points)
+        sign = 1 if phase % 2 == 0 else -1
+        if (end - start) * sign >= .06 and (mid - start) * sign > 0 and (end - mid) * sign > 0:
+            return phase, start, end
+
+    for i, item in enumerate(decisions):
+        if not i or item["role"] == "overload" or (item["role"] != "repeat" and item["link"] != "redundant"):
+            continue
+        before, after = track(i-1), track(i)
+        if not before or not after or before[0]+1 != after[0] or abs(before[2]-after[1]) > .025:
+            continue
+        if any(s.get("picture_sha256") == scenes[i]["picture_sha256"] or
+               shot.get("piston_view") == shots[i]["piston_view"]
+               for s, shot in zip(scenes[:i], shots[:i])):
+            continue
+        if not shots[i].get("narration") or shots[i]["narration"] == shots[i-1].get("narration"):
+            continue
+        evidence = (f"Piston tepesi önceki hareketin bittiği yerde yön değiştirdi. "
+                    f"Ölçülen yükseklikler {before[1]:.3f} → {before[2]:.3f}, {after[1]:.3f} → {after[2]:.3f}.")
+        item.update(role="change", link="continued_action", reason=evidence, observed=evidence)
+
+
 def findings(decisions, shots, scenes=None):
     issues = []
     for i, item in enumerate(decisions):

@@ -1129,6 +1129,8 @@ def produce(job, local):
                 if sequence_plan and review["passed"]:
                     notify("Kurgu, sahnelerde görülenlerle karşılaştırılıyor", 91)
                     sequence_cut = sequence.audit(job["provider"], story["shots"], p["genre"], observations)
+                    if cylinders:
+                        sequence.verify_stroke_links(sequence_cut, story["shots"], scenes)
                     if repeats := sequence.findings(sequence_cut, story["shots"], scenes):
                         review["passed"] = False
                         review["issues"].extend(repeats)
