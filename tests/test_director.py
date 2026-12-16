@@ -90,6 +90,28 @@ class DirectorTests(unittest.TestCase):
             choices = schema["properties"]["shots"]["items"]["properties"]["method"]["enum"]
             self.assertEqual("compression" in choices, bool(catalog))
             self.assertNotIn("shell", choices)
+            self.assertEqual("alternate" in schema["properties"]["shots"]["items"]["required"], bool(catalog))
+        take["shots"][0]["alternate"] = "<script>"
+        with self.assertRaises(ValueError):
+            director.validate(take, 15)
+
+    def test_alternate_only_repairs_unchanged_take_and_must_keep_values(self):
+        guide = [dict(narration="İki parça döner.", method="v_reveal", alternate="İki parça birlikte döner.")]
+        shot = dict(narration=guide[0]["narration"], piston_view="v_reveal", references=["S1"])
+        issues = [dict(scene=1, category="narration")]
+        def repair():
+            return editorial.repair_spoken_lines("ollama", {"shots":[shot]}, "Dönüş", issues,
+                                                  [dict(id="S1", excerpt="Two pieces rotate.")], "tr", guide=guide)
+        with patch.object(editorial, "generate", return_value={"edits":[]}) as writer:
+            self.assertTrue(repair())
+            self.assertEqual(shot["narration"], guide[0]["alternate"])
+            writer.assert_not_called()
+            self.assertFalse(repair())
+            writer.assert_called_once()
+            shot["narration"] = guide[0]["narration"] = "Dişli 5 tur döner."
+            guide[0]["alternate"] = "Dişli 9 tur döner."
+            self.assertFalse(repair())
+            self.assertEqual(shot["narration"], guide[0]["narration"])
 
     def test_provider_failure_does_not_queue_or_downgrade(self):
         with (patch.object(director.shutil, "which", return_value="codex"),

@@ -27,6 +27,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Codex ile planla** teknik bir çekim için aynı istekte daha kısa bir anlatım da hazırlar. İlk metin reddedilirse stüdyo bu seçeneği yalnızca eşleşen çekimde dener. Süre, kaynak ve sayı kontrollerini yeniden çalıştırır.
+
 - **Ateşleme kesitinde** stüdyo, supabı kıvılcımın kaynağı gibi gösteren ifadeleri seslendirmeden önce durdurur. Bujiye ilişkin bir anlatımda sahnenin kendi kaynaklarını denetler.
 
 - **Bilgilendirici videolarda** stüdyo, kaynak özetini cihazda kısaltır. Açıklamanın başındaki adımları sırasıyla korur ve mümkün olduğunda son cümleyi tamamlar.

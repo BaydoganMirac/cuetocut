@@ -20,6 +20,8 @@ def technical_takes():
 
 def schema(count, takes=()):
     props = {key: {"type": "string"} for key in FIELDS}
+    if takes:
+        props["alternate"] = {"type": "string"}
     props["method"]["enum"] = [*METHODS, *takes]
     shot = {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
     return {"type": "object", "additionalProperties": False, "required": ["shots"],
@@ -33,11 +35,12 @@ def validate(plan, seconds):
     if seconds not in (15, 30) or len(plan["shots"]) != (4 if seconds == 15 else 6):
         raise invalid
     for shot in plan["shots"]:
-        if (not isinstance(shot, dict) or shot.keys() != FIELDS.keys()
+        if (not isinstance(shot, dict) or shot.keys() - {"alternate"} != FIELDS.keys()
                 or not isinstance(shot["method"], str)
                 or shot["method"] not in METHODS and shot["method"] not in technical_takes()):
             raise invalid
-        for key, limit in FIELDS.items():
+        for key in shot:
+            limit = FIELDS.get(key, FIELDS["narration"])
             text = shot[key]
             if (not isinstance(text, str) or not text.strip() or len(text) > limit
                     or any(ord(char) < 32 for char in text) or "://" in text or "<" in text or ">" in text):
@@ -61,6 +64,8 @@ def plan(root, topic, seconds, genre, language, style):
                    "Keep one mechanism throughout and name its scope in the spoken explanation. "
                    "For a process, explain the first visible step immediately instead of repeating "
                    "the question. Describe one step and its consequence per shot. "
+                   "In alternate give a simpler, shorter spoken version of that same step, in the "
+                   "requested language. Retain any quantities and direction. Introduce no new claims. "
                    "These are available actions, not factual sources.\n" + json.dumps(takes))
     prompt += "\n\n" + json.dumps(brief, ensure_ascii=False)
     allowed = ("PATH", "HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "SYSTEMROOT", "COMSPEC",
