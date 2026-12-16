@@ -97,7 +97,7 @@ def inspect_starting_frame(provider, image, shot, cache, brief="", style_card=No
     if layout:
         inputs.append({'rigid_exit': layout})
     if story_beat:
-        inputs.append({"original_fiction_review": 4})
+        inputs.append({"original_fiction_review": 5})
     turn = story_beat and turning_motion(shot)
     if turn:
         inputs.append({"turn_framing": 1})
@@ -143,7 +143,12 @@ User brief, shot directions, motion to follow and narration: """ + json.dumps(
     }
     images = [image]
     if story_beat:
+        fields = {"observed_subject": STRING, **fields}
         prompt = """Review the first picture of an original fictional scene for an audience watching the story.
+In observed_subject describe what the actual first picture shows, including the subject's silhouette,
+material, size relative to its setting and construction. Use visible details, not the requested name.
+When a material or shape defines the requested prop, a different object of the same broad type is a
+contradiction. Do not infer the pictured material from the brush texture or the style reference.
 The user_brief is the user's own request. The spoken_line is what the audience hears. The director's
 staging_notes are an internal proposal for an illustrator. Inspect whether the intended event is physically
 possible from what the frame shows. Allow the action to unfold after this frame. Keep recurring subjects
@@ -207,8 +212,8 @@ explanation of the visible evidence. Ignore the sample's scenery."""
                        "If two painted surfaces differ in brush scale, density or light, report mismatch only "
                        "when visible evidence shows the scene is clearly outside the chosen medium. "
                        "Use uncertain if paint technique cannot be identified from the image.")
-        fields.update(medium={"type": "string", "enum": ["compatible", "uncertain", "mismatch"]},
-                      medium_detail=STRING)
+        fields.update(medium_detail=STRING,
+                      medium={"type": "string", "enum": ["compatible", "uncertain", "mismatch"]})
     if portrait:
         images.append(portrait)
         prompt += f"""

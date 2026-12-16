@@ -24,6 +24,7 @@ from .media import MATERIAL_STYLES, Graphics, digest, extract_frame, frame_finge
 from .metrics import measure
 from .providers import INT, STRING, generate, obj
 from .quality import (
+    DrawingRetake,
     MotionRetake,
     QualityFailure,
     RetryProgress,
@@ -188,6 +189,9 @@ def checked_drawing(job, gfx, number, shot, path, portrait=None, next_shot=None,
         detail = first["detail"] if first["state"] == "contradicted" else first["medium_detail"]
         issue = {"scene": number, "category": "visual", "severity": "blocking", "redraw": True, "detail": detail}
         keep_review_frame(rejected, gfx.cache / (job["id"] + "-review-frame.json"), issue)
+        if (illustrated and job.get("kind") == "produce" and not shot.get("drawing_take")
+                and not shot.get("asset_number") and not shot.get("cutout")):
+            raise DrawingRetake(number, json.dumps([issue], ensure_ascii=False))
         raise QualityFailure(json.dumps([issue], ensure_ascii=False))
     return path
 
@@ -1261,10 +1265,14 @@ def produce(job, local):
                 message = message[:8500]
             failures = (failures + [message])[-3:]
             retry_motion = isinstance(exc, MotionRetake) and exc.scene not in motion_retries
-            if retry_motion:
-                motion_retries.add(exc.scene)
+            retry_drawing = isinstance(exc, DrawingRetake)
+            if retry_motion or retry_drawing:
                 shot = candidate["shots"][exc.scene - 1]
-                shot["motion_take"] = shot.get("motion_take", 0) + 1
+                if retry_drawing:
+                    shot["drawing_take"] = 1
+                else:
+                    motion_retries.add(exc.scene)
+                    shot["motion_take"] = shot.get("motion_take", 0) + 1
                 phase = "film"
             else:
                 phase = "plan"
@@ -1274,12 +1282,14 @@ def produce(job, local):
             progress_detail = ""
             local.report(str(exc), category=getattr(exc, "category", None))
             tracker = getattr(local, "metrics", None)
-            measured = tracker.retry_seconds(exc.scene if retry_motion else None) if tracker else None
+            measured = tracker.retry_seconds(exc.scene if retry_motion or retry_drawing else None) if tracker else None
             remaining = config.JOB_LIMIT - job.get("elapsed", 0) - (time.time() - job["started"])
             if reason := retry_stop_reason(failures, remaining, measured) or progress_guard.failed(message):
                 notify("Kalite düzeltmesi durdu", 24 if retry_motion else 16)
                 raise QualityFailure(reason, category=getattr(exc, "category", None)) from exc
-            if retry_motion:
+            if retry_drawing:
+                notify(f"Sahne {exc.scene} · İlk kare yeniden çiziliyor", 24)
+            elif retry_motion:
                 notify(f"Sahne {exc.scene} · Hareket yeniden çekiliyor", 24)
             else:
                 notify(f"Kalite düzeltmesi · {attempt}. deneme", 16)

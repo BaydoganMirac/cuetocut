@@ -35,6 +35,10 @@ class MotionRetake(ShotRetake):
     pass
 
 
+class DrawingRetake(ShotRetake):
+    pass
+
+
 class RetryProgress:
     """Bound failed passes that reword a finding or move it to another scene."""
 

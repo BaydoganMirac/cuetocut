@@ -65,6 +65,8 @@ def plan(root, topic, seconds, genre, language, style):
                    "sentence per shot. In alternate give a shorter, standalone 4–5 word sentence "
                    "in the same language with the same action and outcome. End both with punctuation. "
                    "In result describe the visible end state of that action in one short English sentence. "
+                   "In each opening describe the main subject's distinctive shape, construction, scale "
+                   "and material so an illustrator can distinguish it from a full-size or lookalike object. "
                    "Keep the opening, movement and final position physically consistent across cuts.")
         if seconds == 15:
             prompt += (" For this short story prioritize 6–8 words per shot over the total word target. "

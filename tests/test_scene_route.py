@@ -30,6 +30,22 @@ class SceneRoutingTests(unittest.TestCase):
         self.assertEqual(scene_route.moving(story, routes, 1, [{"kind":"video"}]), {2, 4})
         self.assertEqual(scene_route.moving(story, routes, 0, []), set())
 
+    def test_rejected_generated_drawing_gets_one_local_retake_before_replanning(self):
+        gfx = Mock(project=dict(genre="fiction", device_draft=True), cache=Path("."), story=dict(style="ink"))
+        job = dict(kind="produce", id="job", provider="ollama")
+        with (patch.object(production.action, "inspect_starting_frame",
+                           return_value=dict(state="contradicted", detail="Wrong material")),
+              patch.object(production, "remove_printed_border", return_value=None),
+              patch.object(production.action, "drawing_edit", return_value=None),
+              patch.object(production, "extract_frame"), patch.object(production, "keep_review_frame")):
+            with self.assertRaises(production.DrawingRetake) as retake:
+                production.checked_drawing(job, gfx, 2, {}, Path("image.png"))
+            self.assertEqual(retake.exception.scene, 2)
+            for shot in (dict(drawing_take=1), dict(asset_number=1), dict(cutout={"plate":"Wall"})):
+                with self.assertRaises(production.QualityFailure) as error:
+                    production.checked_drawing(job, gfx, 2, shot, Path("image.png"))
+                self.assertNotIsInstance(error.exception, production.DrawingRetake)
+
     def test_measured_scene_reaches_local_renderer_without_comfy(self):
         with (tempfile.TemporaryDirectory() as folder,
               patch.object(production, "Graphics") as graphics,
