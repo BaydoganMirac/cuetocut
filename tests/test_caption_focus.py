@@ -21,19 +21,32 @@ class CaptionRevisionTests(unittest.TestCase):
             self.assertFalse(preservation.caption_revision(previous, rows, notes))
         self.assertFalse(preservation.caption_revision(previous, [new,old], notes+[dict(channel="visual")]))
 
-    def test_caption_revision_still_checks_readability_against_both_edits(self):
+    def test_caption_revision_still_checks_readability_in_the_target_scene(self):
         story = dict(title="Title", shots=[dict(narration="Hello",caption_position="upper")])
         notes = [dict(channel="captions",scenes=[1],text="Move to the top")]
-        result = dict(passed=False,summary="Kapalı",issues=[dict(scene=1,category="captions",
-                      severity="blocking",detail="Altyazı başlığı kapatıyor.")])
+        result = {"1":dict(evidence="Altyazı başlığı kapatıyor.",subtitle_band="upper",request_met=True,readable=True,
+                           clear_of_subject=True,clear_of_title=False)}
         with patch.object(editorial, "generate", return_value=result) as call:
             review = editorial.critique("ollama", story, [], [], ["after","before"], "Film", notes, story,
                                         captions_only=True)
         self.assertFalse(review["passed"])
-        self.assertEqual(call.call_args.args[3], ["after","before"])
-        self.assertEqual(call.call_args.args[2]["properties"]["issues"]["items"]["properties"]["category"]["enum"],
-                         ["captions"])
+        self.assertEqual(call.call_args.args[3], [Path(f"check-{i}.jpg") for i in (1,2,3)])
+        self.assertEqual(list(call.call_args.args[2]["properties"]),["1"])
+        self.assertEqual(review["issues"][0]["category"],"captions")
         self.assertIn("Move to the top", call.call_args.args[1])
+
+    def test_new_caption_checks_all_require_observations_and_boolean_decisions(self):
+        row = dict(evidence="Yazı üstte ve okunaklı.",subtitle_band="upper",request_met=True,readable=True,
+                   clear_of_title=True, clear_of_subject=True)
+        positions = {2:dict(caption_position="upper")}
+        with patch.object(editorial,"generate",return_value={"2":row}):
+            self.assertTrue(editorial.review_caption_changes("ollama","",[],positions)["passed"])
+        for band in ("lower","unclear",None):
+            with patch.object(editorial,"generate",return_value={"2":dict(row,subtitle_band=band)}):
+                self.assertFalse(editorial.review_caption_changes("ollama","",[],positions)["passed"])
+        for bad in ({}, {"1":row},{"2":dict(row,readable=1)},{"2":dict(row,evidence="")}):
+            with patch.object(editorial,"generate",return_value=bad), self.assertRaises(editorial.ProviderUnavailable):
+                editorial.review_caption_changes("ollama","",[],positions)
 
 
 def observed(**bounds):

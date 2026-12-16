@@ -27,6 +27,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Sahneye özel altyazı yorumlarında** stüdyo yeni karelerde yorum yapılan sahneye odaklanır. Konum, okunabilirlik, başlık ve görüntüyle örtüşme ayrı değerlendirilir.
+
 - **Hareketli kesitlerde** son kurgu denetimi ateşleme anını çekimin süresine göre örnekler. Seslendirmeye bağlanan hareketlerde konuşma zamanı önceliklidir.
 
 - **Teknik metinlerin dil kontrolünde** stüdyo önce bulguları, ardından kararı ister. Anlamı değiştirmeyen farklı söyleyişlerle bilgiyi bozan dil hatalarını ayrı değerlendirir.
