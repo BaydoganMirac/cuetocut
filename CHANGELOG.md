@@ -27,6 +27,10 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Hareketli kesitlerde** son kurgu denetimi ateşleme anını çekimin süresine göre örnekler. Seslendirmeye bağlanan hareketlerde konuşma zamanı önceliklidir.
+
+- **Teknik metinlerin dil kontrolünde** stüdyo önce bulguları, ardından kararı ister. Anlamı değiştirmeyen farklı söyleyişlerle bilgiyi bozan dil hatalarını ayrı değerlendirir.
+
 - **Seslendirmede** kısa ve yüksek sesler kodlamadan önce sınırlandırılır. Böylece sesin taşması yüzünden aynı sahnelerin yeniden üretilmesi riski azalır. Stüdyo son videonun sesini de ölçer.
 
 - **Yorumları uygula** ile yalnızca altyazıyı değiştirdiğinde stüdyo ses, görüntü, metin ve süreleri eski sürümle karşılaştırır. Bunlar aynı kaldıysa yeni ve eski karelerde altyazının konumunu, okunabilirliğini ve önemli ayrıntıları kapatıp kapatmadığını inceler.

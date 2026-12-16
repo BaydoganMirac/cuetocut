@@ -227,6 +227,8 @@ class DirectorTests(unittest.TestCase):
         prompt = run.call_args.args[1]
         self.assertIn('"spoken_line": "Dişli döner."', prompt)
         self.assertIn('"production_only": {"motion": "The gear rotates."', prompt)
+        self.assertEqual(list(run.call_args.args[2]["properties"])[-1], "passed")
+        self.assertEqual(run.call_args.kwargs["temperature"], 0)
         self.assertEqual(story["shots"][0]["motion"], "The gear rotates.")
 
     def test_measured_short_story_gets_one_more_beat(self):

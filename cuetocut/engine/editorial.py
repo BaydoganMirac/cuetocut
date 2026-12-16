@@ -2014,9 +2014,10 @@ bir sorun açıklamaz. Anlatımda yabancı kalmış terimleri ve cevapsız kalan
             if sources:
                 prompt += """\nİzleyici sadece numaralı spoken_line metinlerini duyacak. production_only,
 kaynaklar ve çekim adları yabancı dilde olabilir. Bunlarla anlatımın anlamını karşılaştır.
-Önce cümleleri tek başına oku. Anlamı bozan eksik yüklemi, yanlış nesne ekini veya özne
-karışıklığını narration olarak işaretle. Dil hatasında ilgili spoken_line içinden kelimesi
-kelimesine alıntı ver. Teknik itiraz için hangi
+Her cümlede kimin ne yaptığını belirle. Dilbilgisini ve anlamı bağlam içinde kontrol et.
+Bir dil hatası anlamı bozuyorsa ilgili spoken_line içinden kelimesi kelimesine alıntı ver
+ve izleyicinin neyi yanlış anlayacağını belirt. Eş anlamlı ifade ve üslup tercihi öneridir.
+Teknik itiraz için hangi
 kaynakta hangi bilgiyle çeliştiğini belirt. Bir terimin kısa söylenmesi anlamı değiştirmiyorsa
 bu bir öneridir. Bilgi kaynaksızsa veya yön yanlışsa engelle. Duyulacak cümleler sırayla:\n"""
                 prompt += json.dumps([s["narration"] for s in story["shots"]], ensure_ascii=False)
@@ -2024,11 +2025,18 @@ bu bir öneridir. Bilgi kaynaksızsa veya yön yanlışsa engelle. Duyulacak cü
         prompt += ("\nCheck these mandatory constraints against every relevant shot. Flag substitutions, "
                    "especially drawings passed off as actual exterior views. "
                    + json.dumps(brief_rules, ensure_ascii=False))
+    if sources and provider == "ollama" and not preview:
+        # Ask for supporting findings before the verdict. Otherwise constrained decoding
+        # frequently commits to a rejection before the first piece of evidence.
+        fields = schema["properties"]
+        fields["passed"] = fields.pop("passed")
+        schema["required"] = list(fields)
     for attempt in range(2):
         # A new local story always has a second text check before any visual generation.
         try:
             result = generate(provider, prompt, schema, pictures, max_tokens=1800 + 100 * len(rules),
-                              keep_alive=30 if follow_up and not preview else 0)
+                              keep_alive=30 if follow_up and not preview else 0,
+                              **({"temperature": 0} if sources and provider == "ollama" and not preview else {}))
         except IncompleteReply:
             if attempt:
                 raise

@@ -1044,9 +1044,10 @@ def produce(job, local):
                 if not all(check["passed"] for check in caption_checks):
                     raise QualityFailure(caption_checks[0]["detail"], category="captions")
                 checks.extend(caption_checks)
-                sheet = review_sheet(out, scenes)
                 cylinders = {i for i, shot in enumerate(story["shots"]) if shot.get("kind") == "diagram"
                              and shot.get("piston_view") in piston.STROKES and not shot.get("asset_number")}
+                ignition = {i+1 for i in cylinders if story["shots"][i]["piston_view"] == "power"}
+                sheet = review_sheet(out, scenes, ignition=ignition)
                 positions = motion_positions(sheet, scenes, cylinders)
                 for scene in scenes:
                     if scene["number"] in positions:

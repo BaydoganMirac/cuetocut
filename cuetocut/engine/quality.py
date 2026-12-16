@@ -270,7 +270,7 @@ def scene_grid(video, scene, folder, issues=()):
     return sheet
 
 
-def review_sheet(out, scenes):
+def review_sheet(out, scenes, *, ignition=()):
     """Inspect final encoded pictures and captions before, during and after an aligned action."""
     times = []
     for index, scene in enumerate(scenes):
@@ -279,6 +279,10 @@ def review_sheet(out, scenes):
         # A reveal or reassembly can finish in the last fraction of a second. Keep that
         # pose in the overview. Allow the incoming fade or dissolve to clear on later shots.
         first = min(1 / FPS, span / 4) if index == 0 else min(.4, .15 * span)
+        if scene["number"] in ignition:
+            # The spark is confined to 6.5–17% of a full cycle section. A fixed
+            # 400 ms seek can miss it. Explicit speech anchors below take priority.
+            first = span * .115
         last = span - min(2 / FPS, span / 4)
         moments = (first, .55 * span, last)
         if at is not None:

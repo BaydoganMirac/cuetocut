@@ -10,6 +10,15 @@ from cuetocut.engine import cut, editorial, framing, opening, piston, providers,
 
 
 class RenderRecoveryTests(unittest.TestCase):
+    def test_review_samples_a_short_ignition_event_and_preserves_explicit_cues(self):
+        scenes = [dict(number=1,start=0,end=3), dict(number=2,start=3,end=9),
+                  dict(number=3,start=9,end=13,action=dict(target_seconds=1.1))]
+        with patch.object(quality, "extract_frames") as frames, patch.object(quality, "ff"):
+            quality.review_sheet(Path("out"), scenes, ignition={2,3})
+        times = frames.call_args.args[1]
+        self.assertAlmostEqual(times[3],3 + .115*6)
+        self.assertAlmostEqual(times[7],9 + 1.1 + .12)
+
     def test_aac_transients_leave_headroom_without_shifting_the_timeline(self):
         with tempfile.TemporaryDirectory() as folder:
             audio = Path(folder) / "voice.m4a"
