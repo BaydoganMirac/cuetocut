@@ -378,7 +378,7 @@ def flat_reframing(folder):
 
 
 def read_samples(provider, video, times, folder, cue, narration, motion, check_artifacts=False, opening=None,
-                 shade=None, story_brief=None, later_beat=None, cylinder=False, batch_size=9):
+                 shade=None, story_brief=None, later_beat=None, cylinder=False, batch_size=9, follow_up=False):
     extract_frames(video, times, [folder / f"{n + 1}.jpg" for n in range(len(times))], 248, batch_size)
     sheet = folder / "action.jpg"
     ff("-i", folder / "%d.jpg", "-vf", "tile=3x3", "-frames:v", "1", sheet)
@@ -415,11 +415,13 @@ Still check the action in this shot's narration and motion direction. Following 
             later_beat, ensure_ascii=False,
         )
     sample_number = {"type": "integer", "enum": list(range(len(times)+1))}
+    # Frame one is a starting pose. Only later frames can establish a change.
+    result_number = {"type": "integer", "enum": [0, *range(2, len(times) + 1)]}
     fields = {
         "state": {"type": "string", "enum": ["visible", "contradicted", "uncertain"]},
-        "sample": sample_number,
+        "sample": result_number if cue else sample_number,
         "start_sample": sample_number,
-        "end_sample": sample_number,
+        "end_sample": result_number,
         "look_from": sample_number,
         "look_to": sample_number,
         "detail": STRING,
@@ -469,13 +471,14 @@ apply a requested later event before its scene. Creator's brief: """ + json.dump
     if cylinder:
         from .framing import crown_evidence, crown_positions
         prompt += crown_evidence(crown_positions(sheet, 3, range(3)))
-    data = generate(provider, prompt, obj(**fields), images)
+    keep_alive = 30 if follow_up else 0
+    data = generate(provider, prompt, obj(**fields), images, keep_alive=keep_alive)
     if (cue and data.get("state") == "visible"
-            and (type(data.get("sample")) is not int or not 1 <= data["sample"] <= len(times))):
+            and (type(data.get("sample")) is not int or not 2 <= data["sample"] <= len(times))):
         # A malformed frame number says nothing about the shot. Reinspect the same pixels once.
         data = generate(provider, prompt + "\nThere is a spoken cue. Give the first frame showing the "
                         "result in sample, from 2 to 9. If no pair proves a change, return uncertain and 0.",
-                        obj(**fields), images)
+                        obj(**fields), images, keep_alive=keep_alive)
     if data.get("state") not in {"visible", "contradicted", "uncertain"} or not isinstance(
         data.get("detail"), str
     ):
@@ -554,9 +557,11 @@ def visible_interval(data, times, cue):
 
 
 def inspect_action(provider, video, cue, narration, cache, motion="", check_artifacts=False, opening=None,
-                   shadow_plate=None, story_brief=None, later_beat=None, cylinder=False):
+                   shadow_plate=None, story_brief=None, later_beat=None, cylinder=False, follow_up=False):
     revision = (8 if provider == "ollama" else 7) if check_artifacts else 5
     inputs = [revision, provider, digest(video), cue, narration, motion, {"visible_interval": 1}]
+    if cue:
+        inputs.append({"result_after_start": 1})
     if cylinder:
         inputs.append({"crown_measurement": 2})
     if (motion or cue) and importlib.util.find_spec("cv2") is not None:
@@ -581,6 +586,7 @@ def inspect_action(provider, video, cue, narration, cache, motion="", check_arti
     stream = next(s for s in meta["streams"] if s["codec_type"] == "video")
     # Each input may keep its own decoded frames. Reduce parallel seeks on HD and 4K imports.
     pixels = max(1, stream.get("width", 720) * stream.get("height", 1280))
+    batch_size = max(1, min(9, 9 * 720 * 1280 // pixels))
     duration = float(stream.get("duration") or meta["format"]["duration"])
     numerator, denominator = map(int, stream.get("avg_frame_rate", "0/1").split("/"))
     frame_period = denominator / numerator if numerator and denominator else 1 / FPS
@@ -592,7 +598,7 @@ def inspect_action(provider, video, cue, narration, cache, motion="", check_arti
         shade = (shadow_plate, receiver) if receiver else None
         data = read_samples(provider, video, times, folder, cue, narration, motion, check_artifacts, opening, shade,
                             story_brief=story_brief, later_beat=later_beat, cylinder=cylinder,
-                            batch_size=max(1, min(9, 9 * 720 * 1280 // pixels)))
+                            batch_size=batch_size, follow_up=follow_up)
         interval = visible_interval(data, times, cue)
         measured_shadow = data.get("shadow_target")
         reframing = data.get("flat_reframing")
@@ -607,7 +613,9 @@ def inspect_action(provider, video, cue, narration, cache, motion="", check_arti
             if type(first) is int and type(last) is int and 1 <= first < last <= 9 and last - first <= 3:
                 start, stop = times[first - 1], times[last - 1]
                 closer = [start + (stop - start) * i / 8 for i in range(9)]
-                detail = read_samples(provider, video, closer, folder, cue, narration, motion, later_beat=later_beat)
+                detail = read_samples(provider, video, closer, folder, cue, narration, motion, later_beat=later_beat,
+                                      cylinder=cylinder, batch_size=batch_size,
+                                      follow_up=follow_up)
                 # Only a newly observed transition can improve the full-clip result.
                 if detail["state"] == "visible" and (not cue or detail["sample"] > 1):
                     data, times = detail, closer

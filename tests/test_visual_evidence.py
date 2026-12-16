@@ -658,7 +658,21 @@ class StoryTimingTests(unittest.TestCase):
                     self.assertEqual(inspect()["sample"], 5)
                 self.assertEqual(judge.call_count, 2)
                 self.assertEqual(judge.call_args_list[0].args[3], judge.call_args_list[1].args[3])
-                self.assertEqual(judge.call_args.args[2]["properties"]["sample"]["enum"], list(range(10)))
+                fields = judge.call_args.args[2]["properties"]
+                self.assertEqual(fields["sample"]["enum"], [0, *range(2, 10)])
+                self.assertEqual(fields["end_sample"]["enum"], [0, *range(2, 10)])
+                self.assertEqual(fields["start_sample"]["enum"], list(range(10)))
+
+    def test_consecutive_motion_checks_release_the_model_after_the_last_take(self):
+        from cuetocut.engine import action
+        with (patch.object(action, "extract_frames"), patch.object(action, "ff"),
+              patch.object(action, "flat_reframing"), patch.object(action, "generate", side_effect=[
+                  dict(state="visible", sample=1, detail="Wrong sample"),
+                  dict(state="visible", sample=6, detail="Açıldı"),
+                  dict(state="visible", sample=7, detail="Kapandı")]) as judge):
+            for follow_up in (True, False):
+                action.read_samples("ollama", None, range(9), Path("."), "kapı", "Kapı", "", follow_up=follow_up)
+        self.assertEqual([call.kwargs["keep_alive"] for call in judge.call_args_list], [30, 30, 0])
 
     def test_first_frame_cannot_prove_a_discrete_action_happened(self):
         from cuetocut.engine import action

@@ -27,6 +27,10 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Art arda gelen mekanizma çizimlerinde** stüdyo, hareket kontrolünü yapan modeli sonraki çekim için en fazla 30 saniye hazır tutar. Son çekimden sonra belleği serbest bırakır.
+
+- **Hareketin gerçekleştiği anı ararken** stüdyo ilk kareyi başlangıç olarak ayırır. İlk kareyi sonuç diye işaretleyen bir modeli aynı görüntülerle yeniden sınar. Belirsiz bir hareketi onaylamaz.
+
 - **Son kurgu kontrolünde** stüdyo, teknik kesitlerde hareket yönüne itiraz gelirse bitmiş videonun dokuz karesini yeniden ölçer. Eksik veya yön değiştiren bir hareket için tek yön bildirmez. Seslendirme incelemesi anlamı bozan dilbilgisi sorunlarını da arar.
 
 - **Yayın paketindeki ana videoda** ses ve görüntü aynı anda başlar. Kısa kurgularda görüntünün iki kare geç başlamasına yol açan kodlama ayarı düzeltildi.
