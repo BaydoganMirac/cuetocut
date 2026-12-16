@@ -8,6 +8,19 @@ from cuetocut.engine.quality import QualityFailure
 
 
 class ClaimTests(unittest.TestCase):
+    def test_ignition_requires_distinct_parts_and_a_cited_source(self):
+        shot = dict(kind="diagram", piston_view="power", references=["S1"])
+        sources = [dict(id="S1", url="https://example.org/engine", excerpt="The spark plug fires.")]
+        for line in ("Yanma supabından çıkan kıvılcım karışımı ateşler.", "The valve ignites the fuel."):
+            with self.assertRaises(QualityFailure) as failure:
+                claims.inspect("ollama", {"shots":[dict(shot, narration=line)]}, sources, "tr")
+            self.assertEqual(failure.exception.category, "narration")
+        shot["narration"] = "Supaplar kapalıyken buji karışımı ateşler."
+        self.assertEqual(claims.inspect("ollama", {"shots":[shot]}, sources, "tr"), [])
+        shot["references"] = ["S2"]
+        with self.assertRaises(QualityFailure):
+            claims.inspect("ollama", {"shots":[shot]}, sources, "tr")
+
     def setUp(self):
         self.text = "2025 model Alba X2, 85 kW güç üretiyor."
         self.shot = dict(narration=self.text, references=["S1"])

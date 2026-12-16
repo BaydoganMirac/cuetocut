@@ -1,4 +1,4 @@
-"""Match numerical narration to the supplied excerpts before editing and after assembly."""
+"""Match narration to cited evidence and check known component conflicts."""
 
 import json
 import re
@@ -141,10 +141,28 @@ def different_property(line, quote):
     return False
 
 
+def check_ignition(scene, shot, references):
+    """A spark-ignition section has two gas valves. Neither one supplies the spark."""
+    if shot.get("kind") != "diagram" or shot.get("piston_view") != "power" or shot.get("asset_number"):
+        return
+    line = shot["narration"]
+    if re.search(r"\b(?:(?:yanma|ateşleme|kıvılcım)\s+s[uü]pa[bp]|(?:combustion|ignition|spark) valve"
+                 r"|s[uü]pa[bp]ından (?:çıkan )?kıvılcım|valve (?:sparks|ignites))", line, re.I):
+        detail = "Gaz akışını yöneten supap ile kıvılcımı oluşturan parçayı ayır."
+        raise QualityFailure(json.dumps([dict(scene=scene, category="narration", severity="blocking",
+                                              detail=detail)], ensure_ascii=False), category="narration")
+    plug = r"\b(?:buji\w*|spark[ -]?plugs?)\b"
+    if re.search(plug, line, re.I) and not any(
+        re.search(plug, references.get(ref, {}).get("excerpt", ""), re.I) for ref in shot.get("references", [])
+    ):
+        fail(scene, "Ateşleme parçası bu sahnenin kaynaklarında bulunamadı.")
+
+
 def inspect(provider, story, sources, language):
     references = {s["id"]:s for s in sources if s.get("id") and s.get("url", "").startswith("https://")}
     pending = []
     for scene, shot in enumerate(story["shots"], 1):
+        check_ignition(scene, shot, references)
         for line in sentences(shot["narration"]):
             required = values(line, language)
             if not required:

@@ -27,6 +27,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Ateşleme kesitinde** stüdyo, supabı kıvılcımın kaynağı gibi gösteren ifadeleri seslendirmeden önce durdurur. Bujiye ilişkin bir anlatımda sahnenin kendi kaynaklarını denetler.
+
 - **Bilgilendirici videolarda** stüdyo, kaynak özetini cihazda kısaltır. Açıklamanın başındaki adımları sırasıyla korur ve mümkün olduğunda son cümleyi tamamlar.
 
 - **Teknik şemalarda** kurgu denetimi, aynı açıdan izlenen ardışık piston hareketlerini videodan ölçer. Farklı çekimlerde konum devamlılığı ve yön değişimi doğrulandığında bir sonraki aşamayı tekrar saymaz.
