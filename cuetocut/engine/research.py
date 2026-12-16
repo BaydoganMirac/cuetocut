@@ -225,7 +225,6 @@ def evidence(topic, language):
                 explaintext=1,
                 exintro=1,
                 exlimit=3,
-                exchars=2000,
             )
         except (OSError, ValueError):
             unavailable = True
@@ -235,18 +234,18 @@ def evidence(topic, language):
             if len(excerpt) > 100:
                 paragraphs = [s for s in excerpt.splitlines() if len(s) > 40]
 
-                def relevance(s):
-                    return sum(word in s.casefold() for word in terms)
-
-                # Keep short explanations in source order. Sorting can move a later step before its cause.
-                if sum(len(p) + 1 for p in paragraphs) > 2001:
-                    paragraphs.sort(key=relevance, reverse=True)
+                # The server can truncate extracts well before exchars. Fetch the lead, then
+                # bound it locally in source order without moving a result before its cause.
+                lead = " ".join(paragraphs)
+                if len(lead) > 2000:
+                    ends = [m.end() for m in re.finditer(r"[.!?](?=\s)", lead[:2001]) if m.end() <= 2000]
+                    lead = lead[:ends[-1] if ends else 2000]
                 sources.append(
                     {
                         "title": page["title"],
                         "url": page["fullurl"],
                         "language": lang,
-                        "excerpt": " ".join(paragraphs)[:2000],
+                        "excerpt": lead,
                     }
                 )
     params = urlencode(

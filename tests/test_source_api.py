@@ -15,6 +15,18 @@ def response(status, data, retry_after=None):
 
 
 class SourceApiTests(unittest.TestCase):
+    def test_long_lead_is_limited_locally_after_the_last_complete_step(self):
+        a = "An opening step. " * 82
+        b = "The motor opens the switch at the end of the process."
+        page = dict(fullurl="https://en.wikipedia.org/wiki/Motor", title="Motor",
+                    extract=a.strip()+"\n"+b+"\n"+"Explanatory detail "*50)
+        with (patch.object(research, "query", return_value=[page]) as query,
+              patch.object(research, "fetch", return_value=b'{"message":{"items":[]}}')):
+            sources = research.evidence("motor switch", "en")
+        self.assertNotIn("exchars", query.call_args.kwargs)
+        self.assertEqual(query.call_args.kwargs["exintro"], 1)
+        self.assertEqual(sources[0]["excerpt"], a+b)
+
     def test_short_mechanism_sources_keep_the_original_sequence(self):
         a = "The first step sets the mechanism in motion."
         b = "The final step opens the switch and stops the motor when it reaches the limit."
