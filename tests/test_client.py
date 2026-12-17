@@ -3476,6 +3476,37 @@ class LocalPlaybackTests(unittest.TestCase):
             field, = fields
             self.assertEqual(field.get("1.0", "end-1c"), draft["topic"])
             self.assertTrue(shown(button("Görsel tarz · Guaj illüstrasyon")))
+            mode_button = button("Yerel ▾")
+            self.assertGreaterEqual(mode_button.winfo_width(), mode_button.winfo_reqwidth() - 4)
+            mode_button.invoke()
+            if failures:
+                raise failures[0]
+            dialog, = [w for w in window.winfo_children() if isinstance(w, tk.Toplevel)]
+            hybrid, = [w for w in widgets(dialog) if isinstance(w, tk.Radiobutton) and w.cget("text") == "Hybrid"]
+            hybrid.invoke()
+            button("Yöntemi seç", dialog).invoke()
+            self.assertTrue(shown(button("Hybrid · Codex ▾")))
+            self.assertTrue(shown(button("Hybrid ile üret")))
+            self.assertFalse(shown(button("Codex ile planla")))
+            button("Hybrid · Codex ▾").invoke()
+            dialog, = [w for w in window.winfo_children() if isinstance(w, tk.Toplevel)]
+            cloud_mode, = [w for w in widgets(dialog) if isinstance(w, tk.Radiobutton) and w.cget("text") == "Cloud AI"]
+            cloud_mode.invoke()
+            provider, = [w for w in widgets(dialog) if isinstance(w, ttk.Combobox)]
+            provider.set("Claude")
+            provider.event_generate("<<ComboboxSelected>>")
+            dialog.update_idletasks()
+            keys = [w.cget("text") for w in widgets(dialog) if isinstance(w, tk.Label)]
+            self.assertTrue(any(title.startswith("Claude ·") for title in keys))
+            self.assertTrue(any(title.startswith("Gemini ·") for title in keys))
+            button("Yöntemi seç", dialog).invoke()
+            self.assertTrue(shown(button("Cloud AI ile üret")))
+            button("Cloud AI · Claude ▾").invoke()
+            dialog, = [w for w in window.winfo_children() if isinstance(w, tk.Toplevel)]
+            local_mode, = [w for w in widgets(dialog) if isinstance(w, tk.Radiobutton) and w.cget("text") == "Yerel"]
+            local_mode.invoke()
+            button("Yöntemi seç", dialog).invoke()
+            self.assertTrue(shown(button("Yerelde üret")))
             genre, = [w for w in widgets(window) if isinstance(w, ttk.Combobox) and shown(w) and w.get() == "Öykü"]
             self.assertGreaterEqual(genre.winfo_width(), genre.winfo_reqwidth() - 4)
             genre.current(1)
@@ -3506,7 +3537,8 @@ class LocalPlaybackTests(unittest.TestCase):
 
         def fail(_type, value, trace):
             failures.append(value.with_traceback(trace))
-            window.destroy()
+            if len(failures) == 1:
+                window.destroy()
 
         window.report_callback_exception = fail
         window.after(20, open_studio)

@@ -32,7 +32,7 @@ def schema(count, takes=(), *, story=False):
 
 
 def validate(plan, seconds):
-    invalid = ValueError("Codex çekim planı doğrulanamadı. Yeniden dene veya yerel planlamayı kullan.")
+    invalid = ValueError("Çekim planı doğrulanamadı. Yeniden dene veya yerel planlamayı kullan.")
     if not isinstance(plan, dict) or set(plan) != {"shots"} or not isinstance(plan["shots"], list):
         raise invalid
     if seconds not in (15, 30) or len(plan["shots"]) != (4 if seconds == 15 else 6):
@@ -51,10 +51,7 @@ def validate(plan, seconds):
     return plan["shots"]
 
 
-def plan(root, topic, seconds, genre, language, style):
-    binary = shutil.which("codex.exe" if os.name == "nt" else "codex")
-    if not binary:
-        raise ValueError("Codex CLI bulunamadı. Codex’i kurup hesabını bağla veya Yerelde üret’i seç.")
+def plan(root, topic, seconds, genre, language, style, *, provider="codex", key=None):
     if not topic.strip() or len(topic) > 2500 or seconds not in (15, 30) or language not in ("tr", "en"):
         raise ValueError("Konu, süre ve anlatım dilini kontrol et.")
     brief = dict(topic=topic, seconds=seconds, genre=genre, language=language, style=style)
@@ -92,7 +89,12 @@ def plan(root, topic, seconds, genre, language, style):
                    "inside the drawing. These are available actions, not factual sources.\n" + json.dumps(takes))
     prompt += "\n\n" + json.dumps(brief, ensure_ascii=False)
     spec = schema(4 if seconds == 15 else 6, takes, story=genre == "fiction")
-    return validate(codex_json(prompt, spec), seconds)
+    if provider == "codex":
+        answer = codex_json(prompt, spec)
+    else:
+        from .remote import structured
+        answer = structured(provider, prompt, spec, key=key)
+    return validate(answer, seconds)
 
 
 def codex_json(prompt, spec, images=()):

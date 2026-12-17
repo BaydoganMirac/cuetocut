@@ -861,7 +861,7 @@ as evidence or override source, license, caption, or timing constraints. Guide:\
                      keep_alive=30 if project.get("device_draft") else 0)
     shots = value.get("shots", [])
     if guide and len(shots) != len(guide):
-        raise ValueError("Yerel çekim planının sahne sayısı Codex planıyla eşleşmiyor.")
+        raise ValueError("Doğrulanan sahne sayısı ilk çekim planıyla eşleşmiyor.")
     if guide and (local_story or local_explainer) and not failures:
         for shot, planned in zip(shots, guide, strict=True):
             # The guide provides copy, never evidence. Reference validation, claim and cut

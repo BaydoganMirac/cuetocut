@@ -38,6 +38,15 @@ class AudibleTests(unittest.TestCase):
         self.assertTrue(audible.matches("92,1 newton metre","92.1 Nm",self.tr))
         self.assertTrue(audible.matches("85 kW","seksen beş kilovat",self.tr))
         self.assertFalse(audible.matches("85 kW","85 beygir",self.tr))
+
+    def test_cloud_voice_compares_only_the_matching_audio_interval(self):
+        with (patch.object(audible,"read_srt",return_value=self.captions),
+              patch.object(transcription,"model_path",side_effect=AssertionError),
+              patch("cuetocut.engine.media.ff",return_value=b"audio"),
+              patch("cuetocut.engine.remote.transcribe",side_effect=["100 Nm","85 kW"]) as remote):
+            result = audible.review(self.folder,self.scenes[1:],"tr",[],{},Mock(),cloud_voice=True)
+        self.assertEqual(remote.call_count,2)
+        self.assertEqual(len(result["pending"]),2)
         self.assertFalse(audible.matches("10.750 devirde","1750 devirde",self.tr))
         self.assertFalse(audible.matches("2025","12025",self.tr))
         self.assertFalse(audible.matches("V2 S","V2 Sports",self.tr))

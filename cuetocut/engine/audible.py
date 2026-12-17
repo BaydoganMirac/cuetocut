@@ -74,7 +74,7 @@ def windows(scenes, captions, dictionary, rules):
             yield scene, text[a:b], left, right
 
 
-def review(folder, scenes, language, pronunciation, rules, notify):
+def review(folder, scenes, language, pronunciation, rules, notify, *, cloud_voice=False):
     dictionary = Pronunciations(pronunciation, language)
     targets = list(windows(scenes, read_srt(folder / "captions.srt"), dictionary, rules))
     if not targets:
@@ -82,19 +82,28 @@ def review(folder, scenes, language, pronunciation, rules, notify):
     notify("Son ses kaydındaki isim ve ölçüler denetleniyor", 94)
     status, cues = "compared", []
     try:
-        model = transcription.model_path()
-        if not transcription.model_installed(model) or digest(model) != transcription.MODEL_SHA:
-            status = "model_missing"
+        if cloud_voice:
+            from .media import ff
+            from .remote import transcribe
+            for left, right in sorted({(a,b) for _,_,a,b in targets}):
+                audio = ff("-ss", str(left), "-i", folder / "video.mp4", "-t", str(right-left),
+                           "-vn", "-ac", "1", "-ar", "16000", "-f", "flac", "pipe:1")
+                cues.append(dict(start=left, end=right, text=transcribe(audio, language)))
         else:
-            with media_scratch(folder) as temp:
-                cues = transcription.recognize((folder / "video.mp4").resolve(), Path(temp), model, language)
+            model = transcription.model_path()
+            if not transcription.model_installed(model) or digest(model) != transcription.MODEL_SHA:
+                status = "model_missing"
+            else:
+                with media_scratch(folder) as temp:
+                    cues = transcription.recognize((folder / "video.mp4").resolve(), Path(temp), model, language)
     except (ValueError, RuntimeError, OSError, subprocess.SubprocessError):
         status = "unavailable"
     pending = []
     for scene, term, left, right in targets:
         # Require evidence from this time range. Numbers in a neighbouring scene cannot clear it.
         heard = " ".join(c["text"] for c in cues
-                         if scene["start"] <= (c["start"]+c["end"])/2 < scene["end"]
+                         if (not cloud_voice or (c["start"],c["end"]) == (left,right))
+                         and scene["start"] <= (c["start"]+c["end"])/2 < scene["end"]
                          and min(c["end"], right) - max(c["start"], left) >= min(.15, (right-left)/2))
         if status != "compared" or not matches(term,heard,dictionary):
             pending.append({"scene":scene["number"], "at_ms":round(left*1000), "term":term[:90]})

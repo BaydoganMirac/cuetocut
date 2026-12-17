@@ -15,9 +15,27 @@ Dağıtımda `CUETOCUT_CLOUD_URL` ile başlangıç Cloud adresi verilebilir. HTT
 
 ## Yerel üretim
 
+### Windows’ta üretim yöntemi
+
+**Yerel stüdyo** ekranında **Yerel ▾** düğmesini aç. Yöntem ve sağlayıcı seçimini yaptıktan sonra **Yöntemi seç** düğmesine bas. Başlatmadan önce hangi verilerin nereye gönderileceğini görebilirsin. Yöntem seçimi masaüstünden başlattığın yeni iş için geçerlidir. Cloud’dan gelen işlere ve yorumlara dış sağlayıcı izni verilmez.
+
+| Yöntem | Senaryo ve kare denetimi | Seslendirme |
+| --- | --- | --- |
+| Yerel | Ollama. Bazı görsel tarzlar için ComfyUI gerekir. | Türkçe EMA Lightning veya İngilizce Windows sesi |
+| Hybrid | Codex, Claude veya Gemini | Türkçe EMA Lightning veya İngilizce Windows sesi |
+| Cloud AI | Codex, Claude veya Gemini | Gemini TTS. Ses için ayrıca Gemini API erişimi gerekir. |
+
+Hybrid ve Cloud AI için **Bilgilendirici** türünü seç, dosya veya hazır metin eklemeden konuyu yaz. **Stüdyo seçsin**, **Teknik şema** ve **Belgesel** desteklenir. Bu iki yöntemde Ollama ve ComfyUI aranmaz. Öykü ve hazır dosya işlerinde Yerel’i kullan. Her üç yöntemde de bilgisayarın açık kalmalı. Python üretim bileşenleri, FFmpeg ve FFprobe gerekir. Kaynak taraması, üç boyutlu çekimler, kurgu ve dosyaların saklanması cihazda yapılır. Bu nedenle Cloud AI da cihazın işlem gücünü kullanır.
+
+**Codex** için [CLI oturumunu aç](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan). Hybrid akışında çekim planı, senaryo, kaynak değerlendirmesi ve kare denetimi için birden fazla çağrı yapılır. Plan limitleri geçerlidir.
+
+**Claude ve Gemini** deneysel bağlantılardır. Yöntem penceresinde sağlayıcıyı seçip **Anahtar ekle** ile kendi API anahtarını kaydet. Windows anahtarı kullanıcı hesabın altında şifreler. **Kaldır** yalnızca cihazdaki kaydı siler. Alternatif olarak `ANTHROPIC_API_KEY` veya `GEMINI_API_KEY` ortam değişkenlerini kullanabilirsin. Kayıtlı anahtar önceliklidir. Bir anahtarı kaydetmek, model erişimini doğrulamaz. Sağlayıcı, otomatik düzeltmeler ve yeniden denemeler için de ücret alabilir. [Claude API](https://platform.claude.com/docs/en/build-with-claude/structured-outputs) · [Gemini API fiyatları](https://ai.google.dev/gemini-api/docs/pricing) · [Gemini seslendirme](https://ai.google.dev/gemini-api/docs/speech-generation)
+
+Konu, kaynak alıntıları, anlatım ve inceleme kareleri doğrudan seçilen sağlayıcıya gönderilir. Cloud AI’da Gemini ayrıca seslendirme metnini ve gerekirse ad veya ölçü içeren kısa ses kesitlerini alır. Anahtarlar proje kaydına veya CueToCut Cloud’a gönderilmez. Sağlayıcı yanıt vermezse iş başka hesaba veya yerel modele aktarılmaz.
+
 **Üç boyutlu teknik anlatım** için [Blender 4.5 LTS](https://www.blender.org/download/lts/4-5/) sürümünü kurup CueToCut’ı yeniden aç. Windows’ta **Bilgilendirici** türünü ve **Teknik şema** tarzını seç. Örneğin “İki dişli birbirini nasıl döndürür?” diye sor. İstemci, kaynaklarla uyumlu bir hareket seçerse üretim sırasında **Blender ile 3B çekim** görünür. Blender’ı ayrıca açman gerekmez.
 
-Kütüphanede birbirine geçen iki dişli, basit sarkaç, krank ve biyel ile dört zamanlı benzinli motorun kesiti var. Bunlar öğretici genel modellerdir. Belirli bir ürünün gerçek görüntüsünü istediğinde lisanslı medya araması kullanılır. Yerel yazım modeli, ses ve video araçları gerekir. Blender çekimleri ComfyUI kullanmaz. Başka sahneler, seçilen yönteme göre ek modeller gerektirebilir.
+Kütüphanede birbirine geçen iki dişli, basit sarkaç, krank ve biyel ile dört zamanlı benzinli motorun kesiti var. Bunlar öğretici genel modellerdir. Belirli bir ürünün gerçek görüntüsünü istediğinde lisanslı medya araması kullanılır. Blender çekimleri ComfyUI kullanmaz. Başka sahneler, seçilen yönteme göre ek modeller gerektirebilir.
 
 İstemci Blender’ı sistem yolunda veya Windows’un standart Blender Foundation klasöründe arar. Taşınabilir kurulumda `CUETOCUT_BLENDER` ortam değişkenine `blender.exe` dosyasının tam yolunu ver. Modelin seçtiği hareket ve kadraj, istemciyle gelen sınırlı listeden doğrulanır. Blender yalnızca paket içindeki sahne kodunu çalıştırır.
 

@@ -27,7 +27,7 @@ from websockets.sync.client import connect
 # The development launcher can run this script directly from the client directory.
 if not __package__ and not getattr(sys, "frozen", False) and Path(__file__).resolve().parent.name == "client":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cuetocut.engine import director, hyperframes, source_api
+from cuetocut.engine import director, hyperframes, remote, source_api
 from cuetocut.engine.scene_route import supports_sources
 from cuetocut.engine.ema_assets import EMA_FILES, EMA_MODELS_ENV, EMA_REPO, EMA_REVISION, managed_ema_file
 
@@ -1171,7 +1171,8 @@ def latest_measurements(workspace):
         if retries:
             seconds = sum(attempt.get("elapsed_ms", 0) for attempt in retries) / 1000
             lines.append(f"Tekrar denemeleri · {len(retries)} kez · {seconds:.1f} sn")
-        for key, label in (("ollama", "Yerel dil ve görüntü modeli"), ("load_duration", "Bunun içinde model yükleme"),
+        for key, label in (*remote.LABELS.items(), ("cloud_voice","Gemini seslendirme"),
+                           ("ollama", "Yerel dil ve görüntü modeli"), ("load_duration", "Bunun içinde model yükleme"),
                            ("prompt_eval_duration", "Girdi işleme"), ("eval_duration", "Yanıt oluşturma"),
                            ("comfy_wait", "Görsel üretim bekleme"), ("ffmpeg", "Medya işlemleri"),
                            ("file_write", "Çekim ve plan kaydı"), ("archive_write", "Yayın arşivi yazımı")):
@@ -1586,6 +1587,10 @@ class JobAgent:
 
     def engine_environment(self, **options):
         environment = {**os.environ, "CUETOCUT_PRODUCTION_DATA": str(self.data), EMA_MODELS_ENV: str(self.ema_models_folder()), **options}
+        for name, variable in remote.KEYS.items():
+            environment.pop(variable, None)
+            environment.pop("CUETOCUT_KEY_" + name.upper(), None)
+        environment.pop("CUETOCUT_EXTERNAL_EDITOR", None)
         if self.comfy_endpoint and "COMFY_PORT" not in environment:
             environment.setdefault("STUDIO_COMFY_URL", self.comfy_endpoint)
         if self.prepared_python():
@@ -1596,6 +1601,26 @@ class JobAgent:
             existing = environment.get("PATH")
             environment["PATH"] = str(directory) + (os.pathsep + existing if existing else "")
         return environment
+
+    def ai_key_path(self, name):
+        if name not in remote.KEYS:
+            raise CloudError("Geçersiz sağlayıcı.")
+        return self.local.path.parent / "ai-keys" / (name + ".dpapi")
+
+    def ai_key(self, name):
+        path = self.ai_key_path(name)
+        try:
+            return protect(path.read_bytes(), False).decode("ascii")
+        except FileNotFoundError:
+            return os.environ.get(remote.KEYS[name], "").strip()
+        except (OSError, UnicodeError):
+            raise CloudError(f"{remote.LABELS[name]} anahtarını yeniden kaydet.") from None
+
+    def save_ai_key(self, name, value):
+        path = self.ai_key_path(name)
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{12,512}",value.strip()):
+            raise CloudError("API anahtarı eksik veya biçimi geçersiz.")
+        write_local(path, protect(value.strip().encode("ascii"), True))
 
     def source_path(self, provider):
         if provider not in source_api.KEY_ENV:
@@ -2461,24 +2486,31 @@ class JobAgent:
             job["audience"] = audience
         if script:
             job["options"]["script"] = script
+        if mode == "local" and provider is not None:
+            raise CloudError("Yerel üretim için bir dış sağlayıcı seçilemez.")
         if mode != "local":
-            if mode != "hybrid" or provider != "codex" or codex:
+            if mode not in ("hybrid","cloud") or provider not in remote.LABELS or codex:
                 raise CloudError("Üretim modu veya sağlayıcı desteklenmiyor.")
             if script or source or not supports_sources(job):
-                raise CloudError("Hybrid için Bilgilendirici türünü ve Otomatik, Teknik şema veya Belgesel tarzını seç. Yalnızca konu gir.")
+                raise CloudError("Bilgilendirici türünü ve Stüdyo seçsin, Teknik şema veya Belgesel tarzını seç. Yalnızca konu gir.")
             if confirmed_language != profile["language"]:
                 raise CloudError("Kanal dilini kontrol edip tekrar başlat.")
+            keys = {name:self.ai_key(name) for name in remote.required_keys(mode, provider)}
+            for name, value in keys.items():
+                if not value:
+                    raise CloudError(f"{remote.LABELS[name]} API anahtarı gerekli. Üretim yöntemini açıp bağlantıyı ekle.")
             # Never pass private channel preferences, examples or profile text to the external editor.
             job.update(mode=mode, provider=provider, concept="", channel_name="", preferences=[])
             job.pop("audience", None)
-            job["scene_guide"] = director.plan(self.root, topic, seconds, genre, profile["language"], job["options"]["style"])
         # Planning-only consent does not carry over into rendering or review.
         if codex:
             if script or source:
                 raise CloudError("Codex planlaması yalnızca konu ile başlar. Hazır metin ve dosyalar için Yerelde üret’i seç.")
             if confirmed_language and confirmed_language != profile["language"]:
                 raise CloudError("Kanalın dili değişti. Güncel seçimlerle Codex planını yeniden başlat.")
-            job["scene_guide"] = director.plan(self.root, topic, seconds, genre, profile["language"], job["options"]["style"])
+        if codex or provider:
+            options = {"provider":provider, "key":keys[provider]} if provider in remote.KEYS else {}
+            job["scene_guide"] = director.plan(self.root, topic, seconds, genre, profile["language"], job["options"]["style"], **options)
         if mode == "local" and (pronunciations := [rule for rule in profile.get("pronunciations", ()) if rule["language"] == job["language"]]):
             job["pronunciations"] = pronunciations
         sources = (source,) if isinstance(source, (str, os.PathLike)) else source or ()
@@ -2996,7 +3028,7 @@ class JobAgent:
                         first_local = job
                 if self.update_wait.is_set():
                     continue
-                if first_local and (can_start or recorded_voice is True or edits or first_local.get("mode") == "hybrid") and not self.work_hold():
+                if first_local and (can_start or recorded_voice is True or edits or first_local.get("mode") in ("hybrid","cloud")) and not self.work_hold():
                     if self.start_local_job(first_local, queue_revision=queue_revision):
                         self.stop.wait(1)
                         continue
@@ -3077,10 +3109,11 @@ class JobAgent:
         return tuple(state.get("edit_languages", ())) + (("recording",) if state.get("edit_recording") else ())
 
     def language_wait(self, job):
-        if job.get("mode") == "hybrid":
+        if job.get("mode") in ("hybrid", "cloud"):
             checks = (self.readiness or {}).get("checks", {})
             voice = "voice" if job.get("language") == "tr" else "voice_en"
-            for key in ("engine", "disk", "ffmpeg", voice):
+            required = ("engine","disk","ffmpeg")
+            for key in (required if job["mode"] == "cloud" else (*required,voice)):
                 if not checks.get(key, {}).get("ready"):
                     return checks.get(key, {}).get("detail") or "Üretim hazırlığını denetle."
             return None
@@ -3233,7 +3266,7 @@ class JobAgent:
             overlap = max(0., paused_total - local_pause["cloud_seconds"])
             inputs["started"] = float(inputs["started"]) + max(0., time.time() - local_pause["at"] - overlap)
         # Only locally created queue entries can authorize remote inference. Never trust Cloud job fields.
-        external = local_job and job.get("mode") == "hybrid"
+        external = local_job and job.get("mode") in ("hybrid","cloud")
         existing = external or presentation_edit(job) or (job.get("kind") == "produce" and bool(self.edit_capabilities))
         if (existing and local_job and supports_sources(job) and not inputs.get("existing_only")
                 and not (job.get("media") or {}).get("items")
@@ -3272,6 +3305,8 @@ class JobAgent:
             environment["CUETOCUT_EXTERNAL_EDITOR"] = job["provider"]
             environment["STUDIO_TR_VOICE"] = "ema"
             environment.pop("CUETOCUT_USE_INSTALLED_WRITER", None)
+            for name in remote.required_keys(job["mode"],job["provider"]):
+                environment["CUETOCUT_KEY_" + name.upper()] = self.ai_key(name)
         elif (self.readiness or {}).get("checks", {}).get("writer", {}).get("on_demand"):
             environment["CUETOCUT_USE_INSTALLED_WRITER"] = "1"
         if performance := job.get("idea_performance"):
@@ -6536,8 +6571,9 @@ def run(*, sign_in=False):
         removable = selected and agent.can_remove_local_job(selected[0])
         held = removable and agent.is_held_local_job({"id": selected[0], "project": selected[0]})
         first_waiting = next((identifier for identifier, _, stage in rows if stage == "Sırada"), None)
-        needs_setup = (any(stage == "Sırada" for _, _, stage in rows)
-                       and (not agent.readiness or not agent.readiness["ready"]))
+        queued = {identifier for identifier, _, stage in rows if stage == "Sırada"}
+        needs_setup = (bool(queued) and not (agent.readiness or {}).get("ready")
+                       and any(job["id"] in queued and agent.language_wait(job) for job in agent.local_jobs()))
         if playable:
             studio_watch.pack(side="left", before=studio_locate if studio_locate.winfo_manager() else None)
         else:
@@ -6590,6 +6626,7 @@ def run(*, sign_in=False):
         studio_genre.configure(state="disabled" if saving_studio_job else "readonly")
         enabled(studio_submit, bool(studio_channels) and studio_draft_loaded and not busy)
         enabled(studio_codex, bool(studio_channels) and studio_draft_loaded and not busy)
+        enabled(studio_method, not busy)
         enabled(studio_style, bool(studio_channels) and not busy)
         enabled(style_action, bool(studio_channels) and not busy)
         for tile in style_tiles:
@@ -6599,6 +6636,109 @@ def run(*, sign_in=False):
         enabled(studio_script_button, not busy)
         enabled(studio_clear, not busy)
         enabled(studio_back, not busy)
+
+    studio_mode, studio_provider = "local", None
+
+    def select_production_method():
+        dialog = tk.Toplevel(window, bg=surface, padx=20, pady=16)
+        dialog.title("Üretim yöntemi")
+        dialog.transient(window)
+        apply_windows_chrome(dialog, dark_titlebar=not light)
+        label(dialog, "Video nasıl hazırlansın?", weight="bold", size=14).pack(fill="x")
+        method = tk.StringVar(dialog, value=studio_mode)
+        choices = [
+            ("local", "Yerel", "Senaryoyu ve görüntüleri bilgisayarındaki modeller üretir. "
+             "İstersen yalnızca ilk planı Codex’e hazırlatabilirsin."),
+            ("hybrid", "Hybrid", "Planı, metni ve görüntü denetimini seçtiğin yapay zekâ yapar. "
+             "Türkçe ses için EMA Lightning, İngilizce için Windows sesi kullanılır."),
+            ("cloud", "Cloud AI", "Planı ve denetimi seçtiğin yapay zekâ, seslendirmeyi Gemini yapar. "
+             "Yerel model gerekmez. Görüntü işleme ve kurgu bilgisayarında çalışır."),
+        ]
+        for key, title, info in choices:
+            tk.Radiobutton(dialog, text=title, value=key, variable=method, anchor="w", bg=surface,
+                           fg=text, selectcolor=field, activebackground=surface, activeforeground=text,
+                           font=("Segoe UI", 11, "bold"), command=lambda: update()).pack(fill="x",pady=(10,0))
+            label(dialog, info, color=muted, wraplength=430).pack(fill="x",padx=(24,0))
+        settings = tk.Frame(dialog, bg=subtle, padx=12, pady=10)
+        label(settings, "Yapay zekâ", weight="bold", bg=subtle).pack(fill="x")
+        editor = ttk.Combobox(settings, state="readonly", values=tuple(remote.LABELS.values()))
+        editor.set(remote.LABELS[studio_provider or "codex"])
+        editor.pack(fill="x",pady=(4,6))
+        connections = tk.Frame(settings,bg=subtle)
+        connections.pack(fill="x")
+        hint = label(settings,bg=subtle,color=muted,wraplength=410)
+        hint.pack(fill="x",pady=(4,0))
+        actions = tk.Frame(dialog,bg=surface)
+        actions.pack(fill="x",pady=(14,0))
+
+        def manage(name, remove=False):
+            from tkinter import simpledialog
+            title = remote.LABELS[name] + " API anahtarı"
+            try:
+                if remove:
+                    if not messagebox.askyesno(title,"Bu bilgisayardaki kayıtlı anahtar silinsin mi?",
+                                              parent=dialog,default="no"):
+                        return
+                    agent.ai_key_path(name).unlink(missing_ok=True)
+                else:
+                    value = simpledialog.askstring(title, "Anahtar Windows hesabında şifreli saklanır.\n"
+                                                    "CueToCut Cloud’a yüklenmez. Kullanım ücretli olabilir.",
+                                                    show="•",parent=dialog)
+                    if not value:
+                        return
+                    agent.save_ai_key(name,value)
+                update()
+            except (CloudError,OSError) as exc:
+                messagebox.showerror(title,str(exc) if isinstance(exc,CloudError) else
+                                     "Anahtar kaydı güncellenemedi.",parent=dialog)
+            finally:
+                dialog.grab_set()
+
+        def update():
+            for row in connections.winfo_children():
+                row.destroy()
+            if method.get() == "local":
+                settings.pack_forget()
+            else:
+                settings.pack(fill="x",pady=(10,0),before=actions)
+                provider = editor.get().lower()
+                needed = remote.required_keys(method.get(),provider)
+                for name in sorted(needed):
+                    saved = agent.ai_key_path(name).is_file()
+                    status = "Kayıtlı" if saved else "Ortamda tanımlı" if os.getenv(remote.KEYS[name]) else "Gerekli"
+                    row = tk.Frame(connections,bg=subtle)
+                    row.pack(fill="x",pady=(0,3))
+                    label(row,f"{remote.LABELS[name]} · {status}",bg=subtle).pack(side="left")
+                    if saved:
+                        button(row,"Kaldır",lambda n=name: manage(n,True)).pack(side="right")
+                    button(row,"Değiştir" if saved else "Anahtar ekle",lambda n=name: manage(n)).pack(side="right",padx=4)
+                hint.configure(text=("Codex CLI oturumunu kullanır. " if provider=="codex" else "")
+                               + ("API kullanımı ücretli olabilir. " if needed else "")
+                               + "Bilgilendirici türünde konu yaz. Stüdyo seçsin, Teknik şema veya Belgesel tarzını seç.")
+
+        editor.bind("<<ComboboxSelected>>",lambda event:update())
+
+        def choose():
+            nonlocal studio_mode, studio_provider
+            studio_mode = method.get()
+            studio_provider = editor.get().lower() if studio_mode != "local" else None
+            if studio_mode == "local":
+                studio_method.configure(text="Yerel ▾")
+                studio_submit.configure(text="Yerelde üret")
+                studio_codex.pack(side="right")
+            else:
+                title = "Hybrid" if studio_mode == "hybrid" else "Cloud AI"
+                studio_method.configure(text=f"{title} · {editor.get()} ▾")
+                studio_submit.configure(text=f"{title} ile üret")
+                studio_codex.pack_forget()
+            dialog.destroy()
+
+        button(actions,"Vazgeç",dialog.destroy).pack(side="left")
+        button(actions,"Yöntemi seç",choose,primary=True).pack(side="right")
+        dialog.bind("<Escape>",lambda event: dialog.destroy())
+        update()
+        dialog.grab_set()
+        dialog.focus_set()
 
     def queue_studio_job(codex=False):
         nonlocal saving_studio_job
@@ -6613,7 +6753,28 @@ def run(*, sign_in=False):
         script = studio_script
         visual_style = studio_style_override
         genre = suggested_genre(topic) if studio_genre_auto else tuple(LOCAL_GENRES)[studio_genre.current()]
-        if codex:
+        mode, provider = studio_mode, studio_provider
+        if mode != "local":
+            profile = studio_channels[channel_index]
+            visual_style = visual_style or channel_style(profile)
+            if script or media or genre != "factual" or visual_style not in ("auto","technical","documentary"):
+                message("Yalnızca konu yaz. Bilgilendirici türünü ve Stüdyo seçsin, Teknik şema veya Belgesel tarzını seç.",error_color)
+                return
+            if not 3 <= len(topic.strip()) <= 2500:
+                message("Önce video konusunu 3–2500 karakterle yaz.", error_color)
+                return
+            title = "Hybrid" if mode == "hybrid" else "Cloud AI"
+            name = remote.LABELS[provider]
+            voice = ("Gemini, seslendirme metnini ve telaffuz denetimi için kısa ses kesitlerini alır."
+                     if mode == "cloud" else "Seslendirme bilgisayarında yapılır.")
+            billing = ("API çağrıları, otomatik düzeltmeler dahil, ücretli olabilir."
+                       if remote.required_keys(mode,provider) else "Codex kullanım limitlerin geçerli.")
+            description = (f"{topic}\n\n{seconds} sn · {profile['language'].upper()} · {LOCAL_STYLES[visual_style]}\n\n"
+                           f"{name} üretim ve otomatik düzeltmeler sırasında konuyu, kaynak alıntılarını, "
+                           f"senaryoyu ve inceleme karelerini alır. {voice}\n\n{billing} Üretim başlasın mı?")
+            if not messagebox.askyesno(f"{title} · {name}", description, parent=window, default="no"):
+                return
+        elif codex:
             if script or media:
                 message("Codex yalnızca konuyla başlar. Hazır metin veya dosyalar için Yerelde üret’i seç.", error_color)
                 return
@@ -6664,8 +6825,9 @@ def run(*, sign_in=False):
         saving_studio_job = True
         start(lambda: worker.create_local_job(channel, topic, seconds, media, script=script,
                                                visual_style=visual_style, genre=genre, draft_id=identifier, codex=codex,
-                                               confirmed_language=profile["language"] if codex else None),
-              complete, "Codex çekim planını hazırlıyor…" if codex else "Yerel proje kaydediliyor…", finished=finished)
+                                               mode=mode, provider=provider,
+                                               confirmed_language=profile["language"] if codex or provider else None),
+              complete, "Çekim planı hazırlanıyor…" if codex or provider else "Yerel proje kaydediliyor…", finished=finished)
 
     def open_studio_clip(clip):
         try:
@@ -7264,6 +7426,8 @@ def run(*, sign_in=False):
     studio_script_button.pack(side="right")
     studio_style = button(studio_options, "Görsel tarz", choose_studio_style)
     studio_style.pack(side="left")
+    studio_method = button(studio_options, "Yerel ▾", select_production_method)
+    studio_method.pack(side="right", padx=(4,0))
     studio_codex = button(studio_options, "Codex ile planla", lambda: queue_studio_job(True))
     studio_codex.pack(side="right")
     studio_asset = button(studio_actions, "Dosya ekle", select_studio_media, icon="plus")

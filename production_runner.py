@@ -970,7 +970,8 @@ def configure_review_device():
 
 def run(path):
     os.environ["CUETOCUT_DEVICE_RUNTIME"] = "1"
-    from cuetocut.engine import providers
+    from cuetocut.engine import providers, remote
+    remote.take_worker_keys()
     previous_guard = providers.before_inference
     providers.before_inference = check_writer_memory
     status = path.with_name("status.json")
@@ -1035,10 +1036,13 @@ def run(path):
         from cuetocut.engine.scene_route import supports_sources
         sources_only = not existing_only and details.get("sources_only") is True and supports_sources(job)
         external = os.environ.get("CUETOCUT_EXTERNAL_EDITOR")
+        if not external and job.get("mode") in ("hybrid","cloud"):
+            raise ValueError("Bu iş için masaüstünde seçilmiş sağlayıcıyla yeniden başlat.")
         if external:
-            if not (sources_only and external == "codex" and job.get("provider") == external
-                    and job.get("mode") == "hybrid" and job.get("scene_guide") and not job.get("base")):
+            if not (sources_only and external in remote.LABELS and job.get("provider") == external
+                    and job.get("mode") in ("hybrid", "cloud") and job.get("scene_guide") and not job.get("base")):
                 raise ValueError("Dış sağlayıcı izni bu üretimle eşleşmiyor.")
+            remote.check_worker_keys(job["mode"],external)
         elif existing_only or sources_only:
             if not local_endpoint(config.OLLAMA_URL):
                 raise ValueError("Kurgu için Ollama bu bilgisayarda çalışmalı.")
@@ -1078,6 +1082,8 @@ def run(path):
             "elapsed": max(0, elapsed()),
         }
         from cuetocut.engine.metrics import Measurements
+        if external and job["mode"] == "cloud":
+            engine_job["cloud_voice"] = True
         with device_slot(config.DATA, compute=True), (nullcontext() if external else writer_service()):
             local.metrics = Measurements(path.parent, physical_memory, save)
             if existing_only or sources_only:
@@ -1156,6 +1162,7 @@ def run(path):
         save(status, failure)
     finally:
         providers.before_inference = previous_guard
+        remote.clear_worker_keys()
 
 
 def transcription_tool_available():

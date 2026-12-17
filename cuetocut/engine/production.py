@@ -41,7 +41,7 @@ from .quality import (
     technical,
 )
 from .sound import SHORE_CREDIT, music_credits
-from .voice import TURKISH_VOICES, turkish_narrator, windows_english_voice
+from .voice import CLOUD_VOICE_CREDIT, TURKISH_VOICES, turkish_narrator, windows_english_voice
 
 
 class RequestedFootageMissing(QualityFailure):
@@ -679,8 +679,12 @@ def produce(job, local):
     pronunciations = [rule for rule in p.get("pronunciations", ()) if rule["language"] == p["language"]] if not audio else []
     if any(kind in ("sound", "both") for kind in locks.values()):
         pronunciations = original_story.get("pronunciations", [])
-    narrator = turkish_narrator(original_story) if p["language"] == "tr" and not audio else None
-    if p["language"] == "en" and not audio and os.name == "nt":
+    cloud_voice = job.get("cloud_voice") is True
+    if cloud_voice and (audio or previous or assets):
+        raise ValueError("Cloud AI için dosyasız bir konu ile başla.")
+    narrator = ("gemini" if cloud_voice else
+                turkish_narrator(original_story) if p["language"] == "tr" and not audio else None)
+    if not cloud_voice and p["language"] == "en" and not audio and os.name == "nt":
         windows_english_voice()
     p["word_timed_narration"] = narrator == "ema"
     recorded = None
@@ -787,7 +791,7 @@ def produce(job, local):
         plan_inputs.append({"sources_only": True})
     if p.get("scene_guide"):
         plan_inputs.append({"scene_guide": p["scene_guide"]})
-        notify("Codex çekim planı yerelde denetleniyor", 12)
+        notify("Çekim planı ve kaynaklar denetleniyor", 12)
     if p.get("brief_rules"):
         plan_inputs.append(p["brief_rules"])
     if pronunciations:
@@ -1238,10 +1242,11 @@ def produce(job, local):
                     if source.get("reference_scene"):
                         scene["reference_scene"] = source["reference_scene"]
                 speech_check = audible.review(out, scenes, p["language"], pronunciations,
-                                              rules or (previous or {}).get("brief_rules", {}), notify)
+                                              rules or (previous or {}).get("brief_rules", {}), notify, cloud_voice=cloud_voice)
                 notify("Yayın paketi hazırlanıyor", 95)
                 if narrator:
-                    credits.append({**TURKISH_VOICES[narrator], "role": "narrator"})
+                    credit = CLOUD_VOICE_CREDIT if cloud_voice else TURKISH_VOICES[narrator]
+                    credits.append({**credit, "role": "narrator"})
                 if any(shot.get("sound") == "shore" for shot in story["shots"]):
                     credits.append({**SHORE_CREDIT, "role": "sound"})
                 credits.extend(music_credits(story))

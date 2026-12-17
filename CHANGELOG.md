@@ -13,7 +13,11 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
-- **Yeni video → Hybrid** ile Codex, bilgilendirici bir videonun çekim planını hazırlar, senaryoyu kaynaklarla karşılaştırır ve sahne karelerini inceler. Türkçe seslendirmeyi bilgisayarındaki EMA Lightning yapar. Bu akışta Ollama ve ComfyUI gerekmez. Codex CLI oturumu ve internet gerekir. [Codex kullanım bilgileri](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan)
+- **Yerel stüdyo → Yerel ▾ → Hybrid** ile Codex, bilgilendirici bir videonun çekim planını hazırlar, senaryoyu kaynaklarla karşılaştırır ve sahne karelerini inceler. Türkçe seslendirmeyi bilgisayarındaki EMA Lightning yapar. Bu akışta Ollama ve ComfyUI gerekmez. Codex CLI oturumu ve internet gerekir. [Codex kullanım bilgileri](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan)
+
+- **Cloud AI** seçtiğinde seslendirme için Gemini TTS kullanılır. Yerel yapay zekâ modeli gerekmez. Kurgu ve Blender çekimleri bilgisayarında çalışır. **Yerel** seçeneğinde mevcut akış korunur.
+
+- **Claude ve Gemini** bağlantılarını aynı pencerede kendi API anahtarınla deneyebilirsin. Anahtarlar Windows hesabında şifrelenir. API çağrıları ücretli olabilir. Bu bağlantılar ve Cloud AI seslendirmesi deneysel aşamadadır. [Yöntemler, veri paylaşımı ve kurulum](DEVELOPMENT.md#windowsta-üretim-yöntemi)
 
 ## 17 Aralık 2026 · Windows 0.2.100 önizlemesi
 

@@ -1,14 +1,21 @@
+import base64
+import io
 import json
+import wave
+from urllib.error import HTTPError
 import os
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
 import cuetocut_client as client
-from cuetocut.engine import director, providers
+import production_runner
+from cuetocut import config
+from cuetocut.engine import director, providers, remote, voice
 
 
 class ProductionModes(unittest.TestCase):
@@ -23,6 +30,7 @@ class ProductionModes(unittest.TestCase):
         self.checks = {k: {"ready": k not in ("writer", "graphics")} for k in
                        ("engine", "ffmpeg", "disk", "writer", "graphics", "voice")}
         self.agent.readiness = dict(checks=self.checks, production_languages=[], edit_languages=[])
+        self.addCleanup(remote.clear_worker_keys)
         self.guide = [dict(narration="Sarkaç yön değiştirir.", opening="Initially still.",
                            action="It swings.", method="pendulum") for _ in range(4)]
 
@@ -51,6 +59,125 @@ class ProductionModes(unittest.TestCase):
                 with self.subTest(changes=changes), self.assertRaises(client.CloudError):
                     self.queue(**changes)
         self.assertEqual(self.agent.local_jobs(), [])
+
+    def test_cloud_requires_the_voice_key_before_spending_a_planning_call(self):
+        with patch.object(self.agent,"ai_key",return_value=""), patch.object(director,"plan",side_effect=AssertionError):
+            with self.assertRaisesRegex(client.CloudError,"Gemini"):
+                self.queue(mode="cloud")
+            with self.assertRaisesRegex(client.CloudError,"Claude"):
+                self.queue(provider="claude")
+        self.assertFalse(self.agent.local_jobs())
+
+    @unittest.skipUnless(os.name=="nt","Windows DPAPI")
+    def test_windows_saved_key_is_encrypted_and_not_in_job_or_local_environment(self):
+        token = "test-secret-0123456789"
+        self.agent.save_ai_key("claude",token)
+        self.assertNotIn(token.encode(), self.agent.ai_key_path("claude").read_bytes())
+        self.assertEqual(self.agent.ai_key("claude"),token)
+        with patch.dict(os.environ, GEMINI_API_KEY=token), patch.object(director,"plan",return_value=self.guide):
+            job = self.queue(mode="cloud", provider="claude")
+            self.assertNotIn(token, self.agent.outbox(job).read_text(encoding="utf-8"))
+            self.assertNotIn("GEMINI_API_KEY", self.agent.engine_environment())
+            self.checks["voice"]["ready"] = False
+            self.assertIsNone(self.agent.language_wait(job))
+            self.checks["ffmpeg"]["ready"] = False
+            self.assertTrue(self.agent.language_wait(job))
+        with self.assertRaises(client.CloudError):
+            self.agent.ai_key_path("../outside")
+
+    def test_both_apis_plan_and_review_with_only_the_selected_key(self):
+        frame = self.agent.local.path.parent / "frame.jpg"
+        frame.write_bytes(b"sample")
+        schema = providers.obj(visible={"type":"boolean"})
+        for name in ("claude","gemini"):
+            requests = []
+            def accept(req,timeout):
+                requests.append(req)
+                text = json.dumps({"shots":self.guide} if len(requests)==1 else {"visible":True})
+                parts = [dict(type="text",text=text)]
+                response = (dict(stop_reason="end_turn",content=parts) if name=="claude" else
+                            dict(status="completed",steps=[dict(type="model_output",content=parts)]))
+                return io.BytesIO(json.dumps(response).encode())
+            key = "private-key-" + name
+            with (patch.dict(os.environ,{"CUETOCUT_KEY_"+name.upper():key}),
+                  patch.object(self.agent,"ai_key",return_value=key),
+                  patch.object(remote,"build_opener") as network, patch.object(providers,"ollama",side_effect=AssertionError)):
+                network.return_value.open.side_effect=accept
+                remote.take_worker_keys()
+                self.assertNotIn("CUETOCUT_KEY_"+name.upper(),os.environ)
+                job = self.queue(provider=name)
+                self.assertEqual(job["scene_guide"],self.guide)
+                self.assertTrue(providers.generate(name,"Check",schema,[frame])["visible"])
+            self.assertEqual(len(requests),2)
+            for req in requests:
+                self.assertEqual(req.full_url,remote.ENDPOINTS[name])
+                self.assertIn(key,req.headers.values())
+                self.assertNotIn(key,req.data.decode())
+                self.assertNotIn("private concept",req.data.decode())
+            payload = json.loads(requests[1].data)
+            if name=="claude":
+                self.assertEqual(payload["messages"][0]["content"][0]["source"]["media_type"],"image/jpeg")
+                self.assertEqual(payload["output_config"]["format"]["schema"],schema)
+            else:
+                self.assertFalse(payload["store"])
+                self.assertEqual(payload["input"][0]["mime_type"],"image/jpeg")
+                self.assertEqual(payload["response_format"]["schema"],schema)
+
+    def test_cloud_voice_decodes_speech_without_local_synthesis(self):
+        buf = io.BytesIO()
+        with wave.open(buf,"wb") as audio:
+            audio.setparams((1,2,24000,0,"NONE",""))
+            audio.writeframes(bytes(48000))
+        data = base64.b64encode(buf.getvalue()).decode()
+        reply = dict(status="completed",steps=[dict(type="model_output",content=[dict(type="audio",data=data)])])
+        root = self.agent.local.path.parent
+        with (patch.object(remote,"post",return_value=reply) as request,
+              patch.object(voice,"ema_voice",side_effect=AssertionError),
+              patch.object(voice,"windows_english_voice",side_effect=AssertionError)):
+            for lang in ("tr","en"):
+                narrator = voice.Voice(lang, root, "gemini")
+                output = narrator.speak("Hello")
+                self.assertEqual(output,narrator.speak("Hello"))
+                with wave.open(str(output),"rb") as wavefile:
+                    self.assertEqual(wavefile.getframerate(),48000)
+            self.assertEqual(request.call_count,2)
+            self.assertFalse(request.call_args.args[1]["store"])
+            reply["steps"][0]["content"][0]["data"]="no-wave"
+            with self.assertRaises(ValueError):
+                narrator.speak("Bad")
+
+    def test_credentials_never_follow_redirects_or_appear_in_errors(self):
+        self.assertIsNone(remote.NoRedirect().redirect_request(None,None,302,None,None,"https://example.org"))
+        with patch.object(remote,"build_opener") as network:
+            network.return_value.open.side_effect=HTTPError("https://example.org",429,"private",{},None)
+            with self.assertRaisesRegex(ValueError,"429") as result:
+                remote.post("claude",{},"private")
+            self.assertNotIn("private",str(result.exception))
+
+    def test_worker_routes_cloud_without_starting_models_and_rejects_missing_consent(self):
+        root = self.agent.local.path.parent
+        path = root/"job.json"
+        with patch.object(self.agent,"ai_key",return_value="local-secret"), patch.object(
+                director,"plan",return_value=self.guide):
+            job = self.queue(mode="cloud",provider="claude")
+        path.write_text(json.dumps(dict(job=job,scope=str(uuid4()),sources_only=True,started=time.time())))
+        with (patch.object(config,"DATA",root),
+              patch.dict(os.environ,LOCALAPPDATA=str(root),CUETOCUT_EXTERNAL_EDITOR="claude",
+                         CUETOCUT_KEY_CLAUDE="key1",CUETOCUT_KEY_GEMINI="key2"),
+              patch("cuetocut.engine.metrics.sample_resources",return_value={}),
+              patch("cuetocut.engine.comfy.release",side_effect=AssertionError),
+              patch.object(production_runner,"writer_service",side_effect=AssertionError),
+              patch("cuetocut.engine.production.produce") as produce):
+            production_runner.run(path)
+            self.assertEqual(produce.call_args.args[0]["provider"],"claude")
+            self.assertTrue(produce.call_args.args[0]["cloud_voice"])
+            self.assertTrue(produce.call_args.kwargs["local"].sources_only)
+            self.assertNotIn("CUETOCUT_KEY_GEMINI", os.environ)
+            self.assertEqual(remote._worker_keys,{})
+            del os.environ["CUETOCUT_EXTERNAL_EDITOR"]
+            production_runner.run(path)
+            produce.assert_called_once()
+            self.assertEqual(json.loads((root/"status.json").read_text(encoding="utf8"))["state"],"failed")
 
     def test_readiness_loop_schedules_hybrid_without_advertising_local_models(self):
         with patch.object(director, "plan", return_value=self.guide):
@@ -112,3 +239,15 @@ class ProductionModes(unittest.TestCase):
             with patch.object(director,"codex_json",side_effect=ValueError("quota")), self.assertRaises(
                     providers.ProviderUnavailable):
                 providers.generate("codex","question",schema)
+
+    def test_bad_evidence_cannot_reach_the_editor(self):
+        schema = providers.obj(shots={**providers.array(providers.obj(
+            frame={"type":"integer","minimum":1,"maximum":9},
+            result={"type":"string","enum":["seen","uncertain"]}, score={"type":"number"})), "minItems":1})
+        valid = dict(frame=1,result="seen",score=.5)
+        self.assertTrue(providers.matches_schema(dict(shots=[valid]),schema))
+        for row in [{},dict(valid,frame=True),dict(valid,frame=10),dict(valid,score=float("nan")),
+                    dict(valid,result="approved"),dict(valid,extra=True)]:
+            with patch.object(director,"codex_json",return_value={"shots":[row]}), self.assertRaises(
+                    providers.IncompleteReply):
+                providers.generate("codex","inspect",schema)

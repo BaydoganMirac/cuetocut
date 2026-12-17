@@ -29,6 +29,12 @@ EMA_VOICE_CREDIT = {
     "changes": "Türkçe anlatım yapay zekâ ile sentezlendi.",
 }
 TURKISH_VOICES = {"ema": EMA_VOICE_CREDIT, "pocket": TURKISH_VOICE_CREDIT}
+CLOUD_VOICE_CREDIT = {
+    "title": "Gemini TTS · Kore", "artist": "Google", "license": "Gemini API terms",
+    "source": "https://ai.google.dev/gemini-api/docs/speech-generation",
+    "license_url": "https://ai.google.dev/gemini-api/terms",
+    "changes": "Anlatım yapay zekâ ile sentezlendi.",
+}
 ENGLISH_VOICE_NEEDED = "İngilizce anlatım için Windows konuşma ayarlarından bir İngilizce ses ekle."
 
 MEASUREMENT = re.compile(
@@ -213,7 +219,7 @@ class Voice:
     def __init__(self, language, cache, narrator=None, pronunciations=()):
         self.language = language
         self.pronunciations = Pronunciations(pronunciations, language)
-        self.narrator = (narrator or turkish_narrator()) if language == "tr" else None
+        self.narrator = (narrator or turkish_narrator()) if language == "tr" or narrator == "gemini" else None
         self.cache = cache / "voice"
         self.cache.mkdir(exist_ok=True)
         self.tts = None
@@ -223,7 +229,10 @@ class Voice:
     def speak(self, text, pace=1.0):
         text = self.pronunciations.reading(text)
         voice_id = "ema-lightning-1.1.2-s0" if self.narrator == "ema" else "sakin-v2"
-        if self.language == "en" and os.name == "nt":
+        if self.narrator == "gemini":
+            from .remote import SPEECH_MODEL
+            voice_id = SPEECH_MODEL + "|Kore"
+        elif self.language == "en" and os.name == "nt":
             self.english_voice = windows_english_voice()
             voice_id = f"windows-english-v1|{self.english_voice}"
         key = hashlib.sha256((self.language + f"|{voice_id}|{pace:.2f}|" + text).encode()).hexdigest()
@@ -240,7 +249,12 @@ class Voice:
     def _synthesize(self, text, pace, staging, output):
         raw = staging / "raw.wav"
         marks = None
-        if self.narrator == "ema":
+        if self.narrator == "gemini":
+            from .remote import speak
+            from .metrics import measure
+            with measure("cloud_voice"):
+                speak(text, self.language, raw)
+        elif self.narrator == "ema":
             worker = _speech_worker.get()
             if worker:
                 from .providers import before_inference
