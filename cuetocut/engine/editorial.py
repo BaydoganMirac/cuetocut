@@ -1787,6 +1787,47 @@ specific uncertainty and mark the affected check false."""
                 summary=" · ".join(f"{n}. {rows[str(n)]['evidence']}" for n in targets)[:1400])
 
 
+def review_cited_script(provider, story, sources, brief):
+    """Recover an unreadable global report with fixed shot keys and verifiable source spans."""
+    excerpts = {s["id"]: s["excerpt"] for s in sources if s.get("excerpt")}
+    rows = {}
+    for i, shot in enumerate(story["shots"], 1):
+        refs = [ref for ref in shot.get("references", []) if ref in excerpts]
+        if not refs:
+            raise ProviderUnavailable(f"{i}. sahne için doğrulanabilir kaynak bulunamadı.")
+        rows[str(i)] = dict(spoken=shot["narration"], direction=shot.get("motion"), sources=refs)
+    cited = {ref: excerpts[ref] for row in rows.values() for ref in row["sources"]}
+    field = obj(source=STRING, quote=STRING, reason=STRING, verdict={"type":"string",
+                "enum":["supported","accuracy","narration","continuity","uncertain"]})
+    prompt = """Review this factual script before filming. Check that the spoken lines answer the
+brief in order, are natural and clear in their language and agree with the intended movements.
+For EACH numbered line select its own reference and copy a short exact passage supporting the
+claim. Verify the specific subject, phase, cause and effect. Compare the named start and end
+positions for movement. Describe conflicts explicitly. Use supported only when the entire
+line is supported, comprehensible, and consistent in context. Otherwise name the defect or use
+uncertain. In reason give concrete evidence in Turkish. Directions are silent. Data follows.\n"""
+    result = generate(provider, prompt + json.dumps([brief, rows, cited], ensure_ascii=False),
+                      obj(**{i:field for i in rows}), temperature=0, max_tokens=320*len(rows))
+    if not isinstance(result, dict) or result.keys() != rows.keys():
+        raise ProviderUnavailable("Kaynak denetimi tüm sahneleri kapsamadı.")
+    issues, reasons = [], []
+    for i, row in rows.items():
+        check = result[i]
+        if (not isinstance(check, dict) or check.get("verdict") not in field["properties"]["verdict"]["enum"]
+                or not isinstance(check.get("reason"), str) or not check["reason"].strip()):
+            raise ProviderUnavailable(f"{i}. sahnenin kaynak denetimi eksik kaldı.")
+        detail = check["reason"].strip()[:500]
+        reasons.append(detail)
+        category = check["verdict"]
+        if category == "supported":
+            if supporting_quote(check, {ref:cited[ref] for ref in row["sources"]}):
+                continue
+            detail = "Anlatımın dayandığı alıntı sahnenin kaynaklarında bulunamadı."
+        issues.append(dict(scene=int(i), category=category if category in ("continuity","narration") else "accuracy",
+                           severity="blocking", detail=detail))
+    return dict(passed=not issues, issues=issues, notes=[], summary=" ".join(reasons)[:1600])
+
+
 def plan_stamp(story, sources, brief):
     """Retakes, measured speaking speed and automatic subtitle placement have separate checks."""
     shots = [{k: v for k, v in s.items() if k not in {"motion_take", "pace", "caption_position"}}
@@ -2225,8 +2266,20 @@ bu bir öneridir. Bilgi kaynaksızsa veya yön yanlışsa engelle. Duyulacak cü
         prompt += "\nThe review was unreadable. Inspect the same material again. Provide a brief summary " \
                   "and only concrete findings with a listed category and an existing scene number. " \
                   "If there is no blocking finding, set passed to true."
+    if (sources and editable_narration and not any((preview, previous, notes, originals, preferences,
+            audience, boundaries, brief_rules, opening_hold, requested_audio))):
+        return review_cited_script(provider, story, sources, brief)
     raise ProviderUnavailable("Model, sahnelerle eşleşen okunabilir bir kalite raporu üretemedi. "
                               "Aynı işi tekrar deneyebilir veya diğer modeli seçebilirsin.")
+
+
+def supporting_quote(check, evidence):
+    passage = check.get("quote")
+    ref = check.get("source")
+    if not isinstance(passage, str) or not isinstance(ref, str):
+        return False
+    words = passage.split()
+    return len(words) >= 6 and " ".join(words) in " ".join(evidence.get(ref, "").split())
 
 
 def verify_reference_disputes(provider, review, story, sources):
@@ -2234,8 +2287,7 @@ def verify_reference_disputes(provider, review, story, sources):
     remaining = []
     for issue in review["issues"]:
         number = issue["scene"]
-        if (issue["category"] not in ("accuracy", "narration") or not 1 <= number <= len(story["shots"])
-                or not re.search(r"\b(?:S\d+|kaynak\w*|sources?)\b", issue["detail"], re.I)):
+        if issue["category"] not in ("accuracy", "narration") or not 1 <= number <= len(story["shots"]):
             remaining.append(issue)
             continue
         shot = story["shots"][number-1]
@@ -2256,9 +2308,9 @@ from one cited source, no ellipses. Explain in Turkish. Brief context, disputed 
                           obj(source=STRING, quote=STRING, reason=STRING,
                               verdict={"type":"string", "enum":["supported","contradicted","uncertain"]}),
                           temperature=0, keep_alive=30, max_tokens=500)
-        quote = result.get("quote", "").strip()
-        if (result.get("verdict") != "supported" or not result.get("reason", "").strip()
-                or len(quote.split()) < 6 or quote not in evidence.get(result.get("source"), "")):
+        if (not isinstance(result, dict) or result.get("verdict") != "supported"
+                or not isinstance(result.get("reason"), str) or not result["reason"].strip()
+                or not supporting_quote(result, evidence)):
             remaining.append(issue)
     return {**review, "issues": remaining, "passed": not remaining}
 

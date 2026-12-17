@@ -83,3 +83,25 @@ class CutReviewTests(unittest.TestCase):
         editorial.route_frame_disputes(dict(issues=[issue]))
         self.assertEqual(issue["category"],"visual")
         self.assertTrue(issue["narration_comparison"])
+
+    def test_fallback_needs_evidence_for_every_spoken_line(self):
+        quote = "A door opens and then closes once."
+        source = [dict(id="S1",excerpt=quote)]
+        check = dict(source="S1",quote=quote,reason="Açılıp kapanıyor.",verdict="supported")
+        for change, passed in (({},True), (dict(source="S2"),False), (dict(quote="invented"),False),
+                               (dict(verdict="uncertain"),False)):
+            with patch.object(editorial, "generate", side_effect=[{}, {}, {"1":check,"2":{**check, **change}}]):
+                review = editorial.critique("ollama",self.story,source,[],editable_narration=True)
+            self.assertEqual(review["passed"],passed)
+        with patch.object(editorial, "generate", return_value={"1":check}), self.assertRaises(ProviderUnavailable):
+            editorial.review_cited_script("ollama",self.story,source,"Konu")
+
+    def test_dispute_need_not_name_the_source_but_still_needs_proof(self):
+        issue = dict(scene=1, category="narration", detail="The direction is wrong.")
+        quote = "A door opens and then closes once."
+        check = dict(source="S1",quote=quote,reason="Hareket doğrulandı.",verdict="supported")
+        with patch.object(editorial,"generate",side_effect=[None,check]):
+            for expected in (False,True):
+                result = editorial.verify_reference_disputes(
+                    "ollama",dict(issues=[issue]),self.story,[dict(id="S1",excerpt=quote)])
+                self.assertEqual(result["passed"],expected)

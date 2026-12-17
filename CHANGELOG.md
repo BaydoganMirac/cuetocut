@@ -13,6 +13,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Senaryo kontrolünde** denetçinin teknik bir itirazı anlatım hatası olarak işaretlemesi kaynak kontrolünü engellemez. Genel rapor okunamazsa uygun bilgilendirici projelerde sistem sahne numaralarını sabitleyerek her cümle için kendi kaynağından alıntı ister.
+
 - **Son kalite kontrolünde** kaynakları ve senaryosu onaylanmış bilgilendirici videolarda istemci, çekimin dosyasını, hareket tarifini ve seslendirilen cümleyi eşleştirir. Kurgu boyunca kare sırası doğrulanırsa her sahnenin kadrajını ve altyazısını ayrı inceler. Eksik eşleşmede kapsamlı incelemeye geri döner.
 
 - **Üretim sırasında** Windows’ta boş bellek daralırsa istemci yeni bir model yüklemeden önce bekler. Bekleme uzarsa nedenini projede gösterir ve son kayıtlı aşamadan devam eder. Farklı disklerdeki üretim işleri aynı anda ekran kartını kullanmaz.
