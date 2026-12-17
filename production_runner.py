@@ -8,7 +8,7 @@ import os
 import re
 import shutil
 import socket
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import subprocess
 import sys
 import tempfile
@@ -1034,7 +1034,12 @@ def run(path):
         existing_only = presentation_edit(job) or (job["kind"] == "produce" and details.get("existing_only") is True)
         from cuetocut.engine.scene_route import supports_sources
         sources_only = not existing_only and details.get("sources_only") is True and supports_sources(job)
-        if existing_only or sources_only:
+        external = os.environ.get("CUETOCUT_EXTERNAL_EDITOR")
+        if external:
+            if not (sources_only and external == "codex" and job.get("provider") == external
+                    and job.get("mode") == "hybrid" and job.get("scene_guide") and not job.get("base")):
+                raise ValueError("Dış sağlayıcı izni bu üretimle eşleşmiyor.")
+        elif existing_only or sources_only:
             if not local_endpoint(config.OLLAMA_URL):
                 raise ValueError("Kurgu için Ollama bu bilgisayarda çalışmalı.")
         elif not local_services(config):
@@ -1069,11 +1074,11 @@ def run(path):
         local.sources_only = sources_only
         engine_job = {
             "workspace": workspace, "project_id": project_id, "id": job_id, "kind": job["kind"],
-            "provider": "ollama", "created": started, "started": time.time(),
+            "provider": external or "ollama", "created": started, "started": time.time(),
             "elapsed": max(0, elapsed()),
         }
         from cuetocut.engine.metrics import Measurements
-        with device_slot(config.DATA, compute=True), writer_service():
+        with device_slot(config.DATA, compute=True), (nullcontext() if external else writer_service()):
             local.metrics = Measurements(path.parent, physical_memory, save)
             if existing_only or sources_only:
                 # Do not claim, interrupt or flush ComfyUI for a job that only edits existing media.

@@ -11,6 +11,10 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.100 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.100-preview/CueToCut-Setup-0.2.100-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
 
+## Windows · Yayın bekleyen değişiklikler
+
+- **Yeni video → Hybrid** ile Codex, bilgilendirici bir videonun çekim planını hazırlar, senaryoyu kaynaklarla karşılaştırır ve sahne karelerini inceler. Türkçe seslendirmeyi bilgisayarındaki EMA Lightning yapar. Bu akışta Ollama ve ComfyUI gerekmez. Codex CLI oturumu ve internet gerekir. [Codex kullanım bilgileri](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan)
+
 ## 17 Aralık 2026 · Windows 0.2.100 önizlemesi
 
 [Kurulum, taşınabilir sürüm ve dosya doğrulama bilgileri](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.100-preview)

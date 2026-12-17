@@ -629,7 +629,8 @@ Cover only what is visible. A photo is still. Repeated uses of a video follow it
 Do not request new artwork, artificial movement or a shot that does not exist."""
     elif project.get("use_local_media"):
         prompt += "\nUse the creator's local media in at least one shot with asset_number 1. Match its narration to what is visible."
-    local_footage = not existing and provider == "ollama" and can_use_piston and project.get("style") == "technical"
+    local_footage = (not existing and (provider == "ollama" or project.get("sources_only"))
+                     and can_use_piston and project.get("style") == "technical")
     if project.get("sources_only"):
         prompt += """\nThis device uses licensed documentary footage and verified motion graphics only.
 Use documentary and a precise English search query for actual objects, people and places.
@@ -667,7 +668,7 @@ Do not request illustrations, invented footage or a generated camera move."""
         if not available:
             del shot_schema["properties"][field]
             shot_schema["required"].remove(field)
-    if provider == "ollama":
+    if provider == "ollama" or project.get("sources_only"):
         base_story = previous or (candidate if failures else None) or {}
         expected = len(fixed_narration or []) or len(base_story.get("shots", []))
         schema["properties"]["shots"].update(minItems=expected or 4, maxItems=expected or 6)

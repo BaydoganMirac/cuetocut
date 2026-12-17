@@ -91,20 +91,36 @@ def plan(root, topic, seconds, genre, language, style):
                    "mechanism, joint detail and travel as the explanation changes. Never request text "
                    "inside the drawing. These are available actions, not factual sources.\n" + json.dumps(takes))
     prompt += "\n\n" + json.dumps(brief, ensure_ascii=False)
+    spec = schema(4 if seconds == 15 else 6, takes, story=genre == "fiction")
+    return validate(codex_json(prompt, spec), seconds)
+
+
+def codex_json(prompt, spec, images=()):
+    """One isolated call. Only studio-selected frames are attached, never the workspace."""
+    binary = shutil.which("codex.exe" if os.name == "nt" else "codex")
+    if not binary:
+        raise ValueError("Codex CLI bulunamadı. Windows’ta Codex’i kur ve oturum aç.")
     allowed = ("PATH", "HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "SYSTEMROOT", "COMSPEC",
                "WINDIR", "TEMP", "TMP", "PATHEXT", "PROGRAMFILES", "PROGRAMFILES(X86)", "SYSTEMDRIVE",
                "HOMEDRIVE", "HOMEPATH", "CODEX_HOME")
     env = {k:v for k,v in os.environ.items() if k.upper() in allowed}
     with tempfile.TemporaryDirectory(prefix="ctc-plan-") as temp:
         folder = Path(temp)
-        spec = schema(4 if seconds == 15 else 6, takes, story=genre == "fiction")
+        attachments = []
+        for i, image in enumerate(images):
+            path = Path(image)
+            if path.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp") or path.stat().st_size > 20_000_000:
+                raise ValueError("Codex için inceleme karesi desteklenmiyor.")
+            target = folder / f"frame-{i}{path.suffix.lower()}"
+            shutil.copyfile(path, target)
+            attachments.append("--image=" + target.name)
         (folder / "schema.json").write_text(json.dumps(spec), encoding="utf-8")
         output = folder / "plan.json"
         command = [binary, "exec", "--sandbox", "read-only", "--ephemeral", "--ignore-user-config",
                    "--skip-git-repo-check", "-c", 'web_search="disabled"',
                    "--disable", "shell_tool", "--disable", "unified_exec", "--disable", "apps",
                    "--disable", "hooks", "--disable", "plugins", "--disable", "multi_agent",
-                   "--output-schema", "schema.json", "--output-last-message", "plan.json", "-"]
+                   *attachments, "--output-schema", "schema.json", "--output-last-message", "plan.json", "-"]
         try:
             result = subprocess.run(command, cwd=folder, env=env, input=prompt.encode("utf-8"),
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=150,
@@ -119,4 +135,4 @@ def plan(root, topic, seconds, genre, language, style):
             answer = json.loads(output.read_text(encoding="utf-8"))
         except (UnicodeError, json.JSONDecodeError) as error:
             raise ValueError("Çekim planı okunamadı. Taslağın korundu.") from error
-        return validate(answer, seconds)
+        return answer

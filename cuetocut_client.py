@@ -2427,7 +2427,7 @@ class JobAgent:
         write_local(self.studio_draft_path, json.dumps(draft, ensure_ascii=False).encode("utf-8"))
 
     def create_local_job(self, channel, topic, seconds, source=None, *, script="", visual_style=None, genre="fiction",
-                         draft_id=None, codex=False, confirmed_language=None):
+                         draft_id=None, codex=False, confirmed_language=None, mode="local", provider=None):
         jid = str(UUID(draft_id)) if draft_id else str(uuid4())
         if draft_id and self.has_studio_job(jid):
             return {"id": jid}
@@ -2461,15 +2461,25 @@ class JobAgent:
             job["audience"] = audience
         if script:
             job["options"]["script"] = script
-        # The external call can only be made here, by the interactive creator. A queued job
-        # (including one received from Cloud) can never trigger another call on a retry.
+        if mode != "local":
+            if mode != "hybrid" or provider != "codex" or codex:
+                raise CloudError("Üretim modu veya sağlayıcı desteklenmiyor.")
+            if script or source or not supports_sources(job):
+                raise CloudError("Hybrid için Bilgilendirici türünü ve Otomatik, Teknik şema veya Belgesel tarzını seç. Yalnızca konu gir.")
+            if confirmed_language != profile["language"]:
+                raise CloudError("Kanal dilini kontrol edip tekrar başlat.")
+            # Never pass private channel preferences, examples or profile text to the external editor.
+            job.update(mode=mode, provider=provider, concept="", channel_name="", preferences=[])
+            job.pop("audience", None)
+            job["scene_guide"] = director.plan(self.root, topic, seconds, genre, profile["language"], job["options"]["style"])
+        # Planning-only consent does not carry over into rendering or review.
         if codex:
             if script or source:
                 raise CloudError("Codex planlaması yalnızca konu ile başlar. Hazır metin ve dosyalar için Yerelde üret’i seç.")
             if confirmed_language and confirmed_language != profile["language"]:
                 raise CloudError("Kanalın dili değişti. Güncel seçimlerle Codex planını yeniden başlat.")
             job["scene_guide"] = director.plan(self.root, topic, seconds, genre, profile["language"], job["options"]["style"])
-        if pronunciations := [rule for rule in profile.get("pronunciations", ()) if rule["language"] == job["language"]]:
+        if mode == "local" and (pronunciations := [rule for rule in profile.get("pronunciations", ()) if rule["language"] == job["language"]]):
             job["pronunciations"] = pronunciations
         sources = (source,) if isinstance(source, (str, os.PathLike)) else source or ()
         project = self.workspace / "projects" / disk_key(jid)
@@ -2986,7 +2996,7 @@ class JobAgent:
                         first_local = job
                 if self.update_wait.is_set():
                     continue
-                if (can_start or recorded_voice is True or edits) and first_local and not self.work_hold():
+                if first_local and (can_start or recorded_voice is True or edits or first_local.get("mode") == "hybrid") and not self.work_hold():
                     if self.start_local_job(first_local, queue_revision=queue_revision):
                         self.stop.wait(1)
                         continue
@@ -3067,6 +3077,13 @@ class JobAgent:
         return tuple(state.get("edit_languages", ())) + (("recording",) if state.get("edit_recording") else ())
 
     def language_wait(self, job):
+        if job.get("mode") == "hybrid":
+            checks = (self.readiness or {}).get("checks", {})
+            voice = "voice" if job.get("language") == "tr" else "voice_en"
+            for key in ("engine", "disk", "ffmpeg", voice):
+                if not checks.get(key, {}).get("ready"):
+                    return checks.get(key, {}).get("detail") or "Üretim hazırlığını denetle."
+            return None
         languages = self.production_languages
         if languages is None or job.get("kind") == "ideas":
             return None
@@ -3215,7 +3232,9 @@ class JobAgent:
             # Cloud may already have counted part of the time Windows was stopped.
             overlap = max(0., paused_total - local_pause["cloud_seconds"])
             inputs["started"] = float(inputs["started"]) + max(0., time.time() - local_pause["at"] - overlap)
-        existing = presentation_edit(job) or (job.get("kind") == "produce" and bool(self.edit_capabilities))
+        # Only locally created queue entries can authorize remote inference. Never trust Cloud job fields.
+        external = local_job and job.get("mode") == "hybrid"
+        existing = external or presentation_edit(job) or (job.get("kind") == "produce" and bool(self.edit_capabilities))
         if (existing and local_job and supports_sources(job) and not inputs.get("existing_only")
                 and not (job.get("media") or {}).get("items")
                 and not (self.workspace / "projects" / disk_key(job["project"]) / "inputs.json").exists()):
@@ -3248,7 +3267,12 @@ class JobAgent:
             return
         runtime_environment = self.engine_environment if job["kind"] == "ideas" else self.production_environment
         environment = runtime_environment(STUDIO_JOB_SECONDS=str(budget))
-        if (self.readiness or {}).get("checks", {}).get("writer", {}).get("on_demand"):
+        environment.pop("CUETOCUT_EXTERNAL_EDITOR", None)
+        if external:
+            environment["CUETOCUT_EXTERNAL_EDITOR"] = job["provider"]
+            environment["STUDIO_TR_VOICE"] = "ema"
+            environment.pop("CUETOCUT_USE_INSTALLED_WRITER", None)
+        elif (self.readiness or {}).get("checks", {}).get("writer", {}).get("on_demand"):
             environment["CUETOCUT_USE_INSTALLED_WRITER"] = "1"
         if performance := job.get("idea_performance"):
             environment["CUETOCUT_IDEA_PERFORMANCE"] = json.dumps(performance, ensure_ascii=False)
