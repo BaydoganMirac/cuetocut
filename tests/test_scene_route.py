@@ -111,6 +111,13 @@ class SceneRoutingTests(unittest.TestCase):
             self.assertAlmostEqual(math.hypot(x,top-z), 2.75)
             self.assertLess(top+.544, 4.3)
 
+    def test_only_matching_forward_motion_can_support_the_cut(self):
+        frames = [bytes([(i*21)%255])*576 for i in range(11)]
+        self.assertEqual(len(spatial.compare_order(frames, frames)), 8)
+        self.assertFalse(spatial.compare_order(frames, frames[::-1]))
+        self.assertFalse(spatial.compare_order(frames, [frames[3]]*11))
+        self.assertFalse(spatial.compare_order([frames[0]]*11, frames))
+
     @unittest.skipUnless(os.environ.get("CUETOCUT_TEST_BLENDER") == "1", "Local Blender integration")
     def test_real_blender_draws_other_mechanisms_in_motion(self):
         binary = spatial.executable()

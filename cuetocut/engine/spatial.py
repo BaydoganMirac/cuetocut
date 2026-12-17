@@ -90,3 +90,43 @@ def render(cache, plan):
             raise ValueError("Blender çekiminde kare eksik veya boyut hatalı.")
         shutil.move(take, path)
     return path
+
+
+def compare_order(source_frames, cut_frames):
+    """Match the actual cut to the inspected take, allowing for captions and time stretching."""
+    if len(source_frames) < 9 or len(cut_frames) < 9:
+        return []
+    matches = []
+    for n in range(1, 9):
+        frame = cut_frames[round((len(cut_frames)-1)*n/10)]
+        distances = []
+        for reference in source_frames:
+            # Ignore the four rows with the largest differences (overlaid text).
+            cost = [sum(abs(a-b) for a,b in zip(frame[i:i+18],reference[i:i+18])) for i in range(0,576,18)]
+            distances.append(sum(sorted(cost)[:-4]))
+        nearest = min(range(len(distances)), key=distances.__getitem__)
+        alternatives = [d for j,d in enumerate(distances) if abs(j-nearest) > len(distances)*.16]
+        if distances[nearest] < min(504*12, .72*min(alternatives)):
+            matches.append([10*n, round(100*nearest/(len(distances)-1))])
+    if (len(matches) >= 5 and matches[-1][1]-matches[0][1] >= 45
+            and all(a[1] < b[1] for a,b in zip(matches,matches[1:]))):
+        return matches
+    return []
+
+
+def cut_evidence(video, scenes, media):
+    def thumbnails(path, *interval):
+        raw = ff(*interval, "-i", path, "-vf", "scale=18:32:flags=area,format=gray", "-an",
+                 "-f", "rawvideo", "pipe:1")
+        return [raw[i:i+576] for i in range(0,len(raw),576)]
+
+    result = {}
+    for scene, source in zip(scenes, media, strict=True):
+        action = source.get("action") or {}
+        if source.get("source_method") != "blender" or action.get("state") != "visible":
+            continue
+        cut = thumbnails(video, "-ss", str(scene["start"]), "-t", str(scene["end"]-scene["start"]))
+        positions = compare_order(thumbnails(source["path"]), cut)
+        if positions:
+            result[scene["number"]] = dict(matched_percent=positions, observed_on_source=action["detail"])
+    return result

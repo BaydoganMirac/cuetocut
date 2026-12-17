@@ -13,6 +13,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **3B sahnelerin son kontrolünde** istemci, kurgudaki hareket sırasını orijinal çekimden alınan karelerle karşılaştırır. Kamera değiştiğinde veya görüntünün üzerine altyazı geldiğinde denetçi aynı sahnenin önceki gözlemini de görebilir.
+
 - **Kaynağa dayalı itirazlarda** istemci, metni değiştirmeden önce söz konusu sahnenin kullandığı kaynakları yeniden inceler. İtirazın kaldırılması için anlatımı destekleyen bölümün kaynak metinde birebir bulunması gerekir.
 
 - **Hareketi belirsiz kalan 3B sahnelerde** istemci, metni yeniden planlamadan önce aynı hareketi farklı bir açı ve ölçekte bir kez daha çeker.

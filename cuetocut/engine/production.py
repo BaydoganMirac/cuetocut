@@ -1081,6 +1081,7 @@ def produce(job, local):
                     if evidence:
                         checks.insert(0, {"name": "Sayısal kaynak denetimi", "passed": True,
                                           "detail": f"{len(evidence)} kaynak eşleşmesi kurgudaki anlatımla karşılaştırıldı."})
+                order = spatial.cut_evidence(out / "video.mp4", scenes, media)
                 opening_check = None
                 if observation:
                     notify("İlk iki saniye sessiz ve altyazısız inceleniyor", 88)
@@ -1108,6 +1109,7 @@ def produce(job, local):
                     captions_only=bool(prior_sheet and preservation.caption_revision(previous, scenes, notes)),
                     audience=profile.get("audience", ""),
                     measured_positions=positions,
+                    verified_order=order,
                     observations=observations,
                     brief_rules=rules,
                     still_scenes=[s["number"] for s in scenes if not s["animated"]],
@@ -1149,6 +1151,7 @@ def produce(job, local):
                         prior_sheet,
                         {i: detail_positions(grid, i, cylinder=i-1 in cylinders) for i, grid in grids.items()},
                         spatial_scenes={s["number"] for s in scenes if s.get("source_method") == "blender"},
+                        verified_order=order,
                     )
                 # A later full-scene review must not excuse a late reveal in the first two seconds.
                 if opening_check:
@@ -1195,6 +1198,8 @@ def produce(job, local):
                 for scene, source in zip(scenes, media, strict=True):
                     if source.get("camera"):
                         scene["camera"] = source["camera"]
+                    if scene["number"] in order:
+                        scene["source_frame_matches"] = order[scene["number"]]["matched_percent"]
                     if source.get("diagram_kind"):
                         scene["diagram_kind"] = source["diagram_kind"]
                     for role, part in source.get("layers", {}).items():
