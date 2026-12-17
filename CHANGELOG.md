@@ -13,6 +13,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Son kalite kontrolünde** kaynakları ve senaryosu onaylanmış bilgilendirici videolarda istemci, çekimin dosyasını, hareket tarifini ve seslendirilen cümleyi eşleştirir. Kurgu boyunca kare sırası doğrulanırsa her sahnenin kadrajını ve altyazısını ayrı inceler. Eksik eşleşmede kapsamlı incelemeye geri döner.
+
 - **Üretim sırasında** Windows’ta boş bellek daralırsa istemci yeni bir model yüklemeden önce bekler. Bekleme uzarsa nedenini projede gösterir ve son kayıtlı aşamadan devam eder. Farklı disklerdeki üretim işleri aynı anda ekran kartını kullanmaz.
 
 - **Yerelde üret** ile EMA seslendirmesi tamamlandığında istemci ses modelinin belleğini görsel denetimden önce serbest bırakır. Kendi açtığı yazım servisinde aynı anda tek model ve tek istek çalıştırır.

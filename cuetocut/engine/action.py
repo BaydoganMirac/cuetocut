@@ -561,10 +561,15 @@ def visible_interval(data, times, cue):
     return {"start": times[start - 1], "end": times[end - 1], "step": times[1] - times[0]}
 
 
+def inspected_take(video_sha, cue, narration, motion):
+    return hashlib.sha256(json.dumps([video_sha, cue, narration, motion]).encode()).hexdigest()
+
+
 def inspect_action(provider, video, cue, narration, cache, motion="", check_artifacts=False, opening=None,
                    shadow_plate=None, story_brief=None, later_beat=None, cylinder=False, follow_up=False):
     revision = (8 if provider == "ollama" else 7) if check_artifacts else 5
-    inputs = [revision, provider, digest(video), cue, narration, motion, {"visible_interval": 1}]
+    video_sha = digest(video)
+    inputs = [revision, provider, video_sha, cue, narration, motion, {"visible_interval": 1}]
     if cue:
         inputs.append({"result_after_start": 1})
     if cylinder:
@@ -637,6 +642,8 @@ def inspect_action(provider, video, cue, narration, cache, motion="", check_arti
         "source_seconds": times[data["sample"] - 1] if seen else None,
         "sample_interval_seconds": (times[-1] - times[0]) / 8 if seen else None,
     }
+    if data["state"] == "visible":
+        observation["inspected_take"] = inspected_take(video_sha, cue, narration, motion)
     if interval:
         observation["visible_interval"] = interval
     if measured_shadow:

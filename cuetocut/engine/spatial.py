@@ -7,7 +7,7 @@ import re
 import shutil
 import subprocess
 
-from .media import FPS, ff, media_scratch, probe
+from .media import FPS, digest, ff, media_scratch, probe
 from .piston import STROKES
 
 ACTIONS = {
@@ -97,7 +97,7 @@ def compare_order(source_frames, cut_frames):
     if len(source_frames) < 9 or len(cut_frames) < 9:
         return []
     matches = []
-    for n in range(1, 9):
+    for n in range(1, 10):
         frame = cut_frames[round((len(cut_frames)-1)*n/10)]
         distances = []
         for reference in source_frames:
@@ -114,16 +114,26 @@ def compare_order(source_frames, cut_frames):
     return []
 
 
-def cut_evidence(video, scenes, media):
+def cut_evidence(video, scenes, media, shots):
+    from .action import inspected_take
+
     def thumbnails(path, *interval):
-        raw = ff(*interval, "-i", path, "-vf", "scale=18:32:flags=area,format=gray", "-an",
+        raw = ff(*interval, "-threads", "1", "-i", path, "-vf", "scale=18:32:flags=area,format=gray",
+                 "-frames:v", 30 * FPS, "-an",
                  "-f", "rawvideo", "pipe:1")
         return [raw[i:i+576] for i in range(0,len(raw),576)]
 
     result = {}
-    for scene, source in zip(scenes, media, strict=True):
+    for scene, source, shot in zip(scenes, media, shots, strict=True):
         action = source.get("action") or {}
-        if source.get("source_method") != "blender" or action.get("state") != "visible":
+        if (source.get("source_method") not in {"blender", "schematic", "diagram", "generated_video", "cleaned_video"}
+                or action.get("state") != "visible" or not action.get("detail", "").strip()
+                or not scene.get("animated") or scene.get("flat_reframing")
+                or scene.get("narration") != shot["narration"]):
+            continue
+        stamp = inspected_take(digest(source["path"]), shot.get("action_cue", "").strip(),
+                               shot["narration"], shot["motion"])
+        if stamp != action.get("inspected_take"):
             continue
         cut = thumbnails(video, "-ss", str(scene["start"]), "-t", str(scene["end"]-scene["start"]))
         positions = compare_order(thumbnails(source["path"]), cut)

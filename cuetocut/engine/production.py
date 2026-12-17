@@ -829,6 +829,7 @@ def produce(job, local):
     localized_feedback_tried = prior_attempt.get("localized_feedback_tried", False)
     missing_originals = prior_attempt.get('missing_originals', {})
     motion_retries = set(prior_attempt.get("motion_retries", []))
+    approved_plan = prior_attempt.get("approved_plan")
 
     @measure("file_write")
     def save_candidate():
@@ -846,6 +847,7 @@ def produce(job, local):
                     "localized_feedback_tried": localized_feedback_tried,
                     "missing_originals": missing_originals,
                     "motion_retries": sorted(motion_retries),
+                    "approved_plan": approved_plan,
                 },
                 ensure_ascii=False,
             ),
@@ -970,6 +972,8 @@ def produce(job, local):
                     assessment = check_plan(hold)
                 if not assessment["passed"]:
                     raise QualityFailure(json.dumps(assessment["issues"], ensure_ascii=False))
+                if factual and sources and local_narration:
+                    approved_plan = editorial.plan_stamp(story, sources, p["brief"])
                 if local_narration and not visual_assets and p.get("device_draft"):
                     notify("Anlatım ve çekim süreleri karşılaştırılıyor", 21)
                     check_story_timing(story, cache, p, editorial.animated_shots(story, p.get("motion", 0)),
@@ -1081,7 +1085,7 @@ def produce(job, local):
                     if evidence:
                         checks.insert(0, {"name": "Sayısal kaynak denetimi", "passed": True,
                                           "detail": f"{len(evidence)} kaynak eşleşmesi kurgudaki anlatımla karşılaştırıldı."})
-                order = spatial.cut_evidence(out / "video.mp4", scenes, media)
+                order = spatial.cut_evidence(out / "video.mp4", scenes, media, story["shots"])
                 opening_check = None
                 if observation:
                     notify("İlk iki saniye sessiz ve altyazısız inceleniyor", 88)
@@ -1097,6 +1101,8 @@ def produce(job, local):
                         notify("Karakter, nesne ve eylem sonuçları karşılaştırılıyor", 89)
                         editorial.compare_story(job["provider"], observations, story["shots"])
                 opening_count = next((i for i, s in enumerate(scenes) if s["animated"]), len(scenes))
+                if order:
+                    notify("Kurgudaki hareketler kaynak çekimlerle karşılaştırılıyor", 89)
                 review = editorial.critique(
                     job["provider"],
                     story,
@@ -1106,6 +1112,7 @@ def produce(job, local):
                     p["brief"],
                     notes,
                     original_story,
+                    approved_plan=approved_plan if factual and local_narration else None,
                     captions_only=bool(prior_sheet and preservation.caption_revision(previous, scenes, notes)),
                     audience=profile.get("audience", ""),
                     measured_positions=positions,
@@ -1159,7 +1166,9 @@ def produce(job, local):
                 sequence_cut = None
                 if sequence_plan and review["passed"]:
                     notify("Kurgu, sahnelerde görülenlerle karşılaştırılıyor", 91)
-                    sequence_cut = sequence.audit(job["provider"], story["shots"], p["genre"], observations)
+                    sequence_rows = {k: {**row, "change": order[int(k)]["observed_on_source"]}
+                                     if int(k) in order and not row.get("change") else row for k, row in observations.items()}
+                    sequence_cut = sequence.audit(job["provider"], story["shots"], p["genre"], sequence_rows)
                     if cylinders:
                         sequence.verify_stroke_links(sequence_cut, story["shots"], scenes)
                     if repeats := sequence.findings(sequence_cut, story["shots"], scenes):

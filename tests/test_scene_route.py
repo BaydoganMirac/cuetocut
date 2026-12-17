@@ -113,7 +113,7 @@ class SceneRoutingTests(unittest.TestCase):
 
     def test_only_matching_forward_motion_can_support_the_cut(self):
         frames = [bytes([(i*21)%255])*576 for i in range(11)]
-        self.assertEqual(len(spatial.compare_order(frames, frames)), 8)
+        self.assertEqual(len(spatial.compare_order(frames, frames)), 9)
         self.assertFalse(spatial.compare_order(frames, frames[::-1]))
         self.assertFalse(spatial.compare_order(frames, [frames[3]]*11))
         self.assertFalse(spatial.compare_order([frames[0]]*11, frames))

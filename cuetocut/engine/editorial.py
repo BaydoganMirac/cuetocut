@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -1786,6 +1787,56 @@ specific uncertainty and mark the affected check false."""
                 summary=" · ".join(f"{n}. {rows[str(n)]['evidence']}" for n in targets)[:1400])
 
 
+def plan_stamp(story, sources, brief):
+    """Retakes, measured speaking speed and automatic subtitle placement have separate checks."""
+    shots = [{k: v for k, v in s.items() if k not in {"motion_take", "pace", "caption_position"}}
+             for s in story["shots"]]
+    payload = json.dumps([{**story, "shots": shots}, sources, brief], sort_keys=True)
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def complete_motion(order, count):
+    # Partial matches are useful context but cannot carry a prior review over to the edit.
+    for number in range(1, count + 1):
+        pairs = order.get(number, {}).get("matched_percent", [])
+        if (len(pairs) < 8 or pairs[0][0] != 10 or pairs[-1][0] != 90
+                or any(abs(i-j) > 5 for i, j in pairs)
+                or any(a[0] >= b[0] or a[1] >= b[1] for a, b in zip(pairs, pairs[1:]))):
+            return False
+    return count > 0
+
+
+def inspect_matched_cut(provider, sheet, shots, order):
+    """The source editor checked the motion. Inspect what the final encode added, shot by shot."""
+    from .media import ff
+
+    prompt = """Check these three frames of ONE edited shot, left to right. Describe what is visible.
+Look for damage introduced in editing: unreadable or clipped lettering, an overlay hiding the main
+action, a cropped subject, broken geometry, the wrong subject or a broken transition. The spoken
+line need not appear in full in any one subtitle. This is a sample, not the entire movement.
+If the pictures clearly contradict the inspected take or line, identify the two incompatible states.
+Do not infer a reversal from a single pose. In detail give concise visual evidence in Turkish.
+Use clear only for a readable, intact shot. Use uncertain for ambiguous evidence.\n"""
+    states = ["clear", "captions", "visual", "uncertain"]
+    schema = obj(detail=STRING, verdict={"type":"string", "enum":states})
+    issues, evidence = [], []
+    for n, shot in enumerate(shots, 1):
+        row = sheet.parent / f"edited-{n}.jpg"
+        ff("-i", sheet, "-vf", f"crop=iw:ih/{len(shots)}:0:{n-1}*ih/{len(shots)}", "-frames:v", 1, row)
+        context = {"line": shot["narration"], "inspected_take": order[n]["observed_on_source"]}
+        verdict = generate(provider, prompt + json.dumps(context, ensure_ascii=False), schema, [row],
+                           max_tokens=300, temperature=0, keep_alive=30 if n < len(shots) else 0)
+        if (not isinstance(verdict, dict) or verdict.get("verdict") not in states
+                or not isinstance(verdict.get("detail"), str) or not verdict["detail"].strip()):
+            raise ProviderUnavailable(f"{n}. sahnenin kurgu denetimi eksik kaldı.")
+        detail = verdict["detail"].strip()[:500]
+        evidence.append(f"{n}. sahne · {detail}")
+        if verdict["verdict"] != "clear":
+            category = "captions" if verdict["verdict"] == "captions" else "visual"
+            issues.append(dict(scene=n, category=category, severity="blocking", detail=detail))
+    return dict(passed=not issues, issues=issues, notes=[], summary=" ".join(evidence))
+
+
 def critique(
     provider,
     story,
@@ -1810,7 +1861,13 @@ def critique(
     brief_rules=None,
     editable_narration=False,
     captions_only=False,
+    approved_plan=None,
 ):
+    if (approved_plan and len(preview) == 1 and not any((previous, notes, preferences, audience, brief_rules,
+            uncertain_actions, still_scenes, reframed_scenes, opening_hold, captions_only))
+            and approved_plan == plan_stamp(story, sources, brief)
+            and complete_motion(verified_order or {}, len(story["shots"]))):
+        return inspect_matched_cut(provider, preview[0], story["shots"], verified_order)
     boundaries = [rule for rule in preferences if rule.get("is_boundary") is True]
     boundary_checks = review_boundaries(provider, story, boundaries, preview) if boundaries else []
     rejected = [{"scene": check["scene"], "category": "audience", "severity": "blocking",
@@ -2213,7 +2270,7 @@ def route_frame_disputes(review):
             continue
         text = issue["detail"]
         if (re.search(r"\b(?:kare(?:de|ler\w*|nin|yi)?|görüntü\w*|görsel\w*|frames?|visuals?|footage)\b", text, re.I)
-                and re.search(r"\b(?:alt\s*yaz\w*|gösteril\w*|görünü\w*|görül\w*|subtitles?|captions?|shows?|visible)\b",
+                and re.search(r"\b(?:alt\s*yaz\w*|göster\w*|görünü\w*|görül\w*|subtitles?|captions?|shows?|depicts?|visible)\b",
                               text, re.I)):
             issue.update(category="visual", narration_comparison=True)
 
