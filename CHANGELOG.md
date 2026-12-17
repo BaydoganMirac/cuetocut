@@ -5,13 +5,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
 | macOS | Apple Silicon için 0.2.96 önizlemesi indirilebilir. | [Mac sürüm notları](#12-aralık-2026--macos-0296-önizlemesi) |
-| Windows | Vitrin 0.2.99 önizlemesi indirilebilir. | [Son Windows sürüm notları](#16-aralık-2026--windows-0299-önizlemesi) |
+| Windows | Vitrin 0.2.100 önizlemesi indirilebilir. | [Son Windows sürüm notları](#17-aralık-2026--windows-02100-önizlemesi) |
 | Cloud | E-posta koduyla kayıt, giriş ve mevcut hesabı taşıma yayında. | [Cloud güncellemesi](#13-aralık-2026--cloud-güncellemesi) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.99 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.99-preview/CueToCut-Setup-0.2.99-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.100 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.100-preview/CueToCut-Setup-0.2.100-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
 
-## Windows · Yayın bekleyen değişiklikler
+## 17 Aralık 2026 · Windows 0.2.100 önizlemesi
+
+[Kurulum, taşınabilir sürüm ve dosya doğrulama bilgileri](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.100-preview)
 
 - **Sahne kontrolünde** yerel senaryo düzeltildiğinde istemci artık seslendirmede geçmeyen sözlere göre hareket zamanlamaz. İki kare için yalnızca altyazıyı tekrarlayan açıklamalar, görüntüye yapılan itirazı kapatamaz.
 
