@@ -567,8 +567,9 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                     story_brief=brief,
                     later_beat=later_beat,
                     cylinder=source_method == "diagram" and s.get("piston_view") in piston.STROKES,
-                    # Consecutive mechanical takes use the local renderer, leaving the GPU free for review.
-                    follow_up=routes[i:i + 2] == ["mechanism", "mechanism"],
+                    # Retain the reviewer only between CPU drawings. Cycles needs the GPU for the next take.
+                    follow_up=(source_method != "blender" and routes[i:i + 2] == ["mechanism", "mechanism"]
+                               and not spatial.direct(project_info, story, next_shot, i+1)),
                 )
                 if (observation.get("generated_artifact") and source_method == "generated_video"
                         and drawn_still and job["kind"] == "produce" and not observation.get("redraw")):

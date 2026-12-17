@@ -1,7 +1,7 @@
 """Self-contained Blender entry point. Only numeric transforms and local geometry are animated."""
 import json
-from math import atan2, cos, pi, radians, sin, sqrt, tau
 from pathlib import Path
+from math import atan2, cos, pi, radians, sin, sqrt, tau
 import sys
 
 PHASES = ("intake", "compression", "power", "exhaust")
@@ -330,7 +330,8 @@ def render(plan, frames):
         camera.rotation_euler = (aim-camera.location).to_track_quat("-Z","Y").to_euler()
     bpy.app.handlers.frame_change_pre.append(animate)
     scene.frame_start, scene.frame_end = 1, frames
-    scene.render.filepath = str(Path.cwd()/"####")
+    # Blender parses braces in absolute paths as template variables.
+    scene.render.filepath = str(Path.cwd()/"####").replace("{", "{{").replace("}", "}}")
     bpy.ops.render.render(animation=True)
 
 

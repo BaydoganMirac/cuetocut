@@ -1,3 +1,6 @@
+import json
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -66,7 +69,7 @@ class SceneRoutingTests(unittest.TestCase):
         for view in (*spatial.ACTIONS, *spatial.STROKES):
             key = "spatial_view" if view in spatial.ACTIONS else "piston_view"
             shot = dict(self.shot, **{key: view}, visual="contact between moving parts")
-            story = dict(self.story, shots=[shot])
+            story = dict(self.story, shots=[shot, shot])
             with (self.subTest(view=view), tempfile.TemporaryDirectory() as folder,
                   patch.object(production, "Graphics") as graphics,
                   patch.object(spatial, "render", return_value=Path("model.mp4")) as render,
@@ -75,10 +78,12 @@ class SceneRoutingTests(unittest.TestCase):
                 media, _ = production.make_media(self.job, self.project, story, root, root, [], None, notify=Mock())
                 plan = dict(action=view, focus="contact", side=1)
                 blender_scene.validate(plan)
-                render.assert_called_once_with(root, plan)
+                self.assertEqual(render.call_args_list[0].args, (root, plan))
+                self.assertEqual(render.call_args_list[1].args, (root, dict(plan, side=-1)))
                 self.assertEqual(media[0]["camera"], plan)
                 self.assertEqual(media[0]["source_method"], "blender")
                 self.assertFalse(inspect.call_args.kwargs["cylinder"])
+                self.assertFalse(inspect.call_args_list[0].kwargs["follow_up"])
                 graphics.return_value.animate.assert_not_called()
 
     def test_spatial_never_overrides_evidence_or_executes_generated_code(self):
@@ -101,6 +106,23 @@ class SceneRoutingTests(unittest.TestCase):
             self.assertAlmostEqual(math.hypot(x,z), .85)
             self.assertAlmostEqual(math.hypot(x,top-z), 2.75)
             self.assertLess(top+.544, 4.3)
+
+    @unittest.skipUnless(os.environ.get("CUETOCUT_TEST_BLENDER") == "1", "Local Blender integration")
+    def test_real_blender_draws_other_mechanisms_in_motion(self):
+        binary = spatial.executable()
+        self.assertTrue(binary)
+        for view in spatial.ACTIONS:
+            with self.subTest(view=view), tempfile.TemporaryDirectory() as work:
+                plan = spatial.direct(self.project, self.story, dict(self.shot, spatial_view=view), 0)
+                subprocess.run([binary, "--background", "--factory-startup", "--disable-autoexec",
+                                "--python-exit-code", "1", "--python", str(spatial.SCRIPT.resolve()),
+                                "--", json.dumps([plan, 3])], cwd=work, check=True, timeout=120,
+                               stdout=subprocess.DEVNULL)
+                frames = sorted(Path(work).glob("*.jpg"))
+                self.assertEqual(len(frames), 3)
+                self.assertNotEqual(frames[0].read_bytes(), frames[1].read_bytes())
+                stream = spatial.probe(frames[1])["streams"][0]
+                self.assertEqual((stream["width"], stream["height"]), (720,1280))
 
     def test_unavailable_technical_drawing_cannot_be_invented(self):
         self.shot.update(visual="cross section")

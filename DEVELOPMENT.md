@@ -15,6 +15,12 @@ Dağıtımda `CUETOCUT_CLOUD_URL` ile başlangıç Cloud adresi verilebilir. HTT
 
 ## Yerel üretim
 
+**Üç boyutlu teknik anlatım** için [Blender 4.5 LTS](https://www.blender.org/download/lts/4-5/) sürümünü kurup CueToCut’ı yeniden aç. Windows’ta **Bilgilendirici** türünü ve **Teknik şema** tarzını seç. Örneğin “İki dişli birbirini nasıl döndürür?” diye sor. İstemci, kaynaklarla uyumlu bir hareket seçerse üretim sırasında **Blender ile 3B çekim** görünür. Blender’ı ayrıca açman gerekmez.
+
+Kütüphanede birbirine geçen iki dişli, basit sarkaç, krank ve biyel ile dört zamanlı benzinli motorun kesiti var. Bunlar öğretici genel modellerdir. Belirli bir ürünün gerçek görüntüsünü istediğinde lisanslı medya araması kullanılır. Yerel yazım modeli, ses ve video araçları gerekir. Blender çekimleri ComfyUI kullanmaz. Başka sahneler, seçilen yönteme göre ek modeller gerektirebilir.
+
+İstemci Blender’ı sistem yolunda veya Windows’un standart Blender Foundation klasöründe arar. Taşınabilir kurulumda `CUETOCUT_BLENDER` ortam değişkenine `blender.exe` dosyasının tam yolunu ver. Modelin seçtiği hareket ve kadraj, istemciyle gelen sınırlı listeden doğrulanır. Blender yalnızca paket içindeki sahne kodunu çalıştırır.
+
 **Codex ile planla** yalnızca masaüstünde açıkça seçilen, dosyasız bir konu için çalışır. Cihazdaki Codex CLI oturumu kullanılır. İstek konu, süre, dil, tür, tarz ve sabit yönetmen kurallarını içerir. İstemci çalışma klasörünü ayırır, komut araçlarını kapatır, yapılandırılmış yanıtı doğrular ve yerel sıraya ekler. Olağan proje eşitlemesi ayrıca devam eder. İstemci kendi başına tekrar Codex çağrısı yapmaz. Planlama için hesap limitleri geçerlidir. Kontroller ve sahne düzenleme Ollama ile yapılır. [Planlama kuralları](cuetocut/engine/assets/cuetocut-director/SKILL.md).
 
 **Üretim hazırlığı → Grafikler** isteğe bağlı HyperFrames 0.10.42 desteğini açar. Node.js 22.19+ ile npm ve Chrome veya Edge gerekir. Kurulum sürümleri ve dosya bütünlükleri sabitlenmiştir. Teknik çizim için yalnızca doğrulanmış geometriler ve yazılar yerel şablona verilir. Kurulum kapalıyken standart çizim motoru kullanılır. Açıkken süre, boyut veya hareket kontrolü başarısız olursa ilgili sahne bildirilir. Hazırlık ekranından kapatmak kurulu paketi silmez.

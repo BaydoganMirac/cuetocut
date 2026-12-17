@@ -13,7 +13,9 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
-- **Teknik videolarda üç boyutlu çekimler** için [Blender 4.5 LTS](https://www.blender.org/download/lts/4-5/) kuruluysa Yeni video ekranında Bilgi ve Teknik seçenekleriyle konunu yaz. CueToCut, anlatıma uygun dişli, sarkaç, krank veya dört zamanlı motor kesitini bilgisayarında canlandırabilir. Kadrajı sahneye göre seçer. Bu çekimler için ComfyUI gerekmez. Gerçek ürün fotoğrafı veya kaydı istendiğinde genel bir model onun yerine kullanılmaz.
+- **Ardışık 3B çekimlerde** görsel denetçi, Blender’ın bir sonraki sahneye geçebilmesi için kontrolün ardından belleği bırakır.
+
+- **Üç boyutlu teknik videolar** için Windows’ta **Bilgilendirici** ve **Teknik şema** seçenekleriyle konunu yaz. [Blender 4.5 LTS](https://www.blender.org/download/lts/4-5/) kuruluysa CueToCut dişlileri, sarkacı, krank mekanizmasını veya dört zamanlı benzinli motor kesitini bilgisayarında canlandırabilir. Kadrajı sahneye göre seçer. Bu çekimler için ComfyUI gerekmez. [Kurulum ve kapsam](DEVELOPMENT.md#yerel-üretim)
 
 - **Öyküde ilk kare** uygun bulunmazsa istemci, oluşturduğu çizimi aynı plan ve seslendirmeyle bir kez daha dener. Kullanıcının yüklediği görüntüler ve mevcut sürümler bu işlemle değiştirilmez.
 
