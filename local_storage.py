@@ -42,16 +42,22 @@ def device_path(path):
 class MemoryStatus(ctypes.Structure):
     _fields_ = [("length", wintypes.DWORD), ("load", wintypes.DWORD),
                 ("total", ctypes.c_uint64), ("available", ctypes.c_uint64),
-                ("other", ctypes.c_uint64 * 5)]
+                ("commit_limit", ctypes.c_uint64), ("commit_free", ctypes.c_uint64),
+                ("other", ctypes.c_uint64 * 3)]
 
 
-def physical_memory():
+def memory_status():
     if os.name != "nt":
         return None
     memory = MemoryStatus(length=ctypes.sizeof(MemoryStatus))
     if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(memory)):
-        return memory.total, memory.available
+        return memory
     return None
+
+
+def physical_memory():
+    if memory := memory_status():
+        return memory.total, memory.available
 
 
 class LastInputInfo(ctypes.Structure):
@@ -116,8 +122,21 @@ class DeviceBusy(RuntimeError):
 
 
 @contextmanager
-def device_slot(root):
-    with (root / "worker.lock").open("a+b") as lock:
+def device_slot(root, *, compute=False):
+    # A different library or working disk still shares the same Windows GPU and RAM.
+    if compute and os.name == "nt" and os.getenv("LOCALAPPDATA"):
+        shared = device_path(Path(os.environ["LOCALAPPDATA"]) / "CueToCut")
+        shared.mkdir(parents=True, exist_ok=True)
+        with _worker_lock(shared / "compute.lock"), _worker_lock(root / "worker.lock"):
+            yield
+    else:
+        with _worker_lock(root / "worker.lock"):
+            yield
+
+
+@contextmanager
+def _worker_lock(path):
+    with path.open("a+b") as lock:
         lock.seek(0)
         try:
             if os.name == "nt":

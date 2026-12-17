@@ -13,6 +13,10 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Üretim sırasında** Windows’ta boş bellek daralırsa istemci yeni bir model yüklemeden önce bekler. Bekleme uzarsa nedenini projede gösterir ve son kayıtlı aşamadan devam eder. Farklı disklerdeki üretim işleri aynı anda ekran kartını kullanmaz.
+
+- **Yerelde üret** ile EMA seslendirmesi tamamlandığında istemci ses modelinin belleğini görsel denetimden önce serbest bırakır. Kendi açtığı yazım servisinde aynı anda tek model ve tek istek çalıştırır.
+
 - **3B sahnelerin son kontrolünde** istemci, kurgudaki hareket sırasını orijinal çekimden alınan karelerle karşılaştırır. Kamera değiştiğinde veya görüntünün üzerine altyazı geldiğinde denetçi aynı sahnenin önceki gözlemini de görebilir.
 
 - **Kaynağa dayalı itirazlarda** istemci, metni değiştirmeden önce söz konusu sahnenin kullandığı kaynakları yeniden inceler. İtirazın kaldırılması için anlatımı destekleyen bölümün kaynak metinde birebir bulunması gerekir.

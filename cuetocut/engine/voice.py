@@ -6,6 +6,8 @@ import re
 import shutil
 import subprocess
 import tempfile
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
 
@@ -139,6 +141,37 @@ def ema_voice():
     return EMA._from_parts(acoustic, decoder, Frontend(acoustic.vocab), cpu)
 
 
+_speech_worker = ContextVar("speech_worker", default=None)
+
+
+@contextmanager
+def speech_batch():
+    """One lazy CPU worker for all uncached lines, never retained across production phases."""
+    if os.name != "nt" or os.environ.get("CUETOCUT_DEVICE_RUNTIME") != "1":
+        yield
+        return
+    from concurrent.futures import ProcessPoolExecutor
+
+    with ProcessPoolExecutor(max_workers=1) as worker:
+        token = _speech_worker.set(worker)
+        try:
+            yield
+        finally:
+            _speech_worker.reset(token)
+
+
+def finish_speech():
+    # Assembly continues with visual inspection before the batch scope exits.
+    if worker := _speech_worker.get():
+        worker.shutdown(wait=True)
+        _speech_worker.set(None)
+
+
+def record_ema(text, raw):
+    speech = ema_voice().say(text, seed=0, path=str(raw))
+    return [(word.text, float(word.start)) for word in speech.words]
+
+
 def caption_starts(wav, groups, pronunciations=None):
     """Return spoken starts for the printed cards only when all words align to the same recording."""
     receipt = wav.with_suffix(".words.json")
@@ -208,8 +241,9 @@ class Voice:
         raw = staging / "raw.wav"
         marks = None
         if self.narrator == "ema":
-            speech = ema_voice().say(text, seed=0, path=str(raw))
-            marks = [(word.text, word.start / float(f"{pace:.2f}")) for word in speech.words]
+            worker = _speech_worker.get()
+            words = worker.submit(record_ema, text, raw).result() if worker else record_ema(text, raw)
+            marks = [(word, at / float(f"{pace:.2f}")) for word, at in words]
         elif self.language == "tr":
             from pocket_tts_turkish import TurkishTTS, save_wav
 

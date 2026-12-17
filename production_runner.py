@@ -24,14 +24,14 @@ if __package__:
     from .cuetocut_client import (VISUAL_CLEANUP_PENDING, disk_key, draft_media_manifest, draft_media_metadata,
                                  measure_job_duration, presentation_edit, read_json, stop_child_process, visual_cleanup_endpoint, write_local)
     from .ffmpeg_tools import DOWNLOAD_BYTES as VIDEO_DOWNLOAD_BYTES
-    from .local_storage import DeviceBusy, device_slot, file_digest, file_identity, physical_memory
+    from .local_storage import DeviceBusy, device_slot, file_digest, file_identity, memory_status, physical_memory
 else:
     from archives import PLATFORM_FILES, VERSION_FILES, publication_file_sizes
     from comfy_models import MODELS, configured_model_directories, device_plan
     from cuetocut_client import (VISUAL_CLEANUP_PENDING, disk_key, draft_media_manifest, draft_media_metadata,
                                 measure_job_duration, presentation_edit, read_json, stop_child_process, visual_cleanup_endpoint, write_local)
     from ffmpeg_tools import DOWNLOAD_BYTES as VIDEO_DOWNLOAD_BYTES
-    from local_storage import DeviceBusy, device_slot, file_digest, file_identity, physical_memory
+    from local_storage import DeviceBusy, device_slot, file_digest, file_identity, memory_status, physical_memory
 
 from cuetocut.engine.ema_assets import EMA_FILES, EMA_REPO, cached_ema_files, installed_ema_files, valid_ema_file
 
@@ -145,7 +145,7 @@ def cleanup_stopped_job(path):
     if not pending and (details.get("existing_only") or details.get("sources_only") or presentation_edit(job)):
         return
     try:
-        with device_slot(config.DATA):
+        with device_slot(config.DATA, compute=True):
             cleanup_gpu(path, {"workspace": disk_key(details["scope"]), "project_id": disk_key(job["project"]),
                                "id": disk_key(job["id"])}, interrupt=True)
     except DeviceBusy:
@@ -905,7 +905,8 @@ def writer_service():
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         address = f"127.0.0.1:{listener.getsockname()[1]}"
-    environment = dict(os.environ, OLLAMA_HOST=address, OLLAMA_MODELS=str(folder), OLLAMA_NO_CLOUD="1")
+    environment = dict(os.environ, OLLAMA_HOST=address, OLLAMA_MODELS=str(folder), OLLAMA_NO_CLOUD="1",
+                       OLLAMA_NUM_PARALLEL="1", OLLAMA_MAX_LOADED_MODELS="1")
     environment.pop("OLLAMA_ORIGINS", None)
     server = subprocess.Popen([executable, "serve"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                               stderr=subprocess.DEVNULL, env=environment,
@@ -931,6 +932,27 @@ def writer_service():
             stop_child_process(server)
 
 
+def check_writer_memory():
+    """Delay a cold model load when Windows cannot absorb its transient allocation."""
+    from cuetocut import config
+    from cuetocut.readiness import read_json as fetch
+
+    for attempt in range(11):
+        memory = memory_status()
+        if not memory or (memory.available >= 3840 * 2**20 and memory.commit_free >= 6 * 2**30):
+            return
+        if memory.available >= 1536 * 2**20 and memory.commit_free >= 2 * 2**30:
+            try:
+                loaded = fetch(config.OLLAMA_URL + "/api/ps", timeout=1)["models"]
+                if any(m["name"] == os.getenv("STUDIO_OLLAMA_MODEL", "qwen3.5:4b") for m in loaded):
+                    return
+            except (OSError, KeyError, TypeError, ValueError):
+                pass
+        if attempt < 10:
+            time.sleep(2)
+    raise DeviceBusy("Yerel model için boş bellek bekleniyor. Üretim son kayıtlı aşamadan devam edecek.")
+
+
 def configure_review_device():
     # Windows GPU allocations also count against the system commit limit. A vision model
     # loaded after diffusion can exhaust a 16 GiB machine even with free VRAM.
@@ -944,6 +966,9 @@ def configure_review_device():
 
 def run(path):
     os.environ["CUETOCUT_DEVICE_RUNTIME"] = "1"
+    from cuetocut.engine import providers
+    previous_guard = providers.before_inference
+    providers.before_inference = check_writer_memory
     status = path.with_name("status.json")
     try:
         from cuetocut import config
@@ -969,7 +994,7 @@ def run(path):
                 profile["post_examples"] = excerpts
             history = job.get("history", [])
             performance = json.loads(os.environ.pop("CUETOCUT_IDEA_PERFORMANCE", "null"))
-            with device_slot(config.DATA), writer_service():
+            with device_slot(config.DATA, compute=True), writer_service():
                 if related:
                     suggestions = propose_connection("ollama", profile, related, history, performance)
                 else:
@@ -1044,7 +1069,7 @@ def run(path):
             "elapsed": max(0, elapsed()),
         }
         from cuetocut.engine.metrics import Measurements
-        with device_slot(config.DATA), writer_service():
+        with device_slot(config.DATA, compute=True), writer_service():
             local.metrics = Measurements(path.parent, physical_memory, save)
             if existing_only or sources_only:
                 # Do not claim, interrupt or flush ComfyUI for a job that only edits existing media.
@@ -1120,6 +1145,8 @@ def run(path):
         if isinstance(error, MissingOriginal):
             failure["source_report"] = error.source_report
         save(status, failure)
+    finally:
+        providers.before_inference = previous_guard
 
 
 def transcription_tool_available():

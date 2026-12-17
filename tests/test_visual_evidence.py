@@ -932,6 +932,8 @@ class InstalledWriterTests(unittest.TestCase):
                 self.assertTrue(config.OLLAMA_URL.startswith("http://127.0.0.1:"))
                 self.assertNotEqual(config.OLLAMA_URL, original)
                 self.assertEqual(start.call_args.kwargs["env"]["OLLAMA_NO_CLOUD"], "1")
+                self.assertEqual(start.call_args.kwargs["env"]["OLLAMA_NUM_PARALLEL"], "1")
+                self.assertEqual(start.call_args.kwargs["env"]["OLLAMA_MAX_LOADED_MODELS"], "1")
                 raise RuntimeError("stop")
             self.assertEqual(config.OLLAMA_URL, original)
             self.assertEqual(stop.call_count, 2)

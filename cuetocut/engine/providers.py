@@ -13,6 +13,8 @@ from .metrics import measure, record
 from .piston import VIEWS as PISTON_VIEWS
 from .sound import EFFECTS, MUSIC
 
+before_inference = None
+
 
 class ProviderUnavailable(RuntimeError):
     pass
@@ -128,10 +130,15 @@ REVIEW = obj(
 
 
 def ollama(prompt, schema, images=(), max_tokens=4500, keep_alive=0, temperature=0.35):
+    if before_inference:
+        before_inference()
     message = {"role": "user", "content": prompt}
     if images:
         message["images"] = [base64.b64encode(p.read_bytes()).decode("ascii") for p in images]
     options = {"temperature": temperature, "num_ctx": 12288, "num_predict": max_tokens}
+    if os.environ.get("CUETOCUT_DEVICE_RUNTIME") == "1":
+        # Bound prompt-processing workspace without truncating the script or the evidence.
+        options["num_batch"] = 128
     if os.environ.get("STUDIO_OLLAMA_CPU") == "1":
         options["num_gpu"] = 0
     elif images and os.environ.get("CUETOCUT_SPLIT_REVIEW") == "1":

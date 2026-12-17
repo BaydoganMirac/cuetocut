@@ -29,7 +29,7 @@ from .media import (
 from .piston import STROKES
 from .quality import DURATION_LIMITS, QualityFailure
 from .sound import write_effects, write_music
-from .voice import Voice, caption_starts, keep_measurements_together
+from .voice import Voice, caption_starts, finish_speech, keep_measurements_together, speech_batch
 
 
 def master_audio(samples):
@@ -93,6 +93,7 @@ def take_floor(length, method):
     return math.ceil(length * FPS / 1.35)
 
 
+@speech_batch()
 def narration_order_options(story, media, cache, language, brief):
     """Measure whether two existing lines can put their spoken cue on the observed movement."""
     if not media or language != "tr" or story.get("narrator") != "ema":
@@ -132,6 +133,7 @@ def recorded_frames(recording, index, cursor):
     return max(1, round(boundary * FPS) - cursor)
 
 
+@speech_batch()
 def opening_duration(story, cache, language, recorded=None, shot_count=1):
     """Time the opening shots with the same speech, per-shot padding and rounding as the edit."""
     frames = 0
@@ -277,6 +279,7 @@ def reframe_video(source, destination, dx, dy):
     ff("-i", source, "-vf", filters, "-c:v", "libx264", "-pix_fmt", "yuv420p", destination)
 
 
+@speech_batch()
 def check_story_timing(story, cache, project, animated, notify):
     """Use the same cached speech and caption timings as the edit, before drawing any pictures."""
     target = project.get("target_seconds")
@@ -348,6 +351,7 @@ def caption_positions(story, scene_map, scene_cues, title_on_screen, observation
     return caption_styles
 
 
+@speech_batch()
 def assemble(story, media, output, cache, language, narration_audio, notify, recorded=None, *,
              platform_exports=False, inspect_motion=None, caption_checks=None, observation=None,
              inspect_layout=None, placement_locked=False, locks=None, previous_scenes=()):
@@ -565,6 +569,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                 }
             )
             cursor += frames
+        finish_speech()
         if observation is not None:
             from .quality import observation_sheets, opening_strip
 
