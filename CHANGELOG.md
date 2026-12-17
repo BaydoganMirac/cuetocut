@@ -13,6 +13,12 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Kaynağa dayalı itirazlarda** istemci, metni değiştirmeden önce söz konusu sahnenin kullandığı kaynakları yeniden inceler. İtirazın kaldırılması için anlatımı destekleyen bölümün kaynak metinde birebir bulunması gerekir.
+
+- **Hareketi belirsiz kalan 3B sahnelerde** istemci, metni yeniden planlamadan önce aynı hareketi farklı bir açı ve ölçekte bir kez daha çeker.
+
+- **Son kurgu kontrolünde** anlatım ile görüntünün uyuşmadığı bildirilirse sistem ilgili sahnenin kendi metnini ve dokuz karesini karşılaştırır. Başka sahneden alınan bir cümleyle metni değiştirme riski azalır.
+
 - **Ardışık 3B çekimlerde** görsel denetçi, Blender’ın bir sonraki sahneye geçebilmesi için kontrolün ardından belleği bırakır.
 
 - **Üç boyutlu teknik videolar** için Windows’ta **Bilgilendirici** ve **Teknik şema** seçenekleriyle konunu yaz. [Blender 4.5 LTS](https://www.blender.org/download/lts/4-5/) kuruluysa CueToCut dişlileri, sarkacı, krank mekanizmasını veya dört zamanlı benzinli motor kesitini bilgisayarında canlandırabilir. Kadrajı sahneye göre seçer. Bu çekimler için ComfyUI gerekmez. [Kurulum ve kapsam](DEVELOPMENT.md#yerel-üretim)

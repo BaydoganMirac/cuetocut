@@ -68,7 +68,7 @@ class SceneRoutingTests(unittest.TestCase):
         self.project["brief"] = "An unrelated title"
         for view in (*spatial.ACTIONS, *spatial.STROKES):
             key = "spatial_view" if view in spatial.ACTIONS else "piston_view"
-            shot = dict(self.shot, **{key: view}, visual="contact between moving parts")
+            shot = dict(self.shot, **{key: view}, motion="contact between moving parts")
             story = dict(self.story, shots=[shot, shot])
             with (self.subTest(view=view), tempfile.TemporaryDirectory() as folder,
                   patch.object(production, "Graphics") as graphics,
@@ -96,6 +96,10 @@ class SceneRoutingTests(unittest.TestCase):
                            dict(kind="documentary"), dict(spatial_view="../script.py")):
                 self.assertIsNone(spatial.direct(self.project, self.story, {**shot, **change}, 0))
             plan = spatial.direct(self.project, self.story, shot, 0)
+            retry = spatial.direct(self.project, self.story, dict(shot, motion_take=1), 0)
+            self.assertEqual(plan["action"], retry["action"])
+            self.assertNotEqual(plan["focus"], retry["focus"])
+            self.assertNotEqual(plan["side"], retry["side"])
             with self.assertRaises(ValueError):
                 spatial.render(Path("."), dict(plan, python="untrusted"))
 

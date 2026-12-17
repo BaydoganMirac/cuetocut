@@ -42,14 +42,19 @@ def direct(project, story, shot, index):
         return None
     # Aim at the moving interface for contact and energy transfer, show the linkage for travel.
     focus = "assembly"
-    text = " ".join(shot.get(k, "") for k in ("visual", "motion", "narration"))
+    text = " ".join(shot.get(k, "") for k in ("motion", "narration")) or shot.get("visual", "")
     if re.search(r"\b(spark|ignit|kıvılcım|ateşle|contact|temas|teeth|dişler|pivot|mafsal)", text, re.I):
         focus = "contact"
     elif re.search(r"\b(compress|sıkış|pressure|basınç|speed|hız|accelerat|ivme)", text, re.I):
         focus = "travel"
     elif index and index == len(story["shots"]) - 1:
         focus = "reveal"
-    return {"action": action, "focus": focus, "side": 1 if index % 2 == 0 else -1}
+    side = 1 if index % 2 == 0 else -1
+    if shot.get("motion_take"):
+        # A disputed movement gets a different scale and angle, keeping the same physical action.
+        focus = "assembly" if focus == "contact" else "contact"
+        side = -side
+    return {"action": action, "focus": focus, "side": side}
 
 
 def render(cache, plan):

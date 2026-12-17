@@ -620,6 +620,8 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                         keep_review_copy(path, cache / (job["id"] + "-review-take.mp4"),
                                          [{"number": i + 1, "start": 0}], [issue])
                     findings = json.dumps([issue], ensure_ascii=False)
+                    if source_method == "blender" and job["kind"] == "produce" and not prior and not s.get("motion_take"):
+                        raise MotionRetake(i + 1, findings)
                     if source_method == "generated_video" and drawn_still and job["kind"] == "produce" and issue["retake_motion"]:
                         raise MotionRetake(i + 1, findings)
                     raise QualityFailure(findings)
@@ -946,6 +948,9 @@ def produce(job, local):
                     if p["genre"] == "fiction" and not review["passed"]:
                         notify("Senaryo bulguları doğrulanıyor", 19)
                         review = editorial.verify_fiction_plan(job["provider"], review, story, p["brief"])
+                    if factual and sources and local_narration and not review["passed"]:
+                        notify("İtiraz edilen anlatım kendi kaynaklarıyla karşılaştırılıyor", 19)
+                        review = editorial.verify_reference_disputes(job["provider"], review, story, sources)
                     if compare_brief and review["passed"]:
                         notify("İstekle sahneler karşılaştırılıyor", 19)
                         if mismatches := editorial.changed_story_details(job["provider"], story, p["brief"]):
@@ -1122,6 +1127,7 @@ def produce(job, local):
                 if rules:
                     checks.insert(0, {"name": "İstekteki koşullar", "passed": True, "detail": requirements.describe(rules)})
                 editorial.apply_observations(review, observations, story["shots"])
+                editorial.route_frame_disputes(review)
                 targets = {
                     issue["scene"]
                     for issue in review["issues"]

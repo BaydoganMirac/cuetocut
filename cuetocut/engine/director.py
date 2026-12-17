@@ -85,7 +85,9 @@ def plan(root, topic, seconds, genre, language, style):
                    "the question. Describe one step and its consequence per shot. "
                    "In alternate give a simpler, shorter spoken version of that same step, in the "
                    "requested language. Retain any quantities and direction. Introduce no new claims. "
-                   "In opening, describe which moving parts must remain in view. Vary between overall "
+                   "Describe a part that is already in position as a state, never a new action. "
+                   "Prefer precise verbs and avoid sensational claims. In opening, describe which "
+                   "moving parts must remain in view. Vary between overall "
                    "mechanism, joint detail and travel as the explanation changes. Never request text "
                    "inside the drawing. These are available actions, not factual sources.\n" + json.dumps(takes))
     prompt += "\n\n" + json.dumps(brief, ensure_ascii=False)

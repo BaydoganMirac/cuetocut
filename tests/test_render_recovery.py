@@ -48,6 +48,36 @@ class RenderRecoveryTests(unittest.TestCase):
         del points[5]
         self.assertFalse(framing.crown_evidence(points))
 
+    def test_voice_complaints_about_frames_are_rechecked_against_their_own_shot(self):
+        issues = [
+            dict(scene=1, category="narration", detail="İlk karede kapı açılıyor ama altyazı pencere diyor."),
+            dict(scene=2, category="narration", detail="The frame shows the opposite direction."),
+            dict(scene=3, category="narration", detail="Cümlenin öznesi eksik."),
+            dict(scene=4, category="accuracy", detail="İlk karede altyazı hatalı bir ölçü veriyor."),
+        ]
+        review = dict(issues=issues, passed=False, summary="Disputed frames")
+        editorial.route_frame_disputes(review)
+        self.assertEqual([i["category"] for i in issues], ["visual","visual","narration","accuracy"])
+        self.assertFalse(review["passed"])
+        story = dict(shots=[dict(narration="Kapı açıldı."), dict(narration="Pencere açıldı.")])
+        with patch.object(editorial, "generate", return_value={"decisions":[]}) as reviewer:
+            result = editorial.verify_visual_findings("ollama", review, story, "", "overview", {1:"grid"})
+        self.assertEqual(result["issues"], issues)
+        self.assertIn("Kapı açıldı.", reviewer.call_args.args[1])
+        self.assertNotIn("Pencere açıldı.", reviewer.call_args.args[1])
+
+    def test_disputed_reference_must_come_from_this_shot_and_support_the_actual_line(self):
+        story = dict(shots=[dict(narration="Kol yukarı çıkar.", references=["S1"])])
+        quote = "The arm moves from the lowest point to the highest point."
+        sources = [dict(id=i, excerpt=quote) for i in ("S1","S2")]
+        review = dict(passed=False, issues=[dict(scene=1, category="accuracy", detail="Kaynak S1 çelişiyor.")])
+        good = dict(quote=quote, source="S1", reason="Başlangıç ve bitiş uyumlu.", verdict="supported")
+        for change, expected in (({},True), (dict(source="S2"),False), (dict(quote=quote+" Invented"),False),
+                                 (dict(verdict="uncertain"),False), (dict(quote="The arm"),False)):
+            with patch.object(editorial, "generate", return_value={**good,**change}):
+                checked = editorial.verify_reference_disputes("ollama", review, story, sources)
+                self.assertEqual(checked["passed"], expected)
+
     def test_spoken_repair_cannot_copy_the_ending_or_switch_languages(self):
         story = {"shots": [dict(narration="Kapı açıldı."), dict(narration="Bir ayak sesi duyuldu."),
                            dict(narration="Kedi içeri girdi.")]}
