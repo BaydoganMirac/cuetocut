@@ -5,19 +5,21 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
 | macOS | Apple Silicon için 0.2.96 önizlemesi indirilebilir. | [Mac sürüm notları](#12-aralık-2026--macos-0296-önizlemesi) |
-| Windows | Vitrin 0.2.100 önizlemesi indirilebilir. | [Son Windows sürüm notları](#17-aralık-2026--windows-02100-önizlemesi) |
+| Windows | Vitrin 0.2.101 önizlemesi indirilebilir. | [Son Windows sürüm notları](#17-aralık-2026--windows-02101-önizlemesi) |
 | Cloud | E-posta koduyla kayıt, giriş ve mevcut hesabı taşıma yayında. | [Cloud güncellemesi](#13-aralık-2026--cloud-güncellemesi) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.100 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.100-preview/CueToCut-Setup-0.2.100-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.101 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.101-preview/CueToCut-Setup-0.2.101-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
 
-## Windows · Yayın bekleyen değişiklikler
+## 17 Aralık 2026 · Windows 0.2.101 önizlemesi
+
+[Kurulum, taşınabilir sürüm ve dosya doğrulama bilgileri](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.101-preview)
 
 - **Yerel stüdyo → Yerel ▾ → Hybrid** ile Codex, bilgilendirici bir videonun çekim planını hazırlar, senaryoyu kaynaklarla karşılaştırır ve sahne karelerini inceler. Türkçe seslendirmeyi bilgisayarındaki EMA Lightning yapar. Bu akışta Ollama ve ComfyUI gerekmez. Codex CLI oturumu ve internet gerekir. [Codex kullanım bilgileri](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan)
 
 - **Cloud AI** seçtiğinde seslendirme için Gemini TTS kullanılır. Yerel yapay zekâ modeli gerekmez. Kurgu ve Blender çekimleri bilgisayarında çalışır. **Yerel** seçeneğinde mevcut akış korunur.
 
-- **Claude ve Gemini** bağlantılarını aynı pencerede kendi API anahtarınla deneyebilirsin. Anahtarlar Windows hesabında şifrelenir. API çağrıları ücretli olabilir. Bu bağlantılar ve Cloud AI seslendirmesi deneysel aşamadadır. [Yöntemler, veri paylaşımı ve kurulum](DEVELOPMENT.md#windowsta-üretim-yöntemi)
+- **Claude ve Gemini** bağlantılarını aynı pencerede kendi API anahtarınla deneyebilirsin. Anahtarlar Windows hesabında şifrelenir. API çağrıları ücretli olabilir. Bu bağlantılar ve Cloud AI seslendirmesi deneysel aşamadadır. [Yöntemler, veri paylaşımı ve kurulum](DEVELOPMENT.md#yerel-üretim)
 
 ## 17 Aralık 2026 · Windows 0.2.100 önizlemesi
 

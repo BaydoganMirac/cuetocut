@@ -11,7 +11,7 @@ Make short videos for Reels and TikTok. Start with a topic, choose a look and re
 | Platform | Download · İndir |
 | --- | --- |
 | macOS · Apple Silicon · 0.2.96 | [Mac disk image (.dmg)][mac] |
-| Windows · x64 · 0.2.100 | [Windows installer (.exe)][exe] · [Portable (.zip)][zip] |
+| Windows · x64 · 0.2.101 | [Windows installer (.exe)][exe] · [Portable (.zip)][zip] |
 
 [All files and checksums · Tüm dosyalar ve doğrulama kodları][release]
 
@@ -21,7 +21,7 @@ Make short videos for Reels and TikTok. Start with a topic, choose a look and re
 2. Choose an MP4 on your computer. Keep the app open and connected while you watch the clip in your browser. The original stays on your computer.
 3. Pause on a scene and leave a precise note, such as *“At 00:08, hold on the rider until the engine sound fades.”*
 
-Starting from a topic on Windows? Open **Üretim hazırlığı** to set up the [local models and video tools][tools]. You can review an existing clip before installing the models.
+Starting from a topic on Windows? Open **Yerel stüdyo → Yerel ▾** and [choose a production method][tools]. For an explainer in Turkish, **Hybrid → Codex** pairs a Codex script with narration by EMA Lightning on your computer. You can review an existing clip without installing models.
 
 ## Türkçe
 
@@ -35,15 +35,15 @@ Reels ve TikTok için kısa videolar hazırla. Konunu yaz, görsel tarzını se�
 2. Bilgisayarından bir MP4 seç. Tarayıcıdan izlerken uygulamayı açık ve bağlı tut. Asıl dosya bilgisayarında kalır.
 3. İstediğin anda videoyu durdur ve sahneye not bırak. Örneğin *“00:08’de motor sesi azalana kadar sürücüyü kadrajda tut.”*
 
-Windows’ta bir fikirden video üretmek için **Üretim hazırlığı** bölümünden [modelleri ve video araçlarını kur][tools]. Hazır bir klibi incelemek için model kurman gerekmez.
+Windows’ta **Yerel stüdyo → Yerel ▾** menüsünden [üretim yöntemini seç][tools]. Bilgilendirici videolarda **Hybrid → Codex** seçtiğinde senaryoyu Codex hazırlar, Türkçe seslendirmeyi bilgisayarındaki EMA Lightning yapar. Ollama ve ComfyUI gerekmez. Hazır bir klibi incelemek için model kurman gerekmez.
 
 Mac paketi Apple Silicon işlemcili bilgisayarlar içindir. Windows’ta taşınabilir paketi seçtiysen ZIP’i bir klasöre çıkar ve `CueToCut.exe` dosyasını aç.
 
 [Yenilikler](CHANGELOG.md) · [Hizmet durumu](https://cuetocut.baydoganmirac.net/status) · [Gizlilik](https://cuetocut.baydoganmirac.net/gizlilik)
 
 [mac]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg
-[exe]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.100-preview/CueToCut-Setup-0.2.100-x64.exe
-[zip]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.100-preview/CueToCut-Portable-0.2.100-x64.zip
-[release]: https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.100-preview
+[exe]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.101-preview/CueToCut-Setup-0.2.101-x64.exe
+[zip]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.101-preview/CueToCut-Portable-0.2.101-x64.zip
+[release]: https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.101-preview
 [pair]: https://cuetocut.baydoganmirac.net/#bilgisayari-bagla
 [tools]: DEVELOPMENT.md#yerel-üretim
