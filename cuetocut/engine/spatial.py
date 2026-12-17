@@ -57,31 +57,70 @@ def direct(project, story, shot, index):
     return {"action": action, "focus": focus, "side": side}
 
 
-def render(cache, plan):
+def _render_frames(work, plan, frames, preview=False):
     from .blender_scene import validate
     validate(plan)
     binary = executable()
     if not binary:
         raise ValueError("3B çekim için Blender bulunamadı. Blender kurulumunu kontrol et.")
-    frames = 4 * FPS
+    payload = json.dumps([plan, frames], sort_keys=True)
+    argument = payload
+    if plan["action"] == "constructed":
+        (work / "scene.json").write_text(payload, encoding="utf-8")
+        argument = "--studio-data"
+    args = [binary, "--background", "--factory-startup", "--disable-autoexec",
+            "--python-exit-code", "1", "--python", str(SCRIPT.resolve()), "--", argument]
+    if preview:
+        args.append("--preview")
+    try:
+        with (work / "render.log").open("wb") as log:
+            result = subprocess.run(args, cwd=work, stdout=log, stderr=subprocess.STDOUT,
+                                    timeout=540, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError("Blender çekimi dokuz dakikada tamamlayamadı.") from exc
+    if result.returncode:
+        tail = (work / "render.log").read_text(encoding="utf-8", errors="replace")[-600:]
+        raise RuntimeError("Blender 3B çekimi oluşturamadı. " + tail)
+
+
+def preview(cache, graph, path):
+    with media_scratch(cache) as directory:
+        work = Path(directory)
+        _render_frames(work, dict(action="constructed",graph=graph,index=0), 3, preview=True)
+        ff("-start_number","1","-i","%04d.jpg","-vf",f"tile=3x{len(graph['takes'])}:padding=2",
+           "-frames:v","1","-q:v","2","sheet.jpg",cwd=work)
+        shutil.move(work/"sheet.jpg",path)
+
+
+def _cached_take(cache, plan, frames):
     payload = json.dumps([plan, frames], sort_keys=True)
     key = hashlib.sha256(SCRIPT.read_bytes() + payload.encode()).hexdigest()[:24]
-    path = cache / f"blender-{key}.mp4"
+    return cache / f"blender-{key}.mp4"
+
+
+def render(cache, plan):
+    frames = 4 * FPS
+    if plan.get("action") == "constructed":
+        # An unrelated take changing must not invalidate an already inspected render.
+        graph = plan["graph"]
+        take = graph["takes"][plan["index"]]
+        # Jobs begun before per-take caching used the entire assembly as the render key.
+        for record in cache.glob("scene-*.json"):
+            try:
+                old = json.loads(record.read_text(encoding="utf8"))
+                if old["parts"] == graph["parts"] and old["takes"][plan["index"]] == take:
+                    path = _cached_take(cache,dict(plan,graph=old),frames)
+                    if path.is_file():
+                        return path
+            except (ValueError,OSError,KeyError,TypeError,IndexError):
+                continue
+        plan = dict(action="constructed", graph=dict(parts=graph["parts"],takes=[take]),index=0)
+    path = _cached_take(cache,plan,frames)
     if path.is_file():
         return path
     with media_scratch(cache) as work:
         work = Path(work)
-        args = [binary, "--background", "--factory-startup", "--disable-autoexec",
-                "--python-exit-code", "1", "--python", str(SCRIPT.resolve()), "--", payload]
-        try:
-            with (work / "render.log").open("wb") as log:
-                result = subprocess.run(args, cwd=work, stdout=log, stderr=subprocess.STDOUT,
-                                        timeout=540, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        except subprocess.TimeoutExpired as exc:
-            raise ValueError("Blender çekimi dokuz dakikada tamamlayamadı.") from exc
-        if result.returncode:
-            tail = (work / "render.log").read_text(encoding="utf-8", errors="replace")[-600:]
-            raise RuntimeError("Blender 3B çekimi oluşturamadı. " + tail)
+        _render_frames(work, plan, frames)
         ff("-framerate", str(FPS), "-start_number", "1", "-i", "%04d.jpg", "-an",
            "-c:v", "libx264", "-preset", "fast", "-crf", "15", "-pix_fmt", "yuv420p", "take.mp4", cwd=work)
         take = work / "take.mp4"

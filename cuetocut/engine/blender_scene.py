@@ -1,7 +1,8 @@
 """Self-contained Blender entry point. Only numeric transforms and local geometry are animated."""
 import json
 from pathlib import Path
-from math import atan2, cos, pi, radians, sin, sqrt, tau
+from math import atan2, cos, isfinite, pi, radians, sin, sqrt, tau
+import re
 import sys
 
 PHASES = ("intake", "compression", "power", "exhaust")
@@ -9,10 +10,165 @@ FOCUS = ("assembly", "contact", "travel", "reveal")
 
 
 def validate(plan):
+    if isinstance(plan, dict) and plan.get("action") == "constructed":
+        if (set(plan) != {"action","graph","index"} or type(plan["index"]) is not int or
+                not 0 <= plan["index"] < len(parse_graph(plan["graph"])[1])):
+            raise ValueError("3B çekim numarası geçersiz.")
+        return
     if (set(plan) != {"action", "focus", "side"} or plan["focus"] not in FOCUS or
             plan["action"] not in (*PHASES, "mesh_gears", "slider_crank", "pendulum") or
             plan["side"] not in (-1, 1)):
         raise ValueError("Geçersiz 3B sahne.")
+
+
+PAINTS = {
+    "ink": ((.025,.036,.063),.47,0), "rubber": ((.018,.024,.032),.03,0),
+    "steel": ((.54,.63,.76),.76,0), "gold": ((.96,.55,.11),.65,0),
+    "ivory": ((.84,.88,.96),.17,0), "red": ((.88,.044,.017),.31,0),
+    "blue": ((.022,.15,.62),.26,0), "jade": ((.01,.52,.44),.26,0),
+    "glass": ((.015,.072,.105),.91,0), "ground": ((.052,.071,.094),.01,0),
+    "cyan": ((.005,.72,1),.04,1.65), "amber": ((1,.25,.015),.02,1.75),
+}
+SHAPES = ("joint","box","ball","tube","ring","rod","cone")
+
+
+def numbers(tokens, count, limit=100):
+    if len(tokens) != count:
+        raise ValueError("expected %d numbers in %s" % (count, " ".join(tokens)[:110]))
+    values = tuple(map(float, tokens))
+    if any(not isfinite(x) or abs(x)>limit for x in values):
+        raise ValueError("out of range transform")
+    return values
+
+
+def parse_graph(raw):
+    """Bound the scene before any allocation in Blender. No expressions, files or imports in the data."""
+    if (not isinstance(raw, dict) or set(raw) != {"parts","takes"} or
+            not isinstance(raw["parts"], list) or not 3 <= len(raw["parts"]) <= 160 or
+            not isinstance(raw["takes"], list) or not 1 <= len(raw["takes"]) <= 8):
+        raise ValueError("invalid parts/takes count")
+    parts = {}
+    for row in raw["parts"]:
+        tokens = row.split() if isinstance(row, str) and len(row)<270 else []
+        if len(tokens) != 13:
+            raise ValueError("part needs 13 fields: " + str(row)[:100])
+        name, parent, shape, paint = tokens[:4]
+        if (not re.fullmatch("[a-zA-Z][a-zA-Z0-9_]{0,39}",name) or name in parts or name == "world" or
+                (parent != "world" and parent not in parts) or shape not in SHAPES or paint not in PAINTS):
+            raise ValueError("invalid node, parent, shape or material: " + row[:100])
+        pos = numbers(tokens[4:7],3)
+        angle = numbers(tokens[7:10],3,3600)
+        size = numbers(tokens[10:],3)
+        if shape != "joint" and (min(size)<.001 or max(size)>60):
+            raise ValueError("invalid dimensions: " + name)
+        if shape == "rod" and sum((a-b)**2 for a,b in zip(pos,angle)) < 1e-6:
+            raise ValueError("zero length rod: " + name)
+        if shape == "rod" and max(map(abs,angle))>100:
+            raise ValueError("rod end out of bounds: " + name)
+        parts[name] = (parent,shape,paint,pos,angle,size)
+    takes = []
+    for take in raw["takes"]:
+        if (not isinstance(take,dict) or set(take) != {"camera","tracks"} or
+                not isinstance(take["camera"],str) or len(take["camera"])>230 or
+                not isinstance(take["tracks"],list) or not 1<=len(take["tracks"])<=50):
+            raise ValueError("invalid camera or tracks")
+        camera = take["camera"].split()
+        if not camera or camera[0] not in (*parts,"world"):
+            raise ValueError("unknown camera target")
+        view = numbers(camera[1:], 8, 360)
+        if max(abs(v) for v in view[:3])>30 or max(abs(view[i]) for i in (4,6))>90 or not .08<=view[7]<=40:
+            raise ValueError("invalid framing")
+        tracks = {}
+        moving = False
+        for row in take["tracks"]:
+            words = row.split() if isinstance(row,str) and len(row)<800 else []
+            if (not words or words[0] not in parts or words[0] in tracks or parts[words[0]][1]=="rod"
+                    or not 15<=len(words)<=85 or (len(words)-1)%7):
+                raise ValueError("track needs one node and groups of 7 numbers: " + str(row)[:130])
+            keys = []
+            for j in range(1,len(words),7):
+                frame = numbers(words[j:j+7],7,7200)
+                if (not 0<=frame[0]<=1 or max(map(abs,frame[1:4]))>60 or (keys and keys[-1][0]>=frame[0])):
+                    raise ValueError("invalid keyframe order or position: " + row[:110])
+                if keys and frame[1:] != keys[-1][1:]:
+                    moving = True
+                keys.append(frame)
+            if keys[0][0]!=0 or keys[-1][0]!=1:
+                raise ValueError("track must start at 0 and end at 1: " + row[:110])
+            tracks[words[0]] = keys
+        if not moving:
+            raise ValueError("No object movement in take")
+        takes.append((camera[0],view,tracks))
+    return parts,takes
+
+
+def interpolate(keys,t):
+    for left,right in zip(keys,keys[1:]):
+        if t <= right[0]:
+            w = (t-left[0])/(right[0]-left[0])
+            return tuple(a+(b-a)*w for a,b in zip(left[1:],right[1:]))
+    return keys[-1][1:]
+
+
+def construct(graph):
+    parts, takes = parse_graph(graph)
+    paints = {name:material(name,color,metal,.52 if name in ("ground","rubber") else .27,glow)
+              for name,(color,metal,glow) in PAINTS.items()}
+    objects = {"world":None}
+    for name,(parent,shape,paint,pos,angles,size) in parts.items():
+        mat, root = paints[paint], objects[parent]
+        if shape == "joint":
+            obj = group(pos)
+            obj.parent = root
+        elif shape == "box":
+            obj = bar(pos,size,mat,root,min(.045,min(size)*.14))
+        elif shape == "rod":
+            a,b = Vector(pos), Vector(angles)
+            obj = disc((a+b)/2,size[0]/2,(b-a).length,mat,root,bevel=min(.008,size[0]*.1),sides=24)
+            obj.rotation_euler = (b-a).to_track_quat("Z","Y").to_euler()
+        else:
+            if shape == "ball":
+                bpy.ops.mesh.primitive_uv_sphere_add(segments=32,ring_count=18,radius=.5,location=pos)
+            elif shape == "ring":
+                minor=min(size[2]*.5,min(size[:2])*.235)
+                bpy.ops.mesh.primitive_torus_add(major_segments=64,minor_segments=20,major_radius=size[0]/2-minor,
+                                                minor_radius=minor,location=pos)
+            elif shape == "cone":
+                bpy.ops.mesh.primitive_cone_add(vertices=40,radius1=.5,radius2=.0,depth=1,location=pos)
+            else:
+                bpy.ops.mesh.primitive_cylinder_add(vertices=48,radius=.5,depth=1,location=pos)
+            obj=bpy.context.object
+            obj.dimensions=size
+            bpy.ops.object.transform_apply(location=False,rotation=False,scale=True)
+            for poly in obj.data.polygons:
+                poly.use_smooth = len(poly.vertices)<=4
+            finish(obj,mat,root, min(.012,min(size)*.1) if shape=="tube" else 0)
+        obj.name = name
+        if shape != "rod":
+            obj.rotation_euler = tuple(map(radians,angles))
+        objects[name] = obj
+    bpy.ops.object.camera_add()
+    camera = bpy.context.scene.camera = bpy.context.object
+    camera.data.sensor_fit, camera.data.sensor_height, camera.data.lens = "VERTICAL", 32, 52
+    camera.data.clip_start=.008
+    def pose(index,t):
+        target,view,tracks = takes[index]
+        for name,(_,shape,_,pos,rot,_) in parts.items():
+            if shape=="rod":
+                continue
+            delta = interpolate(tracks[name],t) if name in tracks else (0,)*6
+            objects[name].location = tuple(a+b for a,b in zip(pos,delta[:3]))
+            objects[name].rotation_euler = tuple(radians(a+b) for a,b in zip(rot,delta[3:]))
+        bpy.context.view_layer.update()
+        aim = Vector(view[:3])
+        if target != "world":
+            aim += objects[target].matrix_world.translation
+        az0,el0,az1,el1,width = view[3:]
+        ease=t*t*(3-2*t)
+        az,el = radians(az0+(az1-az0)*ease),radians(el0+(el1-el0)*ease)
+        camera.location = aim + Vector((cos(el)*sin(az),-cos(el)*cos(az),sin(el)))*(width*52/18)
+        camera.rotation_euler = (aim-camera.location).to_track_quat("-Z","Y").to_euler()
+    return pose
 
 
 def linkage(angle):
@@ -257,7 +413,7 @@ def drive(action):
     return move, (2.54 if gas else 1.6, 3.68 if gas else 1.2, 4.9)
 
 
-def render(plan, frames):
+def render(plan, frames, preview=False):
     global steel, ink, brass, ceramic, aqua, fire, white
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
@@ -295,12 +451,30 @@ def render(plan, frames):
     aqua = material("Cool", (.014,.59,1),glow=3.6)
     fire = material("Hot", (1,.125,.007),glow=4)
     white = material("Flash", (1,.75,.32),glow=18)
-    bar((0,6,2),(40,.2,40),material("Backdrop",(.006,.014,.029),.1,.85))
+    if plan["action"]!="constructed":
+        bar((0,6,2),(40,.2,40),material("Backdrop",(.006,.014,.029),.1,.85))
     light((-3,-4,6),(.71,.87,1),650,3)
     light((4,-2,3.3),(1,.69,.43),485,1)
     light((1,2,4),(.18,.6,1),1050,2.5)
     light((-.2,-5,.6),(.8,.88,1),175,.56)
     action = plan["action"]
+    if action == "constructed":
+        pose=construct(plan["graph"])
+        if preview:
+            scene.render.resolution_percentage = 35
+            scene.cycles.samples = 4
+            frames = 3 * len(plan["graph"]["takes"])
+        def apply_pose(scene):
+            if preview:
+                step = scene.frame_current-1
+                pose(step//3,(step%3)/2)
+            else:
+                pose(plan["index"], (scene.frame_current-1)/(frames-1))
+        bpy.app.handlers.frame_change_pre.append(apply_pose)
+        scene.frame_start,scene.frame_end=1,frames
+        scene.render.filepath=str(Path.cwd()/"####").replace("{","{{").replace("}","}}")
+        bpy.ops.render.render(animation=True)
+        return
     if action == "mesh_gears":
         move, target = gears()
     elif action == "pendulum":
@@ -338,8 +512,11 @@ def render(plan, frames):
 if __name__ == "__main__":
     import bpy
     from mathutils import Vector
-    plan, frames = json.loads(sys.argv[sys.argv.index("--")+1])
+    payload = sys.argv[sys.argv.index("--")+1]
+    if payload == "--studio-data":
+        payload = Path("scene.json").read_text(encoding="utf-8")
+    plan, frames = json.loads(payload)
     validate(plan)
     if type(frames) is not int or not 2 <= frames <= 240:
         raise ValueError("Invalid frame count")
-    render(plan, frames)
+    render(plan, frames, "--preview" in sys.argv)

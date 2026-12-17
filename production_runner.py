@@ -298,7 +298,9 @@ def check_setup():
         message = "Fikirler için hazır. Mevcut medyayla kurgu hazır. " + (
             "Yeni görüntü için ComfyUI’ı ekran kartıyla aç." if checks["graphics"].get("problem") in ("cpu_mode", "device_unverified")
             else "Yeni görüntü için Üretim hazırlığına bak.")
+    from cuetocut.engine import spatial
     result = {"ready": ready, "message": message, "edit_languages": edit_languages, "edit_recording": edit_recording,
+              "blender_ready": bool(spatial.executable()),
               "production_languages": languages, "checks": checks, "hardware": computer_resources(),
               "graphics_free_mib": graphics_free // 1024**2 if graphics_free is not None else None}
     if recorded_voice_ready is not None:
@@ -945,6 +947,9 @@ def check_writer_memory(*, speech=False):
             # EMA loads in a separate process. A resident text model cannot share its allocation.
             if memory.available >= 3 * 2**30 and memory.commit_free >= 4 * 2**30:
                 return
+            if (os.environ.get("CUETOCUT_EXTERNAL_EDITOR") == "codex"
+                    and memory.available >= 2 * 2**30 and memory.commit_free >= 5632 * 2**20):
+                return
         elif memory.available >= 1536 * 2**20 and memory.commit_free >= 2 * 2**30:
             try:
                 loaded = fetch(config.OLLAMA_URL + "/api/ps", timeout=1)["models"]
@@ -1040,8 +1045,26 @@ def run(path):
             raise ValueError("Bu iş için masaüstünde seçilmiş sağlayıcıyla yeniden başlat.")
         if external:
             if not (sources_only and external in remote.LABELS and job.get("provider") == external
-                    and job.get("mode") in ("hybrid", "cloud") and job.get("scene_guide") and not job.get("base")):
+                    and job.get("mode") in ("hybrid", "cloud") and not job.get("base")):
                 raise ValueError("Dış sağlayıcı izni bu üretimle eşleşmiyor.")
+            if not job.get("scene_guide"):
+                from cuetocut.engine import director, scene_route
+                if not (external == "codex" and job["mode"] == "hybrid" and scene_route.hybrid_topic(job)
+                        and job["id"] != job["project"]):
+                    raise ValueError("Bu iş için geçerli bir çekim planı gerekli.")
+                options = job["options"]
+                save(status, {"state":"running", "stage":"Codex Hybrid · Sahne planı hazırlanıyor", "progress":3})
+                args = [job["topic"], options["target_seconds"], options["genre"], job["language"], options["style"]]
+                guide = path.with_name("guide.json")
+                key = hashlib.sha256(json.dumps([job["id"], *args]).encode()).hexdigest()
+                try:
+                    saved = json.loads(guide.read_text(encoding="utf-8"))
+                    if not isinstance(saved, dict) or saved.get("key") != key:
+                        raise ValueError()
+                    job["scene_guide"] = director.validate({"shots": saved.get("shots")}, args[1])
+                except (OSError, ValueError):
+                    job["scene_guide"] = director.plan(Path(__file__).parent, *args)
+                    save(guide, {"key": key, "shots": job["scene_guide"]})
             remote.check_worker_keys(job["mode"],external)
         elif existing_only or sources_only:
             if not local_endpoint(config.OLLAMA_URL):

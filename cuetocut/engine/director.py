@@ -52,15 +52,29 @@ def validate(plan, seconds):
 
 
 def plan(root, topic, seconds, genre, language, style, *, provider="codex", key=None):
+    from .scene_route import wants_3d
+    custom = provider == "codex" and genre == "factual" and style in ("auto", "technical") and wants_3d(topic)
+    if custom:
+        style = "technical"
     if not topic.strip() or len(topic) > 2500 or seconds not in (15, 30) or language not in ("tr", "en"):
         raise ValueError("Konu, süre ve anlatım dilini kontrol et.")
     brief = dict(topic=topic, seconds=seconds, genre=genre, language=language, style=style)
     takes = technical_takes() if genre == "factual" and style == "technical" else {}
+    if custom:
+        takes = {}
     if takes:
         from . import spatial
         if not spatial.executable():
             takes = {k: v for k, v in takes.items() if k not in spatial.ACTIONS}
     prompt = (root / SKILL).read_text(encoding="utf-8")
+    if custom:
+        prompt += ("\nDesign one original 3D teaching model for all shots. Use diagram for every method. "
+                   "Its silhouette must be recognizable in simple solids. Choose a consistent reference frame. "
+                   "Each shot demonstrates a single visible physical change with the model and a fixed reference. "
+                   "Keep the main example consistent. Prefer a clear isolated view of the moving part to a "
+                   "complex environment. Never invent safety guidance. For high-risk subjects keep narration "
+                   "educational and qualified, no risky exercises, speed targets or stunts. "
+                   "Use short natural spoken language, no technical drawing instructions in narration.")
     if genre == "fiction":
         prompt += ("\nKeep one continuous story. Each action starts from the preceding result. "
                    "Preserve the subject, setting and requested ending. Write one complete spoken "
@@ -89,6 +103,8 @@ def plan(root, topic, seconds, genre, language, style, *, provider="codex", key=
                    "inside the drawing. These are available actions, not factual sources.\n" + json.dumps(takes))
     prompt += "\n\n" + json.dumps(brief, ensure_ascii=False)
     spec = schema(4 if seconds == 15 else 6, takes, story=genre == "fiction")
+    if custom:
+        spec["properties"]["shots"]["items"]["properties"]["method"]["enum"] = ["diagram"]
     if provider == "codex":
         answer = codex_json(prompt, spec)
     else:
@@ -97,7 +113,11 @@ def plan(root, topic, seconds, genre, language, style, *, provider="codex", key=
     return validate(answer, seconds)
 
 
-def codex_json(prompt, spec, images=()):
+class DirectorTimeout(ValueError):
+    pass
+
+
+def codex_json(prompt, spec, images=(), *, timeout=150, drafting=False):
     """One isolated call. Only studio-selected frames are attached, never the workspace."""
     binary = shutil.which("codex.exe" if os.name == "nt" else "codex")
     if not binary:
@@ -120,15 +140,16 @@ def codex_json(prompt, spec, images=()):
         output = folder / "plan.json"
         command = [binary, "exec", "--sandbox", "read-only", "--ephemeral", "--ignore-user-config",
                    "--skip-git-repo-check", "-c", 'web_search="disabled"',
+                   *(["-c", 'model_reasoning_effort="low"'] if drafting else []),
                    "--disable", "shell_tool", "--disable", "unified_exec", "--disable", "apps",
                    "--disable", "hooks", "--disable", "plugins", "--disable", "multi_agent",
                    *attachments, "--output-schema", "schema.json", "--output-last-message", "plan.json", "-"]
         try:
             result = subprocess.run(command, cwd=folder, env=env, input=prompt.encode("utf-8"),
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=150,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout,
                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except subprocess.TimeoutExpired as error:
-            raise ValueError("Codex zamanında yanıt vermedi. Taslağın korundu.") from error
+            raise DirectorTimeout("Codex zamanında yanıt vermedi. Taslağın korundu.") from error
         if result.returncode or not output.is_file():
             raise ValueError("Codex yanıt vermedi. CLI oturumunu, bağlantını ve kullanım limitini kontrol et.")
         if output.stat().st_size > 48_000:

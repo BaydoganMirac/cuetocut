@@ -3484,12 +3484,20 @@ class LocalPlaybackTests(unittest.TestCase):
             dialog, = [w for w in window.winfo_children() if isinstance(w, tk.Toplevel)]
             hybrid, = [w for w in widgets(dialog) if isinstance(w, tk.Radiobutton) and w.cget("text") == "Hybrid"]
             hybrid.invoke()
+            cloud_toggle, = [w for w in widgets(dialog) if isinstance(w, tk.Checkbutton)
+                             and "Codex Hybrid" in w.cget("text")]
+            self.assertEqual(int(dialog.getvar(cloud_toggle.cget("variable"))),0)
+            cloud_toggle.invoke()
             button("Yöntemi seç", dialog).invoke()
             self.assertTrue(shown(button("Hybrid · Codex ▾")))
             self.assertTrue(shown(button("Hybrid ile üret")))
             self.assertFalse(shown(button("Codex ile planla")))
             button("Hybrid · Codex ▾").invoke()
             dialog, = [w for w in window.winfo_children() if isinstance(w, tk.Toplevel)]
+            cloud_toggle, = [w for w in widgets(dialog) if isinstance(w, tk.Checkbutton)
+                             and "Codex Hybrid" in w.cget("text")]
+            self.assertEqual(int(dialog.getvar(cloud_toggle.cget("variable"))),1)
+            cloud_toggle.invoke()
             cloud_mode, = [w for w in widgets(dialog) if isinstance(w, tk.Radiobutton) and w.cget("text") == "Cloud AI"]
             cloud_mode.invoke()
             provider, = [w for w in widgets(dialog) if isinstance(w, ttk.Combobox)]

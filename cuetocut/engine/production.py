@@ -269,13 +269,27 @@ def visual_progress(media, count):
     return label
 
 
-def make_media(job, project_info, story, base, cache, assets, previous, visual_notes=(), sources=(), *, notify, evidence=()):
+def make_media(job, project_info, story, base, cache, assets, previous, visual_notes=(), sources=(), *, notify, evidence=(), findings=""):
     send = notify
     existing_only = project_info.get("existing_only", False)
     gfx = None if existing_only else Graphics(cache, project_info, story, job["id"])
     visuals = [a for a in assets if a["kind"] in ("image", "video")]
     refs = [a for a in assets if a["kind"] == "reference"]
     routes = [scene_route.choose(project_info, story, shot) for shot in story["shots"]]
+    if project_info.get("construct_scene"):
+        from . import construction, director
+        if existing_only or previous or assets or job["provider"] != "codex" or any(
+                s.get("kind") != "diagram" or not s.get("motion_value") for s in story["shots"]):
+            raise ValueError("İstenen 3B çekimin her sahnesi hareketli ve kaynağa dayalı olmalı.")
+        for retry in range(2):
+            try:
+                graph, model_id = construction.build(cache, project_info, story, sources, notify, findings=findings)
+                break
+            except director.DirectorTimeout as exc:
+                if retry:
+                    raise RuntimeError("3B tasarım zaman aşımına uğradı. Ses ve metin korundu.") from exc
+                notify("3B tasarım gecikti. Onaylı metinle yeniden deneniyor.", 23)
+        routes = ["constructed"] * len(story["shots"])
     animated = set() if existing_only else scene_route.moving(story, routes, project_info["motion"], visuals)
     diagrams = {}
     if not existing_only and project_info["genre"] == "factual":
@@ -429,6 +443,11 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                         # The excerpt editor already inspected the full source and chose a vertical crop.
                         s.update(offset_x=0, offset_y=0, match_subject=False)
             credits.append({**credit, "scene": i + 1})
+        elif routes[i] == "constructed":
+            source_method = "blender"
+            camera = {"action":"constructed","scene_id":model_id,"index":i,"view":graph["takes"][i]["camera"]}
+            notify(f"Sahne {i + 1} · Blender ile özgün 3B çekim", 32 + int(24*i/len(story["shots"])))
+            path = spatial.render(cache, {"action":"constructed","graph":graph,"index":i})
         elif routes[i] == "mechanism":
             camera = spatial.direct(project_info, story, s, i) if i in animated else None
             if camera:
@@ -646,6 +665,10 @@ def produce(job, local):
     staging.mkdir(exist_ok=True)
     (base / "versions").mkdir(exist_ok=True)
     p, profile, preferences, assets, previous, notes = local.inputs()
+    if (not previous and job["provider"]=="codex" and p.get("sources_only")
+            and p.get("genre")=="factual" and p.get("style") in ("auto","technical")
+            and scene_route.wants_3d(p["brief"])):
+        p.update(style="technical", construct_scene=True)
     progress_detail = ""
     progress_guard = RetryProgress()
 
@@ -756,7 +779,7 @@ def produce(job, local):
                                 for s in previous["scenes"])):
                     raise research.MissingOriginal(min(coverage["requested_scenes"]), coverage)
         p["linked_preview_count"] = 0
-        for asset in p["linked_assets"][:2]:
+        for asset in ([] if p.get("construct_scene") else p["linked_assets"][:2]):
             try:
                 original, credit = research.checked_download(asset, cache, p.get("media_history", {}))
             except (OSError, ValueError):
@@ -835,6 +858,15 @@ def produce(job, local):
     missing_originals = prior_attempt.get('missing_originals', {})
     motion_retries = set(prior_attempt.get("motion_retries", []))
     approved_plan = prior_attempt.get("approved_plan")
+    # Resume a rejected original shot with a new camera instead of discarding a reviewed script.
+    if p.get("construct_scene") and phase == "plan" and candidate and failures and approved_plan:
+        from .construction import retry_scene
+        number = retry_scene(failures[-1], shot_count, motion_retries)
+        if number:
+            candidate["shots"][number-1]["motion_take"] = 1
+            motion_retries.add(number)
+            phase = "film"
+            notify(f"Sahne {number} · Kayıtlı modelde kamera ve hareket düzeltiliyor", 22)
 
     @measure("file_write")
     def save_candidate():
@@ -1017,7 +1049,10 @@ def produce(job, local):
             preservation.enforce(story, original_story, locks)
             visual_notes = notes if not localized_feedback_tried else ()
             media, credits = make_media(job, p, story, base, cache, assets, previous, visual_notes, sources,
-                                        notify=notify, evidence=evidence)
+                                        notify=notify, evidence=evidence,
+                                        findings=failures[-1] if failures and p.get("construct_scene") else "")
+            if p.get("construct_scene") and any(m["source_method"]!="blender" for m in media):
+                raise QualityFailure("3B talebinde düz görüntü teslim edilemez.")
             progress_detail = visual_progress(media, len(story["shots"]))
             requirements.check(rules, story, media, credits, fixed_voice=fixed_voice)
             if (

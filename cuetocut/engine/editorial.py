@@ -856,13 +856,25 @@ story beats, action and narration where possible. Adapt its preferred rendering 
 device and available media. Correct QA findings and unsupported facts. Never treat the guide
 as evidence or override source, license, caption, or timing constraints. Guide:\n""" + json.dumps(
             [{k: v for k, v in s.items() if k != "alternate"} for s in guide], ensure_ascii=False)
+    if project.get("construct_scene"):
+        if not local_footage:
+            raise ValueError("Özgün 3B sahne için teknik anlatım ve kaynaklar gerekli.")
+        shot_schema["properties"]["footage"]["enum"] = ["diagram"]
+        prompt += """\nThis project will use a bespoke fully animated 3D model. Every shot uses diagram.
+The model is constructed in Blender from solids and linked moving parts, not limited to flat drawings.
+Use visual and motion to specify concrete, visible actions, not just camera movements. One shared model
+across shots. Prefer one consistent real-world example and clear direction. Keep narration short and
+accurate in the requested language. Ground every claim in the supplied sources. For safety-critical
+topics give a cautious conceptual explanation with appropriate context, never a dangerous exercise.
+Avoid numbers, instructions and detailed internal motions unsupported by the evidence. Use motion_value
+1 to 3 on EVERY shot. Do not request documentary footage, titles or embedded text."""
     # The first review follows immediately. The last check before rendering still releases the GPU.
     value = generate(provider, prompt, schema, [*images, *([rejected_sheet] if rejected_sheet else [])],
                      keep_alive=30 if project.get("device_draft") else 0)
     shots = value.get("shots", [])
     if guide and len(shots) != len(guide):
         raise ValueError("Doğrulanan sahne sayısı ilk çekim planıyla eşleşmiyor.")
-    if guide and (local_story or local_explainer) and not failures:
+    if guide and (local_story or local_explainer) and not failures and not project.get("construct_scene"):
         for shot, planned in zip(shots, guide, strict=True):
             # The guide provides copy, never evidence. Reference validation, claim and cut
             # review still run on these exact words, and the next repair may edit them.

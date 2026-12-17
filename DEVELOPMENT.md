@@ -37,7 +37,13 @@ Konu, kaynak alıntıları, anlatım ve inceleme kareleri doğrudan seçilen sa�
 
 Kütüphanede birbirine geçen iki dişli, basit sarkaç, krank ve biyel ile dört zamanlı benzinli motorun kesiti var. Bunlar öğretici genel modellerdir. Belirli bir ürünün gerçek görüntüsünü istediğinde lisanslı medya araması kullanılır. Blender çekimleri ComfyUI kullanmaz. Başka sahneler, seçilen yönteme göre ek modeller gerektirebilir.
 
-İstemci Blender’ı sistem yolunda veya Windows’un standart Blender Foundation klasöründe arar. Taşınabilir kurulumda `CUETOCUT_BLENDER` ortam değişkenine `blender.exe` dosyasının tam yolunu ver. Modelin seçtiği hareket ve kadraj, istemciyle gelen sınırlı listeden doğrulanır. Blender yalnızca paket içindeki sahne kodunu çalıştırır.
+İstemci Blender’ı sistem yolunda veya Windows’un standart Blender Foundation klasöründe arar. Taşınabilir kurulumda `CUETOCUT_BLENDER` ortam değişkenine `blender.exe` dosyasının tam yolunu ver. Blender yalnızca paket içindeki sahne kodunu çalıştırır.
+
+**Cloud işleri için Codex Hybrid** masaüstünde ayrı bir izin gerektirir. 15 ve 30 saniyelik bilgilendirici konularda Stüdyo seçsin, Teknik şema ve Belgesel ile kullanılabilir. Ses dili, Codex CLI ve Blender desteği ayrıca bildirilir. Güncel sunucu bu kuyruğu destekliyorsa istemci sadece uyumlu işleri alır. Dosya, hazır metin veya revizyon içeren projeler bu izni kullanmaz. Konu, yayın sınırları, kaynak alıntıları, senaryo ve denetim kareleri Codex’e iletilir. Hesap kullanım limitleri geçerlidir.
+
+**Konuya özel 3B** için Stüdyo seçsin veya Teknik şema ile konuna “3B” ekle. Model parça, eklem, hareket ve kamera verisi döndürür. İstemci sayısal sınırları ve üst parça ilişkilerini kontrol eder. Blender çekim başına üç kare hazırlar. Görsel denetimden geçmiş model, sesle eşleşen tam çekimler için kullanılır. Denetim başarısız olduğunda 2B çekime geçilmez.
+
+Aşağıdaki tek çağrı seçeneği, yerel üretimde sadece ilk planı Codex’e hazırlatmak içindir.
 
 **Codex ile planla** yalnızca masaüstünde açıkça seçilen, dosyasız bir konu için çalışır. Cihazdaki Codex CLI oturumu kullanılır. İstek konu, süre, dil, tür, tarz ve sabit yönetmen kurallarını içerir. İstemci çalışma klasörünü ayırır, komut araçlarını kapatır, yapılandırılmış yanıtı doğrular ve yerel sıraya ekler. Olağan proje eşitlemesi ayrıca devam eder. İstemci kendi başına tekrar Codex çağrısı yapmaz. Planlama için hesap limitleri geçerlidir. Kontroller ve sahne düzenleme Ollama ile yapılır. [Planlama kuralları](cuetocut/engine/assets/cuetocut-director/SKILL.md).
 

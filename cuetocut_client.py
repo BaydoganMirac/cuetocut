@@ -28,7 +28,7 @@ from websockets.sync.client import connect
 if not __package__ and not getattr(sys, "frozen", False) and Path(__file__).resolve().parent.name == "client":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cuetocut.engine import director, hyperframes, remote, source_api
-from cuetocut.engine.scene_route import supports_sources
+from cuetocut.engine.scene_route import supports_sources, hybrid_topic, wants_3d
 from cuetocut.engine.ema_assets import EMA_FILES, EMA_MODELS_ENV, EMA_REPO, EMA_REVISION, managed_ema_file
 
 if __package__:
@@ -117,6 +117,8 @@ def suggested_genre(topic):
     text = topic.translate(str.maketrans("İIıŞşÇçÜüÖöĞğ", "iiissccuuoogg")).lower()
     if re.search(r"\b(?:masal\w*|kurgu\w*|oyku\w*|hayali|fiction\w*|fairy tale|short story)\b", text):
         return "fiction"
+    if wants_3d(topic):
+        return "factual"
     return "factual" if re.search(r"\b(?:nedir|nasil|neden|ne zaman|kac|gercek(?:ler)?|teknik|ozellikleri(?:ni)?|karsilastir\w*|tarihcesi\w*|bilgiler\w*|belgesel|how|why|what is|facts?|specifications?|specs|explainer|documentary)\b", text) else "fiction"
 
 
@@ -1945,6 +1947,55 @@ class JobAgent:
     def outbox(self, job):
         return self.workspace / "outbox" / (disk_key(job["id"]) + ".json")
 
+    @property
+    def cloud_codex(self):
+        try:
+            return (self.workspace / "cloud-codex").read_bytes() == b"topic-only-v1"
+        except (OSError, CloudError):
+            return False
+
+    def set_cloud_codex(self, enabled):
+        marker = self.workspace / "cloud-codex"
+        if enabled:
+            write_local(marker, b"topic-only-v1")
+        else:
+            marker.unlink(missing_ok=True)
+        self.recheck.set()
+
+    def hybrid_languages(self):
+        if not self.cloud_codex or not shutil.which("codex.exe" if os.name == "nt" else "codex"):
+            return ()
+        checks = (self.readiness or {}).get("checks", {})
+        if not all(checks.get(k, {}).get("ready") for k in ("engine", "ffmpeg", "disk")):
+            return ()
+        return tuple(lang for lang, voice in (("tr","voice"), ("en","voice_en")) if checks.get(voice, {}).get("ready"))
+
+    def claim_hybrid(self):
+        languages = self.hybrid_languages()
+        if not languages or self.work_hold():
+            return None
+        headers = {**JOB_HEADERS, PRODUCTION_LANGUAGE_HEADER:",".join(languages),
+                   "X-CueToCut-Hybrid":"codex", RECORDED_VOICE_HEADER:"0"}
+        for key in ("X-CueToCut-Script-Input", "X-CueToCut-Draft-Media"):
+            headers.pop(key, None)
+        return self.local.client.request("POST", "/api/v1/jobs/claim", b"{}",headers)["job"]
+
+    def hybrid_request(self, job):
+        if not self.cloud_codex or not hybrid_topic(job):
+            return None
+        if (self.workspace / "projects" / disk_key(job["project"]) / "inputs.json").exists():
+            return None
+        # Project and job IDs stay on the original queue. Build a minimal, local editor input.
+        request = {k:job[k] for k in ("id", "project", "kind", "channel", "language", "topic")}
+        options = {k:job["options"][k] for k in ("language", "style", "genre", "target_seconds") if k in job["options"]}
+        if options.get("style","auto") == "auto" and wants_3d(job["topic"]):
+            options["style"] = "technical"
+        boundaries = [{k:rule[k] for k in ("rule_id","note","is_boundary","kind") if k in rule}
+                      for rule in job.get("preferences",()) if rule.get("is_boundary")]
+        return dict(request, title=job["topic"][:160], options=options, language=options.get("language", job["language"]),
+                    channel_name="", concept="", base=None, comments=[], preferences=boundaries,
+                    pronunciations=job.get("pronunciations",[]), provider="codex", mode="hybrid")
+
     def cancelled_local_job(self, job):
         return self.outbox(job).with_suffix(".cancelled")
 
@@ -2845,7 +2896,7 @@ class JobAgent:
         was_online = False
         runtime_message = self.message
         idea_queue = False
-        language_queue = edit_queue = False
+        language_queue = edit_queue = hybrid_queue = False
         while not self.stop.is_set():
             if self.update_wait.is_set():
                 self.update_idle.set()
@@ -2868,7 +2919,7 @@ class JobAgent:
             if not online:
                 reported = None
                 idea_queue = False
-                language_queue = edit_queue = False
+                language_queue = edit_queue = hybrid_queue = False
                 self.publication_assets = False
                 self.project_export = False
                 self.source_records = False
@@ -2920,7 +2971,9 @@ class JobAgent:
             cloud_ready = can_start and (language_queue or languages is None or "tr" in languages)
             graphics_free = (self.readiness or {}).get("graphics_free_mib") if cloud_ready else None
             edits = self.edit_capabilities if not hold else ()
-            device_status = cloud_ready, self.message, can_write, available, graphics_free, recorded_voice, edits
+            hybrid = () if hold else self.hybrid_languages()
+            blender = bool(hybrid and self.readiness.get("blender_ready"))
+            device_status = cloud_ready, self.message, can_write, available, graphics_free, recorded_voice, edits, hybrid, blender
             now = time.monotonic()
             if online and now >= next_report and (device_status != reported or now - last_report >= 45):
                 body = json.dumps({"ready": cloud_ready, "message": self.message}, ensure_ascii=False).encode()
@@ -2935,6 +2988,9 @@ class JobAgent:
                                "X-CueToCut-Archive-Space": "1", "X-CueToCut-Archive-Transfer": "1",
                                "X-CueToCut-Archive-Schedule": "1",
                                "X-CueToCut-Archive-Drive": "1" if not disk_problem and archives.drive_connected(self.workspace) else "0"}
+                    if hybrid:
+                        headers["X-CueToCut-Hybrid-Languages"] = ",".join(hybrid)
+                        headers["X-CueToCut-Blender"] = "1" if blender else "0"
                     if edits:
                         headers[EDIT_HEADER] = ",".join(edits)
                     if available is not None:
@@ -2947,6 +3003,7 @@ class JobAgent:
                     idea_queue = status.get("idea_queue") is True
                     language_queue = status.get("production_language_queue") is True
                     edit_queue = status.get("existing_media_queue") is True
+                    hybrid_queue = status.get("hybrid_queue") is True
                     self.publication_assets = status.get("publication_assets") is True
                     self.project_export = status.get("project_export") is True
                     self.source_records = status.get("source_records") is True
@@ -2984,7 +3041,9 @@ class JobAgent:
                         pass
             can_claim = cloud_ready or (language_queue and (can_start or recorded_voice is True)) or (edit_queue and bool(edits))
             ideas_only = not can_claim and can_write and idea_queue
-            eligible = (ideas_only, available, recorded_voice, edits) if online and (can_claim or ideas_only) else None
+            use_hybrid = hybrid if hybrid_queue else ()
+            eligible = ((ideas_only, available, recorded_voice, edits, use_hybrid)
+                        if online and (can_claim or ideas_only or use_hybrid) else None)
             if eligible != claim_options:
                 claim_options = eligible
                 next_claim = 0.0
@@ -3043,14 +3102,18 @@ class JobAgent:
                         if not self.outbox(job).is_file():
                             self.execute(job, result_only=True)
                 if claim_options is not None:
-                    self.message = "Fikir isteği bekleniyor." if ideas_only else "Üretim işi bekleniyor."
+                    self.message = ("Codex Hybrid · Cloud işi bekleniyor." if use_hybrid else
+                                    "Fikir isteği bekleniyor." if ideas_only else "Üretim işi bekleniyor.")
                     now = time.monotonic()
                     if now >= next_claim and not self.stop.is_set() and not self.update_wait.is_set() and not self.work_hold():
                         next_claim = now + IDLE_JOB_POLL_SECONDS
-                        if job := self.send("POST", "claim", {}, ideas_only=ideas_only)["job"]:
-                            next_claim = 0.0
-                            if ideas_only and job["kind"] != "ideas":
+                        job = self.claim_hybrid() if use_hybrid else None
+                        if not job and (can_claim or ideas_only):
+                            job = self.send("POST", "claim", {}, ideas_only=ideas_only)["job"]
+                            if job and ideas_only and job["kind"] != "ideas":
                                 raise CloudError("Cloud bu bilgisayara video üretimi gönderdi. Üretim hazırlığını tamamla.")
+                        if job:
+                            next_claim = 0.0
                             self.current = job["title"]
                             self.run_ready(job)
             except CloudError as error:
@@ -3076,7 +3139,7 @@ class JobAgent:
                 self.message = hold
                 if not local_job and self.resource_wait and self.resource_wait[0] == "disk":
                     self.send("PUT", job["id"], {"state": "running", "stage": hold[:120], "progress": 0})
-            elif wait := self.language_wait(job):
+            elif wait := self.language_wait((None if local_job else self.hybrid_request(job)) or job):
                 self.message = wait
                 if self.saved_update(job):
                     self.execute(job, result_only=True, local_job=local_job)
@@ -3110,6 +3173,10 @@ class JobAgent:
 
     def language_wait(self, job):
         if job.get("mode") in ("hybrid", "cloud"):
+            if (job.get("provider") == "codex" and wants_3d(job.get("topic",""))
+                    and job.get("options",{}).get("style","auto") in ("auto","technical")
+                    and (self.readiness or {}).get("blender_ready") is False):
+                return "Bu çekim için Blender kur ve Üretim hazırlığı ekranında Yeniden denetle’yi seç."
             checks = (self.readiness or {}).get("checks", {})
             voice = "voice" if job.get("language") == "tr" else "voice_en"
             required = ("engine","disk","ffmpeg")
@@ -3265,10 +3332,14 @@ class JobAgent:
             # Cloud may already have counted part of the time Windows was stopped.
             overlap = max(0., paused_total - local_pause["cloud_seconds"])
             inputs["started"] = float(inputs["started"]) + max(0., time.time() - local_pause["at"] - overlap)
-        # Only locally created queue entries can authorize remote inference. Never trust Cloud job fields.
-        external = local_job and job.get("mode") in ("hybrid","cloud")
+        # Only explicit consent on this device authorizes the editor, never a remote mode field.
+        cloud_request = None if local_job else self.hybrid_request(job)
+        if cloud_request:
+            job = cloud_request
+            inputs["job"] = job
+        external = bool(cloud_request) or (local_job and job.get("mode") in ("hybrid","cloud"))
         existing = external or presentation_edit(job) or (job.get("kind") == "produce" and bool(self.edit_capabilities))
-        if (existing and local_job and supports_sources(job) and not inputs.get("existing_only")
+        if (existing and (local_job or cloud_request) and supports_sources(job) and not inputs.get("existing_only")
                 and not (job.get("media") or {}).get("items")
                 and not (self.workspace / "projects" / disk_key(job["project"]) / "inputs.json").exists()):
             inputs["sources_only"] = True
@@ -3391,7 +3462,22 @@ class JobAgent:
                     current = {**current, "state": "failed", "stage": stage or "Üretim başlatılamadı",
                                "progress": current.get("progress", 0), "error": error[:1500]}
                     write_local(status, json.dumps(current).encode())
-            if published or current.get("state") == "failed":
+            if (cloud_request and not published and current.get("state") == "failed"
+                    and wants_3d(job["topic"]) and time.time()+150 < deadline
+                    and inputs.get("rebuilds",0) < 3 and not self.stop.is_set()
+                    and not any(word in current.get("error","").casefold() for word in (
+                        "disk alanı", "blender bulunamadı","oturum aç", "kullanım limit", "gereken üretim kaydı"))):
+                inputs["rebuilds"] = inputs.get("rebuilds",0) + 1
+                problem = current.get("error","")[:1000]
+                inputs.setdefault("build_failures",[]).append(problem)
+                write_local(definition, json.dumps(inputs,ensure_ascii=False).encode())
+                retry = {"state":"running", "stage":f"3B üretim yeniden deneniyor · {inputs['rebuilds']}/3 · {problem}"[:120],
+                         "progress":current.get("progress",0)}
+                write_local(status,json.dumps(retry,ensure_ascii=False).encode())
+                report(retry)
+                if self.stop.wait(35 * inputs["rebuilds"]):
+                    return
+            elif published or current.get("state") == "failed":
                 finish_timing(ended_at)
         finally:
             marker = state / VISUAL_CLEANUP_PENDING
@@ -6640,6 +6726,9 @@ def run(*, sign_in=False):
     studio_mode, studio_provider = "local", None
 
     def select_production_method():
+        if not agent:
+            message("Üretim yöntemini seçmek için önce bu bilgisayarı bağla.", error_color)
+            return
         dialog = tk.Toplevel(window, bg=surface, padx=20, pady=16)
         dialog.title("Üretim yöntemi")
         dialog.transient(window)
@@ -6668,6 +6757,14 @@ def run(*, sign_in=False):
         connections.pack(fill="x")
         hint = label(settings,bg=subtle,color=muted,wraplength=410)
         hint.pack(fill="x",pady=(4,0))
+        cloud_jobs = tk.BooleanVar(dialog, value=agent.cloud_codex)
+        tk.Checkbutton(dialog, text="Cloud’dan gelen bilgilendirici konular için Codex Hybrid kullan",
+                       variable=cloud_jobs, bg=surface, fg=text, selectcolor=field, anchor="w",
+                       activebackground=surface, activeforeground=text, wraplength=420,
+                       justify="left").pack(fill="x", pady=(12,0))
+        label(dialog, "Konu, yayın sınırları, kaynak alıntıları, metin ve kontrol kareleri Codex’e gönderilir. "
+              "Dosyalar, hazır senaryolar ve revizyonlar kapsam dışıdır. Plan limitlerin geçerlidir.",
+              color=muted, wraplength=420).pack(fill="x",padx=(24,0))
         actions = tk.Frame(dialog,bg=surface)
         actions.pack(fill="x",pady=(14,0))
 
@@ -6720,6 +6817,15 @@ def run(*, sign_in=False):
 
         def choose():
             nonlocal studio_mode, studio_provider
+            if not agent:
+                dialog.destroy()
+                return
+            try:
+                if agent.cloud_codex != cloud_jobs.get():
+                    agent.set_cloud_codex(cloud_jobs.get())
+            except (OSError, CloudError):
+                messagebox.showerror("Cloud", "Bu bilgisayarda yöntem kaydedilemedi.", parent=dialog)
+                return
             studio_mode = method.get()
             studio_provider = editor.get().lower() if studio_mode != "local" else None
             if studio_mode == "local":

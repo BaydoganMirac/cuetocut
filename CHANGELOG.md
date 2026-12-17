@@ -14,7 +14,14 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 ## Cloud · Yayın bekleyen değişiklikler
 
 - **Stüdyo → Yeni video** ekranında konuna uygun görünümleri önce görebilirsin. **Stüdyo seçsin**, uygun mekanizma ve karşılaştırma konularında teknik anlatımı önerir. Üretim özetinde uygulanacak tarzı görebilir ve değiştirebilirsin. Kendi seçimlerin ve kanalının belirlediği tarz korunur.
-- **Projeler** listesinde bekleyen işin neden başlayamadığını görebilirsin. Konuda açıkça 3B çekim istediğinde panel, hazır hareketlerle olası eşleşmeleri ve sınırlamaları gösterir. Öneri konu metnine dayanır. Kaynaklar ve bilgisayarın hazırlığı ayrıca denetlenir. Bu güncelleme yeni 3B hareket eklemez.
+- **Projeler** listesinde işin neden beklediğini görebilirsin. **Yeni video → Başlat** ekranı, konuya özel 3B çekimlerde seçilen bilgisayarda Codex Hybrid ve Blender’ın hazır olup olmadığını gösterir. Bilgisayar, uygun işleri Ollama ve ComfyUI kapalıyken de alabilir.
+
+## Windows · Yayın bekleyen değişiklikler
+
+- **Yerel stüdyo → Üretim yöntemi** penceresinden Cloud’daki bilgilendirici projeler için Codex Hybrid’i açabilirsin. Bu izin yalnızca o bilgisayarda geçerlidir. Hazır metin, ekli dosya ve yorumla revizyon bu ayarı kullanmaz. [Codex CLI](https://developers.openai.com/codex/cli/) oturumu, internet ve seçtiğin dilde ses kurulumu gerekir.
+- **Konuna “3B” eklediğinde** Codex Hybrid konuya göre hareketli bir model tasarlar. [Blender](https://www.blender.org/download/) aynı modeli farklı açılardan çeker. Sistem çekimlerden önce modelin yapısını ve kontrol karelerini denetler. Hatalı sahnelerde düz görüntüye geçmez.
+- Codex ile Türkçe seslendirmede bellek bekleme süresi azaltıldı. Geçici kesintilerde aynı iş için çekim planı korunur.
+- **İlk iki saniyenin denetiminde** hareket anlaşılamazsa stüdyo ilgili 3B çekimi yeni bir kadrajla tekrar deneyebilir. Ortak model, anlatım ve diğer çekimler korunur.
 
 ## 17 Aralık 2026 · Windows 0.2.101 önizlemesi
 

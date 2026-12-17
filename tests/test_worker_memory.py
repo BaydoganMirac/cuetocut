@@ -9,6 +9,16 @@ from cuetocut.engine import voice
 
 
 class MemoryTests(unittest.TestCase):
+    def test_isolated_codex_speech_requires_available_ram_and_commit(self):
+        small = Mock(available=2500<<20, commit_free=4<<30)
+        low = Mock(available=1536<<20, commit_free=7<<30)
+        room = Mock(available=2500<<20, commit_free=7<<30)
+        with (patch.dict(os.environ,CUETOCUT_EXTERNAL_EDITOR="codex"),
+              patch.object(runner, "memory_status", side_effect=[small,low,room]),
+              patch.object(runner.time,"sleep") as wait):
+            runner.check_writer_memory(speech=True)
+            self.assertEqual(wait.call_count,2)
+
     def test_speech_waits_for_writer_allocation_to_be_returned(self):
         small = Mock(available=5<<30, commit_free=3<<30)
         room = Mock(available=5<<30, commit_free=8<<30)

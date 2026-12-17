@@ -1,4 +1,18 @@
 """Choose a visual source before committing work to the image or video model."""
+import re
+
+
+def wants_3d(topic):
+    return bool(re.search(r"\b(?:3\s*[db]|(?:3|üç)\s*boyutlu|three[ -]dimensional)\b"
+                          r"(?!\s+(?:yazıcı\w*|baskı\w*|print\w*|istemiyorum|olmasın|değil))", topic, re.I))
+
+
+def hybrid_topic(job):
+    options = job.get("options", {})
+    return (job.get("kind") == "produce" and not job.get("base") and not job.get("media")
+            and not options.get("script") and options.get("genre") == "factual"
+            and options.get("target_seconds") in (15, 30)
+            and supports_sources(job))
 
 def supports_sources(job):
     options = job.get("options", {})
@@ -42,5 +56,5 @@ def moving(story, routes, limit, visuals):
             index = story["shots"][i]["asset_number"] - 1
             if 0 <= index < len(visuals) and visuals[index]["kind"] == "video":
                 continue
-        (native if route in ("measured", "schematic", "mechanism") else generation).append(i)
+        (native if route in ("measured", "schematic", "mechanism","constructed") else generation).append(i)
     return set(native + generation[:limit]) if limit else set()

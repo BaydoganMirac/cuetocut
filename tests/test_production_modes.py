@@ -197,6 +197,55 @@ class ProductionModes(unittest.TestCase):
         self.assertFalse(self.agent.ideas_ready)
         self.assertEqual(self.agent.production_languages,())
 
+    def test_cloud_route_is_opt_in_and_forwards_only_an_eligible_brief(self):
+        self.assertEqual(client.suggested_genre("3B güneş tutulması"),"factual")
+        self.assertEqual(client.suggested_genre("3B uzay masalı"),"fiction")
+        job = dict(id=str(uuid4()),project=str(uuid4()),kind="produce",channel=self.channel,language="tr",
+                   topic="3B güneş tutulması", options=dict(style="auto",genre="factual",target_seconds=30),
+                   provider="gemini",mode="cloud",scene_guide=self.guide,concept="private",
+                   preferences=[dict(note="private"), dict(note="boundary",is_boundary=True,example="private")])
+        self.assertIsNone(self.agent.hybrid_request(job))
+        self.agent.set_cloud_codex(True)
+        request = self.agent.hybrid_request(job)
+        self.assertEqual((request["mode"],request["provider"],request["options"]["style"]),("hybrid","codex","technical"))
+        self.assertNotIn("private",json.dumps(request))
+        self.assertNotIn("scene_guide",request)
+        self.agent.readiness["blender_ready"]=False
+        self.assertIn("Blender",self.agent.language_wait(request))
+        self.agent.readiness["blender_ready"]=True
+        self.assertIsNone(self.agent.language_wait(request))
+        self.assertEqual(request["preferences"],[dict(note="boundary",is_boundary=True)])
+        for changes in (dict(media=dict(items=[1])),dict(base="previous"),dict(kind="revise"),
+                        dict(options=dict(job["options"], script="script")),dict(options=dict(job["options"],genre="fiction"))):
+            self.assertIsNone(self.agent.hybrid_request({**job,**changes}))
+        self.agent.set_cloud_codex(False)
+        self.assertIsNone(self.agent.hybrid_request(job))
+
+    def test_cloud_queue_works_without_local_models_only_after_handshake(self):
+        job = dict(id=str(uuid4()),project=str(uuid4()),kind="produce",title="3B",channel=self.channel,language="tr",
+                   topic="3B yörünge",options=dict(style="technical",genre="factual",target_seconds=15))
+        self.agent.set_cloud_codex(True)
+        self.agent.local.online.set()
+        self.agent.readiness["blender_ready"] = True
+        def serve(method, url, body=None, headers=None):
+            if url.endswith("/status"):
+                self.assertFalse(json.loads(body)["ready"])
+                self.assertEqual(headers["X-CueToCut-Hybrid-Languages"],"tr")
+                self.assertEqual(headers["X-CueToCut-Blender"],"1")
+                return {"hybrid_queue":True}
+            if url.endswith("/claim"):
+                self.assertEqual(headers["X-CueToCut-Hybrid"],"codex")
+                return {"job":job}
+            return {"job":None,"channels":[]}
+        with (patch.object(self.agent.local.client, "request", side_effect=serve),
+              patch.object(client.shutil,"which",return_value="codex"),
+              patch.object(self.agent,"check_runtime",return_value=(False,"offline")),
+              patch.object(self.agent,"work_hold",return_value=None),patch.object(self.agent,"retry_visual_cleanup"),
+              patch.object(self.agent,"run_ready") as ready,
+              patch.object(self.agent.stop,"wait",side_effect=lambda _:self.agent.stop.set())):
+            self.agent.serve()
+        ready.assert_called_once_with(job)
+
     def test_cloud_job_cannot_enable_a_remote_editor(self):
         with patch.object(director, "plan", return_value=self.guide):
             job = self.queue()
