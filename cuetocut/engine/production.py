@@ -1217,6 +1217,8 @@ def produce(job, local):
                     sequence_rows = {k: {**row, "change": order[int(k)]["observed_on_source"]}
                                      if int(k) in order and not row.get("change") else row for k, row in observations.items()}
                     sequence_cut = sequence.audit(job["provider"], story["shots"], p["genre"], sequence_rows)
+                    if p.get("construct_scene") and observation:
+                        sequence.compare_disputed_cuts(job["provider"],sequence_cut,observation,scenes)
                     if cylinders:
                         sequence.verify_stroke_links(sequence_cut, story["shots"], scenes)
                     if repeats := sequence.findings(sequence_cut, story["shots"], scenes):

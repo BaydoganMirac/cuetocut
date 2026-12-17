@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from cuetocut.engine import blender_scene, construction, director, scene_route
+from cuetocut.engine import blender_scene, construction, director, scene_route, sequence
 
 
 def assembly():
@@ -15,6 +15,25 @@ def assembly():
 
 
 class AssemblyTests(unittest.TestCase):
+    def test_pair_review_requires_new_visible_evidence_and_cannot_excuse_duplicates(self):
+        first=dict(scene=1,role="setup",link="new_view",reason="setup")
+        second=dict(scene=2,role="repeat",link="redundant",reason="repeated")
+        verdict=dict(first="Cisim harekete geçer.",second="Kanatları açılır.",link="reveal")
+        with (tempfile.TemporaryDirectory() as temp,
+              patch.object(sequence,"generate",side_effect=[dict(verdict,link="redundant"),verdict]) as ask):
+            root=Path(temp)
+            for i in (1,2):
+                (root/f"shot-{i}.jpg").touch()
+            decisions=[first,second]
+            scenes=[dict(picture_sha256="a"),dict(picture_sha256="a")]
+            sequence.compare_disputed_cuts("codex",decisions,root,scenes)
+            ask.assert_not_called()
+            scenes[1]["picture_sha256"]="b"
+            sequence.compare_disputed_cuts("codex",decisions,root,scenes)
+            self.assertTrue(sequence.findings(decisions,[{},{}],scenes))
+            sequence.compare_disputed_cuts("codex",decisions,root,scenes)
+            self.assertFalse(sequence.findings(decisions,[{},{}],scenes))
+            self.assertEqual(len(ask.call_args.args[3]),2)
     def test_one_opening_finding_can_reuse_a_plan_only_once(self):
         from cuetocut.engine.quality import isolated_motion_retake
         rows = [dict(scene=1,category="visual",opening_check=True)]
@@ -77,6 +96,7 @@ class AssemblyTests(unittest.TestCase):
             graph,key=construction.build(*args)
             self.assertEqual(construction.build(*args),(graph,key))
             self.assertEqual(preview.call_count,2)
+            self.assertEqual((args[0]/f"scene-{key}-1.txt").read_text(encoding="utf8"),"occlusion")
             self.assertEqual(graph["takes"][0]["camera"],"axis 0 0 0 0 30 25 20 3")
             self.assertEqual(graph["parts"],assembly()["parts"])
             self.assertIn("occlusion",call.call_args_list[2].args[0])
@@ -104,6 +124,12 @@ class AssemblyTests(unittest.TestCase):
             self.assertEqual(graph["parts"],original["parts"])
             self.assertEqual(graph["takes"][0],original["takes"][0])
             self.assertEqual(graph["takes"][1]["camera"],updated)
+            shots[0]["motion_take"]=1
+            new_camera="axis 0 0 0 20 30 45 25 2"
+            call.side_effect=[dict(edits=[dict(row="c0",value=new_camera)]),dict(approved=True)]
+            next_graph,_=construction.build(*args,findings="opening")
+            self.assertEqual(next_graph["takes"][0]["camera"],new_camera)
+            self.assertEqual(next_graph["takes"][1],graph["takes"][1])
 
     def test_render_only_depends_on_the_requested_take(self):
         graph = assembly()

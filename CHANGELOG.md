@@ -22,6 +22,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Konuna “3B” eklediğinde** Codex Hybrid konuya göre hareketli bir model tasarlar. [Blender](https://www.blender.org/download/) aynı modeli farklı açılardan çeker. Sistem çekimlerden önce modelin yapısını ve kontrol karelerini denetler. Hatalı sahnelerde düz görüntüye geçmez.
 - Codex ile Türkçe seslendirmede bellek bekleme süresi azaltıldı. Geçici kesintilerde aynı iş için çekim planı korunur.
 - **İlk iki saniyenin denetiminde** hareket anlaşılamazsa stüdyo ilgili 3B çekimi yeni bir kadrajla tekrar deneyebilir. Ortak model, anlatım ve diğer çekimler korunur.
+- **Kurgu denetimi** benzer görünen iki 3B çekimin sessiz karelerini yan yana inceler. Yeni bir ayrıntı görünmüyorsa o çekimi farklı bir açıyla yenileyebilir. Önceden düzeltilmiş çekimler korunur.
+- 3B çekim düzeltilirken denetçinin gerekçesi iş durumunda kısaca gösterilir. Ayrıntılı not, denetim görselinin yanında bilgisayarda saklanır.
 
 ## 17 Aralık 2026 · Windows 0.2.101 önizlemesi
 
