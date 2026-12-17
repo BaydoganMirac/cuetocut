@@ -16,6 +16,8 @@ def choose(project, story, shot):
     if project["genre"] == "factual":
         if shot.get("original_constraints") or shot.get("required_media"):
             return "catalog"
+        if shot.get("spatial_view"):
+            return "mechanism"
         if shot.get("piston_view") in piston.VIEWS:
             return "mechanism"
         if measured_diagram.mode(shot) and shot.get("references"):

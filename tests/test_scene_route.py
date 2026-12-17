@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from cuetocut.engine import production, scene_route
+from cuetocut.engine import production, scene_route, spatial, blender_scene
 
 
 class SceneRoutingTests(unittest.TestCase):
@@ -59,6 +59,48 @@ class SceneRoutingTests(unittest.TestCase):
             self.assertEqual(media[0]["source_method"], "schematic")
             graphics.return_value.animate.assert_not_called()
             graphics.return_value.draw.assert_not_called()
+
+    @patch.object(spatial, "executable", return_value="blender")
+    def test_spatial_direction_uses_verified_action_not_topic(self, _binary):
+        self.project["brief"] = "An unrelated title"
+        for view in (*spatial.ACTIONS, *spatial.STROKES):
+            key = "spatial_view" if view in spatial.ACTIONS else "piston_view"
+            shot = dict(self.shot, **{key: view}, visual="contact between moving parts")
+            story = dict(self.story, shots=[shot])
+            with (self.subTest(view=view), tempfile.TemporaryDirectory() as folder,
+                  patch.object(production, "Graphics") as graphics,
+                  patch.object(spatial, "render", return_value=Path("model.mp4")) as render,
+                  patch.object(production.action, "inspect_action", return_value={"state":"visible"}) as inspect):
+                root = Path(folder)
+                media, _ = production.make_media(self.job, self.project, story, root, root, [], None, notify=Mock())
+                plan = dict(action=view, focus="contact", side=1)
+                blender_scene.validate(plan)
+                render.assert_called_once_with(root, plan)
+                self.assertEqual(media[0]["camera"], plan)
+                self.assertEqual(media[0]["source_method"], "blender")
+                self.assertFalse(inspect.call_args.kwargs["cylinder"])
+                graphics.return_value.animate.assert_not_called()
+
+    def test_spatial_never_overrides_evidence_or_executes_generated_code(self):
+        shot = dict(self.shot, spatial_view="pendulum")
+        with patch.object(spatial, "executable", return_value=None):
+            self.assertIsNone(spatial.direct(self.project, self.story, shot, 0))
+        with patch.object(spatial, "executable", return_value="blender"):
+            for change in (dict(required_media="video"), dict(asset_number=1), dict(motion_value=0),
+                           dict(original_constraints={"model":"Exact"}), dict(references=[]),
+                           dict(kind="documentary"), dict(spatial_view="../script.py")):
+                self.assertIsNone(spatial.direct(self.project, self.story, {**shot, **change}, 0))
+            plan = spatial.direct(self.project, self.story, shot, 0)
+            with self.assertRaises(ValueError):
+                spatial.render(Path("."), dict(plan, python="untrusted"))
+
+    def test_crank_and_rod_stay_connected_over_two_revolutions(self):
+        import math
+        for degree in range(721):
+            x, z, top = blender_scene.linkage(math.radians(degree))
+            self.assertAlmostEqual(math.hypot(x,z), .85)
+            self.assertAlmostEqual(math.hypot(x,top-z), 2.75)
+            self.assertLess(top+.544, 4.3)
 
     def test_unavailable_technical_drawing_cannot_be_invented(self):
         self.shot.update(visual="cross section")

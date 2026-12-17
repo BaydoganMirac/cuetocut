@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .. import config
 from . import brief as requirements
-from . import scene_route
+from . import scene_route, spatial
 from . import action, audible, caption_focus, claims, cutout, editorial, footage, measured_diagram, opening, paint, piston, preservation, research, retouch, schematic, sequence, surface, voice_review
 from .captions import CaptionTimingError
 from .cut import assemble, check_story_timing, narration_order_options, opening_duration
@@ -294,6 +294,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
         notify(f"Sahne {i + 1} · Görüntü", 25 + int(28 * i / len(story["shots"])))
         prior = None
         diagram_kind = None
+        camera = None
         old_file = None
         retouched = None
         portrait = None
@@ -326,6 +327,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                 "motion_take",
                 "drawing_take",
                 "piston_view",
+                "spatial_view",
                 "cutout",
                 "asset_number",
                 "kind",
@@ -381,6 +383,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
             path = prior
             source_method = previous["scenes"][i].get("source_method", "previous")
             diagram_kind = previous["scenes"][i].get("diagram_kind")
+            camera = previous["scenes"][i].get("camera")
             layers = cast.previous[i]
             excerpt = previous["scenes"][i].get("excerpt")
             credits.extend(c for c in previous.get("credits", []) if c.get("scene") == i + 1)
@@ -427,11 +430,19 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                         s.update(offset_x=0, offset_y=0, match_subject=False)
             credits.append({**credit, "scene": i + 1})
         elif routes[i] == "mechanism":
-            source_method = "library" if s["piston_view"] in ("v_model", *piston.CAD_VIEWS) else "diagram"
-            notify(f"Sahne {i + 1} · Motor kesiti", 32 + int(24 * i / len(story["shots"])))
-            path = piston.render(cache, s["piston_view"], project_info["language"], i in animated)
-            if s["piston_view"] in piston.CAD_VIEWS:
-                credits.extend({**credit, "scene": i + 1} for credit in piston.CAD_CREDITS)
+            camera = spatial.direct(project_info, story, s, i) if i in animated else None
+            if camera:
+                source_method = "blender"
+                notify(f"Sahne {i + 1} · Blender ile 3B çekim", 32 + int(24 * i / len(story["shots"])))
+                path = spatial.render(cache, camera)
+            elif s.get("spatial_view"):
+                raise QualityFailure("3B çekim için Blender, doğrulanmış kaynak ve hareketli sahne gerekli.")
+            else:
+                source_method = "library" if s["piston_view"] in ("v_model", *piston.CAD_VIEWS) else "diagram"
+                notify(f"Sahne {i + 1} · Motor kesiti", 32 + int(24 * i / len(story["shots"])))
+                path = piston.render(cache, s["piston_view"], project_info["language"], i in animated)
+                if s["piston_view"] in piston.CAD_VIEWS:
+                    credits.extend({**credit, "scene": i + 1} for credit in piston.CAD_CREDITS)
         else:
             source_method = "illustration"
             ref = base / refs[0]["relpath"] if refs and s.get("show_character", True) else None
@@ -504,12 +515,14 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                   "can_retake_motion": generated_motion and not water_take}
         if diagram_kind:
             source["diagram_kind"] = diagram_kind
+        if camera:
+            source["camera"] = camera
         if changed_reference:
             source["reference_scene"] = changed_reference
         if excerpt:
             source.update(excerpt=excerpt, fit_short_clip=True)
         if is_video and (
-            s.get("piston_view") or source_method == "schematic" or generated_motion or layers
+            s.get("piston_view") or source_method in ("schematic", "blender") or generated_motion or layers
             or ((prior or retouched) and previous["scenes"][i].get("fit_short_clip"))
         ):
             source["fit_short_clip"] = True
@@ -525,7 +538,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
         cue = s.get("action_cue", "").strip()
         prior_action = previous["scenes"][i].get("action") if prior else None
         if is_video and (cue or generated_motion or retouched or layers or prior_action or s.get("piston_view")
-                         or source_method == "schematic"):
+                         or source_method in ("schematic", "blender")):
             if water_take:
                 source["action"] = water_take[1]
             elif prior_action and all(
@@ -547,7 +560,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                     cue,
                     s["narration"],
                     cache,
-                    motion=s["motion"] if generated_motion or retouched or shadow_plate or source_method == "schematic" or not cue else "",
+                    motion=s["motion"] if generated_motion or retouched or shadow_plate or source_method in ("schematic", "blender") or not cue else "",
                     check_artifacts=bool(generated_motion or retouched),
                     opening=opening,
                     shadow_plate=shadow_plate,
@@ -730,7 +743,7 @@ def produce(job, local):
                         and previous and previous["scenes"]
                         and editorial.whole_film_feedback(original_story, notes)
                         and {s["number"] for s in previous["scenes"]} <= set(coverage.get("requested_scenes", ()))
-                        and all(s.get("source_method") in {"diagram", "schematic", "library", "illustration",
+                        and all(s.get("source_method") in {"diagram", "schematic", "library", "illustration", "blender",
                                                           "generated_video", "cleaned_video", "layers", "water_impact"}
                                 for s in previous["scenes"])):
                     raise research.MissingOriginal(min(coverage["requested_scenes"]), coverage)
@@ -850,7 +863,7 @@ def produce(job, local):
                 planning_frames = list(input_frames)
                 views = {s.get("piston_view") for s in candidate["shots"]} if failures and candidate else set()
                 p["linkage_preview"] = bool(views.intersection(("v_model", "v_layout", "v_drive")))
-                p["stroke_preview"] = bool(views.intersection(piston.STROKES))
+                p["stroke_preview"] = bool(views.intersection(piston.STROKES)) and not spatial.executable()
                 p["cad_preview"] = bool(views.intersection(piston.CAD_VIEWS))
                 if p["linkage_preview"]:
                     planning_frames.append(piston.linkage_preview(cache, p["language"]))
@@ -1051,6 +1064,7 @@ def produce(job, local):
                 cylinders = {i for i, shot in enumerate(story["shots"]) if shot.get("kind") == "diagram"
                              and shot.get("piston_view") in piston.STROKES and not shot.get("asset_number")}
                 ignition = {i+1 for i in cylinders if story["shots"][i]["piston_view"] == "power"}
+                cylinders = {i for i in cylinders if media[i].get("source_method") != "blender"}
                 sheet = review_sheet(out, scenes, ignition=ignition)
                 positions = motion_positions(sheet, scenes, cylinders)
                 for scene in scenes:
@@ -1127,6 +1141,7 @@ def produce(job, local):
                         notes,
                         prior_sheet,
                         {i: detail_positions(grid, i, cylinder=i-1 in cylinders) for i, grid in grids.items()},
+                        spatial_scenes={s["number"] for s in scenes if s.get("source_method") == "blender"},
                     )
                 # A later full-scene review must not excuse a late reveal in the first two seconds.
                 if opening_check:
@@ -1171,6 +1186,8 @@ def produce(job, local):
                 if channel_summary := review.get("channel_summary"):
                     checks.append({"name": "Kanal ve hedef kitle", "passed": True, "detail": channel_summary})
                 for scene, source in zip(scenes, media, strict=True):
+                    if source.get("camera"):
+                        scene["camera"] = source["camera"]
                     if source.get("diagram_kind"):
                         scene["diagram_kind"] = source["diagram_kind"]
                     for role, part in source.get("layers", {}).items():

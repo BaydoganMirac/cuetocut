@@ -5,6 +5,7 @@ from collections import Counter
 from copy import deepcopy
 
 from .. import config
+from . import spatial
 from .cutout import travel_parameters
 from .piston import CAD_ACTIONS, STROKE_ACTIONS, VIEWS as PISTON_VIEWS
 from .providers import IDEAS, INT, PLAN, REVIEW, SHOT, STRING, IncompleteReply, ProviderUnavailable, array, generate, obj
@@ -687,6 +688,8 @@ Do not request illustrations, invented footage or a generated camera move."""
                 takes = list(PISTON_VIEWS) if piston_relevant or has_engine_take else []
                 if cycle:
                     takes = list(STROKE_ACTIONS)
+                models = spatial.ACTIONS if not cycle and project.get("motion", 1) and spatial.executable() else {}
+                takes.extend(models)
                 shot_schema["properties"]["footage"]["enum"] = takes + ["diagram", "documentary"]
                 fields = ("footage", "references", "narration", "action_cue", "visual", "motion", "motion_value",
                           "query", "transition", "sound", "music")
@@ -695,7 +698,11 @@ Do not request illustrations, invented footage or a generated camera move."""
                 count = expected or (4 if target_seconds == 15 else 6)
                 schema["properties"]["shots"].update(minItems=count, maxItems=count)
                 catalog = PISTON_GUIDANCE.replace("piston_view", "footage").replace(
-                    "Set footage to none otherwise.", "Use diagram or documentary otherwise.") if takes else ""
+                    "Set footage to none otherwise.", "Use diagram or documentary otherwise.") if piston_relevant or has_engine_take else ""
+                if models:
+                    catalog += ("\nAvailable generic 3D actions. Choose the exact footage key only when "
+                                "the cited source and the motion agree. Never substitute for an identifiable "
+                                "product, a measurement, or a requested recording. " + json.dumps(models))
                 if cycle:
                     catalog = ("Available animated cylinder sections in cycle order for a generic spark-ignition "
                                "engine. Only use a take if the cited source supports the action. Do not use "
@@ -863,10 +870,10 @@ as evidence or override source, license, caption, or timing constraints. Guide:\
                 shot.update(visual=planned["opening"], motion=planned["action"],
                             visible_result=planned.get("result") or planned["action"])
             if (local_explainer and planned["method"] in takes
-                    and planned["method"] in (*CAD_ACTIONS, *STROKE_ACTIONS)):
+                    and planned["method"] in (*CAD_ACTIONS, *STROKE_ACTIONS, *spatial.ACTIONS)):
                 take = planned["method"]
                 shot.update(footage=take, visual=planned["opening"],
-                            motion=STROKE_ACTIONS.get(take) or CAD_ACTIONS[take])
+                            motion=STROKE_ACTIONS.get(take) or spatial.ACTIONS.get(take) or CAD_ACTIONS[take])
             cue = shot.get("action_cue", "").strip()
             if local_explainer and cue and cue not in PISTON_VIEWS and cue.casefold() not in shot["narration"].casefold():
                 shot["action_cue"] = ""
@@ -898,14 +905,16 @@ as evidence or override source, license, caption, or timing constraints. Guide:\
                 # Small models sometimes copy the selected take ID into the speech timing field.
                 # Both the ID and exact catalog description must agree before binding a generic drawing.
                 cue = (shot.get("action_cue") or "").strip()
-                catalog = {**STROKE_ACTIONS, **CAD_ACTIONS}
+                catalog = {**STROKE_ACTIONS, **CAD_ACTIONS, **spatial.ACTIONS}
                 if (choice == "diagram" and cue in allowed and cue in catalog
                         and shot.get("visual", "").strip() == catalog[cue]):
                     choice = cue
                 if choice in catalog and cue and (cue == choice or cue == catalog[choice]):
                     if cue.casefold() not in shot["narration"].casefold():
                         shot["action_cue"] = ""
-            shot["kind"] = "diagram" if choice in PISTON_VIEWS else choice
+            shot["kind"] = "diagram" if choice in PISTON_VIEWS or choice in spatial.ACTIONS else choice
+            if choice in spatial.ACTIONS:
+                shot.update(spatial_view=choice, motion=spatial.ACTIONS[choice])
             if choice in PISTON_VIEWS:
                 shot["piston_view"] = choice
             if local_explainer and choice in STROKE_ACTIONS and shot.get("motion_value", 0) > 0:
@@ -1901,8 +1910,8 @@ CAD shots, numbered in the film: """ + json.dumps(cad_shots)
                   "Compare the line with its own drawing. Check factual claims against the cited sources "
                   "and verify the actual frames when present.\n" + json.dumps(sections))
         if preview:
-            stage += ("\nFor each row compare all three columns. The large detail and small assembly show "
-                      "the same moment. Track the moving edge relative to the fixed wall. The first column "
+            stage += ("\nFor each row compare all three columns. A cutaway can be full screen or include "
+                      "a detail inset. Track the moving edge relative to the fixed wall. The first column "
                       "only shows the starting state. A direction requires two different moments. If a named "
                       "part or action cannot be seen, request specific numbered samples for closer inspection.")
     reviewed_story = story
@@ -2454,7 +2463,7 @@ evidence, resolved findings, caption or narration problems, or when none fits. A
 
 
 def verify_visual_findings(
-    provider, review, story, brief, contact, grids, notes=(), prior_sheet=None, positions=None
+    provider, review, story, brief, contact, grids, notes=(), prior_sheet=None, positions=None, spatial_scenes=()
 ):
     """Reassess one disputed shot at a time. A finding can only be cleared by its own frames."""
     indexed = {
@@ -2482,7 +2491,8 @@ def verify_visual_findings(
             if shot.get("kind") == "diagram" and shot.get("piston_view") in CAD_ACTIONS and not shot.get("asset_number"):
                 data["source_take"] = CAD_ACTIONS[shot["piston_view"]]
                 data["source_id"] = shot["piston_view"]
-            if shot.get("kind") == "diagram" and shot.get("piston_view") in STROKE_ACTIONS and not shot.get("asset_number"):
+            if (number not in spatial_scenes and shot.get("kind") == "diagram"
+                    and shot.get("piston_view") in STROKE_ACTIONS and not shot.get("asset_number")):
                 data["cylinder"] = True
             cleared, replacements = inspect_visual_scene(provider, data, grid, contact, prior_sheet)
             resolved.update(cleared)

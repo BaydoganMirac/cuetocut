@@ -573,6 +573,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             first = story["shots"][0]
             if (scene_map[0]["end"] >= 2 and first.get("kind") == "diagram"
                     and first.get("piston_view") in piston.STROKES and not first.get("asset_number")
+                    and media[0].get("source_method") != "blender"
                     and not first.get("offset_x") and not first.get("offset_y")):
                 opening_strip(videos, scene_map, observation, detail=True)
         social = story.get("social_caption_layout", False)

@@ -434,7 +434,7 @@ def style_sample(job, manifest, summary, timing):
         return None
     methods = {"generated_video", "layers", "water_impact"}
     if style == "technical":
-        methods.update({"schematic","diagram","library"})
+        methods.update({"schematic","diagram","library","blender"})
     if style == "documentary":
         methods.add("catalog")
     for scene in manifest["scenes"]:

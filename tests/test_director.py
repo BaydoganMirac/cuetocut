@@ -200,6 +200,12 @@ class DirectorTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "doğrulanmış kaynak"):
             write("diagram", "S1")
         self.assertEqual(write("diagram")["references"], ["S4"])
+        project["brief"] = "Dişliler nasıl çalışır?"
+        with patch.object(editorial.spatial, "executable", return_value="blender"):
+            self.assertEqual(write("mesh_gears")["spatial_view"], "mesh_gears")
+        with patch.object(editorial.spatial, "executable", return_value=None):
+            with self.assertRaisesRegex(ValueError, "görüntü kaynağını"):
+                write("mesh_gears")
 
     def test_repair_uses_the_shot_instead_of_repeating_invented_feedback(self):
         story = {"shots": [dict(narration="Reddedilen anlatım.", motion="A spring unwinds.", references=["S1"])]}

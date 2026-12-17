@@ -15,7 +15,8 @@ SKILL = Path("cuetocut/engine/assets/cuetocut-director/SKILL.md")
 
 def technical_takes():
     from .piston import CAD_ACTIONS, STROKE_ACTIONS
-    return {**CAD_ACTIONS, **STROKE_ACTIONS}
+    from .spatial import ACTIONS
+    return {**CAD_ACTIONS, **STROKE_ACTIONS, **ACTIONS}
 
 
 def schema(count, takes=(), *, story=False):
@@ -58,6 +59,10 @@ def plan(root, topic, seconds, genre, language, style):
         raise ValueError("Konu, süre ve anlatım dilini kontrol et.")
     brief = dict(topic=topic, seconds=seconds, genre=genre, language=language, style=style)
     takes = technical_takes() if genre == "factual" and style == "technical" else {}
+    if takes:
+        from . import spatial
+        if not spatial.executable():
+            takes = {k: v for k, v in takes.items() if k not in spatial.ACTIONS}
     prompt = (root / SKILL).read_text(encoding="utf-8")
     if genre == "fiction":
         prompt += ("\nKeep one continuous story. Each action starts from the preceding result. "
@@ -80,7 +85,9 @@ def plan(root, topic, seconds, genre, language, style):
                    "the question. Describe one step and its consequence per shot. "
                    "In alternate give a simpler, shorter spoken version of that same step, in the "
                    "requested language. Retain any quantities and direction. Introduce no new claims. "
-                   "These are available actions, not factual sources.\n" + json.dumps(takes))
+                   "In opening, describe which moving parts must remain in view. Vary between overall "
+                   "mechanism, joint detail and travel as the explanation changes. Never request text "
+                   "inside the drawing. These are available actions, not factual sources.\n" + json.dumps(takes))
     prompt += "\n\n" + json.dumps(brief, ensure_ascii=False)
     allowed = ("PATH", "HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "SYSTEMROOT", "COMSPEC",
                "WINDIR", "TEMP", "TMP", "PATHEXT", "PROGRAMFILES", "PROGRAMFILES(X86)", "SYSTEMDRIVE",
