@@ -920,6 +920,9 @@ def produce(job, local):
                 phase = "review_plan"
                 save_candidate()
                 notify("Seslendirme seçilen dile uyarlandı", 17)
+            if local_narration and p["genre"] == "factual" and editorial.clear_stale_cues(story["shots"]):
+                phase = "review_plan"
+                save_candidate()
             editable_narration = bool(job["kind"] == "produce" and not audio and not fixed_narration)
             if editable_narration:
                 voice_review.check_load(story["shots"], p["language"])
@@ -1133,7 +1136,8 @@ def produce(job, local):
                         s["number"]: s["action"]["detail"]
                         for s in scenes
                         if s.get("action", {}).get("state") == "uncertain" and
-                        (s["action"].get("cue") or (p["genre"] == "fiction" and s.get("source_method") == "generated_video"))
+                        (s["action"].get("cue") or s.get("source_method") in ("blender", "schematic", "diagram")
+                         or (p["genre"] == "fiction" and s.get("source_method") == "generated_video"))
                     },
                 )
                 if rules or protected:

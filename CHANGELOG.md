@@ -13,6 +13,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Yayın bekleyen değişiklikler
 
+- **Sahne kontrolünde** yerel senaryo düzeltildiğinde istemci artık seslendirmede geçmeyen sözlere göre hareket zamanlamaz. İki kare için yalnızca altyazıyı tekrarlayan açıklamalar, görüntüye yapılan itirazı kapatamaz.
+
 - **Seslendirme öncesinde** istemci yazım modelini bırakır ve Windows’un yeni bir işlem için ayırabileceği belleği ayrıca denetler. Bellek daraldığında kayıtlı iş sırada kalır.
 
 - **Yeniden çekimlerde** sürekli hareket belirsizse istemci farklı anları daha büyük karelerle tekrar inceler. Yalnızca görüntüye itiraz edildiğinde doğrulanmış anlatımı ve kaynaklarını korur. Kurguya eklenen yazı ve kadrajı ayrıca kontrol eder.

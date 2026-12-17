@@ -574,23 +574,33 @@ def inspect_transition(provider, video, times, folder, narration, motion, first_
         return first_read
     row = folder / "moments.jpg"
     ff("-i", folder / "moment-%d.jpg", "-vf", "tile=3x1", "-frames:v", 1, row)
-    prompt = """This is one shot sampled left to right at 8%, 48%, 89%. Independently describe each
-picture in Turkish. Track moving parts against a fixed landmark and state their relative positions.
-Look closely at small openings, contact, material passing through, and changes in the middle frame.
-Compare the actual displacement to the spoken line and the required motion. Camera motion, captions
-or knowledge of how the device works cannot prove an action. Only choose visible if all required
-changes are actually seen, including simultaneous events. Use uncertain if ambiguous.\n"""
-    result = generate(provider, prompt + json.dumps([narration, motion], ensure_ascii=False),
-                      obj(early=STRING, middle=STRING, late=STRING, comparison=STRING,
-                          state={"type":"string","enum":["visible","uncertain","contradicted"]}),
-                      [row], max_tokens=500, temperature=0)
-    if not isinstance(result, dict) or result.get("state") != "visible":
+    prompt = """One shot sampled left to right at 8%, 48%, 89%. Describe each still picture
+independently in Turkish, one short sentence per picture. For each give the POSITION of the
+moving part relative to the same fixed landmark and the location of any material passing through
+an opening or contact point. No inferred direction, explanation or prediction. Mention only visible
+features. This request identifies what to look for, never evidence that it happened.\n"""
+    result = generate(provider, prompt + json.dumps(motion, ensure_ascii=False),
+                      obj(early=STRING, middle=STRING, late=STRING), [row], max_tokens=360, temperature=0)
+    if not isinstance(result, dict):
         return first_read
-    parts = [result.get(key) for key in ("early","middle","late","comparison")]
+    parts = [result.get(key) for key in ("early","middle","late")]
     if (not all(isinstance(p,str) and p.strip() for p in parts)
-            or len({p.strip().casefold() for p in parts[:3]}) != 3):
+            or len({p.strip().casefold() for p in parts}) != 3):
         return first_read
-    return dict(state="visible", sample=0, detail=" ".join(parts), first_read=first_read["detail"])
+    prompt = """Check the three chronological observations against both requirements. Explain the
+change relative to the same landmark in one sentence in Turkish. Mark consistent only if the stated
+positions agree with one another and the direction. Mark complete only if the observations actually
+show every required event including contact or material transfer. Do not assume missing details
+from the requirements, camera motion or prior knowledge. If in doubt answer false.\n"""
+    check = generate(provider, prompt + json.dumps(dict(observations=parts, requirements=[narration, motion]),
+                                                    ensure_ascii=False),
+                     obj(comparison=STRING, consistent={"type":"boolean"}, complete={"type":"boolean"}),
+                     max_tokens=240, temperature=0)
+    if (not isinstance(check, dict) or check.get("consistent") is not True or check.get("complete") is not True
+            or not isinstance(check.get("comparison"),str) or not check["comparison"].strip()):
+        return first_read
+    return dict(state="visible", sample=0, detail=" ".join([*parts, check["comparison"]]),
+                first_read=first_read["detail"])
 
 
 def inspected_take(video_sha, cue, narration, motion):
@@ -605,7 +615,7 @@ def inspect_action(provider, video, cue, narration, cache, motion="", check_arti
     inputs = [revision, provider, video_sha, cue, narration, motion, {"visible_interval": 1}]
     inspect_detail = procedural and motion and not (cue or opening or shadow_plate or check_artifacts or cylinder)
     if inspect_detail:
-        inputs.append({"detail_review": 1})
+        inputs.append({"detail_review": 2})
     if cue:
         inputs.append({"result_after_start": 1})
     if cylinder:

@@ -1828,6 +1828,24 @@ uncertain. In reason give concrete evidence in Turkish. Directions are silent. D
     return dict(passed=not issues, issues=issues, notes=[], summary=" ".join(reasons)[:1600])
 
 
+def spoken_words(text):
+    folded = text.casefold().replace("\u0307", "").replace("ı", "i")
+    return " ".join(re.findall(r"\w+", folded))
+
+
+def clear_stale_cues(shots):
+    """Generated timing cues must still occur in the final voiceover after script repairs."""
+    changed = False
+    for shot in shots:
+        cue = shot.get("action_cue")
+        if cue:
+            phrase = spoken_words(cue)
+            if not phrase or f" {phrase} " not in f" {spoken_words(shot['narration'])} ":
+                shot["action_cue"] = ""
+                changed = True
+    return changed
+
+
 def plan_stamp(story, sources, brief):
     """Retakes, measured speaking speed and automatic subtitle placement have separate checks."""
     shots = [{k: v for k, v in s.items() if k not in {"motion_take", "pace", "caption_position"}}
@@ -2549,7 +2567,8 @@ observed states to decide whether the reported defect is actually in the footage
 contradicts the reported defect, set resolved=true. If the evidence confirms it or is ambiguous,
 set resolved=false. Use the interval named in the finding. For a claim about the ending, compare
 two samples from the ending. A subtitle or internal direction is not evidence that an action actually
-happened. Give 0 for both frames if the evidence is ambiguous."""
+happened. Describe two visible states without transcribing captions. Give 0 for both frames
+if the evidence is ambiguous."""
     images = [grid]
     if data.get("frame_order"):
         prompt += """ The cut was fingerprinted against the original moving take. Matched percent
@@ -2632,9 +2651,17 @@ evidence, resolved findings, caption or narration problems, or when none fits. A
         and d.get("first_observation", "").strip()
         and d.get("last_observation", "").strip()
     }
+    line = " " + spoken_words(data.get("line") or "") + " "
+
+    def observed_change(decision):
+        first, last = (spoken_words(decision[key]) for key in ("first_observation", "last_observation"))
+        return (first and last and first != last
+                and not (f" {first} " in line and f" {last} " in line))
+
     cleared = {
         i: f"{d['first']}. kare · {d['first_observation'].strip()} {d['last']}. kare · {d['last_observation'].strip()}"
         for i, d in supported.items() if d.get("resolved") is True
+        and observed_change(d)
         and (not findings[i].get("outcome_check") or d.get("completed") is True)
         and (not findings[i].get("end_check") or (
             d["last"] == 9 and d.get("initial_visible") is True and d.get("ending_explained") is True))

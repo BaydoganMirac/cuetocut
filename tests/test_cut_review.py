@@ -9,6 +9,26 @@ from cuetocut.engine.providers import ProviderUnavailable
 
 
 class CutReviewTests(unittest.TestCase):
+    def test_generated_cues_must_match_current_words(self):
+        lines = [("Kolu indirir.", "Lowers the handle."), ("Kapı açılır.", "Kapı kapanır."),
+                 ("Yay gerilir.", "yay ger"), ("İbre, sola döner.", "ibre sola"), ("Sessiz.", "…")]
+        shots = [dict(narration=line, action_cue=cue) for line, cue in lines]
+        self.assertTrue(editorial.clear_stale_cues(shots))
+        self.assertEqual([s["action_cue"] for s in shots], ["", "", "", "ibre sola", ""])
+        self.assertFalse(editorial.clear_stale_cues(shots))
+        self.assertEqual([s["narration"] for s in shots], [line for line, _ in lines])
+
+    def test_subtitle_fragments_do_not_clear_visual_findings(self):
+        data = dict(line="Rüzgâr eser ve kapı kapanır.", findings={1:dict(category="visual")},
+                    measured_centres={}, requests=[])
+        def cleared(first, last):
+            result = dict(finding=1, first=2, last=8, first_observation=first, last_observation=last, resolved=True)
+            with patch.object(editorial, "generate", return_value=dict(decisions=[result])):
+                return editorial.inspect_visual_scene("ollama", data, "grid", None, None)[0]
+        self.assertFalse(cleared("Rüzgâr eser ve", "kapı KAPANIR!"))
+        self.assertFalse(cleared("Kapı açık.", "Kapı açık."))
+        self.assertIn(1, cleared("Kanat sağda, koridor görünüyor.", "Kanat kasaya oturmuş."))
+
     def test_single_render_fault_can_change_camera_but_not_replace_an_original(self):
         issue = dict(scene=1, category="visual", detail="Crop")
         for method,allowed in (("blender",True), ("catalog",False), ("upload",False)):
@@ -19,22 +39,25 @@ class CutReviewTests(unittest.TestCase):
 
     def test_large_transition_requires_distinct_views_and_positive_facts(self):
         old = dict(state="contradicted",detail="Sabit kalıyor.")
-        verified = dict(state="visible",early="Kol altta",middle="Ortada",late="Yukarıda",
-                        comparison="Kol sabit gövdeye göre yükseliyor.")
+        observed = dict(early="Kol altta",middle="Ortada",late="Yukarıda")
+        verified = dict(consistent=True,complete=True,comparison="Kol sabit gövdeye göre yükseliyor.")
         with patch.object(action, "extract_frames"), patch.object(action,"ff"), patch.object(
                 action, "generate") as model, patch.object(action, "digest") as digest:
-            def inspect(**change):
-                model.return_value = {**verified,**change}
+            def inspect(frames=observed, **change):
+                model.side_effect = [frames,{**verified,**change}]
                 digest.side_effect = ["1","2","3"]
                 return action.inspect_transition("ollama","clip",list(range(9)),Path("."),"Yükselir.","Rises",old,1)
             self.assertEqual(inspect()["first_read"],old["detail"])
-            self.assertIs(inspect(state="uncertain"),old)
-            self.assertIs(inspect(early="Ortada"),old)
-            self.assertIs(inspect(late=""),old)
+            self.assertNotIn("Yükselir.",model.call_args_list[0].args[1])
+            self.assertIn("Yükselir.",model.call_args_list[1].args[1])
+            self.assertIs(inspect(consistent=False),old)
+            self.assertIs(inspect(complete=False),old)
+            self.assertIs(inspect({**observed,"early":"Ortada"}),old)
+            self.assertIs(inspect({**observed,"late":""}),old)
             self.assertIs(inspect(comparison=None),old)
             digest.side_effect = ["1","1","1"]
             self.assertIs(action.inspect_transition("ollama","clip",list(range(9)),Path("."),"","Rises",old,1),old)
-            self.assertEqual(model.call_count,5)
+            self.assertEqual(model.call_count,10)
 
     def test_visual_retake_cannot_rewrite_the_voiceover(self):
         for category, expected in (("visual","Kapı açılır."), ("accuracy","Başka söz.")):
