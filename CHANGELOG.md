@@ -11,6 +11,11 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.101 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.101-preview/CueToCut-Setup-0.2.101-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
 
+## Cloud · Yayın bekleyen değişiklikler
+
+- **Stüdyo → Yeni video** ekranında konuna uygun görünümleri önce görebilirsin. **Stüdyo seçsin**, uygun mekanizma ve karşılaştırma konularında teknik anlatımı önerir. Üretim özetinde uygulanacak tarzı görebilir ve değiştirebilirsin. Kendi seçimlerin ve kanalının belirlediği tarz korunur.
+- **Projeler** listesinde bekleyen işin neden başlayamadığını görebilirsin. Konuda açıkça 3B çekim istediğinde panel, hazır hareketlerle olası eşleşmeleri ve sınırlamaları gösterir. Öneri konu metnine dayanır. Kaynaklar ve bilgisayarın hazırlığı ayrıca denetlenir. Bu güncelleme yeni 3B hareket eklemez.
+
 ## 17 Aralık 2026 · Windows 0.2.101 önizlemesi
 
 [Kurulum, taşınabilir sürüm ve dosya doğrulama bilgileri](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.101-preview)
