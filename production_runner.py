@@ -932,7 +932,7 @@ def writer_service():
             stop_child_process(server)
 
 
-def check_writer_memory():
+def check_writer_memory(*, speech=False):
     """Delay a cold model load when Windows cannot absorb its transient allocation."""
     from cuetocut import config
     from cuetocut.readiness import read_json as fetch
@@ -941,7 +941,11 @@ def check_writer_memory():
         memory = memory_status()
         if not memory or (memory.available >= 3840 * 2**20 and memory.commit_free >= 6 * 2**30):
             return
-        if memory.available >= 1536 * 2**20 and memory.commit_free >= 2 * 2**30:
+        if speech:
+            # EMA loads in a separate process. A resident text model cannot share its allocation.
+            if memory.available >= 3 * 2**30 and memory.commit_free >= 4 * 2**30:
+                return
+        elif memory.available >= 1536 * 2**20 and memory.commit_free >= 2 * 2**30:
             try:
                 loaded = fetch(config.OLLAMA_URL + "/api/ps", timeout=1)["models"]
                 if any(m["name"] == os.getenv("STUDIO_OLLAMA_MODEL", "qwen3.5:4b") for m in loaded):

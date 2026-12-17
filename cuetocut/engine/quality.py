@@ -232,11 +232,15 @@ def observation_sheets(videos, scenes, folder):
 
 def isolated_motion_retake(issues, media):
     """Only retry an isolated generated movement, never replace a real source or another shot."""
-    if len(issues) != 1 or not issues[0].get("focus_frame"):
+    if len(issues) != 1:
         return None
     number = issues[0]["scene"]
     source = media[number - 1]
-    if source.get("can_retake_motion") and source.get("source_method") == "generated_video":
+    if (source.get("source_method") == "blender" and issues[0].get("category") == "visual"
+            and not issues[0].get("opening_check") and not source.get("reference_scene")):
+        return MotionRetake(number, json.dumps([{**issues[0], "retake_motion": True}], ensure_ascii=False))
+    if (issues[0].get("focus_frame") and source.get("can_retake_motion")
+            and source.get("source_method") == "generated_video"):
         return MotionRetake(number, json.dumps([{**issues[0], "retake_motion": True}], ensure_ascii=False))
 
 

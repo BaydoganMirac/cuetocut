@@ -1,13 +1,48 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from cuetocut.engine import action, editorial, spatial
+from cuetocut.engine import action, editorial, quality, spatial
 from cuetocut.engine.providers import ProviderUnavailable
 
 
 class CutReviewTests(unittest.TestCase):
+    def test_single_render_fault_can_change_camera_but_not_replace_an_original(self):
+        issue = dict(scene=1, category="visual", detail="Crop")
+        for method,allowed in (("blender",True), ("catalog",False), ("upload",False)):
+            media = [dict(source_method=method)]
+            self.assertEqual(bool(quality.isolated_motion_retake([issue],media)),allowed)
+            self.assertFalse(quality.isolated_motion_retake([{**issue,"category":"accuracy"}],media))
+            self.assertFalse(quality.isolated_motion_retake([issue,issue],media))
+
+    def test_large_transition_requires_distinct_views_and_positive_facts(self):
+        old = dict(state="contradicted",detail="Sabit kalıyor.")
+        verified = dict(state="visible",early="Kol altta",middle="Ortada",late="Yukarıda",
+                        comparison="Kol sabit gövdeye göre yükseliyor.")
+        with patch.object(action, "extract_frames"), patch.object(action,"ff"), patch.object(
+                action, "generate") as model, patch.object(action, "digest") as digest:
+            def inspect(**change):
+                model.return_value = {**verified,**change}
+                digest.side_effect = ["1","2","3"]
+                return action.inspect_transition("ollama","clip",list(range(9)),Path("."),"Yükselir.","Rises",old,1)
+            self.assertEqual(inspect()["first_read"],old["detail"])
+            self.assertIs(inspect(state="uncertain"),old)
+            self.assertIs(inspect(early="Ortada"),old)
+            self.assertIs(inspect(late=""),old)
+            self.assertIs(inspect(comparison=None),old)
+            digest.side_effect = ["1","1","1"]
+            self.assertIs(action.inspect_transition("ollama","clip",list(range(9)),Path("."),"","Rises",old,1),old)
+            self.assertEqual(model.call_count,5)
+
+    def test_visual_retake_cannot_rewrite_the_voiceover(self):
+        for category, expected in (("visual","Kapı açılır."), ("accuracy","Başka söz.")):
+            revised = dict(shots=[dict(narration="Başka söz.",motion="new angle"),{}])
+            editorial.preserve_visual_retry(self.story,revised,json.dumps([dict(scene=1,category=category)]))
+            self.assertEqual(revised["shots"][0]["narration"],expected)
+            self.assertEqual(revised["shots"][0]["motion"],"new angle")
+
     def setUp(self):
         self.shots = [dict(narration=n, motion=m, references=["S1"]) for n,m in
                       [("Kapı açılır.", "Opens"), ("Kapı kapanır.", "Closes")]]
@@ -21,17 +56,18 @@ class CutReviewTests(unittest.TestCase):
         return editorial.critique("ollama",self.story,self.sources,[],[Path("contact.jpg")],"Konu",
                                   verified_order=self.order, approved_plan=self.stamp, **kwargs)
 
-    def test_only_one_shot_and_its_line_per_decision(self):
+    def test_layout_does_not_reassess_motion_from_partial_lines(self):
         with (patch("cuetocut.engine.media.ff") as crop,
               patch.object(editorial, "generate", side_effect=[
-                  dict(verdict="clear", detail="Net."), dict(verdict="captions", detail="Kesik.")]) as model):
+                  dict(readable_text=True,subject_visible=True,intact_picture=True,detail="Net."),
+                  dict(readable_text=False,subject_visible=True,intact_picture=True,detail="Kesik.")]) as model):
             result = self.review()
         self.assertFalse(result["passed"])
         self.assertEqual([i["scene"] for i in result["issues"]],[2])
         self.assertEqual(result["issues"][0]["category"], "captions")
         self.assertEqual(crop.call_count,2)
         for i,call in enumerate(model.call_args_list):
-            self.assertIn(self.shots[i]["narration"],call.args[1])
+            self.assertNotIn(self.shots[i]["narration"],call.args[1])
             self.assertNotIn(self.shots[1-i]["narration"],call.args[1])
             self.assertEqual(call.args[3],[Path(f"edited-{i+1}.jpg")])
 
@@ -40,7 +76,7 @@ class CutReviewTests(unittest.TestCase):
             with self.assertRaises(ProviderUnavailable):
                 self.review()
         with (patch("cuetocut.engine.media.ff"), patch.object(editorial, "generate",
-                return_value=dict(verdict="uncertain", detail="Kenar görünmüyor."))):
+                return_value=dict(readable_text=True,subject_visible=False,intact_picture=True,detail="Kenar görünmüyor."))):
             self.assertFalse(self.review()["passed"])
 
     def test_approval_does_not_cover_changed_claims_or_unmatched_motion(self):

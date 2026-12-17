@@ -9,6 +9,15 @@ from cuetocut.engine import voice
 
 
 class MemoryTests(unittest.TestCase):
+    def test_speech_waits_for_writer_allocation_to_be_returned(self):
+        small = Mock(available=5<<30, commit_free=3<<30)
+        room = Mock(available=5<<30, commit_free=8<<30)
+        with (patch.object(runner,"memory_status",side_effect=[small,room]),
+              patch("cuetocut.readiness.read_json") as fetch, patch.object(runner.time,"sleep") as wait):
+            runner.check_writer_memory(speech=True)
+            fetch.assert_not_called()
+            wait.assert_called_once_with(2)
+
     def test_recovered_commit_and_resident_model(self):
         small = Mock(available=5<<30, commit_free=3<<30)
         room = Mock(available=5<<30, commit_free=8<<30)

@@ -561,15 +561,51 @@ def visible_interval(data, times, cue):
     return {"start": times[start - 1], "end": times[end - 1], "step": times[1] - times[0]}
 
 
+def inspect_transition(provider, video, times, folder, narration, motion, first_read, batch_size):
+    """Revisit a disputed continuous action at a larger scale and at different times."""
+    if (first_read["state"] == "visible" or first_read.get("flat_reframing")
+            or len(times) != 9 or times[-1] - times[0] < .4):
+        return first_read
+    # Avoid the stationary endpoints. One wide strip preserves temporal order and small details.
+    stamps = [times[0] + (times[-1] - times[0])*fraction for fraction in (.08,.48,.89)]
+    targets = [folder / f"moment-{i}.jpg" for i in (1,2,3)]
+    extract_frames(video, stamps, targets, 432, batch_size)
+    if len({digest(frame) for frame in targets}) < 3:
+        return first_read
+    row = folder / "moments.jpg"
+    ff("-i", folder / "moment-%d.jpg", "-vf", "tile=3x1", "-frames:v", 1, row)
+    prompt = """This is one shot sampled left to right at 8%, 48%, 89%. Independently describe each
+picture in Turkish. Track moving parts against a fixed landmark and state their relative positions.
+Look closely at small openings, contact, material passing through, and changes in the middle frame.
+Compare the actual displacement to the spoken line and the required motion. Camera motion, captions
+or knowledge of how the device works cannot prove an action. Only choose visible if all required
+changes are actually seen, including simultaneous events. Use uncertain if ambiguous.\n"""
+    result = generate(provider, prompt + json.dumps([narration, motion], ensure_ascii=False),
+                      obj(early=STRING, middle=STRING, late=STRING, comparison=STRING,
+                          state={"type":"string","enum":["visible","uncertain","contradicted"]}),
+                      [row], max_tokens=500, temperature=0)
+    if not isinstance(result, dict) or result.get("state") != "visible":
+        return first_read
+    parts = [result.get(key) for key in ("early","middle","late","comparison")]
+    if (not all(isinstance(p,str) and p.strip() for p in parts)
+            or len({p.strip().casefold() for p in parts[:3]}) != 3):
+        return first_read
+    return dict(state="visible", sample=0, detail=" ".join(parts), first_read=first_read["detail"])
+
+
 def inspected_take(video_sha, cue, narration, motion):
     return hashlib.sha256(json.dumps([video_sha, cue, narration, motion]).encode()).hexdigest()
 
 
 def inspect_action(provider, video, cue, narration, cache, motion="", check_artifacts=False, opening=None,
-                   shadow_plate=None, story_brief=None, later_beat=None, cylinder=False, follow_up=False):
+                   shadow_plate=None, story_brief=None, later_beat=None, cylinder=False, follow_up=False,
+                   procedural=False):
     revision = (8 if provider == "ollama" else 7) if check_artifacts else 5
     video_sha = digest(video)
     inputs = [revision, provider, video_sha, cue, narration, motion, {"visible_interval": 1}]
+    inspect_detail = procedural and motion and not (cue or opening or shadow_plate or check_artifacts or cylinder)
+    if inspect_detail:
+        inputs.append({"detail_review": 1})
     if cue:
         inputs.append({"result_after_start": 1})
     if cylinder:
@@ -609,6 +645,8 @@ def inspect_action(provider, video, cue, narration, cache, motion="", check_arti
         data = read_samples(provider, video, times, folder, cue, narration, motion, check_artifacts, opening, shade,
                             story_brief=story_brief, later_beat=later_beat, cylinder=cylinder,
                             batch_size=batch_size, follow_up=follow_up)
+        if inspect_detail:
+            data = inspect_transition(provider, video, times, folder, narration, motion, data, batch_size)
         interval = visible_interval(data, times, cue)
         measured_shadow = data.get("shadow_target")
         reframing = data.get("flat_reframing")
@@ -644,6 +682,8 @@ def inspect_action(provider, video, cue, narration, cache, motion="", check_arti
     }
     if data["state"] == "visible":
         observation["inspected_take"] = inspected_take(video_sha, cue, narration, motion)
+    if data.get("first_read"):
+        observation["initial_finding"] = data["first_read"]
     if interval:
         observation["visible_interval"] = interval
     if measured_shadow:

@@ -1836,6 +1836,24 @@ def plan_stamp(story, sources, brief):
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
+def preserve_visual_retry(prior, revised, findings):
+    """Keep the approved spoken track when only the picture was challenged."""
+    try:
+        issues = json.loads(findings)
+    except (ValueError, TypeError):
+        return
+    if (not isinstance(issues, list) or not issues or not all(
+            isinstance(item, dict) and item.get("category") == "visual"
+            and type(item.get("scene")) is int and 1 <= item["scene"] <= len(prior["shots"])
+            for item in issues)):
+        return
+    if len(prior["shots"]) != len(revised["shots"]):
+        raise ValueError("Görüntü düzeltmesinde sahne sayısı korunmalı.")
+    for old, shot in zip(prior["shots"], revised["shots"], strict=True):
+        shot.update(narration=old["narration"], references=old.get("references", []),
+                    action_cue=old.get("action_cue",""), caption_phrases=old.get("caption_phrases",[]))
+
+
 def complete_motion(order, count):
     # Partial matches are useful context but cannot carry a prior review over to the edit.
     for number in range(1, count + 1):
@@ -1847,33 +1865,33 @@ def complete_motion(order, count):
     return count > 0
 
 
-def inspect_matched_cut(provider, sheet, shots, order):
-    """The source editor checked the motion. Inspect what the final encode added, shot by shot."""
+def inspect_matched_cut(provider, sheet, count):
+    """Blind layout check. Re-scoring the script on a three-frame preview causes temporal aliasing."""
     from .media import ff
 
-    prompt = """Check these three frames of ONE edited shot, left to right. Describe what is visible.
-Look for damage introduced in editing: unreadable or clipped lettering, an overlay hiding the main
-action, a cropped subject, broken geometry, the wrong subject or a broken transition. The spoken
-line need not appear in full in any one subtitle. This is a sample, not the entire movement.
-If the pictures clearly contradict the inspected take or line, identify the two incompatible states.
-Do not infer a reversal from a single pose. In detail give concise visual evidence in Turkish.
-Use clear only for a readable, intact shot. Use uncertain for ambiguous evidence.\n"""
-    states = ["clear", "captions", "visual", "uncertain"]
-    schema = obj(detail=STRING, verdict={"type":"string", "enum":states})
+    prompt = """Inspect the layout of three separate portrait video frames. The panels are NOT
+shown together on screen. Check only picture integrity, framing and subtitle legibility.
+Ignore the story, meaning of text, order of events and timing. Text can change or disappear.
+Is any lettering clipped, overlapping other text or unreadable? Does an overlay or crop hide
+a necessary detail? Is there visible image corruption or broken geometry? Describe the evidence
+briefly in Turkish. For readable_text use true if all present text is readable or there is no
+text. For subject_visible use true if essential features remain visible. For intact_picture use
+true if there is no visible corruption or broken geometry. If uncertain set the relevant field false."""
+    fields = ("readable_text", "subject_visible", "intact_picture")
+    schema = obj(detail=STRING, **{key:{"type":"boolean"} for key in fields})
     issues, evidence = [], []
-    for n, shot in enumerate(shots, 1):
+    for n in range(1, count+1):
         row = sheet.parent / f"edited-{n}.jpg"
-        ff("-i", sheet, "-vf", f"crop=iw:ih/{len(shots)}:0:{n-1}*ih/{len(shots)}", "-frames:v", 1, row)
-        context = {"line": shot["narration"], "inspected_take": order[n]["observed_on_source"]}
-        verdict = generate(provider, prompt + json.dumps(context, ensure_ascii=False), schema, [row],
-                           max_tokens=300, temperature=0, keep_alive=30 if n < len(shots) else 0)
-        if (not isinstance(verdict, dict) or verdict.get("verdict") not in states
+        ff("-i", sheet, "-vf", f"crop=iw:ih/{count}:0:{n-1}*ih/{count}", "-frames:v", 1, row)
+        verdict = generate(provider, prompt, schema, [row], max_tokens=260,
+                           temperature=0, keep_alive=30 if n < count else 0)
+        if (not isinstance(verdict, dict) or any(type(verdict.get(k)) is not bool for k in fields)
                 or not isinstance(verdict.get("detail"), str) or not verdict["detail"].strip()):
             raise ProviderUnavailable(f"{n}. sahnenin kurgu denetimi eksik kaldı.")
         detail = verdict["detail"].strip()[:500]
         evidence.append(f"{n}. sahne · {detail}")
-        if verdict["verdict"] != "clear":
-            category = "captions" if verdict["verdict"] == "captions" else "visual"
+        if not all(verdict[k] for k in fields):
+            category = "captions" if not verdict["readable_text"] else "visual"
             issues.append(dict(scene=n, category=category, severity="blocking", detail=detail))
     return dict(passed=not issues, issues=issues, notes=[], summary=" ".join(evidence))
 
@@ -1908,7 +1926,7 @@ def critique(
             uncertain_actions, still_scenes, reframed_scenes, opening_hold, captions_only))
             and approved_plan == plan_stamp(story, sources, brief)
             and complete_motion(verified_order or {}, len(story["shots"]))):
-        return inspect_matched_cut(provider, preview[0], story["shots"], verified_order)
+        return inspect_matched_cut(provider, preview[0], len(story["shots"]))
     boundaries = [rule for rule in preferences if rule.get("is_boundary") is True]
     boundary_checks = review_boundaries(provider, story, boundaries, preview) if boundaries else []
     rejected = [{"scene": check["scene"], "category": "audience", "severity": "blocking",
@@ -2285,7 +2303,7 @@ def supporting_quote(check, evidence):
 def verify_reference_disputes(provider, review, story, sources):
     """A disputed factual line can survive only with an exact supporting quote from its own sources."""
     remaining = []
-    for issue in review["issues"]:
+    for index, issue in enumerate(review["issues"]):
         number = issue["scene"]
         if issue["category"] not in ("accuracy", "narration") or not 1 <= number <= len(story["shots"]):
             remaining.append(issue)
@@ -2307,7 +2325,7 @@ from one cited source, no ellipses. Explain in Turkish. Brief context, disputed 
         result = generate(provider, prompt + json.dumps(payload, ensure_ascii=False),
                           obj(source=STRING, quote=STRING, reason=STRING,
                               verdict={"type":"string", "enum":["supported","contradicted","uncertain"]}),
-                          temperature=0, keep_alive=30, max_tokens=500)
+                          temperature=0, keep_alive=30 if index+1 < len(review["issues"]) else 0, max_tokens=500)
         if (not isinstance(result, dict) or result.get("verdict") != "supported"
                 or not isinstance(result.get("reason"), str) or not result["reason"].strip()
                 or not supporting_quote(result, evidence)):

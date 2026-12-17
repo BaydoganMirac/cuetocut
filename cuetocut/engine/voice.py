@@ -242,7 +242,13 @@ class Voice:
         marks = None
         if self.narrator == "ema":
             worker = _speech_worker.get()
-            words = worker.submit(record_ema, text, raw).result() if worker else record_ema(text, raw)
+            if worker:
+                from .providers import before_inference
+                if before_inference:
+                    before_inference(speech=True)
+                words = worker.submit(record_ema, text, raw).result()
+            else:
+                words = record_ema(text, raw)
             marks = [(word, at / float(f"{pace:.2f}")) for word, at in words]
         elif self.language == "tr":
             from pocket_tts_turkish import TurkishTTS, save_wav

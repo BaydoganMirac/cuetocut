@@ -567,6 +567,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                     story_brief=brief,
                     later_beat=later_beat,
                     cylinder=source_method == "diagram" and s.get("piston_view") in piston.STROKES,
+                    procedural=source_method in ("blender", "diagram", "schematic"),
                     # Retain the reviewer only between CPU drawings. Cycles needs the GPU for the next take.
                     follow_up=(source_method != "blender" and routes[i:i + 2] == ["mechanism", "mechanism"]
                                and not spatial.direct(project_info, story, next_shot, i+1)),
@@ -884,10 +885,14 @@ def produce(job, local):
                     {**rule, "example_image_index": frame_numbers[rule["rule_id"]]}
                     if rule.get("rule_id") in frame_numbers else rule for rule in preferences
                 ] if frame_numbers else preferences
+                old_plan = candidate
                 candidate = editorial.plan(
                     job["provider"], p, profile, sources, planning_preferences, original_story, notes, failures,
                     candidate, planning_frames, rejected_sheet if rejected_sheet.exists() else None,
                 )
+                if (old_plan and failures and approved_plan
+                        and approved_plan == editorial.plan_stamp(old_plan, sources, p["brief"])):
+                    editorial.preserve_visual_retry(old_plan, candidate, failures[-1])
                 motion_retries.clear()
                 phase = "review_plan"
                 save_candidate()
@@ -944,7 +949,7 @@ def produce(job, local):
                         job["provider"], story, sources, preferences, brief=p["brief"], notes=notes,
                         previous=original_story, originals=catalog_frames, opening_hold=hold, opening_count=opening_count,
                         synthesized_audio=audio is None, audience=profile.get("audience", ""),
-                        follow_up=compare_brief or (factual and local_narration and len(story["shots"]) > 1),
+                        follow_up=compare_brief,
                         brief_rules=p.get("brief_rules"), editable_narration=editable_narration,
                     )
                     if p["genre"] == "fiction" and not review["passed"]:
