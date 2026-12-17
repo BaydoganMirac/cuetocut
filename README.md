@@ -11,7 +11,7 @@ Make short videos for Reels and TikTok. Start with a topic, choose a look and re
 | Platform | Download · İndir |
 | --- | --- |
 | macOS · Apple Silicon · 0.2.96 | [Mac disk image (.dmg)][mac] |
-| Windows · x64 · 0.2.101 | [Windows installer (.exe)][exe] · [Portable (.zip)][zip] |
+| Windows · x64 · 0.2.103 | [Windows installer (.exe)][exe] · [Portable (.zip)][zip] |
 
 [All files and checksums · Tüm dosyalar ve doğrulama kodları][release]
 
@@ -22,6 +22,8 @@ Make short videos for Reels and TikTok. Start with a topic, choose a look and re
 3. Pause on a scene and leave a precise note, such as *“At 00:08, hold on the rider until the engine sound fades.”*
 
 Starting from a topic on Windows? Open **Yerel stüdyo → Yerel ▾** and [choose a production method][tools]. For an explainer in Turkish, **Hybrid → Codex** pairs a Codex script with narration by EMA Lightning on your computer. You can review an existing clip without installing models.
+
+For a spatial explanation, include **3D** in the topic and choose the automatic or technical style. With [Blender](https://www.blender.org/download/) installed, CueToCut can build a model for the subject and check the camera angles before rendering.
 
 ## Türkçe
 
@@ -37,13 +39,15 @@ Reels ve TikTok için kısa videolar hazırla. Konunu yaz, görsel tarzını se�
 
 Windows’ta **Yerel stüdyo → Yerel ▾** menüsünden [üretim yöntemini seç][tools]. Bilgilendirici videolarda **Hybrid → Codex** seçtiğinde senaryoyu Codex hazırlar, Türkçe seslendirmeyi bilgisayarındaki EMA Lightning yapar. Ollama ve ComfyUI gerekmez. Hazır bir klibi incelemek için model kurman gerekmez.
 
+Bir hareketi farklı açılardan göstermek için konuna **3B** ekle ve **Stüdyo seçsin** veya **Teknik şema** ile devam et. [Blender](https://www.blender.org/download/) kuruluysa CueToCut konuya göre bir model oluşturabilir ve çekimden önce kamera açılarını denetleyebilir.
+
 Mac paketi Apple Silicon işlemcili bilgisayarlar içindir. Windows’ta taşınabilir paketi seçtiysen ZIP’i bir klasöre çıkar ve `CueToCut.exe` dosyasını aç.
 
 [Yenilikler](CHANGELOG.md) · [Hizmet durumu](https://cuetocut.baydoganmirac.net/status) · [Gizlilik](https://cuetocut.baydoganmirac.net/gizlilik)
 
 [mac]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg
-[exe]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.101-preview/CueToCut-Setup-0.2.101-x64.exe
-[zip]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.101-preview/CueToCut-Portable-0.2.101-x64.zip
-[release]: https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.101-preview
+[exe]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.103-preview/CueToCut-Setup-0.2.103-x64.exe
+[zip]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.103-preview/CueToCut-Portable-0.2.103-x64.zip
+[release]: https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.103-preview
 [pair]: https://cuetocut.baydoganmirac.net/#bilgisayari-bagla
 [tools]: DEVELOPMENT.md#yerel-üretim
