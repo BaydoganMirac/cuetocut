@@ -6,12 +6,14 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 | --- | --- | --- |
 | macOS | Apple Silicon için 0.2.96 önizlemesi indirilebilir. | [Mac sürüm notları](#12-aralık-2026--macos-0296-önizlemesi) |
 | Windows | Vitrin 0.2.104 önizlemesi indirilebilir. | [Son Windows sürüm notları](#18-aralık-2026--windows-02104-önizlemesi) |
-| Cloud | E-posta koduyla kayıt, giriş ve mevcut hesabı taşıma yayında. | [Cloud güncellemesi](#13-aralık-2026--cloud-güncellemesi) |
+| Cloud | Konuya göre sahne önerileri, Codex Hybrid kuyruğu ve anlatım denetimi yayında. | [Cloud güncellemesi](#18-aralık-2026--cloud-güncellemesi) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.104 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.104-preview/CueToCut-Setup-0.2.104-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
 
-## Cloud · Yayın bekleyen değişiklikler
+## 18 Aralık 2026 · Cloud güncellemesi
+
+[Stüdyoyu aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.104](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.104-preview)
 
 - **Stüdyo → Yeni video → Başlat** ekranında seçtiğin Windows bilgisayarı Codex Hybrid ile anlatım denetimi yapabiliyorsa bu bilgi üretim yönteminde görünür. Windows 0.2.104 veya üzeri ve bilgisayarda Cloud işleri için Codex Hybrid izni gerekir.
 - **Stüdyo → Yeni video** ekranında konuna uygun görünümleri önce görebilirsin. **Stüdyo seçsin**, uygun mekanizma ve karşılaştırma konularında teknik anlatımı önerir. Üretim özetinde uygulanacak tarzı görebilir ve değiştirebilirsin. Kendi seçimlerin ve kanalının belirlediği tarz korunur.
