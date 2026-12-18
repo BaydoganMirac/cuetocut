@@ -15,6 +15,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 [Stüdyoyu aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.104](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.104-preview)
 
+- Konudan oluşturduğun tamamlanmış bir videoyu **Projeler → Proje ayarları → Yeniden üret** ile aynı konu ve ayarlarla baştan hazırlatabilirsin. Önceki sürüm ve yorumların korunur. Yeni sürüm hazır olduğunda **Sürüm 1 ile karşılaştır** düğmesiyle iki videoyu yan yana izleyebilirsin. Yorumların yeni kurguyu yönlendirmesini istiyorsan **Yorumları uygula** seçeneğini kullan.
 - **Stüdyo → Yeni video → Başlat** ekranında seçtiğin Windows bilgisayarı Codex Hybrid ile anlatım denetimi yapabiliyorsa bu bilgi üretim yönteminde görünür. Windows 0.2.104 veya üzeri ve bilgisayarda Cloud işleri için Codex Hybrid izni gerekir.
 - **Stüdyo → Yeni video** ekranında konuna uygun görünümleri önce görebilirsin. **Stüdyo seçsin**, uygun mekanizma ve karşılaştırma konularında teknik anlatımı önerir. Üretim özetinde uygulanacak tarzı görebilir ve değiştirebilirsin. Kendi seçimlerin ve kanalının belirlediği tarz korunur.
 - **Projeler** listesinde işin neden beklediğini görebilirsin. **Yeni video → Başlat** ekranı, konuya özel 3B çekimlerde seçilen bilgisayarda Codex Hybrid ve Blender’ın hazır olup olmadığını gösterir. Bilgisayar, uygun işleri Ollama ve ComfyUI kapalıyken de alabilir.
