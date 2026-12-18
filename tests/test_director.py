@@ -71,6 +71,28 @@ class DirectorTests(unittest.TestCase):
             self.create(codex=True, draft_id=job["id"])
             execute.assert_called_once()
 
+    def test_explicit_model_is_checked_and_only_cli_metadata_is_recorded(self):
+        model = "gpt-6.3-astra"
+        receipt = self.root / "calls.jsonl"
+        def cli(command, **kwargs):
+            (kwargs["cwd"] / "plan.json").write_text('{"ok":true}')
+            return subprocess.CompletedProcess(command, 0, stderr=b"model: gpt-6.3-astra\r\nreasoning effort: high\r\nprivate")
+        with (patch.object(director, "model_receipt", receipt),
+              patch.object(director.shutil,"which",return_value="codex"),
+              patch.object(director.subprocess, "run",side_effect=cli) as run):
+            director.codex_json("private", {}, model=model, drafting=True)
+            command = run.call_args.args[0]
+            self.assertEqual(command[command.index("--model")+1], model)
+            self.assertIn('model_reasoning_effort="high"',command)
+            self.assertEqual(json.loads(receipt.read_text()), dict(model=model, effort="high", design=True, images=0, ok=True))
+            with self.assertRaisesRegex(ValueError, "farklı"):
+                director.codex_json("private", {}, model="gpt-6.2-sol")
+            with self.assertRaises(ValueError):
+                director.codex_json("private", {}, model="--not-a-model")
+            self.assertEqual(run.call_count,2)
+            director.codex_json("private", {}, model="")
+            self.assertNotIn("--model", run.call_args.args[0])
+
     def test_invalid_structure_and_injected_markup_fail_closed(self):
         for changes in [dict(method="shell"), dict(opening="<script>"), dict(action=""), dict(command="echo"),
                         dict(action="https://invalid.example/"), dict(narration="a"*271)]:

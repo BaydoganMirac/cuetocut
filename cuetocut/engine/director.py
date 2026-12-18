@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -13,6 +14,27 @@ from . import storytelling
 METHODS = ("footage", "diagram", "illustration", "layers", "video")
 FIELDS = {"narration": 270, "opening": 400, "action": 400, "method": 20}
 SKILL = Path("cuetocut/engine/assets/cuetocut-director/SKILL.md")
+model_receipt = None
+CODEX_MODELS = {
+    "": "Codex varsayılanı",
+    "gpt-6.3-astra": "GPT-6.3 Astra",
+    "gpt-6.2-astra": "GPT-6.2 Astra",
+    "gpt-6.2-sol": "GPT-6.2 Sol",
+    "gpt-6.1-terra": "GPT-6.1 Terra",
+    "gpt-6.1-sol": "GPT-6.1 Sol",
+    "gpt-6-astra": "GPT-6 Astra",
+    "gpt-6-sol": "GPT-6 Sol",
+    "gpt-6-luna": "GPT-6 Luna",
+    "gpt-5.6-luna": "GPT-5.6 Luna",
+}
+
+
+def codex_model(model=None):
+    if model is None:
+        model = os.environ.get("CUETOCUT_CODEX_MODEL", "")
+    if not isinstance(model, str) or model not in CODEX_MODELS:
+        raise ValueError("Üretim yönteminden geçerli bir Codex modeli seç.")
+    return model
 
 
 def technical_takes():
@@ -53,7 +75,7 @@ def validate(plan, seconds):
     return plan["shots"]
 
 
-def plan(root, topic, seconds, genre, language, style, *, provider="codex", key=None):
+def plan(root, topic, seconds, genre, language, style, *, provider="codex", key=None, model=None):
     from .scene_route import wants_3d
     custom = provider == "codex" and genre == "factual" and style in ("auto", "technical") and wants_3d(topic)
     if custom:
@@ -108,7 +130,7 @@ def plan(root, topic, seconds, genre, language, style, *, provider="codex", key=
     if custom:
         spec["properties"]["shots"]["items"]["properties"]["method"]["enum"] = ["diagram"]
     if provider == "codex":
-        answer = codex_json(prompt, spec)
+        answer = codex_json(prompt, spec, model=model)
     else:
         from .remote import structured
         answer = structured(provider, prompt, spec, key=key)
@@ -119,8 +141,9 @@ class DirectorTimeout(ValueError):
     pass
 
 
-def codex_json(prompt, spec, images=(), *, timeout=150, drafting=False):
+def codex_json(prompt, spec, images=(), *, timeout=150, drafting=False, model=None):
     """One isolated call. Only studio-selected frames are attached, never the workspace."""
+    model = codex_model(model)
     binary = shutil.which("codex.exe" if os.name == "nt" else "codex")
     if not binary:
         raise ValueError("Codex CLI bulunamadı. Windows’ta Codex’i kur ve oturum aç.")
@@ -140,19 +163,33 @@ def codex_json(prompt, spec, images=(), *, timeout=150, drafting=False):
             attachments.append("--image=" + target.name)
         (folder / "schema.json").write_text(json.dumps(spec), encoding="utf-8")
         output = folder / "plan.json"
+        effort = "high" if model else "low"
         command = [binary, "exec", "--sandbox", "read-only", "--ephemeral", "--ignore-user-config",
+                   *(["--model", model] if model else []),
                    "--skip-git-repo-check", "-c", 'web_search="disabled"',
-                   *(["-c", 'model_reasoning_effort="low"'] if drafting else []),
+                   *(["-c", f'model_reasoning_effort="{effort}"'] if drafting else []),
                    "--disable", "shell_tool", "--disable", "unified_exec", "--disable", "apps",
                    "--disable", "hooks", "--disable", "plugins", "--disable", "multi_agent",
                    *attachments, "--output-schema", "schema.json", "--output-last-message", "plan.json", "-"]
         try:
             result = subprocess.run(command, cwd=folder, env=env, input=prompt.encode("utf-8"),
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=timeout,
                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except subprocess.TimeoutExpired as error:
             raise DirectorTimeout("Codex zamanında yanıt vermedi. Taslağın korundu.") from error
+        # Only retain the CLI header. Its remaining diagnostics can include the entire brief.
+        header = (getattr(result, "stderr", None) or b"")[:2048].decode("utf8", "replace")
+        actual = re.search(r"(?m)^model: ([a-zA-Z0-9_.-]{1,64})\r?$", header)
+        level = re.search(r"(?m)^reasoning effort: ([a-z]+)\r?$", header)
+        if actual and model and actual[1] != model:
+            raise ValueError("Codex farklı bir model bildirdi. Üretim yöntemindeki seçimi kontrol et.")
+        if actual and model_receipt:
+            with model_receipt.open("a", encoding="utf8") as stream:
+                stream.write(json.dumps(dict(model=actual[1], effort=level[1] if level else None,
+                                             design=drafting, images=len(images), ok=result.returncode == 0)) + "\n")
         if result.returncode or not output.is_file():
+            if model:
+                raise ValueError(f"{CODEX_MODELS[model]} yanıt vermedi. Codex oturumunu, model erişimini ve kullanım limitini kontrol et.")
             raise ValueError("Codex yanıt vermedi. CLI oturumunu, bağlantını ve kullanım limitini kontrol et.")
         if output.stat().st_size > 48_000:
             raise ValueError("Çekim planı çok uzun. Taslağın korundu.")

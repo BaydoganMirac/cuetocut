@@ -86,6 +86,11 @@ class AssemblyTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 blender_scene.parse_graph(graph)
 
+    def test_draft_requires_complete_parts_before_blender(self):
+        pattern = construction.FORMAT["properties"]["parts"]["items"]["pattern"]
+        self.assertRegex("arm armBase box cyan 0 -0.5 0 0 0 0 .15 0.9 0.8", pattern)
+        self.assertNotRegex("arm armBase box cyan 0 -0.5 0 0 0 .15 0.9 0.8", pattern)
+
     def test_only_an_approved_preview_is_cached(self):
         with (tempfile.TemporaryDirectory() as temp,
               patch.object(construction.spatial,"executable",return_value="blender"),

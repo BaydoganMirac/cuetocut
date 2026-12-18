@@ -11,6 +11,12 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.104 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.104-preview/CueToCut-Setup-0.2.104-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
 
+## Windows · Dağıtım bekleyen değişiklikler
+
+- **Yerel stüdyo → Üretim yöntemi → Codex modeli** bölümünde GPT-6.3 Astra dahil dokuz modelden hesabında erişimin olanı seçebilir veya Codex’in varsayılanına dönebilirsin. [Codex oturumu](https://developers.openai.com/codex/cli/) gerekir. Seçim bu bilgisayarda, bağlı çalışma alanına kaydedilir.
+- **Cloud işleri için Codex Hybrid** açıkken aynı bilgisayara gelen yeni Hybrid işlerinde de seçimin kullanılır. [Cloud projesinde](https://cuetocut.baydoganmirac.net/) üretim sürerken seçilen modelin adını görebilirsin. Bir işin otomatik düzeltmeleri ilk seçimle devam eder.
+- Belirli bir model seçtiğinde 3B sahne tasarımı ve düzeltmeleri yüksek düşünme düzeyini kullanır. Süre ve kullanım artabilir. Yeni sahnelerde her parçanın alan sayısı Codex yanıtı oluşturulurken de denetlenir.
+
 ## 18 Aralık 2026 · Cloud güncellemesi
 
 [Stüdyoyu aç](https://cuetocut.baydoganmirac.net/) · [Windows 0.2.104](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.104-preview)

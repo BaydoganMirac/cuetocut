@@ -52,6 +52,34 @@ class ProductionModes(unittest.TestCase):
         self.checks["voice"]["ready"] = False
         self.assertTrue(self.agent.language_wait(queued))
 
+    def test_model_selection_reaches_plan_and_worker_and_is_pinned(self):
+        self.assertEqual(self.agent.codex_model, "")
+        self.agent.set_codex_model("gpt-6.3-astra")
+        with patch.object(director, "plan", return_value=self.guide) as plan:
+            local = self.queue()
+        self.assertEqual(plan.call_args.kwargs["model"], "gpt-6.3-astra")
+        self.assertNotIn("codex_model", local["options"])
+        self.agent.set_cloud_codex(True)
+        cloud = dict(local, id=str(uuid4()), codex_model="gpt-6.2-sol")
+        class Launched(Exception):
+            pass
+        def start(job, local):
+            with (patch.object(self.agent, "python", return_value="python"),
+                  patch.object(self.agent, "production_environment", return_value={}),
+                  patch.object(client.subprocess, "Popen",side_effect=Launched) as popen,
+                  self.assertRaises(Launched)):
+                self.agent.execute(job, local_job=local)
+            return popen.call_args.kwargs["env"]["CUETOCUT_CODEX_MODEL"]
+        self.assertEqual(start(cloud,False), "gpt-6.3-astra")
+        self.agent.set_codex_model("gpt-6.2-sol")
+        self.assertEqual(start(cloud,False), "gpt-6.3-astra")
+        self.assertEqual(start(local,True), "gpt-6.3-astra")
+        self.assertEqual(start(dict(cloud,id=str(uuid4())),False), "gpt-6.2-sol")
+        with self.assertRaises(ValueError):
+            self.agent.set_codex_model("--invalid")
+        self.agent.set_codex_model("")
+        self.assertEqual(self.agent.codex_model, "")
+
     def test_unsupported_input_stops_before_any_external_call(self):
         with patch.object(director, "plan", side_effect=AssertionError):
             for changes in [dict(genre="fiction"), dict(script="Bunu açma."), dict(confirmed_language="en"),

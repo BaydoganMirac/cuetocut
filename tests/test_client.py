@@ -3488,7 +3488,11 @@ class LocalPlaybackTests(unittest.TestCase):
                              and "Codex Hybrid" in w.cget("text")]
             self.assertEqual(int(dialog.getvar(cloud_toggle.cget("variable"))),0)
             cloud_toggle.invoke()
+            models, = [w for w in widgets(dialog) if isinstance(w, ttk.Combobox) and "GPT-6.3 Astra" in w.cget("values")]
+            self.assertEqual(models.get(), "Codex varsayılanı")
+            models.set("GPT-6.3 Astra")
             button("Yöntemi seç", dialog).invoke()
+            self.assertEqual(worker.codex_model, "gpt-6.3-astra")
             self.assertTrue(shown(button("Hybrid · Codex ▾")))
             self.assertTrue(shown(button("Hybrid ile üret")))
             self.assertFalse(shown(button("Codex ile planla")))
@@ -3500,7 +3504,8 @@ class LocalPlaybackTests(unittest.TestCase):
             cloud_toggle.invoke()
             cloud_mode, = [w for w in widgets(dialog) if isinstance(w, tk.Radiobutton) and w.cget("text") == "Cloud AI"]
             cloud_mode.invoke()
-            provider, = [w for w in widgets(dialog) if isinstance(w, ttk.Combobox)]
+            provider, = [w for w in widgets(dialog) if isinstance(w, ttk.Combobox) and "Claude" in w.cget("values")]
+            self.assertIn("GPT-6.3 Astra", [w.get() for w in widgets(dialog) if isinstance(w, ttk.Combobox)])
             provider.set("Claude")
             provider.event_generate("<<ComboboxSelected>>")
             dialog.update_idletasks()

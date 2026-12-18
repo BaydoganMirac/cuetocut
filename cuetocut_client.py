@@ -1962,6 +1962,19 @@ class JobAgent:
             marker.unlink(missing_ok=True)
         self.recheck.set()
 
+    @property
+    def codex_model(self):
+        try:
+            return director.codex_model((self.workspace / "codex-model").read_text(encoding="ascii"))
+        except FileNotFoundError:
+            return ""
+        except (ValueError, OSError) as exc:
+            raise CloudError("Üretim yönteminden Codex modelini yeniden seç.") from exc
+
+    def set_codex_model(self, model):
+        write_local(self.workspace / "codex-model", director.codex_model(model).encode("ascii"))
+        self.recheck.set()
+
     def hybrid_languages(self):
         if not self.cloud_codex or not shutil.which("codex.exe" if os.name == "nt" else "codex"):
             return ()
@@ -2565,6 +2578,8 @@ class JobAgent:
                 raise CloudError("Kanalın dili değişti. Güncel seçimlerle Codex planını yeniden başlat.")
         if codex or provider:
             options = {"provider":provider, "key":keys[provider]} if provider in remote.KEYS else {}
+            if provider == "codex" or codex:
+                options["model"] = job["codex_model"] = self.codex_model
             job["scene_guide"] = director.plan(self.root, topic, seconds, genre, profile["language"], job["options"]["style"], **options)
         if mode == "local" and (pronunciations := [rule for rule in profile.get("pronunciations", ()) if rule["language"] == job["language"]]):
             job["pronunciations"] = pronunciations
@@ -3295,6 +3310,8 @@ class JobAgent:
                 write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
 
         def report(update):
+            if update.get("state") == "running" and (model := (inputs or {}).get("codex_model")):
+                update = {**update, "stage": (director.CODEX_MODELS[model] + " · " + update["stage"])[:120]}
             if extension:
                 update = {**update, "extension_seconds": extension}
             if local_job:
@@ -3316,7 +3333,8 @@ class JobAgent:
             self.outbox(job).unlink(missing_ok=True)
             write_local(status, json.dumps(resumed, ensure_ascii=False).encode())
             # Publish the new budget after clearing the previous attempt's terminal status.
-            inputs = {"job": (inputs or {}).get("job", job), "scope": self.scope, "started": time.time() - JOB_LIMIT,
+            inputs = {**({"codex_model": inputs["codex_model"]} if "codex_model" in (inputs or {}) else {}),
+                      "job": (inputs or {}).get("job", job), "scope": self.scope, "started": time.time() - JOB_LIMIT,
                       "pause_baseline": paused_total, "extension_seconds": extension,
                       "existing_only": (inputs or {}).get("existing_only", False)}
             write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
@@ -3343,6 +3361,10 @@ class JobAgent:
             job = cloud_request
             inputs["job"] = job
         external = bool(cloud_request) or (local_job and job.get("mode") in ("hybrid","cloud"))
+        # Only the device can select the editor. Keep the same choice through automatic retries.
+        if external and job["provider"] == "codex" and "codex_model" not in inputs:
+            inputs["codex_model"] = self.codex_model if cloud_request else director.codex_model(job.get("codex_model", ""))
+            write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
         existing = external or presentation_edit(job) or (job.get("kind") == "produce" and bool(self.edit_capabilities))
         if (existing and (local_job or cloud_request) and supports_sources(job) and not inputs.get("existing_only")
                 and not (job.get("media") or {}).get("items")
@@ -3377,8 +3399,11 @@ class JobAgent:
         runtime_environment = self.engine_environment if job["kind"] == "ideas" else self.production_environment
         environment = runtime_environment(STUDIO_JOB_SECONDS=str(budget))
         environment.pop("CUETOCUT_EXTERNAL_EDITOR", None)
+        environment.pop("CUETOCUT_CODEX_MODEL", None)
         if external:
             environment["CUETOCUT_EXTERNAL_EDITOR"] = job["provider"]
+            if job["provider"] == "codex":
+                environment["CUETOCUT_CODEX_MODEL"] = director.codex_model(inputs["codex_model"])
             environment["STUDIO_TR_VOICE"] = "ema"
             environment.pop("CUETOCUT_USE_INSTALLED_WRITER", None)
             for name in remote.required_keys(job["mode"],job["provider"]):
@@ -6741,12 +6766,9 @@ def run(*, sign_in=False):
         label(dialog, "Video nasıl hazırlansın?", weight="bold", size=14).pack(fill="x")
         method = tk.StringVar(dialog, value=studio_mode)
         choices = [
-            ("local", "Yerel", "Senaryoyu ve görüntüleri bilgisayarındaki modeller üretir. "
-             "İstersen yalnızca ilk planı Codex’e hazırlatabilirsin."),
-            ("hybrid", "Hybrid", "Seçtiğin yapay zekâ metni ve sahneleri planlar, anlatımın akışını denetler. "
-             "Türkçe ses için EMA Lightning, İngilizce için Windows sesi kullanılır."),
-            ("cloud", "Cloud AI", "Planı ve denetimi seçtiğin yapay zekâ, seslendirmeyi Gemini yapar. "
-             "Yerel model gerekmez. Görüntü işleme ve kurgu bilgisayarında çalışır."),
+            ("local", "Yerel", "Üretim bilgisayarında yapılır. İlk planı Codex’e hazırlatabilirsin."),
+            ("hybrid", "Hybrid", "Seçtiğin yapay zekâ planlar ve denetler. Ses ve kurgu bilgisayarında hazırlanır."),
+            ("cloud", "Cloud AI", "Seçtiğin yapay zekâ planlar ve denetler. Gemini seslendirir, bilgisayarın kurgular."),
         ]
         for key, title, info in choices:
             tk.Radiobutton(dialog, text=title, value=key, variable=method, anchor="w", bg=surface,
@@ -6754,21 +6776,36 @@ def run(*, sign_in=False):
                            font=("Segoe UI", 11, "bold"), command=lambda: update()).pack(fill="x",pady=(10,0))
             label(dialog, info, color=muted, wraplength=430).pack(fill="x",padx=(24,0))
         settings = tk.Frame(dialog, bg=subtle, padx=12, pady=10)
-        label(settings, "Yapay zekâ", weight="bold", bg=subtle).pack(fill="x")
-        editor = ttk.Combobox(settings, state="readonly", values=tuple(remote.LABELS.values()))
+        provider_row = tk.Frame(settings, bg=subtle)
+        provider_row.pack(fill="x",pady=(0,6))
+        label(provider_row, "Yapay zekâ", weight="bold", bg=subtle).pack(side="left")
+        editor = ttk.Combobox(provider_row, state="readonly", values=tuple(remote.LABELS.values()), width=23)
         editor.set(remote.LABELS[studio_provider or "codex"])
-        editor.pack(fill="x",pady=(4,6))
+        editor.pack(side="right")
         connections = tk.Frame(settings,bg=subtle)
         connections.pack(fill="x")
         hint = label(settings,bg=subtle,color=muted,wraplength=410)
         hint.pack(fill="x",pady=(4,0))
         cloud_jobs = tk.BooleanVar(dialog, value=agent.cloud_codex)
+        model_row = tk.Frame(dialog, bg=surface)
+        model_row.pack(fill="x", pady=(10,0))
+        label(model_row, "Codex modeli", weight="bold").pack(side="left")
+        models = director.CODEX_MODELS
+        model_box = ttk.Combobox(model_row, state="readonly", values=tuple(models.values()), width=23)
+        try:
+            model_box.set(models[agent.codex_model])
+        except CloudError:
+            model_box.set(models[""])
+        model_box.pack(side="right")
+        label(dialog, "Bu bilgisayardaki yeni Codex işlerine uygulanır. Belirli bir model seçmek 3B tasarımda "
+              "düşünme düzeyini yükseltir, süre ve kullanımı artırabilir.",
+              color=muted, wraplength=430).pack(fill="x", pady=(4,0))
         tk.Checkbutton(dialog, text="Cloud’dan gelen bilgilendirici konular için Codex Hybrid kullan",
                        variable=cloud_jobs, bg=surface, fg=text, selectcolor=field, anchor="w",
                        activebackground=surface, activeforeground=text, wraplength=420,
                        justify="left").pack(fill="x", pady=(12,0))
         label(dialog, "Konu, yayın sınırları, kaynak alıntıları, metin ve kontrol kareleri Codex’e gönderilir. "
-              "Dosyalar, hazır senaryolar ve revizyonlar kapsam dışıdır. Plan limitlerin geçerlidir.",
+              "Dosyalar, hazır senaryolar ve revizyonlar kapsam dışıdır.",
               color=muted, wraplength=420).pack(fill="x",padx=(24,0))
         actions = tk.Frame(dialog,bg=surface)
         actions.pack(fill="x",pady=(14,0))
@@ -6802,7 +6839,7 @@ def run(*, sign_in=False):
             if method.get() == "local":
                 settings.pack_forget()
             else:
-                settings.pack(fill="x",pady=(10,0),before=actions)
+                settings.pack(fill="x",pady=(10,0),before=model_row)
                 provider = editor.get().lower()
                 needed = remote.required_keys(method.get(),provider)
                 for name in sorted(needed):
@@ -6814,9 +6851,10 @@ def run(*, sign_in=False):
                     if saved:
                         button(row,"Kaldır",lambda n=name: manage(n,True)).pack(side="right")
                     button(row,"Değiştir" if saved else "Anahtar ekle",lambda n=name: manage(n)).pack(side="right",padx=4)
-                hint.configure(text=("Codex CLI oturumunu kullanır. " if provider=="codex" else "")
+                hint.configure(text=("Codex hesabında erişimin olan bir model seç. " if provider=="codex" else "")
                                + ("API kullanımı ücretli olabilir. " if needed else "")
-                               + "Bilgilendirici türünde konu yaz. Stüdyo seçsin, Teknik şema veya Belgesel tarzını seç.")
+                               + ("Türkçe ses için EMA Lightning, İngilizce için Windows sesi kullanılır." if method.get()=="hybrid"
+                                  else "Görüntü işleme ve kurgu bilgisayarında kalır."))
 
         editor.bind("<<ComboboxSelected>>",lambda event:update())
 
@@ -6826,6 +6864,7 @@ def run(*, sign_in=False):
                 dialog.destroy()
                 return
             try:
+                agent.set_codex_model(tuple(models)[model_box.current()])
                 if agent.cloud_codex != cloud_jobs.get():
                     agent.set_cloud_codex(cloud_jobs.get())
             except (OSError, CloudError):
@@ -6876,6 +6915,8 @@ def run(*, sign_in=False):
                 return
             title = "Hybrid" if mode == "hybrid" else "Cloud AI"
             name = remote.LABELS[provider]
+            if provider == "codex":
+                name = director.CODEX_MODELS[worker.codex_model]
             voice = ("Gemini, seslendirme metnini ve telaffuz denetimi için kısa ses kesitlerini alır."
                      if mode == "cloud" else "Seslendirme bilgisayarında yapılır.")
             billing = ("API çağrıları, otomatik düzeltmeler dahil, ücretli olabilir."
