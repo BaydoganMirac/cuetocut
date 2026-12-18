@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from cuetocut.engine import blender_scene, director, editorial, schematic, spatial, studio, timeline
+from cuetocut.engine import blender_scene, cut, director, editorial, schematic, spatial, studio, timeline
 
 
 def design():
@@ -24,6 +24,42 @@ def takes():
 
 
 class StageTests(unittest.TestCase):
+    def test_small_spoken_shortfall_can_finish_motion_but_never_hide_short_script(self):
+        for missing in (1,10,12):
+            durations = [96]*5+[96-missing]
+            fixed = cut.settle_motion(durations,30)
+            self.assertGreaterEqual(sum(fixed),24*24)
+            self.assertTrue(all(0<=y-x<=4 for x,y in zip(durations,fixed)))
+        for durations in ([72]*6,[120]*6,[130]*6,[]):
+            self.assertEqual(cut.settle_motion(durations,30),durations)
+        self.assertEqual(sum(cut.settle_motion([119]*6,30)),720)
+        self.assertEqual(cut.settle_motion([240,120,120,120,95],30)[0],240)
+
+    def test_rejected_automatic_guide_can_be_replaced_but_creator_guide_stays(self):
+        project = dict(language="tr",genre="factual",style="technical",construct_scene=True,
+                       device_draft=True,target_seconds=30,sources_only=True,brief="original request",
+                       scene_guide=[{"narration":"original outline"}]*6)
+        failures = ["3B önizleme kalite denetiminden geçemedi. hidden"]
+        for auto,reasons,keep in [(False,failures,True),(True,[],True),(True,failures,False)]:
+            with self.subTest(auto=auto,reasons=reasons),patch.object(editorial,"generate",side_effect=StopIteration) as ask:
+                with self.assertRaises(StopIteration):
+                    editorial.plan("codex",dict(project,generated_guide=auto),{},[dict(id="s",excerpt="evidence")],
+                                   [],failures=reasons)
+                prompt = ask.call_args.args[1]
+                self.assertIn("original request",prompt)
+                self.assertIn("evidence",prompt)
+                self.assertEqual("original outline" in prompt,keep)
+                self.assertEqual("Restage from" in prompt,not keep)
+                self.assertEqual(ask.call_args.args[2]["properties"]["shots"]["items"]["properties"]["footage"]["enum"],
+                                 ["diagram"])
+
+    def test_surface_samples_do_not_alias_on_regular_rings(self):
+        for total in (12,48,64*20,96*32):
+            indices = blender_scene.face_samples(total)
+            self.assertEqual(len(set(indices)),min(total,32))
+            self.assertTrue(all(0<=i<total for i in indices))
+        self.assertGreater(len({i%32 for i in indices}),16)
+
     def test_short_reversal_between_quarter_marks_is_visible_in_proof(self):
         rows = takes()
         rows[0]["channels"] = ["hinge rz linear .61 35 .68 0 .91 9 1 3"]
@@ -146,13 +182,27 @@ class StageTests(unittest.TestCase):
         parts = blender_scene.parse_parts(design()["parts"])
         forms,paints = blender_scene.studio_design(design()["studio"],parts)
         self.assertEqual(paints["gold"][1:],(.8,.26,.1))
-        for node,form in forms.items():
+        shaped = dict(design()["studio"],forms=["leaf side -1 -1 1 0 -1 1",
+                       "post loft -1 0 0 .4 .5 0 0 .1 1 .9 .8 0 .2 .6 .7 1 0 .2 .3 .3"])
+        extra,_ = blender_scene.studio_design(shaped,parts)
+        for node,form in [*forms.items(),*extra.items()]:
             vertices,faces = blender_scene.profile_mesh(form,parts[node][-1])
+            self.assertTrue(all(abs(v)<=size/2+1e-9 for p in vertices for v,size in zip(p,parts[node][-1])))
             edges = Counter((a,b) for f in faces for a,b in zip(f,f[1:]+f[:1]))
             self.assertTrue(all(0<=a<len(vertices) and c==1 and edges[b,a]==1 for (a,b),c in edges.items()))
+        side,_ = blender_scene.profile_mesh(extra["leaf"],(2,4,6))
+        self.assertEqual(side[:3],[(1,-2,-3),(1,2,0),(1,-2,3)])
+        loft,_ = blender_scene.profile_mesh(extra["post"],(2,4,6))
+        self.assertEqual(loft[0],(.4,0,-3))
+        self.assertIn((1,.2,0),loft)
 
     def test_reject_bad_design(self):
         for change in [dict(lighting="file"),dict(forms=["post turn 1 1 .2 0 0 -.1"]),
+                       dict(forms=["leaf side 0 1 1 0 -1 0 0"]),
+                       dict(forms=["post loft -1 0 0 1 1 1 0 0 1 1"]),
+                       dict(forms=["post loft -1 0 0 1 1 0 0 0 1 1 0 0 0 1 1"]),
+                       dict(forms=["post loft -1 0 0 1 1 0 0 0 1 1 1 .5 0 1 1"]),
+                       dict(forms=["post loft -1 0 0 1 1 0 0 0 1 1 1 0 0 1 0"]),
                        dict(forms=["leaf extrude 0 0 0 0 1 1"]),dict(forms=["hinge extrude 0 0 0 1 1 1"]),
                        dict(materials=["gold ABCDEF 0 0 0"]),dict(materials=["gold 00ffFF 1 .4 NaN"]),
                        dict(forms=["leaf import os;exec()"]),dict(materials=["steel 123456 0 .5 1"]*2)]:
@@ -160,6 +210,22 @@ class StageTests(unittest.TestCase):
             asset["studio"].update(change)
             with self.subTest(change=change),self.assertRaises(ValueError):
                 studio.validate_design(asset)
+
+    def test_span_checks_both_anchors_and_movement(self):
+        asset = design()
+        asset["parts"].append("link world rod steel 0 0 0 0 1 0 .1 .1 .1")
+        asset["studio"]["forms"] = ["link span post leaf"]
+        rows = takes()
+        rows[0].update(focus="link")
+        timeline.check_cuts(timeline.compile_film(asset,rows,2))
+        for row in ("leaf span post hinge","link span link leaf","link span x hinge","link span post post"):
+            asset["studio"]["forms"] = [row]
+            with self.subTest(row=row),self.assertRaises(ValueError):
+                studio.validate_design(asset)
+        asset["studio"]["forms"] = ["link span post leaf"]
+        asset["parts"].append("cycle link joint steel 0 0 0 0 0 0 1 1 1")
+        with self.assertRaises(ValueError):
+            studio.validate_design(asset)
 
     def test_repair_cannot_change_a_locked_next_shot(self):
         graph = timeline.compile_film(design(),takes(),2)
@@ -214,6 +280,44 @@ class StageTests(unittest.TestCase):
             record.write_text(json.dumps(item))
             with self.assertRaises(ValueError):
                 studio.build(*args)
+
+    def test_blind_camera_repair_can_pick_a_visible_reference_and_requires_screening(self):
+        def preview(cache,graph,sheet,inspect):
+            sheet.write_bytes(json.dumps(graph).encode())
+            if graph["takes"][0]["reference"]=="post":
+                return [dict(scene=1,blind=blender_scene.PROOF_TIMES,camera=takes()[0]["camera"],
+                             hidden=["post"],visible=["pin"])]
+            return []
+        asset = design()
+        asset["parts"].append("pin world box steel -.35 -.15 .5 0 0 0 .1 .1 .1")
+        score = [dict(scene=i,narration="demo",references=["src"]) for i in (1,2)]
+        with tempfile.TemporaryDirectory() as d,patch.object(spatial,"executable",return_value="blender"), \
+                patch.object(spatial,"preview",side_effect=preview),patch.object(director,"codex_json",
+                side_effect=[asset,dict(takes=takes()),dict(approved=False,scenes=[1],repair="camera",reason="blocked"),
+                             dict(takes=[dict(takes()[0],reference="pin")]),
+                             dict(approved=True,reason="clear",scenes=[],repair="none")]) as ask:
+            graph,_ = studio.build(Path(d),dict(brief="test"),score,[dict(id="src")],Mock())
+            self.assertEqual(ask.call_count,5)
+            self.assertIn('"hidden":["post"],"scene":1,"visible":["pin"]',ask.call_args_list[3].args[0])
+            self.assertEqual(graph["takes"][0]["reference"],"pin")
+            self.assertEqual(graph["takes"][1]["reference"],"post")
+
+    @unittest.skipUnless(os.getenv("CUETOCUT_TEST_BLENDER"),"opt-in Blender")
+    def test_real_loft_side_and_occlusion_report(self):
+        with tempfile.TemporaryDirectory() as d:
+            asset = design()
+            asset["studio"]["forms"] = ["leaf side -1 -1 1 -.8 .8 1 -1 .7",
+                                        "post loft -1 0 0 .4 .5 0 0 .1 1 .9 .8 0 .2 .6 .7 1 0 .2 .3 .3"]
+            asset["parts"] += ["skin world box rubber -.35 0 .5 0 0 0 .45 .45 1.3",
+                               "floor world box ground 0 0 -.1 0 0 0 5 5 .2",
+                               "link world rod steel 0 0 0 0 0 1 .04 .04 .04",
+                               "button hinge ball blue .4 -.12 .1 0 0 0 .16 .16 .16"]
+            asset["studio"]["forms"].append("link span skin button")
+            graph = timeline.compile_film(asset,takes(),2)
+            reports = spatial.preview(Path(d),graph,Path(d)/"proof.jpg",inspect=[0])
+            self.assertIn("post",reports[0]["hidden"])
+            self.assertIn("skin",reports[0]["visible"])
+            self.assertNotIn("post",reports[0]["visible"])
 
     @unittest.skipUnless(os.getenv("CUETOCUT_TEST_BLENDER"),"opt-in Blender")
     def test_real_blender_profiles_continuity_and_speech_frames(self):

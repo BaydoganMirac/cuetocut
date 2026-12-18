@@ -29,3 +29,10 @@ For two nearly parallel directions, use a measured pair of axes on the same
 physical origin. Keep a clear background behind the ends. To make a tiny
 divergence readable, frame closer or extend the lines within the shot.
 Never change the true angle for dramatic effect.
+
+Plan backwards from what is visible on a phone. Keep a small, brief
+action in one detail shot. Do not consume the same impulse in both the
+opening question and its answer. Let one lead-in establish a baseline,
+one close view show the change and the rest show its consequences.
+Avoid lines that require simultaneous close-ups of distant details.
+When two bodies meet, put them in the same view with a fixed edge nearby.

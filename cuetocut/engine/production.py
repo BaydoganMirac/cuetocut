@@ -548,6 +548,8 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
             source["diagram_kind"] = diagram_kind
         if camera:
             source["camera"] = camera
+            if camera.get("action")=="constructed" and score[i].get("frames") and not prior:
+                source["motion_frames"] = score[i]["frames"]
         if changed_reference:
             source["reference_scene"] = changed_reference
         if excerpt:

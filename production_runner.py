@@ -682,6 +682,8 @@ class LocalProduction:
         if not previous and not script and self.job.get("scene_guide"):
             from cuetocut.engine.director import validate
             project["scene_guide"] = validate({"shots": self.job["scene_guide"]}, project["target_seconds"])
+            if self.job.get("generated_guide"):
+                project["generated_guide"] = True
         if script and not any(note["channel"] == "narration" for note in notes):
             project["provided_narration"] = ([shot["narration"] for shot in previous["story"]["shots"]] if previous
                                              else script_passages(script, project["target_seconds"]))
@@ -1082,6 +1084,7 @@ def run(path):
                     # The installed runner lives in engine/client, beside the cuetocut package.
                     job["scene_guide"] = director.plan(Path(director.__file__).resolve().parents[2], *args)
                     save(guide, {"key": key, "shots": job["scene_guide"]})
+                job["generated_guide"] = True
             remote.check_worker_keys(job["mode"],external)
         elif existing_only or sources_only:
             if not local_endpoint(config.OLLAMA_URL):

@@ -43,8 +43,19 @@ Use custom forms for characteristic outlines where appropriate. Each replaces on
 visible part (except rod) with a solid of the same dimensions and origin, before rotation.
 Format "node turn r z r z r z ..." revolves a meridian around Z. Radii 0..1, Z -1 to 1
 strictly increasing. "node extrude x z x z x z ..." extrudes a simple polygon through Y.
-3..32 points, normalized to half sizes, within [-1,1]. No repeated closing point. Arrays
-can be empty. Keep model physically feasible in ALL shots and under 60 parts.
+"node side y z y z y z ..." extrudes a side elevation through X. Choose the correct
+plane in LOCAL coordinates. 3..32 points, normalized to half sizes within [-1,1].
+No repeated closing point. For a sculpted volume use "node loft z cx cy rx ry ..."
+with 3..12 elliptical cross-sections in increasing local Z, each center and two
+positive radii within the half sizes: abs(cx)+rx <= 1, abs(cy)+ry <= 1.
+Example "body loft -1 0 0 .4 .5 0 0 .1 1 .9 .8 0 .2 .6 .7 1 0 .2 .3 .3".
+For a connector between TWO independently moving assemblies add the special form
+"node span anchorA anchorB". Node must be a childless rod parented to world.
+Supply distinct rod endpoints for the rest pose. Blender replaces them every frame
+with the world centers of two existing non-rod parts or joints, retaining diameter.
+Use exposed attachment points. Keep anchors apart, within reach and at constant
+distance for rigid links. Never animate the span directly.
+Keep model physically feasible in ALL shots and under 60 parts.
 """
 MOTION = construction.BLOCK.partition("Every take starts")[0] + """
 Author ONE continuous animation. Every scene inherits the exact end of the previous one.
@@ -66,6 +77,9 @@ Only one channel per axis per node. Never animate rods directly. Each shot must 
 advance the physical action, even after a cut. A camera move or an annotation is insufficient.
 Preserve real directions, acceleration, attachment, gravity and the order of events.
 Never inflate small movements in a safety-critical demonstration. Use a tighter camera.
+For a minute displacement, frame ONE moving extremity against a nearby fixed edge.
+Do not follow that extremity with the camera. Check image travel as a fraction of
+camera width. Never use a buried pivot, internal rim or covered surface as evidence.
 """
 
 
@@ -186,6 +200,10 @@ def build(cache, project, score, sources, notify, *, findings=""):
     while len(history)<4:
         number = len(history)+1
         feedback = "\nReview: "+state["reason"]
+        if state.get("occlusion"):
+            feedback += ("\nVisibility diagnostics by shot. Hidden parts failed every sample. "
+                         "Choose visible surfaces that actually demonstrate the same claim or change "
+                         "the line of sight. Preserve the real motion. "+encode(state["occlusion"]))
         previous_sheet = path.with_name(f"{path.stem}-{number-1}.jpg")
         images = [previous_sheet] if previous_sheet.is_file() else []
         if state["repair"]=="rig":
@@ -244,10 +262,12 @@ def build(cache, project, score, sources, notify, *, findings=""):
         reason = str(review.get("reason",""))[:1500]
         if blind:
             reason += " Görünmeyen sahneler: "+str(blind)
+        state["occlusion"] = [dict(scene=r["scene"],hidden=r["hidden"],visible=r.get("visible",[]))
+                              for r in reports if r.get("hidden")]
         repair = review.get("repair")
         if repair not in ("camera","motion","rig"):
             repair = "motion"
-        if repair=="camera" and any(set(bad).intersection(h["scenes"]) for h in history):
+        if repair=="camera" and (state["occlusion"] or any(set(bad).intersection(h["scenes"]) for h in history)):
             repair = "motion"
         state["reason"] = reason
         if not bad or state["locked"] and (bad!=scenes or repair=="rig"):

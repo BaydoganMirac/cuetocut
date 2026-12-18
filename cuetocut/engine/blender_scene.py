@@ -92,6 +92,14 @@ def studio_design(studio,parts):
             raise ValueError("too many "+key)
         for row in rows:
             tokens = row.split() if isinstance(row,str) and len(row)<=640 else []
+            if key=="forms" and len(tokens)==4 and tokens[1]=="span":
+                name,kind,a,b = tokens
+                if (name in forms or name not in parts or parts[name][:2]!=("world","rod") or a==b
+                        or any(p not in parts or parts[p][1]=="rod" for p in (a,b))
+                        or any(parent==name for parent,*_ in parts.values())):
+                    raise ValueError("span needs a childless world rod and two distinct non-rod anchors: "+name)
+                forms[name] = (kind,(a,b))
+                continue
             if len(tokens)<5:
                 raise ValueError("short row in "+key)
             name,kind,*values = tokens
@@ -105,24 +113,38 @@ def studio_design(studio,parts):
                 paints[name] = (rgb,metal,rough,light)
                 continue
             if (name in forms or name not in parts or parts[name][1] in ("joint","rod") or
-                    kind not in ("turn","extrude") or not 6<=len(values)<=64 or len(values)%2):
+                    kind not in ("turn","extrude","side","loft") or not 6<=len(values)<=64):
                 raise ValueError("invalid profile "+name)
             coords = numbers(values,len(values),1)
+            if kind=="loft":
+                # Each slice is a full ellipse inside the local bounding box.
+                slices = [coords[i:i+5] for i in range(0,len(coords),5)]
+                if (len(coords)%5 or len(slices)<3 or
+                        any(min(rx,ry)<.001 or abs(u)+rx>1 or abs(v)+ry>1 for _,u,v,rx,ry in slices) or
+                        any(a[0]>=b[0] for a,b in zip(slices,slices[1:]))):
+                    raise ValueError("use ascending Z and contained elliptical sections for "+name)
+                forms[name] = (kind,slices)
+                continue
+            if len(coords)%2:
+                raise ValueError("invalid profile "+name)
             pts = list(zip(coords[::2],coords[1::2]))
             if kind=="turn" and (any(r<0 for r,z in pts) or any(a[1]>=b[1] for a,b in zip(pts,pts[1:]))):
                 raise ValueError("use nonnegative radius and ascending Z for "+name)
             area = sum(a[0]*b[1]-b[0]*a[1] for a,b in zip(pts,pts[1:]+pts[:1]))
             if ((kind=="turn" and not any(r>.001 for r,z in pts)) or
-                    (kind=="extrude" and (abs(area)<.001 or len(set(pts))!=len(pts)))):
+                    (kind!="turn" and (abs(area)<.001 or len(set(pts))!=len(pts)))):
                 raise ValueError("empty profile "+name)
-            forms[name] = (kind,pts[::-1] if kind=="extrude" and area<0 else pts)
+            forms[name] = (kind,pts[::-1] if kind!="turn" and area<0 else pts)
     return forms,paints
 
 
 def profile_mesh(form,size):
-    """A turned radius profile around Z or a closed outline extruded along Y."""
+    """Local solids from outlines or a stack of elliptical cross-sections."""
     kind,points = form
     x,y,z = (d*.5 for d in size)
+    if kind=="side":
+        vertices,faces = profile_mesh(("extrude",points),(2*y,2*x,2*z))
+        return [(-v,u,w) for u,v,w in vertices],faces
     if kind=="extrude":
         n = len(points)
         vertices = [(x*u,side*y,z*v) for side in (-1,1) for u,v in points]
@@ -130,10 +152,12 @@ def profile_mesh(form,size):
         faces.extend((i,i+n,(i+1)%n+n,(i+1)%n) for i in range(n))
         return vertices,faces
     vertices,faces,previous = [],[],[]
-    for radius,height in points:
-        count = 48 if radius else 1
+    if kind=="turn":
+        points = [(height,0,0,radius,radius) for radius,height in points]
+    for height,u,v,rx,ry in points:
+        count = 80 if rx else 1
         ring = list(range(len(vertices),len(vertices)+count))
-        vertices.extend((x*radius*cos(tau*i/count),y*radius*sin(tau*i/count),z*height) for i in range(count))
+        vertices.extend((x*(u+rx*cos(tau*i/count)),y*(v+ry*sin(tau*i/count)),z*height) for i in range(count))
         if previous:
             for i in range(max(count,len(previous))):
                 corners = (previous[i%len(previous)],previous[(i+1)%len(previous)],ring[(i+1)%count],ring[i%count])
@@ -154,8 +178,7 @@ def parse_graph(raw):
             not isinstance(raw["takes"], list) or not 1 <= len(raw["takes"]) <= 8):
         raise ValueError("invalid parts/takes count")
     parts = parse_parts(raw["parts"])
-    if "studio" in raw:
-        studio_design(raw["studio"],parts)
+    forms = studio_design(raw["studio"],parts)[0] if "studio" in raw else {}
     takes = []
     for take in raw["takes"]:
         if (not isinstance(take,dict) or set(take) not in ({"camera","tracks"},{"camera","tracks","focus","reference"},
@@ -218,13 +241,16 @@ def parse_graph(raw):
                 moving_nodes.append(trace)
             if "alignment" in take:
                 moving_nodes.append(alignment(take["alignment"],parts)[1])
-            for node in moving_nodes:
+            def moves(node):
                 while node != "world":
                     keys = tracks.get(node, [])
                     if any(key[1:] != keys[0][1:] for key in keys):
-                        break
+                        return True
                     node = parts[node][0]
-                else:
+                return False
+            for node in moving_nodes:
+                roots = forms[node][1] if node in forms and forms[node][0]=="span" else (node,)
+                if not any(map(moves,roots)):
                     raise ValueError("The focus must move directly or via its parent, as must any path or direction anchor")
         takes.append((camera[0],view,tracks))
     return parts,takes
@@ -241,13 +267,19 @@ def interpolate(keys,t):
 def construct(graph):
     parts, takes = parse_graph(graph)
     forms,finishes = studio_design(graph["studio"],parts) if "studio" in graph else ({},{})
-    paints = {name:material(name,color,metal,.52 if name in ("ground","rubber") else .27,glow)
-              for name,(color,metal,glow) in PAINTS.items()}
-    paints.update({name:material(name,*values) for name,values in finishes.items()})
+    studio = "studio" in graph
+    paints = {}
+    for name,(color,metal,glow) in PAINTS.items():
+        defaults = color,metal,.52 if name in ("ground","rubber") else .27,glow
+        paints[name] = material(name,*finishes.get(name,defaults),studio=studio)
     objects = {"world":None}
+    spans = []
     for name,(parent,shape,paint,pos,angles,size) in parts.items():
         mat, root = paints[paint], objects[parent]
-        if name in forms:
+        if name in forms and forms[name][0]=="span":
+            obj = disc((0,0,0),size[0]/2,1,mat,bevel=min(.008,size[0]*.1),sides=48)
+            spans.append((obj,*forms[name][1]))
+        elif name in forms:
             vertices,faces = profile_mesh(forms[name],size)
             mesh = bpy.data.meshes.new(name)
             mesh.from_pydata(vertices,[],faces)
@@ -255,7 +287,7 @@ def construct(graph):
             mesh.update()
             obj = bpy.data.objects.new(name,mesh)
             bpy.context.collection.objects.link(obj)
-            turned = forms[name][0]=="turn"
+            turned = forms[name][0] in ("turn","loft")
             if turned:
                 for poly in mesh.polygons:
                     poly.use_smooth = len(poly.vertices)<=4
@@ -267,19 +299,21 @@ def construct(graph):
             obj = bar(pos,size,mat,root,min(.045,min(size)*.14))
         elif shape == "rod":
             a,b = Vector(pos), Vector(angles)
-            obj = disc((a+b)/2,size[0]/2,(b-a).length,mat,root,bevel=min(.008,size[0]*.1),sides=24)
+            obj = disc((a+b)/2,size[0]/2,(b-a).length,mat,root,bevel=min(.008,size[0]*.1),sides=48 if studio else 24)
             obj.rotation_euler = (b-a).to_track_quat("Z","Y").to_euler()
         else:
             if shape == "ball":
-                bpy.ops.mesh.primitive_uv_sphere_add(segments=32,ring_count=18,radius=.5,location=pos)
+                bpy.ops.mesh.primitive_uv_sphere_add(segments=64 if studio else 32,ring_count=36 if studio else 18,
+                                                     radius=.5,location=pos)
             elif shape == "ring":
                 minor=min(size[2]*.5,min(size[:2])*.235)
-                bpy.ops.mesh.primitive_torus_add(major_segments=64,minor_segments=20,major_radius=size[0]/2-minor,
+                bpy.ops.mesh.primitive_torus_add(major_segments=96 if studio else 64,minor_segments=32 if studio else 20,
+                                                major_radius=size[0]/2-minor,
                                                 minor_radius=minor,location=pos)
             elif shape == "cone":
-                bpy.ops.mesh.primitive_cone_add(vertices=40,radius1=.5,radius2=.0,depth=1,location=pos)
+                bpy.ops.mesh.primitive_cone_add(vertices=80 if studio else 40,radius1=.5,radius2=.0,depth=1,location=pos)
             else:
-                bpy.ops.mesh.primitive_cylinder_add(vertices=48,radius=.5,depth=1,location=pos)
+                bpy.ops.mesh.primitive_cylinder_add(vertices=80 if studio else 48,radius=.5,depth=1,location=pos)
             obj=bpy.context.object
             obj.dimensions=size
             bpy.ops.object.transform_apply(location=False,rotation=False,scale=True)
@@ -304,6 +338,16 @@ def construct(graph):
             objects[name].rotation_euler = tuple(radians(a+b) for a,b in zip(rot,delta[3:]))
             objects[name].scale = delta[6:] or (1,1,1)
         bpy.context.view_layer.update()
+        for obj,start,end in spans:
+            a,b = objects[start].matrix_world.translation,objects[end].matrix_world.translation
+            axis = b-a
+            if not .001<=axis.length<=60:
+                raise ValueError("invalid span length: "+obj.name)
+            obj.location = (a+b)*.5
+            obj.rotation_euler = axis.to_track_quat("Z","Y").to_euler()
+            obj.scale.z = axis.length
+        if spans:
+            bpy.context.view_layer.update()
         frame(target,view,t)
 
     def frame(target,view,t):
@@ -469,6 +513,16 @@ def visible_segment(camera, segment):
     return [a.lerp(b,begin+(end-begin)*(i+.5)/24) for i in range(24)]
 
 
+def face_samples(total):
+    """Stratify across the mesh without repeatedly hitting one column of a lathed surface."""
+    count = min(32,total)
+    indices = []
+    for i in range(count):
+        start,end = i*total//count,(i+1)*total//count
+        indices.append(start+int((i*.61803398875%1)*(end-start)))
+    return indices
+
+
 def visibility(scene, obj):
     """Sample real mesh faces, including hollow objects whose center is empty."""
     from bpy_extras.object_utils import world_to_camera_view
@@ -476,12 +530,11 @@ def visibility(scene, obj):
     deps = bpy.context.evaluated_depsgraph_get()
     mesh = obj.evaluated_get(deps)
     faces = mesh.data.polygons
-    count = min(24, len(faces))
     # A long object can cross the whole image while every face center is off screen.
     axis = long_axis(mesh)
     points = visible_segment(camera,axis) if axis else []
     if not points:
-        points = [mesh.matrix_world @ faces[i*len(faces)//count].center for i in range(count)]
+        points = [mesh.matrix_world @ faces[i].center for i in face_samples(len(faces))]
     hits = []
     for point in points:
         x,y,z = world_to_camera_view(scene,camera,point)
@@ -538,6 +591,7 @@ def survey(scene, graph, indices, pose, frame, objects, takes, samples=None):
                     and max(map(abs,aim))<=30 and v[7]<=40 and v not in options):
                 options.append(v)
         scores = [[] for _ in options]
+        readings = [[] for _ in options]
         paths = [[] for _ in options]
         extra = sorted({k[0] for keys in tracks.values() for k in keys} - set(PROOF_TIMES))
         times = samples[i] if samples else sorted((*PROOF_TIMES, *extra[::max(1,(len(extra)+3)//4)]))
@@ -554,7 +608,9 @@ def survey(scene, graph, indices, pose, frame, objects, takes, samples=None):
                 # Project relative displacement without counting camera travel as object motion.
                 delta = scene.camera.matrix_world.to_3x3().transposed() @ (position-start)
                 paths[j].append((delta.x/candidate[7],delta.y/candidate[7]))
-                scores[j].append(min(visibility(scene,obj) for obj in subjects))
+                reading = [visibility(scene,obj) for obj in subjects]
+                readings[j].append(reading)
+                scores[j].append(min(reading))
         def rank(j):
             # A clear line seen from the side can erase the very angle being compared.
             offset = abs(options[j][3]-a) + abs(options[j][4]-e)
@@ -565,7 +621,18 @@ def survey(scene, graph, indices, pose, frame, objects, takes, samples=None):
         if best:
             takes[i] = target,options[best],tracks
             shot["camera"] = target+" "+" ".join(map(str,options[best]))
-        reports.append(dict(scene=i+1, camera=shot["camera"], changed=bool(best),
+        hidden = [obj.name for k,obj in enumerate(subjects) if all(r[k]==0 for r in readings[best])]
+        visible = []
+        if hidden and "studio" in graph:
+            # Suggest only real surfaces visible at the beginning, middle and end of this shot.
+            candidates = {name:1. for name,obj in objects.items() if obj and obj.type=="MESH" and obj not in subjects}
+            for t in (0,.5,1):
+                pose(i,t)
+                bpy.context.view_layer.update()
+                candidates = {name:min(score,v) for name,score in candidates.items()
+                              if (v:=visibility(scene,objects[name]))>=.35}
+            visible = sorted(candidates,key=candidates.get,reverse=True)[:16]
+        reports.append(dict(scene=i+1, camera=shot["camera"], changed=bool(best),hidden=hidden,visible=visible,
                             before=round(min(scores[0]),3), after=round(min(scores[best]),3),
                             blind=[t for t,s in zip(times,scores[best]) if s==0]))
     return reports
@@ -576,13 +643,30 @@ def linkage(angle):
     return x, z, z + sqrt(2.75**2 - x*x)
 
 
-def material(name, color, metal=0, rough=.3, glow=0):
+def material(name, color, metal=0, rough=.3, glow=0, *, studio=False):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     shader = m.node_tree.nodes.get("Principled BSDF")
     shader.inputs["Base Color"].default_value = (*color, 1)
     shader.inputs["Roughness"].default_value = rough
     shader.inputs["Metallic"].default_value = metal
+    if studio and not glow:
+        if name in ("rubber","ground") and rough>=.4:
+            # Object space follows the animated part and preserves grain scale across meshes.
+            nodes,links = m.node_tree.nodes,m.node_tree.links
+            coords = nodes.new("ShaderNodeTexCoord")
+            grain = nodes.new("ShaderNodeTexNoise")
+            grain.inputs["Scale"].default_value = 125 if name=="rubber" else 36
+            grain.inputs["Detail"].default_value = 2
+            relief = nodes.new("ShaderNodeBump")
+            relief.inputs["Strength"].default_value = .32
+            relief.inputs["Distance"].default_value = .0006 if name=="rubber" else .003
+            links.new(coords.outputs["Object"],grain.inputs["Vector"])
+            links.new(grain.outputs["Fac"],relief.inputs["Height"])
+            links.new(relief.outputs["Normal"],shader.inputs["Normal"])
+        elif metal<.6 and rough<.4:
+            shader.inputs["Coat Weight"].default_value = .24
+            shader.inputs["Coat Roughness"].default_value = rough*.65
     if glow:
         shader.inputs["Emission Color"].default_value = (*color, 1)
         shader.inputs["Emission Strength"].default_value = glow

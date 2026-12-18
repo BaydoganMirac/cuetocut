@@ -17,3 +17,9 @@ In a model, build a convincing silhouette first. Spend remaining detail on
 the functional joint, bevels, material separation and contact. Set aside
 any occluding near shell before adding ornament. Eliminate clutter before
 shrinking the subject. Never invent physical features for decoration.
+
+Read the silhouette from two perpendicular directions. In a close view,
+use loft sections for rounded bodies whose width, depth and center change
+along the part. Include a section on either side of a strong highlight.
+Use a flat extrusion only where the real cross-section stays constant.
+Check which local plane contains the outline before rotating the part.

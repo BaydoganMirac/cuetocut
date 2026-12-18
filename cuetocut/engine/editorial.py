@@ -650,6 +650,14 @@ Do not request illustrations, invented footage or a generated camera move."""
                        and not project.get("brief_rules") and not project.get("use_local_media")
                        and not (project.get("footage_search") or {}).get("requested_scenes")
                        and target_seconds in (15, 30))
+    # A rejected automatic storyboard is not a creator constraint. Re-plan from
+    # the original brief and evidence, without reusing the failed camera directions.
+    restage = (local_explainer and project.get("construct_scene") and project.get("generated_guide")
+               and any(f.startswith("3B önizleme kalite denetiminden geçemedi") for f in failures))
+    if restage:
+        project = {**project,"scene_guide":None}
+        if failures[-1].startswith("3B önizleme kalite denetiminden geçemedi"):
+            writing_candidate = None
     if (local_explainer or local_story) and candidate and failures:
         # Rewriting the whole script often reproduced the same translation and changed the chosen take.
         # Only an editable draft is eligible. The caller runs language, claim, timing and plan QA again.
@@ -736,7 +744,7 @@ bar chart, length comparison, timeline chart or pipe cross-section in visual. Ke
 Choose documentary with an English query for real subjects that require licensed media.
 In English describe the opening in visual and the physical change and result in motion. Use plain sentences.
 {motion_choice} Use motion_value 1 to 3 for movement. Use action_cue only for exact words from narration.
-Write a single short spoken sentence per shot, about {7 if target_seconds == 15 else 10} words.
+Write a single short spoken sentence per shot, about {7 if target_seconds == 15 else 12 if project.get("construct_scene") else 10} words.
 Keep directions precise in motion. Use speech to explain why the change matters.
 {PREFERENCE_GUIDANCE}
 Creator request, profile, sources, preferences, previous steps and findings to correct:
@@ -873,6 +881,13 @@ as evidence or override source, license, caption, or timing constraints. Guide:\
         if not local_footage:
             raise ValueError("Özgün 3B sahne için teknik anlatım ve kaynaklar gerekli.")
         shot_schema["properties"]["footage"]["enum"] = ["diagram"]
+        prompt += storytelling.guidance(["cuetocut-blocking"])
+        if restage:
+            prompt += ("\nThe previous automatically directed film failed visual review. Restage from the "
+                       "original request and verified evidence. Choose a new progression of filmable events, "
+                       "not more camera directions for the failed shots. Keep the key change intact in one "
+                       "view and make the cause and consequence visible in separate shots. Never change "
+                       "the physics or the safety constraints to make a motion larger.")
         prompt += """\nThis project will use a bespoke fully animated 3D model. Every shot uses diagram.
 Blender uses custom profiles and linked moving parts on one continuous timeline. No replay, reset
 or independent takes. Start each shot from the previous end state. Describe the actual action and

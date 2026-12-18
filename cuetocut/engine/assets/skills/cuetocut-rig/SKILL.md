@@ -17,6 +17,16 @@ Use a contrasting feature on rotating surfaces whose symmetry conceals movement.
 Avoid speculative adornments and extra arrows. Never suggest movement that the
 geometry cannot perform.
 
+Give the camera a real, exposed reference beside each moving surface.
+Check the top and bottom faces of layered materials. A narrow inlay
+must sit visibly above its support without coincident surfaces. Keep
+the comparison in the same focal plane as the action where possible.
+
+If a link bridges independently moving frames, bind both ends to actual
+attachment points with a span when supported. For an articulated figure,
+place a joint at each bend, model the adjoining volumes and verify reach
+through the whole action. Never guess an endpoint in a different frame.
+
 Plan any visible path now. For an edge that moves through space, attach a
 small contrasting feature or an invisible sampling joint to the actual
 moving body at that point. Use a non-spinning carrier for an instantaneous

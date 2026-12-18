@@ -6,7 +6,7 @@ Bir videoyu iki kez izleyerek değerlendirebiliriz. İlkinde sesi kapatıp neyin
 
 | Kaynak | Gözlem | CueToCut’ta karşılığı |
 | --- | --- | --- |
-| [Video Director](https://github.com/SallyRS/video-director) | Görsel yönü birkaç kareyle belirleyip hareketi tam çıktıdan önce sınar. | Sanat yönetimi iki açılış fikrini zihinde karşılaştırır. Seçilen 3B model beş anda görüntülenir. İki ayrı video üretilmez. |
+| [Video Director](https://github.com/SallyRS/video-director) | Görsel yönü birkaç kareyle belirleyip hareketi tam çıktıdan önce sınar. | Sanat yönetimi iki açılış fikrini karşılaştırır. Özgün 3B animasyonda her çekim, kısa yön değişikliklerini de kapsayan dokuz anda görüntülenir. |
 | [Motion Explainer](https://github.com/Marwanenoudouar10/motion-explainer) ve [Vox Explainer](https://github.com/per-simmons/vox-explainer-skill) | Sesin süresi, görüntü vurguları ve çekimler arasındaki bağlantı birlikte planlanır. | Anlatım tek parça dinlenir. Her cümleye görsel bir karşılık verilir. Desteklenen yerel işlerde ses ve altyazı süresi çizim öncesinde kontrol edilir. |
 | [Blender eğitim videosu becerisi](https://github.com/sunxiayi/make-blender-education-video-skill) | Kaynak kontrolü ve temsilî kare incelemesi maliyetli işlemlerden önce gelir. | Bilgi videolarında her çekim bir kaynağa bağlıdır. Denetçi kareleri, söylenenleri ve kaynakları birlikte görür. |
 | [Blender Procedural Animation](https://github.com/remi-kailli/blender-procedural-animation-skill) | Malzeme, eklem, poz ve hareketin ağırlığı ayrı tasarım kararlarıdır. | Ortak model bir kez kurulur. Kamera, hareket ve ortak parça düzeltmeleri farklı kapsamda uygulanır. |
@@ -24,6 +24,12 @@ Bu projeler yöntemleri karşılaştırmak için incelendi. Kullanıcıdan bu de
 5. [Yönetmen](../cuetocut/engine/assets/skills/cuetocut-directing/SKILL.md) izleyicinin sorusuyla açılış görüntüsünü ve son sahneyi ilişkilendirir. Anlatımda bir bağlantı eksikse önce o cümleyi, komşu cümleleri ve kaynaklarını birlikte değerlendirir.
 6. [Animasyon](../cuetocut/engine/assets/skills/cuetocut-animation/SKILL.md) bütün çekimleri aynı zaman çizelgesinde kurar. Kesmede konum, dönüş ve boyut korunur. Aydınlatma, yüzeyler ve modelin kesiti film boyunca ortaktır.
 7. [Görüntü denetimi](../cuetocut/engine/assets/skills/cuetocut-screening/SKILL.md) açıklamayı ve kaynakları Blender’ın çizdiği karelerle karşılaştırır. Kritik yönde belirsizlik veya gizli temas kalırsa çekim reddedilir.
+
+## Yakın planlar ve hareket
+
+Bir parçanın biçimi boyunca eni ve derinliği değişiyorsa Blender gövdeyi farklı elips kesitlerinden kurabilir. Parçanın yan görünüşü, mat yüzeyin dokusu ve parlak kaplaması da ayrı tanımlanabilir. Hareketli iki parçayı birleştiren bir çubuğun uçları iki bağlantı noktasını izleyebilir. Bu bağlantı tek başına eklem sınırlarını, kuvvetleri veya gerçek bir mekanizmanın dayanımını hesaplamaz.
+
+Denetçi her çekimde odak parçasını ve varsa karşılaştırma yüzeyini arar. Parça hiçbir örnekte görünmüyorsa, yönetmen çekimin başında, ortasında ve sonunda görünen diğer yüzeylerin adlarını alır. Yeniden seçilen yüzeyin anlatılan olayı gösterip göstermediğini görsel denetim belirler. Otomatik taslak bu denetimden geçemezse sistem ilk isteğe ve doğrulanmış kaynaklara dönerek çekim sırasını yeniden kurabilir. Kullanıcının verdiği metin ve ses kayıtları bu yeniden planlamanın dışında kalır.
 
 ## Konudan teslimata
 

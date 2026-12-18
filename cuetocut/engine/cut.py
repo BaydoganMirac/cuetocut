@@ -279,6 +279,17 @@ def reframe_video(source, destination, dx, dy):
     ff("-i", source, "-vf", filters, "-c:v", "libx264", "-pix_fmt", "yuv420p", destination)
 
 
+def settle_motion(durations, target):
+    """Give each continuous shot at most a fifth of a second for the action to land."""
+    if not durations:
+        return durations
+    shortfall = target*FPS-sum(durations)
+    # Keep the original timing if the voice needs a rewrite, or the target is met.
+    if shortfall<=0 or sum(durations)+len(durations)*(FPS//5)<DURATION_LIMITS[target][0]*FPS:
+        return durations
+    return [n+min(max(0,240-n),FPS//5,(shortfall+i)//len(durations)) for i,n in enumerate(durations)]
+
+
 @speech_batch()
 def check_story_timing(story, cache, project, animated, notify):
     """Use the same cached speech and caption timings as the edit, before drawing any pictures."""
@@ -308,6 +319,9 @@ def check_story_timing(story, cache, project, animated, notify):
                                       "Eylemi ve sonucu koruyarak yalnız bu sahnenin sözünü dört saniyenin altına kısalt."))
     if issues:
         raise QualityFailure(json.dumps(issues, ensure_ascii=False), category="shot_duration")
+    if project.get("construct_scene") and not project.get("recorded_narration"):
+        durations = settle_motion(durations,target)
+        cursor = sum(durations)
     low, high = DURATION_LIMITS[target]
     if not low <= cursor / FPS <= high:
         remedy = "Sonucu ayrı bir detay çekiminde göster veya anlatımı genişlet." if cursor / FPS < low else "Anlatımı kısalt."
@@ -399,6 +413,8 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                     captions = fit_caption_cues(captions, cursor + frames, i + 1, FPS)
             else:
                 min_frames = take_floor(length, source.get("source_method")) if fit_short_clip else 0
+                if source.get("motion_frames"):
+                    min_frames = max(min_frames,source["motion_frames"])
                 spoken_cues, files, captions, frames = captioned_narration(
                     voice, shot, cursor, min_frames, i + 1, check_caption_speed,
                     lambda stage: notify(stage, 56 + int(25 * i / len(media))),
