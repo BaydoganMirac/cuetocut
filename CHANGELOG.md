@@ -11,6 +11,12 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.107 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.107-preview/CueToCut-Setup-0.2.107-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
 
+## Windows · Dağıtım bekleyen değişiklikler
+
+- [Cloud’da](https://cuetocut.baydoganmirac.net/) yeni bir bilgi videosu açıp otomatik veya teknik tarzda 3B animasyon isteyebilirsin. Windows’ta Codex Hybrid ve Blender ile hazırlanan çekimlerde kamera değişse bile parçalar son konumlarını, dönüşlerini ve biçimlerini korur.
+- Anlatımda eksik bir bağlantı bulunduğunda sistem önce ilgili cümleyi yeniden değerlendirir. Teknik çizimler önceki sahnenin tasarımını kullanabilir. Hareketler ve ses efektleri sahne içindeki olaylara göre zamanlanır.
+- Üretim bir sonraki aşamaya geçtiğinde çözülen hata ekrandan kalkar. Bulgu kalite geçmişinde saklanır. [Üretim ve denetim akışını incele](docs/video-direction.md).
+
 ## 19 Aralık 2026 · Windows 0.2.107 önizlemesi
 
 [Kurulum, taşınabilir sürüm ve dosya doğrulama bilgileri](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.107-preview)

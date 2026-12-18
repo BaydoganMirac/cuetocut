@@ -8,6 +8,16 @@ from cuetocut.engine import editorial, providers, sound
 
 
 class SoundPaletteTests(unittest.TestCase):
+    def test_contacts_start_at_the_observed_event_and_decay_before_next_cut(self):
+        results = []
+        for cue in ("impact","metal"):
+            pcm,_ = self.effects([cue,"none"],[dict(end=1,action=dict(target_seconds=.4)),dict(end=2)])
+            self.assertFalse(any(pcm[:6400]))
+            self.assertGreater(max(pcm[6400:7200]),100)
+            self.assertFalse(any(pcm[11000:]))
+            results.append(pcm)
+        self.assertNotEqual(*results)
+
     def effects(self, names, timings=None):
         shots = [dict(sound=name) for name in names]
         with patch.object(sound,"write_mono") as save:

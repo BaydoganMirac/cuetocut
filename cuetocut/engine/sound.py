@@ -34,7 +34,7 @@ RECORDED = {
 
 MUSIC = (*RECORDED, "pulse", "drift")
 EFFECTS = ("none", "water", "shore", "wind", "bell", "steps", "rain", "room", "clock_start",
-           "clock", "workshop", "wood", "latch", "sweep")
+           "clock", "workshop", "wood", "latch", "sweep", "impact", "metal")
 
 
 def music_credits(story):
@@ -153,6 +153,14 @@ def accent(cue, t, noise, level):
         return math.sin(math.pi*t/.38)**2 * (2.8*level + .09*noise)
     if t >= .28:
         return 0
+    if cue=="impact":
+        # A short transient and a damped low resonance with a falling pitch.
+        return min(1,t/.002) * (.64*math.sin(math.tau*(116*t-95*t*t))*math.exp(-24*t)
+                                +.25*noise*math.exp(-145*t))
+    if cue=="metal":
+        return min(1,t/.001) * (.46*math.sin(math.tau*938*t)*math.exp(-21*t)
+                                +.23*math.sin(math.tau*2260*t)*math.exp(-36*t)
+                                +.18*noise*math.exp(-224*t))
     if cue == "wood":
         return min(1,t/.002) * (math.sin(math.tau*313*t) * .6*math.exp(-33*t)
                                 + math.sin(math.tau*538*t) * .25*math.exp(-57*t)
@@ -230,7 +238,7 @@ def write_effects(path, story, scenes):
                     env = min(1, (count-n-1)/rate/.25)
                 if i+1 < len(cues) and cues[i+1] == cue:
                     env = 1 if i and cues[i-1] == cue else min(1,t/.12)
-            elif cue in {"wood","latch","sweep"}:
+            elif cue in {"wood","latch","sweep","impact","metal"}:
                 sample = accent(cue, t if cue == "sweep" else t-sound_at, noise, level)
                 env = min(1,(count-n-1)/rate/.015)
             elif cue == "steps":

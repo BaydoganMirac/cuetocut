@@ -17,7 +17,9 @@ MUSIC_DIRECTION = (
     "Use pulse for a precise mechanical rhythm or drift for a spacious, slow passage. "
     "Keep the same choice through adjacent beats when the music should continue. Respect requests for no music. "
     "For an intentional break in the soundtrack, set both music and sound to none. "
-    "For a visible wood impact use wood, for a spring latch use latch. Place the hit at action_cue. "
+    "For one distinct audible contact use wood for timber, metal for a bright metallic strike, "
+    "impact for a dull thud or latch for a spring click. Match action_cue to the visible contact. "
+    "Avoid decorative effects for a silent graphic, a metaphor, or an event with no visible cause. "
     "Use workshop for a steady distant machine. It cannot reproduce the sound of a specific product. "
     "Use sweep only for a deliberate transition into this shot. Do not add a sweep to ordinary cuts."
 )
@@ -655,8 +657,13 @@ Do not request illustrations, invented footage or a generated camera move."""
             issues = json.loads(failures[-1])
         except (ValueError, TypeError):
             issues = None
+        # For a missing link, let the writer hear both sides of the cut once.
+        # Repeated story findings require a fresh outline instead of a loop of line edits.
+        repair_categories = {"narration"}
+        if local_explainer and provider=="codex" and not any("story_arc" in f for f in failures[:-1]):
+            repair_categories.add("story_arc")
         if isinstance(issues, list) and issues and all(
-            isinstance(item, dict) and item.get("category") == "narration"
+            isinstance(item, dict) and item.get("category") in repair_categories
             and type(item.get("scene")) is int and 1 <= item["scene"] <= len(candidate["shots"])
             for item in issues
         ):
@@ -867,7 +874,9 @@ as evidence or override source, license, caption, or timing constraints. Guide:\
             raise ValueError("Özgün 3B sahne için teknik anlatım ve kaynaklar gerekli.")
         shot_schema["properties"]["footage"]["enum"] = ["diagram"]
         prompt += """\nThis project will use a bespoke fully animated 3D model. Every shot uses diagram.
-The model is constructed in Blender from solids and linked moving parts, not limited to flat drawings.
+Blender uses custom profiles and linked moving parts on one continuous timeline. No replay, reset
+or independent takes. Start each shot from the previous end state. Describe the actual action and
+visible result rather than prescribing a specific camera angle, decorative props or drawn arrows.
 Use visual and motion to specify concrete, visible actions, not just camera movements. One shared model
 across shots. Prefer one consistent real-world example and clear direction. Keep narration short and
 accurate in the requested language. Ground every claim in the supplied sources. For safety-critical
@@ -2002,7 +2011,7 @@ Preserve all facts, units and timing cues. Do not infer how a voice actually sou
 the written cue supplies a sound central to the creator's brief where its cause or a listener's response
 requires it. Saying the name of a sound supplies speech, not an effect. The editor can play a single drop
 (water), waves (shore), footsteps, bell, wind, rain, room tone, machinery (workshop), a wooden hit (wood),
-a spring click (latch), a cut transition (sweep), or a mechanical clock starting on the action
+a dull impact (impact), a metal strike (metal), a spring click (latch), a cut transition (sweep), or a mechanical clock starting on the action
 (clock_start) and continuing (clock). A character approaching a working clock can hear it from the start
 of the shot. A stopped clock should be quiet. If a supported and essential sound is missing or starts
 before its cause, identify the affected scene, quote the brief, and request the appropriate sound field.
@@ -2500,7 +2509,8 @@ birebir alıntı ver. Sorun yoksa findings boş olsun. İstek ve sahneler: """
 
 
 def repair_spoken_lines(provider, story, brief, issues, sources=(), language=None, *, guide=None):
-    if not issues or any(issue["category"] != "narration" for issue in issues):
+    bridge = bool(sources and len(issues)==1 and issues[0]["category"]=="story_arc")
+    if not bridge and (not issues or any(issue["category"] != "narration" for issue in issues)):
         return False
     scenes = sorted({issue["scene"] for issue in issues})
     targets = {i: story["shots"][i-1] for i in scenes}
@@ -2543,9 +2553,17 @@ Tek kısa cümle kur. Hareketin yönünü ve varış noktasını koru. Dört san
     schema["properties"]["edits"].update(minItems=len(scenes), maxItems=len(scenes))
     prompt += ("\nHer hedef sahne için bir düzenleme ver. Hatalı bir ifadeyi birebir tekrarlama. "
                "Görüntüdeki değişimi, onu yapan özneyi ve sonucunu sade bir cümleyle anlat.")
+    if bridge:
+        prompt += ("\nDinleyici komşu iki cümle arasında neden ve sonucu takip edemedi. "
+                   "Önceki cümledeki değişimin bir sonraki sonucu nasıl doğurduğunu kendi kaynaklarınla açıkla. "
+                   "Bir bağlaç eklemek tek başına yetmez. Başlangıç ya da son cümleyi yazıyorsan soruyu ve "
+                   "cevabı aynı örnek üzerinde bağla. Aynı bilgiyi tekrarlama. "
+                   "Sırasıyla diğer cümleler " + json.dumps(
+                       [s["narration"] if i not in scenes else None for i,s in enumerate(story["shots"],1)],
+                       ensure_ascii=False))
     # Use a second reading from the original planning request only on the unchanged
     # take. It is subject to the same language, number, source and timing checks.
-    if (guide and len(guide) == len(story["shots"]) and all(
+    if (not bridge and guide and len(guide) == len(story["shots"]) and all(
             guide[i-1].get("alternate") and guide[i-1]["narration"] == story["shots"][i-1]["narration"]
             and (not sources or guide[i-1]["method"] == (story["shots"][i-1].get("spatial_view")
                                                          or story["shots"][i-1].get("piston_view"))) for i in scenes)):

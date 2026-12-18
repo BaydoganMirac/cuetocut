@@ -94,7 +94,7 @@ def plan(root, topic, seconds, genre, language, style, *, provider="codex", key=
     if custom:
         prompt += storytelling.guidance(["cuetocut-blocking"], root)
         prompt += ("\nDesign one original 3D teaching model for all shots. Use diagram for every method. "
-                   "Its silhouette must be recognizable in simple solids. Choose a consistent reference frame. "
+                   "Use one shared time axis. Do not restart the action at a cut. Choose a consistent reference frame. "
                    "Each shot demonstrates a single visible physical change with the model and a fixed reference. "
                    "Keep the main example consistent. Prefer a clear isolated view of the moving part to a "
                    "complex environment. Never invent safety guidance. For high-risk subjects keep narration "

@@ -131,19 +131,44 @@ canvas{display:block}
 const [scene,colors]=JSON.parse(document.getElementById('design').textContent);
 const ctx=document.getElementById('art').getContext('2d');
 const play={get t(){return 0},set t(value){paint(value)}};
+const authored=scene.layers.some(l=>l.phase);
+const dark=scene.background==='ink';
+const wash=ctx.createRadialGradient(330,510,230,360,565,790);
+wash.addColorStop(0,'#00000000');
+wash.addColorStop(1,dark?'#030917ba':'#33404715');
 function paint(time){
   ctx.fillStyle='#'+colors[scene.background];ctx.fillRect(0,0,720,1280);
-  const t=Math.min(1,Math.max(0,(time-.48)/2.88));
-  const p=(1-Math.cos(Math.PI*t*(scene.ending==='return_to_opening_pose'?2:1)))/2;
+  if(authored){ctx.fillStyle=wash;ctx.fillRect(0,0,720,1280)}
   for(const l of scene.layers){
+    const [start,end]=({follow:[.22,.86],effect:[.45,.9],linear:[0,1]})[l.phase]||[.12,.84];
+    let t=Math.min(1,Math.max(0,(time/4-start)/(end-start)));
+    if(scene.ending==='return_to_opening_pose')t=1-Math.abs(2*t-1);
+    const p=l.phase==='linear'?t:l.phase==='accelerate'?t*t:l.phase==='brake'?1-(1-t)**2:(1-Math.cos(Math.PI*t))/2;
     const pts=l.points.map((a,i)=>{
       const b=l.end_points[i]||a;return [a.x+(b.x-a.x)*p,a.y+(b.y-a.y)*p]
     });
     const [[x,y],[u,v]=[x,y]]=pts;
     ctx.save();ctx.fillStyle=ctx.strokeStyle='#'+colors[l.color];ctx.lineWidth=4;
+    if(authored){
+      ctx.lineJoin='round';ctx.lineCap='round';
+      if(l.shape==='ellipse' && l.color!==scene.background && Math.abs(u-x)>36){
+        const light=ctx.createLinearGradient(x,y,u,v);
+        const rgb=colors[l.color].match(/../g).map(n=>parseInt(n,16));
+        const tint=(factor,fill)=>'rgb('+rgb.map(c=>Math.round(c*factor+fill)).join(',')+')';
+        light.addColorStop(0,tint(.75,63));
+        light.addColorStop(.45,'#'+colors[l.color]);
+        light.addColorStop(1,tint(.72,0));
+        ctx.fillStyle=light;
+      }
+    }
     const segment=(a,b,c,d)=>{ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(c,d);ctx.stroke()};
     if(l.shape==='label'){
       ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='600 30px Segoe UI, sans-serif';
+      if(authored){
+        ctx.lineWidth=6;
+        ctx.strokeStyle='#'+colors[scene.background];
+        ctx.strokeText(l.text,x,y,Math.min(x-26,694-x)*2);
+      }
       ctx.fillText(l.text,x,y,Math.min(x-26,694-x)*2);
     }else if(l.shape==='rectangle'){
       const bar=l.color!=='pale' && scene.layers.some(other=>other.shape==='rectangle' &&

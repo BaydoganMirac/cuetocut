@@ -286,7 +286,7 @@ def check_story_timing(story, cache, project, animated, notify):
     if target not in DURATION_LIMITS:
         return
     voice = Voice(project["language"], cache, story.get("narrator"), story.get("pronunciations", ()))
-    cursor, issues = 0, []
+    cursor, issues, durations = 0, [], []
     for i, shot in enumerate(story["shots"]):
         moving = i in animated and shot.get("kind") == "illustration" and not shot.get("cutout")
         minimum = take_floor(TAKE_SECONDS, "generated_video") if moving else 0
@@ -298,6 +298,7 @@ def check_story_timing(story, cache, project, animated, notify):
             voice, shot, cursor, minimum, i + 1, story.get("check_caption_speed", False), notify, check_delivery=True,
         )
         cursor += frames
+        durations.append(frames)
         # Flag the full-take average. Do not constrain a deliberate slow-motion request.
         if moving and TAKE_SECONDS * FPS / frames < 0.80 and not re.search(
                 r"\b(?:ağır çekim\w*|yavaş çekim\w*|slow[ -]motion)\b", project.get("brief", ""), re.I):
@@ -311,6 +312,7 @@ def check_story_timing(story, cache, project, animated, notify):
     if not low <= cursor / FPS <= high:
         remedy = "Sonucu ayrı bir detay çekiminde göster veya anlatımı genişlet." if cursor / FPS < low else "Anlatımı kısalt."
         raise QualityFailure(f"Sesli plan {cursor / FPS:.2f} sn, hedef {target} sn. {remedy}", category="plan_duration")
+    return durations
 
 
 def scene_timing(cues, frames, length, full_take, action):
@@ -550,7 +552,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                     "animated": source["video"],
                     **({"picture_motion": measurement} if inspect_motion else {}),
                     **({"clock_onset": clock_onset} if clock_onset is not None else {}),
-                    **({"effect_onset":cue} if shot.get("sound") in ("wood","latch") and cue is not None else {}),
+                    **({"effect_onset":cue} if shot.get("sound") in ("wood","latch","impact","metal") and cue is not None else {}),
                     **({"flat_reframing": source["flat_reframing"]} if source.get("flat_reframing") else {}),
                     **({"source_method": source["source_method"]} if source.get("source_method") else {}),
                     **({"transition_from_sha256": transition_from} if transition_from else {}),

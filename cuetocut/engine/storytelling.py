@@ -5,10 +5,13 @@ import re
 from pathlib import Path
 
 
-EDITION = "story-1"
+# Keep the Cloud capability stable across changes to the local generation cache.
+EDITORIAL_PROTOCOL = "story-1"
+EDITION = "director-2"
 WRITING = ("story", "speech")
-VISUALS = ("cuetocut-storyboard", "cuetocut-art-direction", "imagegen", "motion-design")
+VISUALS = ("cuetocut-directing", "cuetocut-storyboard", "cuetocut-art-direction", "imagegen", "motion-design")
 STUDIO = ("cuetocut-rig", "cuetocut-blocking", "cuetocut-screening", "cuetocut-coverage")
+ANIMATION = STUDIO + ("cuetocut-animation",)
 
 
 def guidance(names, root=None):

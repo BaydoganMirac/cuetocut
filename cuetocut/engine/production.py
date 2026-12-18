@@ -275,17 +275,20 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
     gfx = None if existing_only else Graphics(cache, project_info, story, job["id"])
     visuals = [a for a in assets if a["kind"] in ("image", "video")]
     refs = [a for a in assets if a["kind"] == "reference"]
-    routes = [scene_route.choose(project_info, story, shot) for shot in story["shots"]]
+    from . import studio
+    score = studio.plan(project_info, story)
+    routes = [beat["route"] for beat in score]
+    if project_info.get("device_draft"):
+        studio.record_score(cache, score)
     if project_info.get("construct_scene"):
-        from . import construction, director
+        from . import director
         if existing_only or previous or assets or job["provider"] != "codex" or any(
                 s.get("kind") != "diagram" or not s.get("motion_value") for s in story["shots"]):
             raise ValueError("İstenen 3B çekimin her sahnesi hareketli ve kaynağa dayalı olmalı.")
         try:
-            graph, model_id = construction.build(cache, project_info, story, sources, notify, findings=findings)
+            graph, model_id = studio.build(cache, project_info, score, sources, notify, findings=findings)
         except director.DirectorTimeout as exc:
             raise RuntimeError("3B tasarım zaman aşımına uğradı. Ses ve metin korundu.") from exc
-        routes = ["constructed"] * len(story["shots"])
     animated = set() if existing_only else scene_route.moving(story, routes, project_info["motion"], visuals)
     diagrams = {}
     if not existing_only and project_info["genre"] == "factual":
@@ -299,6 +302,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
     credits = []
     prior_folder = base / "versions" / project_info["current_version"] if previous else None
     cast = cutout.CutoutAssets(previous, prior_folder, job["provider"])
+    art = {}
     for i, s in enumerate(story["shots"]):
         next_shot = story["shots"][i + 1] if i + 1 < len(story["shots"]) else None
         notify(f"Sahne {i + 1} · Görüntü", 25 + int(28 * i / len(story["shots"])))
@@ -443,7 +447,8 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
             source_method = "blender"
             camera = {"action":"constructed","scene_id":model_id,"index":i,"view":graph["takes"][i]["camera"]}
             notify(f"Sahne {i + 1} · Blender ile özgün 3B çekim", 32 + int(24*i/len(story["shots"])))
-            path = spatial.render(cache, {"action":"constructed","graph":graph,"index":i})
+            path = spatial.render(cache, {"action":"constructed","graph":graph,"index":i},
+                                  frames=score[i].get("frames"))
         elif routes[i] == "mechanism":
             camera = spatial.direct(project_info, story, s, i) if i in animated else None
             if camera:
@@ -483,15 +488,26 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                         diagram_kind, design = measured
                         path = schematic.measured_take(design, cache, i in animated)
                     else:
+                        direction = score[i]
+                        if s.get("drawing_review"):
+                            direction = dict(direction,review=s["drawing_review"])
                         path = schematic.take(job["provider"], project_info["brief"], s, sources,
-                                              project_info["language"], cache, i in animated)
+                                              project_info["language"], cache, i in animated,
+                                              direction=direction,art=art)
                     if path:
                         source_method = "schematic"
                         first = reference_frame({"path": path, "video": i in animated}, "start", cache)
-                        checked_drawing(job, gfx, i + 1, s, first)
+                        try:
+                            checked_drawing(job, gfx, i + 1, s, first)
+                        except QualityFailure as exc:
+                            if not measured and job["kind"]=="produce" and not s.get("drawing_take"):
+                                raise DrawingRetake(i+1,str(exc)) from exc
+                            raise
                 if not path and routes[i] in ("measured", "schematic"):
-                    raise QualityFailure(json.dumps([dict(scene=i + 1, category="visual", severity="blocking",
-                        detail="Çizim için doğrulanmış kaynak veya ölçü eksik. Kaynaklı bir çizim ya da gerçek görüntü seç.")],
+                    detail = ("Bu görüntü çizime aktarılamadı. Aynı bilgiyi tek ve belirgin bir hareketle göster."
+                              if s.get("references") and routes[i]=="schematic" else
+                              "Çizim için doğrulanmış kaynak veya ölçü eksik. Kaynaklı bir çizim ya da gerçek görüntü seç.")
+                    raise QualityFailure(json.dumps([dict(scene=i + 1, category="visual", severity="blocking",detail=detail)],
                         ensure_ascii=False))
                 if not path:
                     path = gfx.draw(i + 1, s, ref)
@@ -636,7 +652,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                         keep_review_copy(path, cache / (job["id"] + "-review-take.mp4"),
                                          [{"number": i + 1, "start": 0}], [issue])
                     findings = json.dumps([issue], ensure_ascii=False)
-                    if source_method == "blender" and job["kind"] == "produce" and not prior and not s.get("motion_take"):
+                    if (source_method=="blender" or routes[i]=="schematic") and job["kind"] == "produce" and not prior and not s.get("motion_take"):
                         raise MotionRetake(i + 1, findings)
                     if source_method == "generated_video" and drawn_still and job["kind"] == "produce" and issue["retake_motion"]:
                         raise MotionRetake(i + 1, findings)
@@ -668,9 +684,9 @@ def produce(job, local):
     progress_detail = ""
     progress_guard = RetryProgress()
 
-    def notify(stage, progress):
+    def notify(stage, progress, *, retry=False):
         progress_guard.observe(stage, progress)
-        local.notify(stage + progress_detail, progress)
+        local.notify(stage + progress_detail, progress, retry=retry)
 
     original_story = previous["story"] if previous else None
     locks = p.get("revision_locks", {})
@@ -799,6 +815,7 @@ def produce(job, local):
     prior_attempt = json.loads(checkpoint.read_text(encoding="utf-8")) if checkpoint.is_file() else {}
     source_urls = {s["id"]: s["url"] for s in sources}
     plan_inputs = [
+        {"direction": storytelling.EDITION},
         {key: p.get(key) for key in ("title", "brief", "language", "genre", "style", "motion", "current_version")},
         profile, preferences, sources, notes, [(a["id"], a["fingerprint"]) for a in assets],
     ]
@@ -1027,10 +1044,12 @@ def produce(job, local):
                     raise QualityFailure(json.dumps(assessment["issues"], ensure_ascii=False))
                 if factual and sources and local_narration:
                     approved_plan = editorial.plan_stamp(story, sources, p["brief"])
-                if local_narration and not visual_assets and p.get("device_draft"):
-                    notify("Anlatım ve çekim süreleri karşılaştırılıyor", 21)
-                    check_story_timing(story, cache, p, editorial.animated_shots(story, p.get("motion", 0)),
-                                       lambda message: notify(message, 21))
+            if local_narration and not visual_assets and p.get("device_draft"):
+                notify("Anlatım ve çekim süreleri karşılaştırılıyor", 21)
+                p["voice_frames"] = check_story_timing(
+                    story, cache, p, editorial.animated_shots(story, p.get("motion", 0)),
+                    lambda message: notify(message, 21))
+            if phase != "film":
                 phase = "film"
                 save_candidate()
             rules = p.get("brief_rules", {})
@@ -1059,7 +1078,7 @@ def produce(job, local):
             visual_notes = notes if not localized_feedback_tried else ()
             media, credits = make_media(job, p, story, base, cache, assets, previous, visual_notes, sources,
                                         notify=notify, evidence=evidence,
-                                        findings=failures[-1] if failures and p.get("construct_scene") else "")
+                                        findings=failures[-1] if failures else "")
             if p.get("construct_scene") and any(m["source_method"]!="blender" for m in media):
                 raise QualityFailure("3B talebinde düz görüntü teslim edilemez.")
             progress_detail = visual_progress(media, len(story["shots"]))
@@ -1370,6 +1389,8 @@ def produce(job, local):
             retry_drawing = isinstance(exc, DrawingRetake)
             if retry_motion or retry_drawing:
                 shot = candidate["shots"][exc.scene - 1]
+                if shot.get("kind")=="diagram" and not p.get("construct_scene"):
+                    shot["drawing_review"] = message[:900]
                 if retry_drawing:
                     shot["drawing_take"] = 1
                 else:
@@ -1387,11 +1408,11 @@ def produce(job, local):
             measured = tracker.retry_seconds(exc.scene if retry_motion or retry_drawing else None) if tracker else None
             remaining = config.JOB_LIMIT - job.get("elapsed", 0) - (time.time() - job["started"])
             if reason := retry_stop_reason(failures, remaining, measured) or progress_guard.failed(message):
-                notify("Kalite düzeltmesi durdu", 24 if retry_motion else 16)
+                notify("Kalite düzeltmesi durdu", 24 if retry_motion else 16, retry=True)
                 raise QualityFailure(reason, category=getattr(exc, "category", None)) from exc
             if retry_drawing:
-                notify(f"Sahne {exc.scene} · İlk kare yeniden çiziliyor", 24)
+                notify(f"Sahne {exc.scene} · İlk kare yeniden çiziliyor", 24, retry=True)
             elif retry_motion:
-                notify(f"Sahne {exc.scene} · Hareket yeniden çekiliyor", 24)
+                notify(f"Sahne {exc.scene} · Hareket yeniden çekiliyor", 24, retry=True)
             else:
-                notify(f"Kalite düzeltmesi · {attempt}. deneme", 16)
+                notify(f"Kalite düzeltmesi · {attempt}. deneme", 16, retry=True)

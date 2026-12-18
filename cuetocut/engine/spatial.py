@@ -86,10 +86,11 @@ def _render_frames(work, plan, frames, preview=False, inspect=()):
 
 
 def preview(cache, graph, path, *, inspect=()):
-    from .blender_scene import PROOF_TIMES, parse_graph
+    from .blender_scene import PROOF_TIMES, PROOF_COLUMNS, parse_graph
+    columns = PROOF_COLUMNS if "studio" in graph else len(PROOF_TIMES)
     with media_scratch(cache) as directory:
         work = Path(directory)
-        _render_frames(work, dict(action="constructed",graph=graph,index=0), len(PROOF_TIMES),
+        _render_frames(work, dict(action="constructed",graph=graph,index=0), columns,
                        preview=True, inspect=inspect)
         reports = []
         if inspect:
@@ -99,7 +100,7 @@ def preview(cache, graph, path, *, inspect=()):
             for row in reports:
                 graph["takes"][row["scene"]-1]["camera"] = row["camera"]
             parse_graph(graph)
-        ff("-start_number","1","-i","%04d.jpg","-vf",f"tile={len(PROOF_TIMES)}x{len(graph['takes'])}:padding=2",
+        ff("-start_number","1","-i","%04d.jpg","-vf",f"tile={columns}x{len(graph['takes'])}:padding=2",
            "-frames:v","1","-q:v","2","sheet.jpg",cwd=work)
         shutil.move(work/"sheet.jpg",path)
         return reports
@@ -111,8 +112,8 @@ def _cached_take(cache, plan, frames):
     return cache / f"blender-{key}.mp4"
 
 
-def render(cache, plan):
-    frames = 4 * FPS
+def render(cache, plan, *, frames=None):
+    frames = 4 * FPS if frames is None else max(2,min(frames,240))
     if plan.get("action") == "constructed":
         # An unrelated take changing must not invalidate an already inspected render.
         graph = plan["graph"]
@@ -121,13 +122,14 @@ def render(cache, plan):
         for record in cache.glob("scene-*.json"):
             try:
                 old = json.loads(record.read_text(encoding="utf8"))
-                if old["parts"] == graph["parts"] and old["takes"][plan["index"]] == take:
+                if (old["parts"] == graph["parts"] and old.get("studio")==graph.get("studio")
+                        and old["takes"][plan["index"]] == take):
                     path = _cached_take(cache,dict(plan,graph=old),frames)
                     if path.is_file():
                         return path
             except (ValueError,OSError,KeyError,TypeError,IndexError):
                 continue
-        plan = dict(action="constructed", graph=dict(parts=graph["parts"],takes=[take]),index=0)
+        plan = dict(action="constructed", graph=dict(graph,takes=[take]),index=0)
     path = _cached_take(cache,plan,frames)
     if path.is_file():
         return path

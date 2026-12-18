@@ -79,12 +79,83 @@ def alignment(value,parts):
     return origin,owner,axis,ref,base,length
 
 
+def studio_design(studio,parts):
+    """Validate every model-authored material and profile before allocating scene objects."""
+    if not isinstance(studio,dict) or set(studio)!={"forms","materials","lighting"}:
+        raise ValueError("invalid studio design")
+    if studio["lighting"] not in ("softbox","sunrise","midnight","gallery"):
+        raise ValueError("unknown lighting")
+    forms,paints = {},{}
+    for key,limit in (("forms",40),("materials",len(PAINTS))):
+        rows = studio[key]
+        if not isinstance(rows,list) or len(rows)>limit:
+            raise ValueError("too many "+key)
+        for row in rows:
+            tokens = row.split() if isinstance(row,str) and len(row)<=640 else []
+            if len(tokens)<5:
+                raise ValueError("short row in "+key)
+            name,kind,*values = tokens
+            if key=="materials":
+                if name not in PAINTS or name in paints or not re.fullmatch("[a-fA-F0-9]{6}",kind):
+                    raise ValueError("invalid material "+name)
+                metal,rough,light = numbers(values,3,4)
+                if not (0<=metal<=1 and .04<=rough<=1 and light>=0):
+                    raise ValueError("invalid finish "+name)
+                rgb = tuple((int(kind[i:i+2],16)/255)**2.2 for i in (0,2,4))
+                paints[name] = (rgb,metal,rough,light)
+                continue
+            if (name in forms or name not in parts or parts[name][1] in ("joint","rod") or
+                    kind not in ("turn","extrude") or not 6<=len(values)<=64 or len(values)%2):
+                raise ValueError("invalid profile "+name)
+            coords = numbers(values,len(values),1)
+            pts = list(zip(coords[::2],coords[1::2]))
+            if kind=="turn" and (any(r<0 for r,z in pts) or any(a[1]>=b[1] for a,b in zip(pts,pts[1:]))):
+                raise ValueError("use nonnegative radius and ascending Z for "+name)
+            area = sum(a[0]*b[1]-b[0]*a[1] for a,b in zip(pts,pts[1:]+pts[:1]))
+            if ((kind=="turn" and not any(r>.001 for r,z in pts)) or
+                    (kind=="extrude" and (abs(area)<.001 or len(set(pts))!=len(pts)))):
+                raise ValueError("empty profile "+name)
+            forms[name] = (kind,pts[::-1] if kind=="extrude" and area<0 else pts)
+    return forms,paints
+
+
+def profile_mesh(form,size):
+    """A turned radius profile around Z or a closed outline extruded along Y."""
+    kind,points = form
+    x,y,z = (d*.5 for d in size)
+    if kind=="extrude":
+        n = len(points)
+        vertices = [(x*u,side*y,z*v) for side in (-1,1) for u,v in points]
+        faces = [tuple(range(n)), tuple(reversed(range(n,n*2)))]
+        faces.extend((i,i+n,(i+1)%n+n,(i+1)%n) for i in range(n))
+        return vertices,faces
+    vertices,faces,previous = [],[],[]
+    for radius,height in points:
+        count = 48 if radius else 1
+        ring = list(range(len(vertices),len(vertices)+count))
+        vertices.extend((x*radius*cos(tau*i/count),y*radius*sin(tau*i/count),z*height) for i in range(count))
+        if previous:
+            for i in range(max(count,len(previous))):
+                corners = (previous[i%len(previous)],previous[(i+1)%len(previous)],ring[(i+1)%count],ring[i%count])
+                face = tuple(dict.fromkeys(corners))
+                if len(face)>=3:
+                    faces.append(face)
+        elif count>1:
+            faces.append(tuple(reversed(ring)))
+        previous = ring
+    if len(previous)>1:
+        faces.append(tuple(previous))
+    return vertices,faces
+
+
 def parse_graph(raw):
     """Bound the scene before any allocation in Blender. No expressions, files or imports in the data."""
-    if (not isinstance(raw, dict) or set(raw) != {"parts","takes"} or
+    if (not isinstance(raw, dict) or set(raw) not in ({"parts","takes"},{"parts","takes","studio"}) or
             not isinstance(raw["takes"], list) or not 1 <= len(raw["takes"]) <= 8):
         raise ValueError("invalid parts/takes count")
     parts = parse_parts(raw["parts"])
+    if "studio" in raw:
+        studio_design(raw["studio"],parts)
     takes = []
     for take in raw["takes"]:
         if (not isinstance(take,dict) or set(take) not in ({"camera","tracks"},{"camera","tracks","focus","reference"},
@@ -102,13 +173,19 @@ def parse_graph(raw):
         tracks = {}
         moving = False
         for row in take["tracks"]:
-            words = row.split() if isinstance(row,str) and len(row)<800 else []
+            words = row.split() if isinstance(row,str) and len(row)<1650 else []
+            width = 7
+            if len(words)>1 and words[1]=="scale" and "studio" in raw:
+                words.pop(1)
+                width = 10
             if (not words or words[0] not in parts or words[0] in tracks or parts[words[0]][1]=="rod"
-                    or not 15<=len(words)<=85 or (len(words)-1)%7):
-                raise ValueError("track needs one node and groups of 7 numbers: " + str(row)[:130])
+                    or not 2*width<=len(words)-1<=12*width or (len(words)-1)%width):
+                raise ValueError(f"track needs one node and groups of {width} numbers: " + str(row)[:130])
             keys = []
-            for j in range(1,len(words),7):
-                frame = numbers(words[j:j+7],7,7200)
+            for j in range(1,len(words),width):
+                frame = numbers(words[j:j+width],width,7200)
+                if any(not .05<=v<=4 for v in frame[7:]):
+                    raise ValueError("invalid scale: "+words[0])
                 if (not 0<=frame[0]<=1 or max(map(abs,frame[1:4]))>60 or (keys and keys[-1][0]>=frame[0])):
                     raise ValueError("invalid keyframe order or position: " + row[:110])
                 if keys and frame[1:] != keys[-1][1:]:
@@ -119,6 +196,13 @@ def parse_graph(raw):
             tracks[words[0]] = keys
         if not moving:
             raise ValueError("No object movement in take")
+        # Limit inherited scale before Blender evaluates the transform hierarchy.
+        bounds = {"world":1.}
+        for name,(parent,*_) in parts.items():
+            factor = max((max(k[7:],default=1.) for k in tracks.get(name,())),default=1.)
+            bounds[name] = bounds[parent]*max(1.,factor)
+            if bounds[name]>8:
+                raise ValueError("excessive inherited scale: "+name)
         if "focus" in take:
             focus, ref = take["focus"], take["reference"]
             for name in (focus, ref) if ref != "" else (focus,):
@@ -156,12 +240,27 @@ def interpolate(keys,t):
 
 def construct(graph):
     parts, takes = parse_graph(graph)
+    forms,finishes = studio_design(graph["studio"],parts) if "studio" in graph else ({},{})
     paints = {name:material(name,color,metal,.52 if name in ("ground","rubber") else .27,glow)
               for name,(color,metal,glow) in PAINTS.items()}
+    paints.update({name:material(name,*values) for name,values in finishes.items()})
     objects = {"world":None}
     for name,(parent,shape,paint,pos,angles,size) in parts.items():
         mat, root = paints[paint], objects[parent]
-        if shape == "joint":
+        if name in forms:
+            vertices,faces = profile_mesh(forms[name],size)
+            mesh = bpy.data.meshes.new(name)
+            mesh.from_pydata(vertices,[],faces)
+            mesh.validate()
+            mesh.update()
+            obj = bpy.data.objects.new(name,mesh)
+            bpy.context.collection.objects.link(obj)
+            turned = forms[name][0]=="turn"
+            if turned:
+                for poly in mesh.polygons:
+                    poly.use_smooth = len(poly.vertices)<=4
+            finish(obj,mat,root,0 if turned else min(.015,min(size)*.065))
+        elif shape == "joint":
             obj = group(pos)
             obj.parent = root
         elif shape == "box":
@@ -203,6 +302,7 @@ def construct(graph):
             delta = interpolate(tracks[name],t) if name in tracks else (0,)*6
             objects[name].location = tuple(a+b for a,b in zip(pos,delta[:3]))
             objects[name].rotation_euler = tuple(radians(a+b) for a,b in zip(rot,delta[3:]))
+            objects[name].scale = delta[6:] or (1,1,1)
         bpy.context.view_layer.update()
         frame(target,view,t)
 
@@ -219,6 +319,46 @@ def construct(graph):
 
 
 PROOF_TIMES = (0, .25, .5, .75, 1)
+PROOF_COLUMNS = 9
+
+
+def proof_times(tracks):
+    """Keep quarter marks. Include reversals, short contacts and intermediate peaks."""
+    moments = set(PROOF_TIMES)
+    # Find the transform with the largest missed excursion, normalized per channel.
+    # A slow translation and a small linkage rotation are equally eligible.
+    curves, reversals = [], set()
+    for keys in tracks.values():
+        for values in list(zip(*keys))[1:]:
+            span = max(values)-min(values)
+            if span>1e-6:
+                curves.append(([(k[0],v) for k,v in zip(keys,values)],span))
+                for i in range(1,len(values)-1):
+                    if (values[i]-values[i-1])*(values[i+1]-values[i])<0:
+                        reversals.add(keys[i][0])
+    while len(moments)<PROOF_COLUMNS:
+        ordered = sorted(moments)
+        best = (.025,None)
+        for curve,span in curves:
+            samples = [interpolate(curve,t)[0] for t in ordered]
+            for t,v in curve:
+                if t in moments:
+                    continue
+                j = next(i for i,end in enumerate(ordered) if end>t)
+                u = (t-ordered[j-1])/(ordered[j]-ordered[j-1])
+                error = abs(v-(samples[j-1]*(1-u)+samples[j]*u))/span
+                # A brief change of direction is more informative than another point
+                # on a steep, monotone curve. Avoid near-duplicate proof frames.
+                if t in reversals and min(t-ordered[j-1],ordered[j]-t)>.015:
+                    error += 1
+                if error>best[0]:
+                    best = (error,t)
+        if best[1] is None:
+            left,right = max(zip(ordered,ordered[1:]),key=lambda span:span[1]-span[0])
+            moments.add((left+right)/2)
+        else:
+            moments.add(best[1])
+    return sorted(moments)
 
 
 def direction_guides(graph, objects, takes):
@@ -368,7 +508,7 @@ def preserves_direction(original, candidate):
     return True
 
 
-def survey(scene, graph, indices, pose, frame, objects, takes):
+def survey(scene, graph, indices, pose, frame, objects, takes, samples=None):
     reports = []
     for i in indices:
         shot = graph["takes"][i]
@@ -400,7 +540,7 @@ def survey(scene, graph, indices, pose, frame, objects, takes):
         scores = [[] for _ in options]
         paths = [[] for _ in options]
         extra = sorted({k[0] for keys in tracks.values() for k in keys} - set(PROOF_TIMES))
-        times = sorted((*PROOF_TIMES, *extra[::max(1,(len(extra)+3)//4)]))
+        times = samples[i] if samples else sorted((*PROOF_TIMES, *extra[::max(1,(len(extra)+3)//4)]))
         for t in times:
             pose(i,t)
             position = subjects[0].matrix_world.translation.copy()
@@ -721,20 +861,30 @@ def render(plan, frames, preview=False, inspect=()):
     if action == "constructed":
         pose, frame, objects, takes=construct(plan["graph"])
         if preview:
+            samples = ([proof_times(tracks) for _,_,tracks in takes] if frames==PROOF_COLUMNS
+                       else [PROOF_TIMES]*len(takes))
             if inspect:
-                reports = survey(scene,plan["graph"],inspect,pose,frame,objects,takes)
+                reports = survey(scene,plan["graph"],inspect,pose,frame,objects,takes,samples if frames==PROOF_COLUMNS else None)
                 Path("survey.json").write_text(json.dumps(reports),encoding="utf8")
             scene.render.resolution_percentage = 35
             scene.cycles.samples = 4
-            frames = len(PROOF_TIMES) * len(takes)
+            frames = len(samples[0]) * len(takes)
         reveal = motion_trails(plan["graph"],pose,objects,takes)
         guides = direction_guides(plan["graph"],objects,takes)
         # Preserve the studio key, fill and rim when the subject travels beyond the set.
         rig = group()
-        for lamp,power in zip(lights,(470,245,560,78)):
+        look = plan["graph"].get("studio",{}).get("lighting","softbox")
+        world,key,rim,powers = {
+            "softbox": ((.036,.052,.086),(.71,.87,1),(.18,.6,1),(470,245,560,78)),
+            "sunrise": ((.085,.043,.035),(1,.68,.43),(1,.29,.09),(570,165,660,125)),
+            "midnight": ((.009,.015,.038),(.63,.78,1),(.19,.57,1),(350,140,830,90)),
+            "gallery": ((.28,.29,.30),(1,.98,.95),(.84,.94,1),(480,190,390,130)),
+        }[look]
+        lights[0].data.color,lights[2].data.color = key,rim
+        for lamp,power in zip(lights,powers):
             lamp.parent = rig
             lamp.data.energy = power
-        scene.world.color = (.036,.052,.086)
+        scene.world.color = world
         def follow(row):
             focus = plan["graph"]["takes"][row].get("focus")
             if focus:
@@ -743,8 +893,8 @@ def render(plan, frames, preview=False, inspect=()):
         def apply_pose(scene):
             if preview:
                 step = scene.frame_current-1
-                row,column = divmod(step,len(PROOF_TIMES))
-                t = PROOF_TIMES[column]
+                row,column = divmod(step,len(samples[0]))
+                t = samples[row][column]
             else:
                 row,t = plan["index"], (scene.frame_current-1)/(frames-1)
             pose(row,t)

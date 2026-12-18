@@ -300,7 +300,7 @@ def check_setup():
             else "Yeni görüntü için Üretim hazırlığına bak.")
     from cuetocut.engine import spatial, storytelling
     try:
-        storytelling.guidance(storytelling.STUDIO + storytelling.VISUALS)
+        storytelling.guidance(storytelling.ANIMATION + storytelling.VISUALS)
         blender_ready = bool(spatial.executable())
     except ValueError:
         blender_ready = False
@@ -336,7 +336,8 @@ QUALITY_FINDINGS = frozenset({"accuracy", "continuity", "visual", "narration", "
 
 def recorded_quality_findings(categories):
     # Keep the engine's motion retake category under the Cloud's existing image finding.
-    aliases = {"motion":"visual", "spoken_load":"narration", "shot_duration":"pacing", "plan_duration":"pacing"}
+    aliases = {"motion":"visual", "spoken_load":"narration", "story_arc":"narration",
+               "shot_duration":"pacing", "plan_duration":"pacing"}
     normalized = {aliases.get(kind,kind) for kind in categories if isinstance(kind,str)}
     return normalized & QUALITY_FINDINGS
 
@@ -636,6 +637,7 @@ class LocalProduction:
         self.measure_duration = measure_duration
         self.metrics = None
         self.last_report = ""
+        self.retry_progress = None
         previous = read_json(status) or {}
         self.quality_findings = recorded_quality_findings(previous.get("quality_findings", []))
         self.recent_stages = previous.get("recent_stages", [])[-6:]
@@ -726,11 +728,15 @@ class LocalProduction:
             project["existing_only"] = True
         return project, profile, self.job.get("preferences", []), assets, previous, notes
 
-    def notify(self, stage, progress):
+    def notify(self, stage, progress, *, retry=False):
         from cuetocut import storage
 
         storage.require_space()
         label = concise(stage, 120)
+        if not retry and self.retry_progress is not None and progress>self.retry_progress:
+            # Keep the finding in the quality history, not as the current stage's error.
+            self.retry_progress = None
+            self.last_report = ""
         if label and self.recent_stages[-1:] != [label]:
             self.recent_stages = (self.recent_stages + [label])[-6:]
             if self.metrics:
@@ -775,6 +781,7 @@ class LocalProduction:
         else:
             self.last_report = concise(message, 1000)
         if current := read_json(self.status):
+            self.retry_progress = current.get("progress",0)
             save(self.status, {**current, "error": self.last_report, "quality_findings": sorted(self.quality_findings)})
 
     def publish(self, out, final, manifest, checks, duration, previous=None, notes=()):
