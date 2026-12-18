@@ -5,13 +5,17 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
 | macOS | Apple Silicon için 0.2.96 önizlemesi indirilebilir. | [Mac sürüm notları](#12-aralık-2026--macos-0296-önizlemesi) |
-| Windows | Vitrin 0.2.106 önizlemesi indirilebilir. | [Son Windows sürüm notları](#18-aralık-2026--windows-02106-önizlemesi) |
+| Windows | Vitrin 0.2.107 önizlemesi indirilebilir. | [Son Windows sürüm notları](#19-aralık-2026--windows-02107-önizlemesi) |
 | Cloud | Konuya göre sahne önerileri, Codex Hybrid kuyruğu ve anlatım denetimi yayında. | [Cloud güncellemesi](#18-aralık-2026--cloud-güncellemesi) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.106 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.106-preview/CueToCut-Setup-0.2.106-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.107 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.107-preview/CueToCut-Setup-0.2.107-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
 
-## Windows · Dağıtım bekleyen değişiklikler
+## 19 Aralık 2026 · Windows 0.2.107 önizlemesi
+
+[Kurulum, taşınabilir sürüm ve dosya doğrulama bilgileri](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.107-preview)
+
+Küçük parçalar birbirini örttüğünde yön ve temas her denemede net görünmeyebilir. [Sınama sonuçlarını incele](docs/video-direction.md).
 
 - **Yerel stüdyo → Üretim yöntemi** üzerinden yeni bir fikirle başladığında CueToCut anlatımdaki değişimi, kadrajı ve görsel vurguyu birlikte planlar. [Çekim planı ve sanat yönetimi](docs/video-direction.md) kurulumla gelir.
 - **Codex Hybrid** ile 3B bilgi videolarında hareketi bir iz üzerinden takip edebilir, yön değişimlerini kesikli ve düz çizgilerle karşılaştırabilirsin. Göstergeyi sistem sahneye göre seçer. Uzun hareketlerde ışık ana parçayı takip eder. [Blender](https://www.blender.org/download/) ve açık bir [Codex oturumu](https://developers.openai.com/codex/cli/) gerekir.
