@@ -5,11 +5,11 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
 | macOS | Apple Silicon için 0.2.96 önizlemesi indirilebilir. | [Mac sürüm notları](#12-aralık-2026--macos-0296-önizlemesi) |
-| Windows | Vitrin 0.2.103 önizlemesi indirilebilir. | [Son Windows sürüm notları](#18-aralık-2026--windows-02103-önizlemesi) |
+| Windows | Vitrin 0.2.104 önizlemesi indirilebilir. | [Son Windows sürüm notları](#18-aralık-2026--windows-02104-önizlemesi) |
 | Cloud | E-posta koduyla kayıt, giriş ve mevcut hesabı taşıma yayında. | [Cloud güncellemesi](#13-aralık-2026--cloud-güncellemesi) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.103 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.103-preview/CueToCut-Setup-0.2.103-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.104 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.104-preview/CueToCut-Setup-0.2.104-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
 
 ## Cloud · Yayın bekleyen değişiklikler
 
@@ -17,7 +17,9 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Stüdyo → Yeni video** ekranında konuna uygun görünümleri önce görebilirsin. **Stüdyo seçsin**, uygun mekanizma ve karşılaştırma konularında teknik anlatımı önerir. Üretim özetinde uygulanacak tarzı görebilir ve değiştirebilirsin. Kendi seçimlerin ve kanalının belirlediği tarz korunur.
 - **Projeler** listesinde işin neden beklediğini görebilirsin. **Yeni video → Başlat** ekranı, konuya özel 3B çekimlerde seçilen bilgisayarda Codex Hybrid ve Blender’ın hazır olup olmadığını gösterir. Bilgisayar, uygun işleri Ollama ve ComfyUI kapalıyken de alabilir.
 
-## Windows · Yayın bekleyen değişiklikler
+## 18 Aralık 2026 · Windows 0.2.104 önizlemesi
+
+[Kurulum, taşınabilir sürüm ve dosya doğrulama bilgileri](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.104-preview)
 
 - **Yerel stüdyo** ve uygun Cloud işlerinde konu vererek başladığın videolar için anlatım, konuşma ritmi, kadraj ve hareket yönergeleri uygulamayla kurulur. [Beceri kaynakları](cuetocut/engine/assets/skills/SOURCES.md) uygulamaya özeldir. Codex ayarların ve seçtiğin ses değişmez.
 - **Anlatım akışı** denetimi, seslendirme metnini görüntüler olmadan baştan sona inceler. Aynı fikri tekrarlayan, bağlantısı kopan veya açılışı yanıtsız bırakan metin düzeltmeye döner. Hazır metnin, ses kaydın ve yorumla yaptığın revizyon korunur. Dış sağlayıcı seçtiysen bu inceleme kullanım limitine dahildir.
