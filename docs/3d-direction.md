@@ -31,14 +31,17 @@ Kapsam yeni, kaynağa dayalı Codex Hybrid bilgi videolarında konuya göre kuru
 
 ### 18 Aralık 2026 · Önizleme denemeleri
 
-GPT-6.3 Astra ve Blender ile kısa, sentetik hareket tariflerinden başlandı. Her örnekte iki çekim hazırlandı. Her çekim için beş kare görsel denetimden geçti. Model geometrisi, kameralar ve hareketler el ile düzenlenmedi.
+GPT-6.3 Astra ve Blender ile kısa, sentetik hareket tariflerinden başlandı. İlk üç örnekte ikişer, son örnekte dört çekim hazırlandı. Her çekim için beş kare görsel denetimden geçti. Model geometrisi, kameralar ve hareketler el ile düzenlenmedi.
 
 | Hareket | Parça | Otomatik değişen açı | Modelden görsel denetime kadar süre |
 | --- | ---: | ---: | ---: |
 | Menteşeli kutunun açılması | 39 | 1 | 100 sn |
 | Uyduda panelin açılması ve dönmesi | 60 | 1 | 212 sn |
 | Kapı sürgüsünün kilitlenmesi ve açılması | 44 | 0 | 118 sn |
+| Robot kolunun küpü alması, taşıması ve bırakması | 47 | 0 | 226 sn |
 
 Uydu denemesindeki süre ikinci bir model isteğini içeriyor. Bu denemeden sonra parçalar için biçim denetimi daraltıldı ve hatalı bağlantının tek satırda onarımı ayrıca sınandı. Son kamera kodu aynı altı çekimi yeniden değerlendirdi ve ek bir açı değişikliği yapmadı.
+
+Robot kolu son düzenlemelerden sonra sıfırdan üretildi. Ek bir hesapla dört çekimin her birinde eşit aralıklı 97 konumda, parmakların ve küpün dünya koordinatları karşılaştırıldı. Üç kesim noktasında başlangıç ve bitiş konumları eşleşti. Küpün havada olduğu 187 örnekte parmakların küp yüzeyine normal uzaklığında en fazla yaklaşık 0,1 mm sapma, yüzey boyunca yaklaşık 4,6 mm kayma ölçüldü. Bu örneğe ait ölçüm, her model için fiziksel temas garantisi vermez.
 
 Bu küçük örneklemde bağımsız hareket tarifleri kullanıldı. Konu araştırması, metin, seslendirme, tam çözünürlükte video ve Cloud teslim süresi ölçülmedi. Bu sonuçlardan genel bir başarı oranı çıkarılamaz.
