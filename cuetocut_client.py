@@ -7834,6 +7834,7 @@ if __name__ == "__main__":
         if getattr(sys, "frozen", False):
             engine = Path(sys._MEIPASS) / "engine"
             storytelling.directions("tr", engine)
+            storytelling.guidance(storytelling.STUDIO, engine)
             (engine / director.SKILL).read_text(encoding="utf-8")
             if app_version() == "unknown" or not all((engine / name).is_file() for name in (
                 "client/production_runner.py", "client/comfy_models.py", "client/ffmpeg_tools.py", "client/local_storage.py",

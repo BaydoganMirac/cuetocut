@@ -8,6 +8,7 @@ from pathlib import Path
 EDITION = "story-1"
 WRITING = ("story", "speech")
 VISUALS = ("imagegen", "motion-design")
+STUDIO = ("cuetocut-rig", "cuetocut-blocking", "cuetocut-screening")
 
 
 def guidance(names, root=None):
@@ -17,7 +18,8 @@ def guidance(names, root=None):
         path = engine / "assets/skills" / name / "SKILL.md"
         try:
             header, body = path.read_text(encoding="utf-8").split("---\n", 2)[1:]
-            if f"name: cuetocut-{name}\n" not in header or not body.strip():
+            expected = name if name.startswith("cuetocut-") else "cuetocut-" + name
+            if f"name: {expected}\n" not in header or not body.strip():
                 raise ValueError()
         except (ValueError, OSError) as error:
             raise ValueError("Anlatım paketi eksik veya bozuk. CueToCut’u yeniden kur.") from error

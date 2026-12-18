@@ -11,6 +11,12 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.105 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.105-preview/CueToCut-Setup-0.2.105-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
 
+## Windows · Dağıtım bekleyen değişiklikler
+
+- **Yerel stüdyo → Üretim yöntemi → Codex Hybrid** ile bilgi videosu hazırlarken konuda 3B istediğini belirt. Tarz olarak **Stüdyo seçsin** veya **Teknik şema** kullan. Aynı bilgisayara gelen [Cloud işlerinde](https://cuetocut.baydoganmirac.net/) de üç yeni beceri otomatik çalışır. [Blender](https://www.blender.org/download/) ve açık bir [Codex oturumu](https://developers.openai.com/codex/cli/) gerekir.
+- CueToCut önce ortak modeli kurar. Her çekimde ana hareketin ve varsa karşılaştırma noktasının görünürlüğünü ölçer. Gerekirse başka bir açı dener ve beş kareyi birlikte inceler.
+- Bir çekimde sorun çıkarsa kamera veya hareket o çekimde düzeltilebilir. Ortak parçadaki hata ayrıca ele alınır. Aynı tasarımda süre dolduğunda doğrulanmış adımlar yeniden kullanılabilir.
+
 ## 18 Aralık 2026 · Windows 0.2.105 önizlemesi
 
 [Kurulum, taşınabilir sürüm ve dosya doğrulama bilgileri](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.105-preview)

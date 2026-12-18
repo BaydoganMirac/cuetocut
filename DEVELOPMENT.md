@@ -47,7 +47,7 @@ Kütüphanede birbirine geçen iki dişli, basit sarkaç, krank ve biyel ile dö
 
 **Cloud işleri için Codex Hybrid** masaüstünde ayrı bir izin gerektirir. 15 ve 30 saniyelik bilgilendirici konularda Stüdyo seçsin, Teknik şema ve Belgesel ile kullanılabilir. Ses dili, Codex CLI ve Blender desteği ayrıca bildirilir. Güncel sunucu bu kuyruğu destekliyorsa istemci sadece uyumlu işleri alır. Dosya, hazır metin veya revizyon içeren projeler bu izni kullanmaz. Konu, yayın sınırları, kaynak alıntıları, senaryo ve denetim kareleri Codex’e iletilir. Hesap kullanım limitleri geçerlidir.
 
-**Konuya özel 3B** için Stüdyo seçsin veya Teknik şema ile konuna “3B” ekle. Model parça, eklem, hareket ve kamera verisi döndürür. İstemci sayısal sınırları ve üst parça ilişkilerini kontrol eder. Blender çekim başına üç kare hazırlar. Görsel denetimden geçmiş model, sesle eşleşen tam çekimler için kullanılır. Denetim başarısız olduğunda 2B çekime geçilmez.
+**Konuya özel 3B** için Stüdyo seçsin veya Teknik şema ile konuna “3B” ekle. İstemci önce ortak modelin eklemlerini ve sayısal sınırlarını kontrol eder. Her çekim için hareketli bir yüzey ve gerekirse bir karşılaştırma noktası belirlenir. Blender görüş açılarını ölçer ve beş kare hazırlar. Görsel denetimden geçmiş model, sesle eşleşen tam çekimler için kullanılır. Denetim başarısız olduğunda 2B çekime geçilmez. [Yöntem, araştırma ve testler](docs/3d-direction.md).
 
 Aşağıdaki tek çağrı seçeneği, yerel üretimde sadece ilk planı Codex’e hazırlatmak içindir.
 

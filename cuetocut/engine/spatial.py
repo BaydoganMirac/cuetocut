@@ -57,7 +57,7 @@ def direct(project, story, shot, index):
     return {"action": action, "focus": focus, "side": side}
 
 
-def _render_frames(work, plan, frames, preview=False):
+def _render_frames(work, plan, frames, preview=False, inspect=()):
     from .blender_scene import validate
     validate(plan)
     binary = executable()
@@ -72,6 +72,8 @@ def _render_frames(work, plan, frames, preview=False):
             "--python-exit-code", "1", "--python", str(SCRIPT.resolve()), "--", argument]
     if preview:
         args.append("--preview")
+        if inspect:
+            args.extend(["--survey", *map(str,inspect)])
     try:
         with (work / "render.log").open("wb") as log:
             result = subprocess.run(args, cwd=work, stdout=log, stderr=subprocess.STDOUT,
@@ -83,13 +85,24 @@ def _render_frames(work, plan, frames, preview=False):
         raise RuntimeError("Blender 3B çekimi oluşturamadı. " + tail)
 
 
-def preview(cache, graph, path):
+def preview(cache, graph, path, *, inspect=()):
+    from .blender_scene import PROOF_TIMES, parse_graph
     with media_scratch(cache) as directory:
         work = Path(directory)
-        _render_frames(work, dict(action="constructed",graph=graph,index=0), 3, preview=True)
-        ff("-start_number","1","-i","%04d.jpg","-vf",f"tile=3x{len(graph['takes'])}:padding=2",
+        _render_frames(work, dict(action="constructed",graph=graph,index=0), len(PROOF_TIMES),
+                       preview=True, inspect=inspect)
+        reports = []
+        if inspect:
+            reports = json.loads((work/"survey.json").read_text(encoding="utf8"))
+            if [r["scene"]-1 for r in reports] != list(inspect):
+                raise ValueError("3B kamera denetimi eksik.")
+            for row in reports:
+                graph["takes"][row["scene"]-1]["camera"] = row["camera"]
+            parse_graph(graph)
+        ff("-start_number","1","-i","%04d.jpg","-vf",f"tile={len(PROOF_TIMES)}x{len(graph['takes'])}:padding=2",
            "-frames:v","1","-q:v","2","sheet.jpg",cwd=work)
         shutil.move(work/"sheet.jpg",path)
+        return reports
 
 
 def _cached_take(cache, plan, frames):

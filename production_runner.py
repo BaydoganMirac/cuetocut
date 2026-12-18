@@ -298,9 +298,14 @@ def check_setup():
         message = "Fikirler için hazır. Mevcut medyayla kurgu hazır. " + (
             "Yeni görüntü için ComfyUI’ı ekran kartıyla aç." if checks["graphics"].get("problem") in ("cpu_mode", "device_unverified")
             else "Yeni görüntü için Üretim hazırlığına bak.")
-    from cuetocut.engine import spatial
+    from cuetocut.engine import spatial, storytelling
+    try:
+        storytelling.guidance(storytelling.STUDIO)
+        blender_ready = bool(spatial.executable())
+    except ValueError:
+        blender_ready = False
     result = {"ready": ready, "message": message, "edit_languages": edit_languages, "edit_recording": edit_recording,
-              "blender_ready": bool(spatial.executable()),
+              "blender_ready": blender_ready,
               "production_languages": languages, "checks": checks, "hardware": computer_resources(),
               "graphics_free_mib": graphics_free // 1024**2 if graphics_free is not None else None}
     if recorded_voice_ready is not None:

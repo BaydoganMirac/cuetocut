@@ -41,14 +41,11 @@ def numbers(tokens, count, limit=100):
     return values
 
 
-def parse_graph(raw):
-    """Bound the scene before any allocation in Blender. No expressions, files or imports in the data."""
-    if (not isinstance(raw, dict) or set(raw) != {"parts","takes"} or
-            not isinstance(raw["parts"], list) or not 3 <= len(raw["parts"]) <= 160 or
-            not isinstance(raw["takes"], list) or not 1 <= len(raw["takes"]) <= 8):
-        raise ValueError("invalid parts/takes count")
+def parse_parts(rows):
+    if not isinstance(rows, list) or not 3 <= len(rows) <= 160:
+        raise ValueError("invalid parts count")
     parts = {}
-    for row in raw["parts"]:
+    for row in rows:
         tokens = row.split() if isinstance(row, str) and len(row)<270 else []
         if len(tokens) != 13:
             raise ValueError("part needs 13 fields: " + str(row)[:100])
@@ -66,9 +63,18 @@ def parse_graph(raw):
         if shape == "rod" and max(map(abs,angle))>100:
             raise ValueError("rod end out of bounds: " + name)
         parts[name] = (parent,shape,paint,pos,angle,size)
+    return parts
+
+
+def parse_graph(raw):
+    """Bound the scene before any allocation in Blender. No expressions, files or imports in the data."""
+    if (not isinstance(raw, dict) or set(raw) != {"parts","takes"} or
+            not isinstance(raw["takes"], list) or not 1 <= len(raw["takes"]) <= 8):
+        raise ValueError("invalid parts/takes count")
+    parts = parse_parts(raw["parts"])
     takes = []
     for take in raw["takes"]:
-        if (not isinstance(take,dict) or set(take) != {"camera","tracks"} or
+        if (not isinstance(take,dict) or set(take) not in ({"camera","tracks"},{"camera","tracks","focus","reference"}) or
                 not isinstance(take["camera"],str) or len(take["camera"])>230 or
                 not isinstance(take["tracks"],list) or not 1<=len(take["tracks"])<=50):
             raise ValueError("invalid camera or tracks")
@@ -98,6 +104,20 @@ def parse_graph(raw):
             tracks[words[0]] = keys
         if not moving:
             raise ValueError("No object movement in take")
+        if "focus" in take:
+            focus, ref = take["focus"], take["reference"]
+            for name in (focus, ref) if ref != "" else (focus,):
+                if not isinstance(name, str) or name not in parts or parts[name][1] == "joint":
+                    raise ValueError("Choose a visible surface for focus and reference")
+            if ref == focus:
+                raise ValueError("Choose a distinct reference")
+            while focus != "world":
+                keys = tracks.get(focus, [])
+                if any(key[1:] != keys[0][1:] for key in keys):
+                    break
+                focus = parts[focus][0]
+            else:
+                raise ValueError("The focus must move directly or via its parent")
         takes.append((camera[0],view,tracks))
     return parts,takes
 
@@ -160,6 +180,9 @@ def construct(graph):
             objects[name].location = tuple(a+b for a,b in zip(pos,delta[:3]))
             objects[name].rotation_euler = tuple(radians(a+b) for a,b in zip(rot,delta[3:]))
         bpy.context.view_layer.update()
+        frame(target,view,t)
+
+    def frame(target,view,t):
         aim = Vector(view[:3])
         if target != "world":
             aim += objects[target].matrix_world.translation
@@ -168,7 +191,100 @@ def construct(graph):
         az,el = radians(az0+(az1-az0)*ease),radians(el0+(el1-el0)*ease)
         camera.location = aim + Vector((cos(el)*sin(az),-cos(el)*cos(az),sin(el)))*(width*52/18)
         camera.rotation_euler = (aim-camera.location).to_track_quat("-Z","Y").to_euler()
-    return pose
+    return pose, frame, objects, takes
+
+
+PROOF_TIMES = (0, .25, .5, .75, 1)
+
+
+def visibility(scene, obj):
+    """Sample real mesh faces, including hollow objects whose center is empty."""
+    from bpy_extras.object_utils import world_to_camera_view
+    camera = scene.camera
+    deps = bpy.context.evaluated_depsgraph_get()
+    mesh = obj.evaluated_get(deps)
+    faces = mesh.data.polygons
+    count = min(24, len(faces))
+    hits = []
+    for i in range(count):
+        point = mesh.matrix_world @ faces[i*len(faces)//count].center
+        x,y,z = world_to_camera_view(scene,camera,point)
+        if not (camera.data.clip_start < z < camera.data.clip_end and .035 < x < .965 and .14 < y < .97):
+            continue
+        ray = point - camera.location
+        hit = scene.ray_cast(deps, camera.location, ray, distance=ray.length+.001)
+        if hit[0] and hit[4] == obj:
+            hits.append((x,y))
+    if len(hits) < 2:
+        return 0.
+    xs,ys = zip(*hits)
+    span = max(max(xs)-min(xs), (max(ys)-min(ys))*16/9)
+    # A geometric readability heuristic, never a substitute for inspecting the pictures.
+    return min(1., len(hits)/count/.35, span/.085)
+
+
+def preserves_direction(original, candidate):
+    """An automatic reframe must not reverse a readable screen-space movement."""
+    for a,b in zip(original,candidate):
+        for delta, revised in zip(a,b):
+            if abs(delta) >= .05 and (delta*revised <= 0 or abs(revised)<.02):
+                return False
+    return True
+
+
+def survey(scene, graph, indices, pose, frame, objects, takes):
+    reports = []
+    for i in indices:
+        shot = graph["takes"][i]
+        target, view, tracks = takes[i]
+        subjects = [objects[shot["focus"]]]
+        if shot["reference"]:
+            subjects.append(objects[shot["reference"]])
+        pose(i,.5)
+        aim = subjects[0].matrix_world.translation.copy()
+        if len(subjects)>1:
+            aim = aim.lerp(subjects[1].matrix_world.translation, .5)
+        if target != "world":
+            aim -= objects[target].matrix_world.translation
+        a,e,b,f,width = view[3:]
+        options = [view]
+        # Keep the same side of the action. A single camera path must work for the entire take.
+        for yaw,lift,zoom in ((0,0,1), (0,0,1.5), (0,30,1.15), (0,-24,1), (28,0,1), (-28,0,1),
+                              (48,20,1.25), (-48,20,1.25), (65,0,1.3), (-65,0,1.3), (0,55,1.35)):
+            v = (*aim,a+yaw,e+lift,b+yaw,f+lift,width*zoom)
+            if (max(abs(v[3]),abs(v[5]))<=360 and max(abs(v[4]),abs(v[6]))<=85
+                    and max(map(abs,aim))<=30 and v[7]<=40 and v not in options):
+                options.append(v)
+        scores = [[] for _ in options]
+        paths = [[] for _ in options]
+        extra = sorted({k[0] for keys in tracks.values() for k in keys} - set(PROOF_TIMES))
+        times = sorted((*PROOF_TIMES, *extra[::max(1,(len(extra)+3)//4)]))
+        for t in times:
+            pose(i,t)
+            position = subjects[0].matrix_world.translation.copy()
+            if len(subjects)>1:
+                position -= subjects[1].matrix_world.translation
+            if t == 0:
+                start = position
+            for j, candidate in enumerate(options):
+                frame(target,candidate,t)
+                bpy.context.view_layer.update()
+                # Project relative displacement without counting camera travel as object motion.
+                delta = scene.camera.matrix_world.to_3x3().transposed() @ (position-start)
+                paths[j].append((delta.x/candidate[7],delta.y/candidate[7]))
+                scores[j].append(min(visibility(scene,obj) for obj in subjects))
+        def rank(j):
+            return .7*min(scores[j]) + .3*sum(scores[j])/len(times)
+        best = max((j for j in range(len(options)) if preserves_direction(paths[0],paths[j])),key=rank)
+        if min(scores[0]) >= .8 or rank(best) < rank(0)+.1 or min(scores[best]) < min(scores[0]):
+            best = 0
+        if best:
+            takes[i] = target,options[best],tracks
+            shot["camera"] = target+" "+" ".join(map(str,options[best]))
+        reports.append(dict(scene=i+1, camera=shot["camera"], changed=bool(best),
+                            before=round(min(scores[0]),3), after=round(min(scores[best]),3),
+                            blind=[t for t,s in zip(times,scores[best]) if s==0]))
+    return reports
 
 
 def linkage(angle):
@@ -413,7 +529,7 @@ def drive(action):
     return move, (2.54 if gas else 1.6, 3.68 if gas else 1.2, 4.9)
 
 
-def render(plan, frames, preview=False):
+def render(plan, frames, preview=False, inspect=()):
     global steel, ink, brass, ceramic, aqua, fire, white
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
@@ -459,15 +575,19 @@ def render(plan, frames, preview=False):
     light((-.2,-5,.6),(.8,.88,1),175,.56)
     action = plan["action"]
     if action == "constructed":
-        pose=construct(plan["graph"])
+        pose, frame, objects, takes=construct(plan["graph"])
         if preview:
+            if inspect:
+                reports = survey(scene,plan["graph"],inspect,pose,frame,objects,takes)
+                Path("survey.json").write_text(json.dumps(reports),encoding="utf8")
             scene.render.resolution_percentage = 35
             scene.cycles.samples = 4
-            frames = 3 * len(plan["graph"]["takes"])
+            frames = len(PROOF_TIMES) * len(takes)
         def apply_pose(scene):
             if preview:
                 step = scene.frame_current-1
-                pose(step//3,(step%3)/2)
+                row,column = divmod(step,len(PROOF_TIMES))
+                pose(row,PROOF_TIMES[column])
             else:
                 pose(plan["index"], (scene.frame_current-1)/(frames-1))
         bpy.app.handlers.frame_change_pre.append(apply_pose)
@@ -519,4 +639,5 @@ if __name__ == "__main__":
     validate(plan)
     if type(frames) is not int or not 2 <= frames <= 240:
         raise ValueError("Invalid frame count")
-    render(plan, frames, "--preview" in sys.argv)
+    inspect = [int(i) for i in sys.argv[sys.argv.index("--survey")+1:]] if "--survey" in sys.argv else []
+    render(plan, frames, "--preview" in sys.argv, inspect)

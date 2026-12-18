@@ -92,6 +92,7 @@ def plan(root, topic, seconds, genre, language, style, *, provider="codex", key=
             takes = {k: v for k, v in takes.items() if k not in spatial.ACTIONS}
     prompt = (root / SKILL).read_text(encoding="utf-8") + storytelling.directions(language, root)
     if custom:
+        prompt += storytelling.guidance(["cuetocut-blocking"], root)
         prompt += ("\nDesign one original 3D teaching model for all shots. Use diagram for every method. "
                    "Its silhouette must be recognizable in simple solids. Choose a consistent reference frame. "
                    "Each shot demonstrates a single visible physical change with the model and a fixed reference. "
