@@ -91,6 +91,28 @@ class AssemblyTests(unittest.TestCase):
         self.assertRegex("arm armBase box cyan 0 -0.5 0 0 0 0 .15 0.9 0.8", pattern)
         self.assertNotRegex("arm armBase box cyan 0 -0.5 0 0 0 .15 0.9 0.8", pattern)
 
+    def test_timeout_retries_only_the_edit_with_same_model_and_frame(self):
+        original = assembly()
+        camera = "axis 0 0 0 0 30 25 20 3"
+        notify = []
+        with (tempfile.TemporaryDirectory() as temp,
+              patch.dict("os.environ", CUETOCUT_CODEX_MODEL="gpt-6.3-astra"),
+              patch.object(construction.spatial, "executable", return_value="blender"),
+              patch.object(construction.spatial, "preview") as preview,
+              patch.object(director, "codex_json", side_effect=[original, dict(approved=False, reason="blocked"),
+                  director.DirectorTimeout(), dict(edits=[dict(row="c0",value=camera)]), dict(approved=True)]) as call):
+            graph,_ = construction.build(Path(temp),dict(brief="telescope"),dict(shots=[dict(references=["a"])]),
+                                         [dict(id="a")],lambda s,p: notify.append(s))
+            first, retry = call.call_args_list[2:4]
+            self.assertEqual(first.args, retry.args)
+            self.assertIs(first.args[1], construction.CHANGES)
+            self.assertTrue(first.kwargs["drafting"])
+            self.assertFalse(retry.kwargs["drafting"])
+            self.assertTrue(any("standart" in n for n in notify))
+            self.assertEqual(preview.call_count, 2)
+            self.assertEqual(graph["parts"], original["parts"])
+            self.assertEqual(graph["takes"][0]["camera"], camera)
+
     def test_only_an_approved_preview_is_cached(self):
         with (tempfile.TemporaryDirectory() as temp,
               patch.object(construction.spatial,"executable",return_value="blender"),

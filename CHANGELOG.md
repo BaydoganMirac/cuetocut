@@ -16,6 +16,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 - **Yerel stüdyo → Üretim yöntemi → Codex modeli** bölümünde GPT-6.3 Astra dahil dokuz modelden hesabında erişimin olanı seçebilir veya Codex’in varsayılanına dönebilirsin. [Codex oturumu](https://developers.openai.com/codex/cli/) gerekir. Seçim bu bilgisayarda, bağlı çalışma alanına kaydedilir.
 - **Cloud işleri için Codex Hybrid** açıkken aynı bilgisayara gelen yeni Hybrid işlerinde de seçimin kullanılır. [Cloud projesinde](https://cuetocut.baydoganmirac.net/) üretim sürerken seçilen modelin adını görebilirsin. Bir işin otomatik düzeltmeleri ilk seçimle devam eder.
 - Belirli bir model seçtiğinde 3B sahne tasarımı ve düzeltmeleri yüksek düşünme düzeyini kullanır. Süre ve kullanım artabilir. Yeni sahnelerde her parçanın alan sayısı Codex yanıtı oluşturulurken de denetlenir.
+- Yüksek düşünme düzeyinde süre dolarsa CueToCut aynı adımı seçtiğin modelin standart ayarıyla bir kez daha dener. Kamera düzeltmesinde mevcut model ve inceleme karesi korunur. Kalite denetimi tekrar yapılır.
 
 ## 18 Aralık 2026 · Cloud güncellemesi
 

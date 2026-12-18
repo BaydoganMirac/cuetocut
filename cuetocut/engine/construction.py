@@ -67,7 +67,19 @@ def retry_scene(finding, count, attempted):
     return None
 
 
-def amend(prompt, graph, feedback, sheet=None, only=()):
+def design_rows(prompt, schema, notify, images=()):
+    draft = schema is FORMAT
+    if director.codex_model():
+        try:
+            return director.codex_json(prompt, schema, images, timeout=420 if draft else 210, drafting=True)
+        except director.DirectorTimeout:
+            # Keep the approved work and retry the exact request at the selected model's normal effort.
+            notify("3B tasarım gecikti. Aynı adım standart düşünme düzeyiyle tekrar deneniyor.", 23)
+    return director.codex_json(prompt, schema, images, timeout=300 if draft else 180,
+                               drafting=draft and not director.codex_model())
+
+
+def amend(prompt, graph, feedback, notify, sheet=None, only=()):
     """Correct just the affected rows. No paths or executable expressions are accepted."""
     rows = {f"p{i}": part for i,part in enumerate(graph["parts"])}
     for i,take in enumerate(graph["takes"]):
@@ -78,8 +90,7 @@ def amend(prompt, graph, feedback, sheet=None, only=()):
         "p = part, c = camera, t = track (take_track). Use the exact row key. Value must be a whole "
         "replacement line, without its key. Preserve all good rows. No new identifiers or deletion. "
         "Previous rows:\n" + json.dumps(rows) + "\nReview: " + feedback)
-    corrections = director.codex_json(request, CHANGES, [sheet] if sheet else [], timeout=210,
-                                        drafting=bool(director.codex_model()))
+    corrections = design_rows(request, CHANGES, notify, [sheet] if sheet else [])
     for edit in corrections["edits"]:
         if edit["row"] not in rows or not isinstance(edit["value"],str):
             raise ValueError("invalid edit row")
@@ -159,7 +170,7 @@ def build(cache, project, story, sources, notify, *, findings=""):
                 feedback = (f"Only rows c{index} and t{index}_* (zero-based) can change. All other rows "
                             "are locked. Address the finding through these rows. " + feedback)
             try:
-                graph = amend(prompt,graph,feedback,sheet,retakes if fixed else ())
+                graph = amend(prompt,graph,feedback,notify,sheet,retakes if fixed else ())
             except director.DirectorTimeout:
                 raise
             except (KeyError,TypeError,ValueError):
@@ -168,8 +179,7 @@ def build(cache, project, story, sources, notify, *, findings=""):
                     continue
                 graph = None
         if not graph or len(graph.get("takes", [])) != len(shots):
-            graph = director.codex_json(prompt + "\n" + feedback,FORMAT,
-                                        timeout=420 if director.codex_model() else 300,drafting=True)
+            graph = design_rows(prompt + "\n" + feedback, FORMAT, notify)
         sheet = None
         try:
             if fixed and any(graph["takes"][i]==fixed["takes"][i] for i in retakes):

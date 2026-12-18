@@ -29,6 +29,12 @@ Hybrid ve Cloud AI için **Bilgilendirici** türünü seç, dosya veya hazır me
 
 **Codex** için [CLI oturumunu aç](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan). Hybrid akışında çekim planı, senaryo, kaynak değerlendirmesi ve kare denetimi için birden fazla çağrı yapılır. Plan limitleri geçerlidir.
 
+Windows 0.2.105 ve üzerinde **Yerel stüdyo → Yerel ▾ → Codex modeli** listesinden hesabında erişimin olan modeli seçip **Yöntemi seç** ile kaydet. Daha önce Hybrid’i seçtiysen menü **Hybrid · Codex ▾** olarak görünür. Kullanılabilen modelleri Codex CLI içinde `/model` ile kontrol edebilirsin. CueToCut’taki liste hesap izinlerini sorgulamaz.
+
+**Codex varsayılanı** seçeneği, bilgisayardaki Codex komut satırının kişisel ayarları okumadan belirlediği modeli kullanır. Belirli bir model seçildiğinde 3B tasarım ve sahne düzeltmeleri yüksek düşünme düzeyinde çalışır. Bu işlem daha uzun sürebilir. Modeli değiştirmek başka bir uygulamanın ayarlarını etkilemez.
+
+**Cloud’dan gelen bilgilendirici konular için Codex Hybrid kullan** açıksa seçim yeni işleri alan bilgisayarda uygulanır. Yerel işler sıraya alındığında, Cloud işleri bilgisayarda başladığında seçim sabitlenir. Otomatik düzeltme sırasında başka modele geçilmez. Seçilen modele erişemiyorsan seçimi değiştirip Cloud’da **Yeniden dene** ile yeni bir üretim başlat.
+
 **Claude ve Gemini** deneysel bağlantılardır. Yöntem penceresinde sağlayıcıyı seçip **Anahtar ekle** ile kendi API anahtarını kaydet. Windows anahtarı kullanıcı hesabın altında şifreler. **Kaldır** yalnızca cihazdaki kaydı siler. Alternatif olarak `ANTHROPIC_API_KEY` veya `GEMINI_API_KEY` ortam değişkenlerini kullanabilirsin. Kayıtlı anahtar önceliklidir. Bir anahtarı kaydetmek, model erişimini doğrulamaz. Sağlayıcı, otomatik düzeltmeler ve yeniden denemeler için de ücret alabilir. [Claude API](https://platform.claude.com/docs/en/build-with-claude/structured-outputs) · [Gemini API fiyatları](https://ai.google.dev/gemini-api/docs/pricing) · [Gemini seslendirme](https://ai.google.dev/gemini-api/docs/speech-generation)
 
 Konu, kaynak alıntıları, anlatım ve inceleme kareleri doğrudan seçilen sağlayıcıya gönderilir. Cloud AI’da Gemini ayrıca seslendirme metnini ve gerekirse ad veya ölçü içeren kısa ses kesitlerini alır. Anahtarlar proje kaydına veya CueToCut Cloud’a gönderilmez. Sağlayıcı yanıt vermezse iş başka hesaba veya yerel modele aktarılmaz.
