@@ -5,13 +5,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
 | macOS | Apple Silicon için 0.2.96 önizlemesi indirilebilir. | [Mac sürüm notları](#12-aralık-2026--macos-0296-önizlemesi) |
-| Windows | Vitrin 0.2.108 önizlemesi indirilebilir. | [Son Windows sürüm notları](#19-aralık-2026--windows-02108-önizlemesi) |
+| Windows | Vitrin 0.2.109 önizlemesi indirilebilir. | [Son Windows sürüm notları](#19-aralık-2026--windows-02109-önizlemesi) |
 | Cloud | Konuya göre sahne önerileri, Codex Hybrid kuyruğu ve anlatım denetimi yayında. | [Cloud güncellemesi](#18-aralık-2026--cloud-güncellemesi) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.108 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.108-preview/CueToCut-Setup-0.2.108-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.109 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.109-preview/CueToCut-Setup-0.2.109-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
 
-## Windows · Dağıtım bekleyen değişiklikler
+## 19 Aralık 2026 · Windows 0.2.109 önizlemesi
+
+[Kurulum, taşınabilir sürüm ve dosya doğrulama bilgileri](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.109-preview)
 
 - [Cloud’da](https://cuetocut.baydoganmirac.net/) Codex Hybrid ile bir 3B anlatım istediğinde Windows istemcisi yuvarlak gövdeleri değişen kesitlerden oluşturabilir. Blender yakın planlarda mat yüzey dokusunu, kenarları ve parlak kaplamaları ayrı işler.
 - Hareketli parçalar arasındaki bağlantıların iki ucu çekim boyunca kendi bağlantı noktalarını izleyebilir. Denetçi, kadrajda görünmeyen parçaları yönetmene adıyla bildirir. Düzeltilen çekimler tekrar denetlenir.
