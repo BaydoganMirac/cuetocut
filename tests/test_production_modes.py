@@ -232,6 +232,7 @@ class ProductionModes(unittest.TestCase):
                 self.assertFalse(json.loads(body)["ready"])
                 self.assertEqual(headers["X-CueToCut-Hybrid-Languages"],"tr")
                 self.assertEqual(headers["X-CueToCut-Blender"],"1")
+                self.assertEqual(headers["X-CueToCut-Editorial"],"story-1")
                 return {"hybrid_queue":True}
             if url.endswith("/claim"):
                 self.assertEqual(headers["X-CueToCut-Hybrid"],"codex")
@@ -245,6 +246,13 @@ class ProductionModes(unittest.TestCase):
               patch.object(self.agent.stop,"wait",side_effect=lambda _:self.agent.stop.set())):
             self.agent.serve()
         ready.assert_called_once_with(job)
+
+    def test_missing_skills_do_not_advertise_a_hybrid_device(self):
+        self.agent.set_cloud_codex(True)
+        with patch.object(client.shutil, "which", return_value="codex"):
+            self.assertEqual(self.agent.hybrid_languages(), ("tr",))
+            self.agent.root = self.agent.workspace
+            self.assertEqual(self.agent.hybrid_languages(), ())
 
     def test_cloud_job_cannot_enable_a_remote_editor(self):
         with patch.object(director, "plan", return_value=self.guide):

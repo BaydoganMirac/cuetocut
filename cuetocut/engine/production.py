@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .. import config
 from . import brief as requirements
-from . import scene_route, spatial
+from . import scene_route, spatial, storytelling
 from . import action, audible, caption_focus, claims, cutout, editorial, footage, measured_diagram, opening, paint, piston, preservation, research, retouch, schematic, sequence, surface, voice_review
 from .captions import CaptionTimingError
 from .cut import assemble, check_story_timing, narration_order_options, opening_duration
@@ -858,6 +858,13 @@ def produce(job, local):
     missing_originals = prior_attempt.get('missing_originals', {})
     motion_retries = set(prior_attempt.get("motion_retries", []))
     approved_plan = prior_attempt.get("approved_plan")
+    spoken_review = job["kind"] == "produce" and p.get("device_draft") and not (audio or fixed_narration or previous)
+    approved_text = prior_attempt.get("approved_text") if spoken_review else None
+
+    def listen():
+        nonlocal approved_text
+        if spoken_review:
+            approved_text = storytelling.review(job["provider"], p, candidate["shots"], approved_text)
     # Resume a rejected original shot with a new camera instead of discarding a reviewed script.
     if p.get("construct_scene") and phase == "plan" and candidate and failures and approved_plan:
         from .construction import retry_scene
@@ -885,6 +892,7 @@ def produce(job, local):
                     "missing_originals": missing_originals,
                     "motion_retries": sorted(motion_retries),
                     "approved_plan": approved_plan,
+                    "approved_text": approved_text,
                 },
                 ensure_ascii=False,
             ),
@@ -962,6 +970,10 @@ def produce(job, local):
             editable_narration = bool(job["kind"] == "produce" and not audio and not fixed_narration)
             if editable_narration:
                 voice_review.check_load(story["shots"], p["language"])
+            if spoken_review:
+                if phase == "review_plan":
+                    notify("Anlatımın akışı, tekrarlar ve sonuç denetleniyor", 18)
+                listen()
             factual = p["genre"] == "factual"
             evidence = []
             if factual:
@@ -1011,6 +1023,7 @@ def produce(job, local):
                     if local_narration:
                         editorial.repair_narration_language(job["provider"], story, p["language"], p["brief"])
                     notify("Anlatımdaki çelişkiler düzeltildi", 19)
+                    listen()
                     save_candidate()
                     hold = opening_duration(story, cache, p["language"], recorded, opening_count) if opening_count else None
                     assessment = check_plan(hold)
@@ -1068,6 +1081,7 @@ def produce(job, local):
                     editorial.repair_narration_language(job["provider"], story, p["language"], p["brief"])
                 if editable_narration:
                     voice_review.check_load(story["shots"], p["language"])
+                listen()
                 save_candidate()
             if supplied_narration and [shot["narration"] for shot in story["shots"]] != supplied_narration:
                 raise ValueError("Çekim planındaki anlatım hazır senaryo ile eşleşmiyor.")
@@ -1242,6 +1256,9 @@ def produce(job, local):
                     checks.insert(0, {"name":"Ölçülü çizimler", "passed":True, "detail":" · ".join(measured_views)})
                 if sequence_cut:
                     checks.insert(0, {"name": "Sahne akışı", "passed": True, "detail": sequence.describe(sequence_cut)})
+                if approved_text:
+                    checks.insert(0, {"name":"Anlatım akışı", "passed":True,
+                                      "detail":"Metin bir bütün olarak incelendi. Açılış, gelişme, tekrarlar ve sonuç denetlendi."})
                 if opening_check:
                     checks.insert(0, {"name": "İlk iki saniye", "passed": True,
                                       "detail": "Sessiz ve altyazısız izlendi. " + opening_check["detail"]})

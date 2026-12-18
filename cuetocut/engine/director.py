@@ -7,6 +7,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from . import storytelling
+
 
 METHODS = ("footage", "diagram", "illustration", "layers", "video")
 FIELDS = {"narration": 270, "opening": 400, "action": 400, "method": 20}
@@ -66,7 +68,7 @@ def plan(root, topic, seconds, genre, language, style, *, provider="codex", key=
         from . import spatial
         if not spatial.executable():
             takes = {k: v for k, v in takes.items() if k not in spatial.ACTIONS}
-    prompt = (root / SKILL).read_text(encoding="utf-8")
+    prompt = (root / SKILL).read_text(encoding="utf-8") + storytelling.directions(language, root)
     if custom:
         prompt += ("\nDesign one original 3D teaching model for all shots. Use diagram for every method. "
                    "Its silhouette must be recognizable in simple solids. Choose a consistent reference frame. "
@@ -92,8 +94,8 @@ def plan(root, topic, seconds, genre, language, style, *, provider="codex", key=
                    "demonstrates the spoken claim. Use the normal methods otherwise. Never use a generic "
                    "take for an identifiable model. Cylinder sections show spark ignition only. "
                    "Keep one mechanism throughout and name its scope in the spoken explanation. "
-                   "For a process, explain the first visible step immediately instead of repeating "
-                   "the question. Describe one step and its consequence per shot. "
+                   "Open inside the process with a specific observation that needs explaining. "
+                   "Let each visible change contribute to one unfolding answer. "
                    "In alternate give a simpler, shorter spoken version of that same step, in the "
                    "requested language. Retain any quantities and direction. Introduce no new claims. "
                    "Describe a part that is already in position as a state, never a new action. "

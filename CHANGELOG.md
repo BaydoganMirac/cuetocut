@@ -13,8 +13,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Cloud · Yayın bekleyen değişiklikler
 
+- **Stüdyo → Yeni video → Başlat** ekranında seçtiğin Windows bilgisayarı Codex Hybrid ile anlatım denetimi yapabiliyorsa bu bilgi üretim yönteminde görünür. Windows 0.2.104 veya üzeri ve bilgisayarda Cloud işleri için Codex Hybrid izni gerekir.
 - **Stüdyo → Yeni video** ekranında konuna uygun görünümleri önce görebilirsin. **Stüdyo seçsin**, uygun mekanizma ve karşılaştırma konularında teknik anlatımı önerir. Üretim özetinde uygulanacak tarzı görebilir ve değiştirebilirsin. Kendi seçimlerin ve kanalının belirlediği tarz korunur.
 - **Projeler** listesinde işin neden beklediğini görebilirsin. **Yeni video → Başlat** ekranı, konuya özel 3B çekimlerde seçilen bilgisayarda Codex Hybrid ve Blender’ın hazır olup olmadığını gösterir. Bilgisayar, uygun işleri Ollama ve ComfyUI kapalıyken de alabilir.
+
+## Windows · Yayın bekleyen değişiklikler
+
+- **Yerel stüdyo** ve uygun Cloud işlerinde konu vererek başladığın videolar için anlatım, konuşma ritmi, kadraj ve hareket yönergeleri uygulamayla kurulur. [Beceri kaynakları](cuetocut/engine/assets/skills/SOURCES.md) uygulamaya özeldir. Codex ayarların ve seçtiğin ses değişmez.
+- **Anlatım akışı** denetimi, seslendirme metnini görüntüler olmadan baştan sona inceler. Aynı fikri tekrarlayan, bağlantısı kopan veya açılışı yanıtsız bırakan metin düzeltmeye döner. Hazır metnin, ses kaydın ve yorumla yaptığın revizyon korunur. Dış sağlayıcı seçtiysen bu inceleme kullanım limitine dahildir.
+- Windows kurulumunda Cloud’dan gelen işlerin yönetmen dosyasını bulmasını engelleyen klasör hatası giderildi.
 
 ## 18 Aralık 2026 · Windows 0.2.103 önizlemesi
 

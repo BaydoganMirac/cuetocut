@@ -1048,22 +1048,23 @@ def run(path):
                     and job.get("mode") in ("hybrid", "cloud") and not job.get("base")):
                 raise ValueError("Dış sağlayıcı izni bu üretimle eşleşmiyor.")
             if not job.get("scene_guide"):
-                from cuetocut.engine import director, scene_route
+                from cuetocut.engine import director, scene_route, storytelling
                 if not (external == "codex" and job["mode"] == "hybrid" and scene_route.hybrid_topic(job)
                         and job["id"] != job["project"]):
                     raise ValueError("Bu iş için geçerli bir çekim planı gerekli.")
                 options = job["options"]
-                save(status, {"state":"running", "stage":"Codex Hybrid · Sahne planı hazırlanıyor", "progress":3})
+                save(status, {"state":"running", "stage":"Codex Hybrid · Anlatım ve sahneler planlanıyor", "progress":3})
                 args = [job["topic"], options["target_seconds"], options["genre"], job["language"], options["style"]]
                 guide = path.with_name("guide.json")
-                key = hashlib.sha256(json.dumps([job["id"], *args]).encode()).hexdigest()
+                key = hashlib.sha256(json.dumps([storytelling.EDITION, job["id"], *args]).encode()).hexdigest()
                 try:
                     saved = json.loads(guide.read_text(encoding="utf-8"))
                     if not isinstance(saved, dict) or saved.get("key") != key:
                         raise ValueError()
                     job["scene_guide"] = director.validate({"shots": saved.get("shots")}, args[1])
                 except (OSError, ValueError):
-                    job["scene_guide"] = director.plan(Path(__file__).parent, *args)
+                    # The installed runner lives in engine/client, beside the cuetocut package.
+                    job["scene_guide"] = director.plan(Path(director.__file__).resolve().parents[2], *args)
                     save(guide, {"key": key, "shots": job["scene_guide"]})
             remote.check_worker_keys(job["mode"],external)
         elif existing_only or sources_only:

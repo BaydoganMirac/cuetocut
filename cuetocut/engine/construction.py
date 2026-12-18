@@ -3,7 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from . import blender_scene, director, spatial
+from . import blender_scene, director, spatial, storytelling
 from .providers import STRING, array, obj
 
 
@@ -101,8 +101,9 @@ def build(cache, project, story, sources, notify, *, findings=""):
     brief = {"topic":project["brief"], "shots":[{k:s.get(k) for k in (
         "visual","narration","motion","references","motion_take")} for s in shots],
         "sources":[[s["id"],s.get("excerpt","")[:1000]] for s in sources if any(s["id"] in sh["references"] for sh in shots)]}
+    design = DESIGN + storytelling.guidance(storytelling.VISUALS)
     def identity():
-        return hashlib.sha256((DESIGN + json.dumps(brief,ensure_ascii=False)).encode()
+        return hashlib.sha256((design + json.dumps(brief,ensure_ascii=False)).encode()
                               + spatial.SCRIPT.read_bytes()).hexdigest()[:24]
     data = json.dumps(brief,ensure_ascii=False)
     key = identity()
@@ -150,7 +151,7 @@ def build(cache, project, story, sources, notify, *, findings=""):
             spatial.preview(cache,graph,sheet)
     for attempt in range(1,6):
         notify(f"Codex · 3B model ve hareketler tasarlanıyor · {attempt}",23)
-        prompt = DESIGN + f"\nProduce exactly {len(shots)} takes.\n" + data
+        prompt = design + f"\nProduce exactly {len(shots)} takes.\n" + data
         if graph and feedback and len(graph.get("takes", [])) == len(shots):
             if fixed:
                 feedback = (f"Only rows c{index} and t{index}_* (zero-based) can change. All other rows "

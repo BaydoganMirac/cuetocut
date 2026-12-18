@@ -27,7 +27,7 @@ from websockets.sync.client import connect
 # The development launcher can run this script directly from the client directory.
 if not __package__ and not getattr(sys, "frozen", False) and Path(__file__).resolve().parent.name == "client":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cuetocut.engine import director, hyperframes, remote, source_api
+from cuetocut.engine import director, hyperframes, remote, source_api, storytelling
 from cuetocut.engine.scene_route import supports_sources, hybrid_topic, wants_3d
 from cuetocut.engine.ema_assets import EMA_FILES, EMA_MODELS_ENV, EMA_REPO, EMA_REVISION, managed_ema_file
 
@@ -1965,6 +1965,10 @@ class JobAgent:
     def hybrid_languages(self):
         if not self.cloud_codex or not shutil.which("codex.exe" if os.name == "nt" else "codex"):
             return ()
+        try:
+            storytelling.directions("tr", self.root)
+        except ValueError:
+            return ()
         checks = (self.readiness or {}).get("checks", {})
         if not all(checks.get(k, {}).get("ready") for k in ("engine", "ffmpeg", "disk")):
             return ()
@@ -2991,6 +2995,7 @@ class JobAgent:
                     if hybrid:
                         headers["X-CueToCut-Hybrid-Languages"] = ",".join(hybrid)
                         headers["X-CueToCut-Blender"] = "1" if blender else "0"
+                        headers["X-CueToCut-Editorial"] = storytelling.EDITION
                     if edits:
                         headers[EDIT_HEADER] = ",".join(edits)
                     if available is not None:
@@ -6738,7 +6743,7 @@ def run(*, sign_in=False):
         choices = [
             ("local", "Yerel", "Senaryoyu ve görüntüleri bilgisayarındaki modeller üretir. "
              "İstersen yalnızca ilk planı Codex’e hazırlatabilirsin."),
-            ("hybrid", "Hybrid", "Planı, metni ve görüntü denetimini seçtiğin yapay zekâ yapar. "
+            ("hybrid", "Hybrid", "Seçtiğin yapay zekâ metni ve sahneleri planlar, anlatımın akışını denetler. "
              "Türkçe ses için EMA Lightning, İngilizce için Windows sesi kullanılır."),
             ("cloud", "Cloud AI", "Planı ve denetimi seçtiğin yapay zekâ, seslendirmeyi Gemini yapar. "
              "Yerel model gerekmez. Görüntü işleme ve kurgu bilgisayarında çalışır."),
@@ -7787,6 +7792,8 @@ if __name__ == "__main__":
             raise SystemExit(1)
         if getattr(sys, "frozen", False):
             engine = Path(sys._MEIPASS) / "engine"
+            storytelling.directions("tr", engine)
+            (engine / director.SKILL).read_text(encoding="utf-8")
             if app_version() == "unknown" or not all((engine / name).is_file() for name in (
                 "client/production_runner.py", "client/comfy_models.py", "client/ffmpeg_tools.py", "client/local_storage.py",
                 "client/python_runtime.py", "client/setup_download.py", "client/archives.py",
