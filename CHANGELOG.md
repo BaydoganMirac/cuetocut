@@ -5,13 +5,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
 | macOS | Apple Silicon için 0.2.96 önizlemesi indirilebilir. | [Mac sürüm notları](#12-aralık-2026--macos-0296-önizlemesi) |
-| Windows | Vitrin 0.2.104 önizlemesi indirilebilir. | [Son Windows sürüm notları](#18-aralık-2026--windows-02104-önizlemesi) |
+| Windows | Vitrin 0.2.105 önizlemesi indirilebilir. | [Son Windows sürüm notları](#18-aralık-2026--windows-02105-önizlemesi) |
 | Cloud | Konuya göre sahne önerileri, Codex Hybrid kuyruğu ve anlatım denetimi yayında. | [Cloud güncellemesi](#18-aralık-2026--cloud-güncellemesi) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.104 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.104-preview/CueToCut-Setup-0.2.104-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.105 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.105-preview/CueToCut-Setup-0.2.105-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
 
-## Windows · Dağıtım bekleyen değişiklikler
+## 18 Aralık 2026 · Windows 0.2.105 önizlemesi
+
+[Kurulum, taşınabilir sürüm ve dosya doğrulama bilgileri](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.105-preview)
 
 - **Yerel stüdyo → Üretim yöntemi → Codex modeli** bölümünde GPT-6.3 Astra dahil dokuz modelden hesabında erişimin olanı seçebilir veya Codex’in varsayılanına dönebilirsin. [Codex oturumu](https://developers.openai.com/codex/cli/) gerekir. Seçim bu bilgisayarda, bağlı çalışma alanına kaydedilir.
 - **Cloud işleri için Codex Hybrid** açıkken aynı bilgisayara gelen yeni Hybrid işlerinde de seçimin kullanılır. [Cloud projesinde](https://cuetocut.baydoganmirac.net/) üretim sürerken seçilen modelin adını görebilirsin. Bir işin otomatik düzeltmeleri ilk seçimle devam eder.
