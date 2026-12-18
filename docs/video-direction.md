@@ -60,8 +60,11 @@ Yeni 3B akışında denetçi her çekimden dokuz kare görür. Başlangıç, bit
 | --- | --- | --- | --- | --- |
 | Güneş tutulması | HyperFrames, dört sahne | 10 dk 7 sn | 13,61 sn | Masaüstü işçisi, 20 kalite kontrolü ve yayın dosyaları |
 | Her sıçramada azalan yükseklik | Blender, dört sahne | 9 dk 18 sn | 12,31 sn | Yerel Cloud kuyruğu, 20 kalite kontrolü ve oynatıcı |
+| Sesin havada yayılması | HyperFrames, dört sahne | 10 dk 15 sn | 13,52 sn | Yerel Cloud kuyruğu, 20 kalite kontrolü ve oynatıcı |
 
 3B denemesinde ilk iki anlatım reddedildi. Üçüncü anlatım geçti. Dördüncü çekim iki kez otomatik düzeltildi. İlk denemede kullanılan beş kareli denetimin kısa yön değişimlerini kaçırdığı görüldü. Dokuz kareli denetim aynı sahne verisi üzerinde ayrıca sınandı.
+
+Sesin yayılması denemesinde son çizim ilk kare denetiminde reddedildi. Sistem ilk üç çekimi koruyup sonuncusunu yeniden çizdi. Üç denemede de video ve ses baştan sona çözüldü, yayın dosyaları ve SHA-256 değerleri denetlendi. Test kaydı duruyorsa `python -B tests/film_pilot.py --verify D:/Pilot/.../job.json` komutuna gerçek iş dosyasının yolunu vererek aynı çıktıyı model çağırmadan tekrar sınayabilirsin.
 
 Yerel Cloud sınaması geçici hesap, cihaz eşlemesi, gerçek HTTP ve oynatma bağlantısı ile bellekte çalışan bir test deposu kullandı. Oynatıcının istediği 4.096 bayt, cihazdaki dosyayla karşılaştırıldı. Üretim sunucusundaki hesaplara test projesi eklenmedi. Bu ölçümler tüm konuların aynı sürede veya aynı kalitede tamamlanacağını göstermez.
 
