@@ -66,6 +66,19 @@ def parse_parts(rows):
     return parts
 
 
+def alignment(value,parts):
+    fields = value.split() if isinstance(value,str) and len(value)<=180 else []
+    if len(fields)!=6:
+        raise ValueError("alignment needs origin movingNode axis referenceNode axis length")
+    origin,owner,axis,ref,base,length = fields
+    axes = ("X","Y","Z","-X","-Y","-Z")
+    length, = numbers([length],1,20)
+    if (origin not in parts or owner not in parts or ref not in (*parts,"world") or owner==ref
+            or axis not in axes or base not in axes or length<.01):
+        raise ValueError("invalid comparison axes or origin")
+    return origin,owner,axis,ref,base,length
+
+
 def parse_graph(raw):
     """Bound the scene before any allocation in Blender. No expressions, files or imports in the data."""
     if (not isinstance(raw, dict) or set(raw) != {"parts","takes"} or
@@ -74,7 +87,9 @@ def parse_graph(raw):
     parts = parse_parts(raw["parts"])
     takes = []
     for take in raw["takes"]:
-        if (not isinstance(take,dict) or set(take) not in ({"camera","tracks"},{"camera","tracks","focus","reference"}) or
+        if (not isinstance(take,dict) or set(take) not in ({"camera","tracks"},{"camera","tracks","focus","reference"},
+                                                          {"camera","tracks","focus","reference","trace"},
+                                                          {"camera","tracks","focus","reference","alignment"}) or
                 not isinstance(take["camera"],str) or len(take["camera"])>230 or
                 not isinstance(take["tracks"],list) or not 1<=len(take["tracks"])<=50):
             raise ValueError("invalid camera or tracks")
@@ -111,13 +126,22 @@ def parse_graph(raw):
                     raise ValueError("Choose a visible surface for focus and reference")
             if ref == focus:
                 raise ValueError("Choose a distinct reference")
-            while focus != "world":
-                keys = tracks.get(focus, [])
-                if any(key[1:] != keys[0][1:] for key in keys):
-                    break
-                focus = parts[focus][0]
-            else:
-                raise ValueError("The focus must move directly or via its parent")
+            trace = take.get("trace","")
+            if not isinstance(trace,str) or trace and trace not in parts:
+                raise ValueError("Unknown path anchor")
+            moving_nodes = [focus]
+            if trace:
+                moving_nodes.append(trace)
+            if "alignment" in take:
+                moving_nodes.append(alignment(take["alignment"],parts)[1])
+            for node in moving_nodes:
+                while node != "world":
+                    keys = tracks.get(node, [])
+                    if any(key[1:] != keys[0][1:] for key in keys):
+                        break
+                    node = parts[node][0]
+                else:
+                    raise ValueError("The focus must move directly or via its parent, as must any path or direction anchor")
         takes.append((camera[0],view,tracks))
     return parts,takes
 
@@ -197,6 +221,114 @@ def construct(graph):
 PROOF_TIMES = (0, .25, .5, .75, 1)
 
 
+def direction_guides(graph, objects, takes):
+    """Show two actual local directions at a shared world point. No model-drawn angles."""
+    guides = []
+    for i,take in enumerate(graph["takes"]):
+        if not take.get("alignment"):
+            continue
+        start,owner,axis,ref,base,length = alignment(take["alignment"],objects)
+        width = takes[i][1][-1]
+        for node,direction,count in ((ref,base,8),(owner,axis,1)):
+            tint = (1.,.17,.009) if count==1 else (.001,.62,.95)
+            mat = material("Direction",tint,glow=1.35)
+            root = group()
+            span = length/count
+            segments = [disc((0,0,(j+.5)*span),width*(.006 if count==1 else .004),
+                             span*(1 if count==1 else .55),mat,root,bevel=0,sides=12)
+                        for j in range(count)]
+            vector = Vector((0.,0.,0.))
+            vector["XYZ".index(direction[-1])] = -1 if direction.startswith("-") else 1
+            guides.append((i,root,segments,objects[start],objects[node],vector))
+
+    def update(row):
+        for i,root,segments,start,node,vector in guides:
+            for bar in segments:
+                bar.hide_render = row!=i
+            if row==i:
+                root.location = start.matrix_world.translation
+                direction = node.matrix_world.to_3x3() @ vector if node else vector
+                root.rotation_euler = direction.to_track_quat("Z","Y").to_euler()
+    return update
+
+
+def motion_trails(graph, pose, objects, takes):
+    """Sample the evaluated hierarchy. Reveal only the past, in world space, in both proof and film."""
+    trails = {}
+    steps = 48
+    for i,take in enumerate(graph["takes"]):
+        if not take.get("trace"):
+            continue
+        anchor = objects[take["trace"]]
+        path = []
+        for step in range(steps+1):
+            pose(i,step/steps)
+            path.append(anchor.matrix_world.translation.copy())
+        width = takes[i][1][-1]
+        if max((p-path[0]).length for p in path) < width*.003:
+            continue
+        curve = bpy.data.curves.new("Motion history","CURVE")
+        curve.dimensions = "3D"
+        curve.bevel_depth = width*.006
+        curve.bevel_resolution = 2
+        curve.use_fill_caps = True
+        line = curve.splines.new("POLY")
+        line.points.add(steps)
+        for point,p in zip(line.points,path):
+            point.co = (*p,1.)
+        trail = bpy.data.objects.new("Past positions",curve)
+        bpy.context.scene.collection.objects.link(trail)
+        curve.materials.append(material("Trace",(.005,.62,1.),glow=1.35))
+        trails[i] = trail
+
+    def reveal(row,t):
+        for i,trail in trails.items():
+            trail.hide_render = row!=i or t<=0
+            if row==i:
+                # POLY + RESOLUTION maps equal time steps to segments, independent of distance.
+                trail.data.bevel_factor_mapping_end = "RESOLUTION"
+                trail.data.bevel_factor_end = t
+    return reveal
+
+
+def long_axis(obj):
+    """World endpoints of the major axis of a slender mesh, including rotated rails."""
+    lo, hi = Vector(obj.bound_box[0]), Vector(obj.bound_box[6])
+    size = hi-lo
+    axis = max(range(3),key=lambda j:size[j])
+    if size[axis] <= 4*sorted(size)[1]:
+        return None
+    start = (lo+hi)*.5
+    end = start.copy()
+    start[axis],end[axis] = lo[axis],hi[axis]
+    return obj.matrix_world @ start, obj.matrix_world @ end
+
+
+def visible_segment(camera, segment):
+    """Clip a world segment to the same inset frame as the face samples, before perspective division."""
+    inv = camera.matrix_world.inverted()
+    def distances(point):
+        x,y,z = inv @ point
+        depth = -z
+        # Constructed cameras have vertical sensor fit and a 9:16 canvas.
+        height = depth*camera.data.sensor_height/camera.data.lens
+        half = .465*height*9/16
+        return (depth-camera.data.clip_start,camera.data.clip_end-depth,
+                x+half,half-x,y+.36*height,.47*height-y)
+    a,b = segment
+    begin,end = 0.,1.
+    for u,v in zip(distances(a),distances(b)):
+        if max(u,v)<0:
+            return []
+        if u<0:
+            begin = max(begin,u/(u-v))
+        elif v<0:
+            end = min(end,u/(u-v))
+    if end<=begin:
+        return []
+    return [a.lerp(b,begin+(end-begin)*(i+.5)/24) for i in range(24)]
+
+
 def visibility(scene, obj):
     """Sample real mesh faces, including hollow objects whose center is empty."""
     from bpy_extras.object_utils import world_to_camera_view
@@ -205,9 +337,13 @@ def visibility(scene, obj):
     mesh = obj.evaluated_get(deps)
     faces = mesh.data.polygons
     count = min(24, len(faces))
+    # A long object can cross the whole image while every face center is off screen.
+    axis = long_axis(mesh)
+    points = visible_segment(camera,axis) if axis else []
+    if not points:
+        points = [mesh.matrix_world @ faces[i*len(faces)//count].center for i in range(count)]
     hits = []
-    for i in range(count):
-        point = mesh.matrix_world @ faces[i*len(faces)//count].center
+    for point in points:
         x,y,z = world_to_camera_view(scene,camera,point)
         if not (camera.data.clip_start < z < camera.data.clip_end and .035 < x < .965 and .14 < y < .97):
             continue
@@ -220,7 +356,7 @@ def visibility(scene, obj):
     xs,ys = zip(*hits)
     span = max(max(xs)-min(xs), (max(ys)-min(ys))*16/9)
     # A geometric readability heuristic, never a substitute for inspecting the pictures.
-    return min(1., len(hits)/count/.35, span/.085)
+    return min(1., len(hits)/len(points)/.35, span/.085)
 
 
 def preserves_direction(original, candidate):
@@ -243,7 +379,13 @@ def survey(scene, graph, indices, pose, frame, objects, takes):
         pose(i,.5)
         aim = subjects[0].matrix_world.translation.copy()
         if len(subjects)>1:
-            aim = aim.lerp(subjects[1].matrix_world.translation, .5)
+            ref = subjects[1].matrix_world.translation
+            if axis := long_axis(subjects[1]):
+                a,b = axis
+                direction = b-a
+                u = (aim-a).dot(direction)/direction.length_squared
+                ref = a.lerp(b,min(1.,max(0.,u)))
+            aim = aim.lerp(ref,.5)
         if target != "world":
             aim -= objects[target].matrix_world.translation
         a,e,b,f,width = view[3:]
@@ -274,9 +416,11 @@ def survey(scene, graph, indices, pose, frame, objects, takes):
                 paths[j].append((delta.x/candidate[7],delta.y/candidate[7]))
                 scores[j].append(min(visibility(scene,obj) for obj in subjects))
         def rank(j):
-            return .7*min(scores[j]) + .3*sum(scores[j])/len(times)
+            # A clear line seen from the side can erase the very angle being compared.
+            offset = abs(options[j][3]-a) + abs(options[j][4]-e)
+            return .7*min(scores[j]) + .3*sum(scores[j])/len(times) - offset*.003
         best = max((j for j in range(len(options)) if preserves_direction(paths[0],paths[j])),key=rank)
-        if min(scores[0]) >= .8 or rank(best) < rank(0)+.1 or min(scores[best]) < min(scores[0]):
+        if min(scores[0]) >= .35 or rank(best) < rank(0)+.1 or min(scores[best]) < min(scores[0]):
             best = 0
         if best:
             takes[i] = target,options[best],tracks
@@ -569,10 +713,10 @@ def render(plan, frames, preview=False, inspect=()):
     white = material("Flash", (1,.75,.32),glow=18)
     if plan["action"]!="constructed":
         bar((0,6,2),(40,.2,40),material("Backdrop",(.006,.014,.029),.1,.85))
-    light((-3,-4,6),(.71,.87,1),650,3)
-    light((4,-2,3.3),(1,.69,.43),485,1)
-    light((1,2,4),(.18,.6,1),1050,2.5)
-    light((-.2,-5,.6),(.8,.88,1),175,.56)
+    lights = [light((-3,-4,6),(.71,.87,1),650,3),
+              light((4,-2,3.3),(1,.69,.43),485,1),
+              light((1,2,4),(.18,.6,1),1050,2.5),
+              light((-.2,-5,.6),(.8,.88,1),175,.56)]
     action = plan["action"]
     if action == "constructed":
         pose, frame, objects, takes=construct(plan["graph"])
@@ -583,13 +727,30 @@ def render(plan, frames, preview=False, inspect=()):
             scene.render.resolution_percentage = 35
             scene.cycles.samples = 4
             frames = len(PROOF_TIMES) * len(takes)
+        reveal = motion_trails(plan["graph"],pose,objects,takes)
+        guides = direction_guides(plan["graph"],objects,takes)
+        # Preserve the studio key, fill and rim when the subject travels beyond the set.
+        rig = group()
+        for lamp,power in zip(lights,(470,245,560,78)):
+            lamp.parent = rig
+            lamp.data.energy = power
+        scene.world.color = (.036,.052,.086)
+        def follow(row):
+            focus = plan["graph"]["takes"][row].get("focus")
+            if focus:
+                position = objects[focus].matrix_world.translation
+                rig.location = (position.x,position.y,position.z-1)
         def apply_pose(scene):
             if preview:
                 step = scene.frame_current-1
                 row,column = divmod(step,len(PROOF_TIMES))
-                pose(row,PROOF_TIMES[column])
+                t = PROOF_TIMES[column]
             else:
-                pose(plan["index"], (scene.frame_current-1)/(frames-1))
+                row,t = plan["index"], (scene.frame_current-1)/(frames-1)
+            pose(row,t)
+            reveal(row,t)
+            guides(row)
+            follow(row)
         bpy.app.handlers.frame_change_pre.append(apply_pose)
         scene.frame_start,scene.frame_end=1,frames
         scene.render.filepath=str(Path.cwd()/"####").replace("{","{{").replace("}","}}")

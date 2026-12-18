@@ -300,7 +300,7 @@ def check_setup():
             else "Yeni görüntü için Üretim hazırlığına bak.")
     from cuetocut.engine import spatial, storytelling
     try:
-        storytelling.guidance(storytelling.STUDIO)
+        storytelling.guidance(storytelling.STUDIO + storytelling.VISUALS)
         blender_ready = bool(spatial.executable())
     except ValueError:
         blender_ready = False
@@ -1184,6 +1184,8 @@ def run(path):
             findings.update(categories)
             previous_issue = None
         info = dict.fromkeys(part for part in (current.get("stage"), useful, previous_issue) if part)
+        if useful.startswith("3B sahne denetimi geçemedi."):
+            info = [useful]
         failure = {
             "state": "failed", "stage": "Bilgisayarda işlem gerekiyor", "progress": current.get("progress", 0),
             "error": concise(" · ".join(info), 1400),

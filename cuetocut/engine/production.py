@@ -281,14 +281,10 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
         if existing_only or previous or assets or job["provider"] != "codex" or any(
                 s.get("kind") != "diagram" or not s.get("motion_value") for s in story["shots"]):
             raise ValueError("İstenen 3B çekimin her sahnesi hareketli ve kaynağa dayalı olmalı.")
-        for retry in range(2):
-            try:
-                graph, model_id = construction.build(cache, project_info, story, sources, notify, findings=findings)
-                break
-            except director.DirectorTimeout as exc:
-                if retry:
-                    raise RuntimeError("3B tasarım zaman aşımına uğradı. Ses ve metin korundu.") from exc
-                notify("3B tasarım gecikti. Onaylı metinle yeniden deneniyor.", 23)
+        try:
+            graph, model_id = construction.build(cache, project_info, story, sources, notify, findings=findings)
+        except director.DirectorTimeout as exc:
+            raise RuntimeError("3B tasarım zaman aşımına uğradı. Ses ve metin korundu.") from exc
         routes = ["constructed"] * len(story["shots"])
     animated = set() if existing_only else scene_route.moving(story, routes, project_info["motion"], visuals)
     diagrams = {}

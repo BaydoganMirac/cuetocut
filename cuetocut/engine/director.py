@@ -164,7 +164,7 @@ def codex_json(prompt, spec, images=(), *, timeout=150, drafting=False, model=No
             attachments.append("--image=" + target.name)
         (folder / "schema.json").write_text(json.dumps(spec), encoding="utf-8")
         output = folder / "plan.json"
-        effort = "high" if model else "low"
+        effort = "low"
         command = [binary, "exec", "--sandbox", "read-only", "--ephemeral", "--ignore-user-config",
                    *(["--model", model] if model else []),
                    "--skip-git-repo-check", "-c", 'web_search="disabled"',

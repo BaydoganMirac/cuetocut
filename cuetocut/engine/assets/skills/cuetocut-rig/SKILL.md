@@ -16,3 +16,14 @@ the neutral pose closes at every contact. Keep the external frame independent.
 Use a contrasting feature on rotating surfaces whose symmetry conceals movement.
 Avoid speculative adornments and extra arrows. Never suggest movement that the
 geometry cannot perform.
+
+Plan any visible path now. For an edge that moves through space, attach a
+small contrasting feature or an invisible sampling joint to the actual
+moving body at that point. Use a non-spinning carrier for an instantaneous
+contact if appropriate. Keep the sample just clear of the surface. Leave a
+clear sight line for the path behind it. Never model a predicted path as
+static decoration or animate a proxy independently of its physical anchor.
+For an angular comparison, provide a non-spinning orientation frame, an
+independent reference and a joint on a visible outer edge as a shared origin.
+Leave room beyond it for two short contrasting direction lines. These are
+drawn from evaluated axes at shot time. Do not build duplicate direction lines.

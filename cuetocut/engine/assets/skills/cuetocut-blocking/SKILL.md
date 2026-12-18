@@ -16,3 +16,16 @@ depth or handedness, hold the camera steady and let the object move against its
 reference. Leave room for both extremes and subtitles. Show cause before effect
 and hold the consequence. Give each new shot fresh evidence of the spoken claim.
 If the view is blocked, change the line of sight before changing a valid motion.
+
+Stage the essential contrast across the sampled poses. Establish the starting
+relationship, show the impulse by the first quarter, let the effect develop,
+then settle long enough for a muted viewer to read it. Keep continuous motion
+continuous. For small changes choose a tighter view and a prior position in
+frame. If a path matters, show the wake beside the object from above or across
+the action. Never let the camera follow so tightly that it erases displacement.
+If a repair repeats, rethink which surface shows the change, what stays fixed
+and where the viewer stands. Preserve the approved timing, facts and direction.
+For two nearly parallel directions, use a measured pair of axes on the same
+physical origin. Keep a clear background behind the ends. To make a tiny
+divergence readable, frame closer or extend the lines within the shot.
+Never change the true angle for dramatic effect.

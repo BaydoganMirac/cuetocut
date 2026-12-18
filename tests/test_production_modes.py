@@ -282,6 +282,30 @@ class ProductionModes(unittest.TestCase):
             self.agent.root = self.agent.workspace
             self.assertEqual(self.agent.hybrid_languages(), ())
 
+    def test_terminal_3d_failure_is_reported_once_without_relaunch_or_sleep(self):
+        job = dict(id=str(uuid4()),project=str(uuid4()),kind="produce",channel=self.channel,language="tr",
+                   topic="3B yörünge", options=dict(style="auto",genre="factual",target_seconds=15))
+        self.agent.set_cloud_codex(True)
+        failure = dict(state="failed",stage="Denetim",progress=24,error="Yön görünmüyor")
+        state,_ = self.agent.job_paths(job)
+        def finish():
+            client.write_local(state/"status.json",json.dumps(failure).encode())
+            return 1
+        with (patch.object(self.agent, "production_environment",return_value={}),
+              patch.object(self.agent, "python",return_value="python"),
+              patch.object(self.agent, "send") as report,
+              patch.object(self.agent.stop,"wait",return_value=True) as sleep,
+              patch.object(client.subprocess, "Popen") as start):
+            start.return_value.poll.side_effect = finish
+            start.return_value.returncode = 1
+            self.agent.execute(job)
+            self.assertEqual(start.call_args.kwargs["env"]["CUETOCUT_EXTERNAL_EDITOR"],"codex")
+            start.assert_called_once()
+            sleep.assert_not_called()
+            report.assert_called_once()
+            self.assertEqual(report.call_args.args[2]["error"],failure["error"])
+            self.assertIn("timing",report.call_args.args[2])
+
     def test_cloud_job_cannot_enable_a_remote_editor(self):
         with patch.object(director, "plan", return_value=self.guide):
             job = self.queue()

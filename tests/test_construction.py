@@ -102,7 +102,7 @@ class AssemblyTests(unittest.TestCase):
         self.assertRegex("arm armBase box cyan 0 -0.5 0 0 0 0 .15 0.9 0.8", pattern)
         self.assertNotRegex("arm armBase box cyan 0 -0.5 0 0 0 .15 0.9 0.8", pattern)
 
-    def test_timeout_retries_only_the_edit_with_same_model_and_frame(self):
+    def test_timeout_retries_only_assembly_and_tracks_do_not_force_high_effort(self):
         original = assembly()
         camera = "axis 0 0 0 0 30 25 20 3"
         notify = []
@@ -110,19 +110,108 @@ class AssemblyTests(unittest.TestCase):
               patch.dict("os.environ", CUETOCUT_CODEX_MODEL="gpt-6.3-astra"),
               patch.object(construction.spatial, "executable", return_value="blender"),
               patch.object(construction.spatial, "preview",return_value=[]) as preview,
-              patch.object(director, "codex_json", side_effect=[*responses(original), BLOCKED,
-                  director.DirectorTimeout(), dict(takes=[dict(scene=1,camera=camera)]), OK]) as call):
+              patch.object(director, "codex_json", side_effect=[director.DirectorTimeout(),*responses(original),
+                  BLOCKED,dict(takes=[dict(scene=1,camera=camera)]), OK]) as call):
             graph,_ = construction.build(Path(temp),dict(brief="telescope"),dict(shots=[dict(references=["a"])]),
                                          [dict(id="a")],lambda s,p: notify.append(s))
-            first, retry = call.call_args_list[3:5]
+            first, retry = call.call_args_list[:2]
             self.assertEqual(first.args, retry.args)
-            self.assertIs(first.args[1], construction.CAMERAS)
+            self.assertIs(first.args[1], construction.FORMAT)
+            self.assertFalse(call.call_args_list[2].kwargs["drafting"])
+            camera_call = call.call_args_list[4]
+            self.assertIs(camera_call.args[1],construction.CAMERAS)
+            self.assertFalse(camera_call.kwargs["drafting"])
+            self.assertLess(camera_call.kwargs["timeout"],90)
             self.assertTrue(first.kwargs["drafting"])
             self.assertFalse(retry.kwargs["drafting"])
             self.assertTrue(any("standart" in n for n in notify))
             self.assertEqual(preview.call_count, 2)
             self.assertEqual(graph["parts"], original["parts"])
             self.assertEqual(graph["takes"][0]["camera"], camera)
+
+    def test_repeated_occlusion_changes_blocking_and_stops_after_four_failed_proofs(self):
+        rig,motion = responses(assembly())
+        fixes = [dict(takes=[dict(motion["takes"][0],camera=f"axis 0 0 0 {n} 30 25 20 3")])
+                 for n in (10,20,30)]
+        with (tempfile.TemporaryDirectory() as temp,
+              patch.object(construction.spatial,"executable",return_value="blender"),
+              patch.object(construction.spatial,"preview",return_value=[]) as preview,
+              patch.object(director,"codex_json",side_effect=[rig,motion,BLOCKED,fixes[0],BLOCKED,
+                           fixes[1],BLOCKED,fixes[2],BLOCKED]) as ask,
+              self.assertRaisesRegex(RuntimeError,"occlusion")):
+            construction.build(Path(temp),dict(brief="comet"),dict(shots=[dict(references=["a"])]),
+                               [dict(id="a")],lambda *_:None)
+        self.assertEqual(sum(c.args[2].suffixes==[".jpg"] for c in preview.call_args_list),4)
+        self.assertEqual(sum(c.args[2].name.endswith(".angles.jpg") for c in preview.call_args_list),1)
+        self.assertIs(ask.call_args_list[3].args[1],construction.CAMERAS)
+        self.assertIs(ask.call_args_list[5].args[1],construction.TAKES)
+
+    def test_multiple_shots_compare_angles_in_one_call_and_only_change_requested_cameras(self):
+        graph = assembly()
+        graph["takes"] = [dict(graph["takes"][0]) for _ in range(3)]
+        old = graph["takes"][1].copy()
+        def angles(cache,group,path,inspect):
+            self.assertEqual(len(group["takes"]),5)
+            return [dict(scene=i+1,camera=t["camera"],blind=[]) for i,t in enumerate(group["takes"])]
+        with (tempfile.TemporaryDirectory() as tmp,
+              patch.object(construction.spatial,"preview",side_effect=angles),
+              patch.object(director,"codex_json",return_value=dict(rows=[2,4])) as choose):
+            args = (Path(tmp),graph,[1,3],Path(tmp)/"proof.jpg","review",[{}]*3,"test")
+            reports = construction.select_angles(*args)
+            choose.assert_called_once()
+            self.assertEqual(len(choose.call_args.args[2]),2)
+            self.assertEqual([r["scene"] for r in reports],[1,3])
+            self.assertEqual(graph["takes"][1],old)
+            self.assertNotEqual(graph["takes"][0]["camera"],graph["takes"][2]["camera"])
+            before = json.dumps(graph)
+            choose.return_value = dict(rows=[2,9])
+            with self.assertRaises(ValueError):
+                construction.select_angles(*args)
+            self.assertEqual(json.dumps(graph),before)
+
+    def test_angle_choice_uses_surveyed_camera_but_never_replaces_sequence_review(self):
+        rig,motion = responses(assembly())
+        fixes = [dict(takes=[dict(motion["takes"][0],camera=f"axis 0 0 0 {n} 30 25 20 3")])
+                 for n in (10,20,30)]
+        cameras=[f"axis 0 0 0 {n} 55 25 20 3" for n in range(5)]
+        def preview(cache,graph,path,**kw):
+            if "angles" in path.name:
+                self.assertEqual(len(graph["takes"]),5)
+                self.assertTrue(all(t["tracks"]==motion["takes"][0]["tracks"] for t in graph["takes"]))
+                return [dict(scene=n+1,camera=c,blind=[]) for n,c in enumerate(cameras)]
+            if "-4." in path.name:
+                self.assertEqual(graph["takes"][0]["camera"],cameras[2])
+                self.assertFalse(kw.get("inspect"))
+            return []
+        with (tempfile.TemporaryDirectory() as temp,
+              patch.object(construction.spatial,"executable",return_value="blender"),
+              patch.object(construction.spatial,"preview",side_effect=preview),
+              patch.object(director,"codex_json",side_effect=[rig,motion,BLOCKED,fixes[0],BLOCKED,
+                           fixes[1],BLOCKED,fixes[2],dict(rows=[3]),BLOCKED]) as ask):
+            with self.assertRaisesRegex(RuntimeError,"occlusion"):
+                construction.build(Path(temp),dict(brief="wind vane"),dict(shots=[dict(references=["a"])]),
+                                   [dict(id="a")],lambda *_:None)
+            self.assertIs(ask.call_args_list[-2].args[1],construction.CHOICE)
+            self.assertIs(ask.call_args_list[-1].args[1],construction.REVIEW)
+            self.assertFalse(list(Path(temp).glob("*.json")))
+
+    def test_identical_image_stops_before_another_review_and_never_publishes(self):
+        rig,motion = responses(assembly())
+        def proof(cache,graph,sheet,**kw):
+            sheet.write_bytes(b"identical image")
+            return []
+        with (tempfile.TemporaryDirectory() as temp,
+              patch.object(construction.spatial,"executable",return_value="blender"),
+              patch.object(construction.spatial,"preview",side_effect=proof),
+              patch.object(director,"codex_json",side_effect=[rig,motion,BLOCKED,
+                 dict(takes=[dict(scene=1,camera="axis 0 0 0 0 30 25 20 3")])]) as ask):
+            with self.assertRaisesRegex(RuntimeError,"occlusion"):
+                construction.build(Path(temp),dict(brief="tripod"),dict(shots=[dict(references=["a"],
+                   visual="unused blue prop",narration="A leg unfolds.")]),[dict(id="a")],lambda *_:None)
+            self.assertEqual(ask.call_count,4)
+            self.assertFalse(list(Path(temp).glob("*.json")))
+            self.assertIn("A leg unfolds.",ask.call_args_list[2].args[0])
+            self.assertNotIn("unused blue prop",ask.call_args_list[2].args[0])
 
     def test_only_an_approved_preview_is_cached(self):
         with (tempfile.TemporaryDirectory() as temp,
@@ -179,6 +268,28 @@ class AssemblyTests(unittest.TestCase):
             parts = graph["parts"]+["dummy world box ink 0 0 1 0 0 0 1 1 1"]
             with self.assertRaises(ValueError):
                 blender_scene.parse_graph(dict(parts=parts,takes=[dict(take,**bad)]))
+
+    def test_only_existing_moving_trace_nodes_are_accepted(self):
+        model = assembly()
+        model["parts"].append("base world box ink 0 0 0 0 0 0 .2 .2 .2")
+        row = dict(responses(model)[1]["takes"][0],trace="panel")
+        graph = construction.stage(dict(parts=model["parts"],takes=[]),[row],[1],False)
+        self.assertEqual(graph["takes"][0]["trace"],"panel")
+        for invalid in ("base","world","unknown","../file"):
+            with self.assertRaises(ValueError):
+                construction.stage(graph,[dict(row,trace=invalid)],[1],False)
+
+    def test_alignment_is_bound_to_real_axes_and_cannot_combine_with_a_trail(self):
+        model = assembly()
+        row = dict(responses(model)[1]["takes"][0],alignment="panel axis Y world Y .9")
+        graph = construction.stage(dict(parts=model["parts"],takes=[]),[row],[1],False)
+        self.assertEqual(graph["takes"][0]["alignment"],row["alignment"])
+        for invalid in ("panel axis Y axis Y .8","a axis Y world X 2","panel axis X world Z nan",
+                        "panel axis Z world W 1","panel axis X world Z -1","panel axis Z world X 40"):
+            with self.assertRaises(ValueError):
+                construction.stage(graph,[dict(row,alignment=invalid)],[1],False)
+        with self.assertRaises(ValueError):
+            construction.stage(graph,[dict(row,trace="panel")],[1],False)
 
     def test_invalid_or_partial_edits_never_corrupt_the_model(self):
         original = assembly()
@@ -277,6 +388,26 @@ class AssemblyTests(unittest.TestCase):
         self.assertTrue(blender_scene.preserves_direction(path,[(0,0),(-.01,.12),(-.2,.15)]))
         for last in ((.1,.2),(-.1,-.3),(0,.2)):
             self.assertFalse(blender_scene.preserves_direction(path,path[:2]+[last]))
+
+    @unittest.skipUnless(os.environ.get("CUETOCUT_TEST_BLENDER")=="1", "Local Blender trajectory test")
+    def test_long_rotated_rail_visible_off_center_but_opaque_cover_still_blocks_it(self):
+        parts = ["orb world ball jade 0 0 1 0 0 0 .2 .2 .2",
+                 "rail world box gold 9 0 1.25 0 90 0 .03 .03 32",
+                 "hidden world box red 9 0 .6 0 90 0 .03 .03 32",
+                 "cover world box ink 9 0 .6 0 90 0 .18 .18 33"]
+        takes = [dict(focus="orb",reference=ref,camera="world 0 0 1 0 0 0 0 1.5",
+                      trace="orb" if ref=="rail" else "",
+                      tracks=["orb 0 -.4 0 0 0 0 0 1 .4 0 0 0 0 0"]) for ref in ("rail","hidden")]
+        takes.append(dict(focus="orb",reference="rail",camera="world 0 0 1 0 0 0 0 1.5",
+                          alignment="orb orb Z world Z .55",
+                          tracks=["orb 0 0 0 0 0 0 0 1 0 0 0 0 60 0"]))
+        with tempfile.TemporaryDirectory() as temp:
+            cache = Path(temp)
+            clear,blind,axes = construction.spatial.preview(cache,dict(parts=parts,takes=takes),cache/"proof.jpg",inspect=[0,1,2])
+            self.assertGreater(axes["after"],0)
+            self.assertGreater(clear["before"],.5)
+            self.assertEqual(blind["after"],0)
+            self.assertEqual(blind["blind"],list(blender_scene.PROOF_TIMES))
 
     @unittest.skipUnless(os.environ.get("CUETOCUT_TEST_BLENDER")=="1", "Local Blender camera test")
     def test_blender_finds_clear_angle_keeps_good_view_and_reports_impossible_view(self):

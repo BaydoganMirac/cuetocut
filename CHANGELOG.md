@@ -11,6 +11,13 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.106 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.106-preview/CueToCut-Setup-0.2.106-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
 
+## Windows · Dağıtım bekleyen değişiklikler
+
+- **Yerel stüdyo → Üretim yöntemi** üzerinden yeni bir fikirle başladığında CueToCut anlatımdaki değişimi, kadrajı ve görsel vurguyu birlikte planlar. [Çekim planı ve sanat yönetimi](docs/video-direction.md) kurulumla gelir.
+- **Codex Hybrid** ile 3B bilgi videolarında hareketi bir iz üzerinden takip edebilir, yön değişimlerini kesikli ve düz çizgilerle karşılaştırabilirsin. Göstergeyi sistem sahneye göre seçer. Uzun hareketlerde ışık ana parçayı takip eder. [Blender](https://www.blender.org/download/) ve açık bir [Codex oturumu](https://developers.openai.com/codex/cli/) gerekir.
+- Son turda hâlâ anlaşılmayan çekimler için CueToCut beşer kadrajı karşılaştırabilir. Seçilen kadrajlar bütün çekimlerle birlikte son kontrolden geçer.
+- [Cloud projelerinde](https://cuetocut.baydoganmirac.net/) 3B çekimin neden durduğunu proje durumunda görebilirsin. Aynı görüntü tekrar incelenmez. Başarısız çekimin ardından bilgisayar bütün üretimi kendiliğinden başlatmaz.
+
 ## 18 Aralık 2026 · Windows 0.2.106 önizlemesi
 
 [Kurulum, taşınabilir sürüm ve dosya doğrulama bilgileri](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.106-preview)

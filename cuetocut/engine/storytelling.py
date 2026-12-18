@@ -7,8 +7,8 @@ from pathlib import Path
 
 EDITION = "story-1"
 WRITING = ("story", "speech")
-VISUALS = ("imagegen", "motion-design")
-STUDIO = ("cuetocut-rig", "cuetocut-blocking", "cuetocut-screening")
+VISUALS = ("cuetocut-storyboard", "cuetocut-art-direction", "imagegen", "motion-design")
+STUDIO = ("cuetocut-rig", "cuetocut-blocking", "cuetocut-screening", "cuetocut-coverage")
 
 
 def guidance(names, root=None):

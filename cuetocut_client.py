@@ -3492,29 +3492,15 @@ class JobAgent:
                     current = {**current, "state": "failed", "stage": stage or "Üretim başlatılamadı",
                                "progress": current.get("progress", 0), "error": error[:1500]}
                     write_local(status, json.dumps(current).encode())
-            if (cloud_request and not published and current.get("state") == "failed"
-                    and wants_3d(job["topic"]) and time.time()+150 < deadline
-                    and inputs.get("rebuilds",0) < 3 and not self.stop.is_set()
-                    and not any(word in current.get("error","").casefold() for word in (
-                        "disk alanı", "blender bulunamadı","oturum aç", "kullanım limit", "gereken üretim kaydı"))):
-                inputs["rebuilds"] = inputs.get("rebuilds",0) + 1
-                problem = current.get("error","")[:1000]
-                inputs.setdefault("build_failures",[]).append(problem)
-                write_local(definition, json.dumps(inputs,ensure_ascii=False).encode())
-                retry = {"state":"running", "stage":f"3B üretim yeniden deneniyor · {inputs['rebuilds']}/3 · {problem}"[:120],
-                         "progress":current.get("progress",0)}
-                write_local(status,json.dumps(retry,ensure_ascii=False).encode())
-                report(retry)
-                if self.stop.wait(35 * inputs["rebuilds"]):
-                    return
-            elif published or current.get("state") == "failed":
+            if published or current.get("state") == "failed":
                 finish_timing(ended_at)
         finally:
             marker = state / VISUAL_CLEANUP_PENDING
             if self.visual_cleanup is not None and marker.is_file():
                 self.visual_cleanup[marker] = None
             self.engine_active.clear()
-        self.execute(job, local_job=local_job)
+        # A killed process may still need the timeout report from the deadline branch.
+        self.execute(job, result_only=bool(published or current.get("state")=="failed"), local_job=local_job)
 
 
 def connection_path():

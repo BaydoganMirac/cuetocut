@@ -83,7 +83,7 @@ class DirectorTests(unittest.TestCase):
             director.codex_json("private", {}, model=model, drafting=True)
             command = run.call_args.args[0]
             self.assertEqual(command[command.index("--model")+1], model)
-            self.assertIn('model_reasoning_effort="high"',command)
+            self.assertIn('model_reasoning_effort="low"',command)
             self.assertEqual(json.loads(receipt.read_text()), dict(model=model, effort="high", design=True, images=0, ok=True))
             with self.assertRaisesRegex(ValueError, "farklı"):
                 director.codex_json("private", {}, model="gpt-6.2-sol")
