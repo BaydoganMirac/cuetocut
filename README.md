@@ -11,7 +11,7 @@ Make short videos for Reels and TikTok. Start with a topic, choose a look and re
 | Platform | Download · İndir |
 | --- | --- |
 | macOS · Apple Silicon · 0.2.96 | [Mac disk image (.dmg)][mac] |
-| Windows · x64 · 0.2.112 | [Windows installer (.exe)][exe] · [Portable (.zip)][zip] |
+| Windows · x64 · 0.2.113 | [Windows installer (.exe)][exe] · [Portable (.zip)][zip] |
 
 [All files and checksums · Tüm dosyalar ve doğrulama kodları][release]
 
@@ -21,7 +21,7 @@ Make short videos for Reels and TikTok. Start with a topic, choose a look and re
 2. Choose an MP4 on your computer. Keep the app open and connected while you watch the clip in your browser. The original stays on your computer.
 3. Pause on a scene and leave a precise note, such as *“At 00:08, hold on the rider until the engine sound fades.”*
 
-Starting from a topic on Windows? Open **Yerel stüdyo → Yerel ▾** and [choose a production method][tools]. For an explainer in Turkish, **Hybrid → Codex** pairs a Codex script with narration by EMA Lightning on your computer. Choose your model under **Codex modeli**. The same choice applies to new Codex Hybrid jobs this computer takes from Cloud.
+Starting from a topic on Windows? Open **Yerel stüdyo → Yerel ▾** and [choose a production method][tools]. For an explainer in Turkish, **Hybrid → Codex** pairs a Codex script with local narration. Under **Türkçe anlatıcı**, choose EMA Lightning for word timing or a Pocket voice for a different delivery. Both Pocket voices share one optional download of about 440 MB. Choose your model under **Codex modeli**. The same choice applies to new Codex Hybrid jobs this computer takes from Cloud.
 
 For a spatial explanation, include **3D** in the topic and choose the automatic or technical style. With [Blender](https://www.blender.org/download/) installed, CueToCut can build a model for the subject and check the camera angles before rendering.
 
@@ -39,7 +39,7 @@ Reels ve TikTok için kısa videolar hazırla. Konunu yaz, görsel tarzını se�
 2. Bilgisayarından bir MP4 seç. Tarayıcıdan izlerken uygulamayı açık ve bağlı tut. Asıl dosya bilgisayarında kalır.
 3. İstediğin anda videoyu durdur ve sahneye not bırak. Örneğin *“00:08’de motor sesi azalana kadar sürücüyü kadrajda tut.”*
 
-Windows’ta **Yerel stüdyo → Yerel ▾** menüsünden [üretim yöntemini seç][tools]. Bilgilendirici videolarda **Hybrid → Codex** seçtiğinde senaryoyu Codex hazırlar, Türkçe seslendirmeyi bilgisayarındaki EMA Lightning yapar. Ollama ve ComfyUI gerekmez. **Codex modeli** listesinden hesabında erişimin olan modeli seç. Bu bilgisayarın Cloud’dan aldığı yeni Codex Hybrid işlerinde de aynı seçim kullanılır.
+Windows’ta **Yerel stüdyo → Yerel ▾** menüsünden [üretim yöntemini seç][tools]. Bilgilendirici videolarda **Hybrid → Codex** seçtiğinde senaryoyu Codex hazırlar, seslendirme bilgisayarında yapılır. **Türkçe anlatıcı** menüsünden kelime zamanlı EMA Lightning’i veya iki Pocket sesinden birini seç. Pocket ilk kullanımda yaklaşık 440 MB indirir. Ollama ve ComfyUI gerekmez. **Codex modeli** listesinden hesabında erişimin olan modeli seç. Bu bilgisayarın Cloud’dan aldığı yeni Codex Hybrid işlerinde de aynı seçim kullanılır.
 
 Bir hareketi farklı açılardan göstermek için konuna **3B** ekle ve **Stüdyo seçsin** veya **Teknik şema** ile devam et. [Blender](https://www.blender.org/download/) kuruluysa CueToCut konuya göre bir model oluşturabilir ve çekimden önce kamera açılarını denetleyebilir.
 
@@ -50,8 +50,8 @@ Mac paketi Apple Silicon işlemcili bilgisayarlar içindir. Windows’ta taşın
 [Yenilikler](CHANGELOG.md) · [Hizmet durumu](https://cuetocut.baydoganmirac.net/status) · [Gizlilik](https://cuetocut.baydoganmirac.net/gizlilik)
 
 [mac]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg
-[exe]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.112-preview/CueToCut-Setup-0.2.112-x64.exe
-[zip]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.112-preview/CueToCut-Portable-0.2.112-x64.zip
-[release]: https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.112-preview
+[exe]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.113-preview/CueToCut-Setup-0.2.113-x64.exe
+[zip]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.113-preview/CueToCut-Portable-0.2.113-x64.zip
+[release]: https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.113-preview
 [pair]: https://cuetocut.baydoganmirac.net/#bilgisayari-bagla
 [tools]: DEVELOPMENT.md#yerel-üretim
