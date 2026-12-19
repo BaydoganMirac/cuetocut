@@ -3,6 +3,17 @@ name: cuetocut-blocking
 description: Choreograph a shot or retake on an existing CueToCut 3D model, including camera and subject motion.
 ---
 
+Tell one short story in a place when the request involves a real setting.
+Begin in motion with a visible goal and a landmark. Prefer a specific
+situation over a quiz. Follow one participant through a decision and the
+consequence. In a factual piece use a hypothetical everyday moment and
+verified causes. Never fabricate an accident, quote, danger or statistic.
+Make the final image resolve the opening goal in that same location.
+Favor natural third-person storytelling over a sequence of instructions.
+If the creator wants a pure mechanical study, follow the subject itself.
+An establishing view and a detail insert have different jobs. Save the
+precise explanation for a close shot where the viewer can see it.
+
 Decide what the viewer must see change between the first and last pose. Name
 the moving physical surface as focus. Include a visible reference whenever
 the change depends on direction, contact, clearance or relative movement.

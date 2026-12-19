@@ -93,11 +93,11 @@ def plan(root, topic, seconds, genre, language, style, *, provider="codex", key=
     prompt = (root / SKILL).read_text(encoding="utf-8") + storytelling.directions(language, root)
     if custom:
         prompt += storytelling.guidance(["cuetocut-blocking"], root)
-        prompt += ("\nDesign one original 3D teaching model for all shots. Use diagram for every method. "
+        prompt += ("\nDirect one short 3D film in a shared location. Use diagram for every method. "
                    "Use one shared time axis. Do not restart the action at a cut. Choose a consistent reference frame. "
                    "Each shot demonstrates a single visible physical change with the model and a fixed reference. "
-                   "Keep the main example consistent. Prefer a clear isolated view of the moving part to a "
-                   "complex environment. Never invent safety guidance. For high-risk subjects keep narration "
+                   "Keep the main example consistent. Connect detail shots to the larger event and its location. "
+                   "Never invent safety guidance. For high-risk subjects keep narration "
                    "educational and qualified, no risky exercises, speed targets or stunts. "
                    "Use short natural spoken language, no technical drawing instructions in narration.")
     if genre == "fiction":

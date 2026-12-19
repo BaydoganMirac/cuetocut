@@ -731,7 +731,7 @@ Do not request illustrations, invented footage or a generated camera move."""
                 outline = [{k: s.get(k) for k in ("piston_view", "visual", "narration")}
                            for s in (writing_candidate or {}).get("shots", [])]
                 prompt = f"""Explain the requested subject in {count} shots for a {target_seconds}-second vertical video.
-Begin with a concrete puzzle inside the mechanism. Give each shot a different step or result.
+{("Open in the middle of a specific situation with a goal and a visible obstacle. Let the mechanism explain how the outcome becomes possible. Close on the changed situation." if project.get("construct_scene") else "Begin with a concrete puzzle inside the mechanism.")} Give each shot a different step or result.
 Set style to technical. Write a short title and natural narration, social copy and tags in {narration_language}.
 Base each claim on one or more supplied source IDs in references. Never invent a measurement or product.
 Choose a through line first. Prefer an exact studio take if it demonstrates the action.

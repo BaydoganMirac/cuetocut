@@ -11,6 +11,11 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.109 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.109-preview/CueToCut-Setup-0.2.109-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
 
+## Windows · Dağıtım bekleyen değişiklikler
+
+- [Cloud’da](https://cuetocut.baydoganmirac.net/) Codex Hybrid ile hazırlanan 3B bilgi videolarında yönetmen, bir olayın geçtiği mekânı ana modelden ayrı kurabilir. Sabit çevre parçaları kamera değişirken yerlerini korur.
+- Denetçi, kavisli ve ince yüzeylerin gerçekten kadrajda kalan bölümlerini kontrol eder. Böylece bir bölümü görünen uzun bir yüzeyin tamamı gizlenmiş sanılmaz.
+
 ## 19 Aralık 2026 · Windows 0.2.109 önizlemesi
 
 [Kurulum, taşınabilir sürüm ve dosya doğrulama bilgileri](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.109-preview)

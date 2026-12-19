@@ -27,6 +27,10 @@ Bu projeler yöntemleri karşılaştırmak için incelendi. Kullanıcıdan bu de
 
 ## Yakın planlar ve hareket
 
+Mekânı olan bir anlatıda yönetmen önce kimin neye ulaşmaya çalıştığını ve sonuçta neyin değiştiğini belirler. Özgün 3B çekimlerde ana modelin yanında sabit bir çevre kurulabilir. Ön ve arka planlar için en fazla 20 ek parça ayrılır. Çevre kameraya bağlanmaz. Yönlü ışık ve ufuk farklı bakışlarda aynı yere aittir. Bir ayrıntının yakın planına geçildikten sonra geniş açıya dönmek, izleyicinin hareketin sonucunu aynı yerde görmesini sağlar.
+
+Bu yöntem, sayısal ölçülerden oluşturulmuş stilize modeller kullanır. Hazır karakter kütüphanesi, insan hareketi yakalama veya gerçek dünyadan taranmış mekân içermez. Her görüntü denetimden geçse bile eğitim amaçlı bir canlandırmanın gerçek olayın bütün fiziksel koşullarını temsil ettiği varsayılamaz.
+
 Bir parçanın biçimi boyunca eni ve derinliği değişiyorsa Blender gövdeyi farklı elips kesitlerinden kurabilir. Parçanın yan görünüşü, mat yüzeyin dokusu ve parlak kaplaması da ayrı tanımlanabilir. Hareketli iki parçayı birleştiren bir çubuğun uçları iki bağlantı noktasını izleyebilir. Bu bağlantı tek başına eklem sınırlarını, kuvvetleri veya gerçek bir mekanizmanın dayanımını hesaplamaz.
 
 Denetçi her çekimde odak parçasını ve varsa karşılaştırma yüzeyini arar. Parça hiçbir örnekte görünmüyorsa, yönetmen çekimin başında, ortasında ve sonunda görünen diğer yüzeylerin adlarını alır. Yeniden seçilen yüzeyin anlatılan olayı gösterip göstermediğini görsel denetim belirler. Otomatik taslak bu denetimden geçemezse sistem ilk isteğe ve doğrulanmış kaynaklara dönerek çekim sırasını yeniden kurabilir. Kullanıcının verdiği metin ve ses kayıtları bu yeniden planlamanın dışında kalır.

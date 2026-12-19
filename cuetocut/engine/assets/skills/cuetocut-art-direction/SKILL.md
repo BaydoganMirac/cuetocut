@@ -23,3 +23,13 @@ use loft sections for rounded bodies whose width, depth and center change
 along the part. Include a section on either side of a strong highlight.
 Use a flat extrusion only where the real cross-section stays constant.
 Check which local plane contains the outline before rotating the part.
+
+When the subject belongs in a place, design a miniature set with an
+identity. Use a continuous ground, recognizable scale cues, distinct
+near and far silhouettes and a stable direction of light. Stage the same
+landmark in the opening and closing views so progress is visible.
+Keep distant materials matte, with muted contrast. Avoid a floating
+platform, an empty horizon and a black void behind an outdoor action.
+For people, design a clear line of action with weight on real supports.
+Use shaped volumes for clothing, hands, joints and footwear. Join them
+at believable proportions. Reserve unshaped rods for rigid hardware.

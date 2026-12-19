@@ -24,6 +24,35 @@ def takes():
 
 
 class StageTests(unittest.TestCase):
+    def test_setting_is_shared_and_cannot_follow_an_actor(self):
+        set_piece = "wall world box ground 0 2 1 0 0 0 6 .2 2"
+        asset = studio.validate_design(dict(design(),setting=[set_piece]))
+        self.assertEqual(asset["studio"]["fixed"],["wall"])
+        shots = takes()
+        graph = timeline.compile_film(asset,shots,2)
+        self.assertIn(set_piece,graph["parts"])
+        shots[1]["channels"].append("wall x linear 1 1")
+        with self.assertRaisesRegex(ValueError,"fixed"):
+            timeline.compile_film(asset,shots,2)
+        for setting in ([set_piece.replace("world","hinge")],[set_piece.replace("wall","leaf")],
+                        [set_piece]*21,["wall world joint ground 0 0 0 0 0 0 1 1 1"]):
+            with self.assertRaises(ValueError):
+                studio.validate_design(dict(design(),setting=setting))
+
+    @unittest.skipUnless(os.getenv("CUETOCUT_TEST_BLENDER"),"opt-in Blender")
+    def test_bent_profile_is_visible_away_from_its_bounding_axis(self):
+        asset = design()
+        asset["setting"] = ["edge world box ivory 0 0 0 90 0 0 4 .02 20"]
+        asset["studio"]["forms"].append("edge extrude .08 1 .12 1 .12 -.45 .9 -.95 .9 -1 .08 -.5")
+        rows = takes()
+        for row in rows:
+            row.update(reference="edge",camera="world .2 0 .5 0 79 0 79 1.15")
+        graph = timeline.compile_film(studio.validate_design(asset),rows,2)
+        with tempfile.TemporaryDirectory() as d:
+            reports = spatial.preview(Path(d),graph,Path(d)/"proof.jpg",inspect=[0])
+            self.assertNotIn("edge",reports[0]["hidden"])
+            self.assertGreater(reports[0]["before"],0)
+
     def test_small_spoken_shortfall_can_finish_motion_but_never_hide_short_script(self):
         for missing in (1,10,12):
             durations = [96]*5+[96-missing]

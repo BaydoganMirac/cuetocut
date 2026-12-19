@@ -81,8 +81,13 @@ def alignment(value,parts):
 
 def studio_design(studio,parts):
     """Validate every model-authored material and profile before allocating scene objects."""
-    if not isinstance(studio,dict) or set(studio)!={"forms","materials","lighting"}:
+    if not isinstance(studio,dict) or set(studio)-{"fixed"}!={"forms","materials","lighting"}:
         raise ValueError("invalid studio design")
+    fixed = studio.get("fixed",[])
+    if (not isinstance(fixed,list) or len(fixed)>20 or
+            any(not isinstance(n,str) or n not in parts or parts[n][0]!="world" or
+                parts[n][1] in ("joint","rod") for n in fixed) or len(set(fixed))!=len(fixed)):
+        raise ValueError("use world-space solid meshes for setting")
     if studio["lighting"] not in ("softbox","sunrise","midnight","gallery"):
         raise ValueError("unknown lighting")
     forms,paints = {},{}
@@ -217,6 +222,8 @@ def parse_graph(raw):
             if keys[0][0]!=0 or keys[-1][0]!=1:
                 raise ValueError("track must start at 0 and end at 1: " + row[:110])
             tracks[words[0]] = keys
+        if tracks.keys() & set(raw.get("studio",{}).get("fixed",[])):
+            raise ValueError("the setting is fixed in world space")
         if not moving:
             raise ValueError("No object movement in take")
         # Limit inherited scale before Blender evaluates the transform hierarchy.
@@ -288,6 +295,8 @@ def construct(graph):
             obj = bpy.data.objects.new(name,mesh)
             bpy.context.collection.objects.link(obj)
             turned = forms[name][0] in ("turn","loft")
+            if not turned:
+                obj["profile_cap"] = True
             if turned:
                 for poly in mesh.polygons:
                     poly.use_smooth = len(poly.vertices)<=4
@@ -488,7 +497,7 @@ def long_axis(obj):
     return obj.matrix_world @ start, obj.matrix_world @ end
 
 
-def visible_segment(camera, segment):
+def visible_segment(camera, segment, count=24):
     """Clip a world segment to the same inset frame as the face samples, before perspective division."""
     inv = camera.matrix_world.inverted()
     def distances(point):
@@ -510,7 +519,21 @@ def visible_segment(camera, segment):
             end = min(end,u/(u-v))
     if end<=begin:
         return []
-    return [a.lerp(b,begin+(end-begin)*(i+.5)/24) for i in range(24)]
+    return [a.lerp(b,begin+(end-begin)*(i+.5)/count) for i in range(count)]
+
+
+def cap_samples(camera,obj):
+    """Clip medians inside the original solid. A bent ribbon can miss its entire bounding axis."""
+    points = []
+    mesh = obj.data
+    for triangle in mesh.loop_triangles:
+        if triangle.polygon_index>=2:
+            continue
+        a,b,c = (obj.matrix_world @ mesh.vertices[i].co for i in triangle.vertices)
+        start,end = max(((a,b.lerp(c,.5)),(b,c.lerp(a,.5)),(c,a.lerp(b,.5))),
+                        key=lambda pair:(pair[0]-pair[1]).length_squared)
+        points.extend(visible_segment(camera,(start,end),4))
+    return [points[i] for i in face_samples(len(points))]
 
 
 def face_samples(total):
@@ -531,8 +554,11 @@ def visibility(scene, obj):
     mesh = obj.evaluated_get(deps)
     faces = mesh.data.polygons
     # A long object can cross the whole image while every face center is off screen.
-    axis = long_axis(mesh)
-    points = visible_segment(camera,axis) if axis else []
+    if obj.get("profile_cap"):
+        points = cap_samples(camera,obj)
+    else:
+        axis = long_axis(mesh)
+        points = visible_segment(camera,axis) if axis else []
     if not points:
         points = [mesh.matrix_world @ faces[i].center for i in face_samples(len(faces))]
     hits = []
@@ -897,6 +923,34 @@ def drive(action):
     return move, (2.54 if gas else 1.6, 3.68 if gas else 1.2, 4.9)
 
 
+def location_light(scene,look,key):
+    """One distant key and horizon for all views, independent of the tracking lights."""
+    horizon,sky,power = {
+        "softbox": ((.55,.68,.80),(.12,.24,.43),1.6),
+        "sunrise": ((.95,.48,.26),(.12,.18,.35),2.0),
+        "midnight": ((.065,.11,.19),(.006,.01,.03),.35),
+        "gallery": ((.75,.77,.79),(.32,.35,.41),1.2),
+    }[look]
+    world = scene.world
+    world.use_nodes = True
+    nodes,links = world.node_tree.nodes,world.node_tree.links
+    coords = nodes.new("ShaderNodeTexCoord")
+    axis = nodes.new("ShaderNodeSeparateXYZ")
+    height = nodes.new("ShaderNodeMath")
+    height.operation = "ABSOLUTE"
+    tint = nodes.new("ShaderNodeValToRGB")
+    tint.color_ramp.elements[0].color = (*horizon,1)
+    tint.color_ramp.elements[1].color = (*sky,1)
+    tint.color_ramp.elements[1].position = .46
+    links.new(coords.outputs["Generated"],axis.inputs[0])
+    links.new(axis.outputs["Z"],height.inputs[0])
+    links.new(height.outputs[0],tint.inputs[0])
+    links.new(tint.outputs["Color"],nodes.get("Background").inputs["Color"])
+    bpy.ops.object.light_add(type="SUN",rotation=(radians(48),radians(-31),radians(-25)))
+    sun = bpy.context.object.data
+    sun.energy,sun.color,sun.angle = power,key,radians(12)
+
+
 def render(plan, frames, preview=False, inspect=()):
     global steel, ink, brass, ceramic, aqua, fire, white
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -965,6 +1019,9 @@ def render(plan, frames, preview=False, inspect=()):
             "gallery": ((.28,.29,.30),(1,.98,.95),(.84,.94,1),(480,190,390,130)),
         }[look]
         lights[0].data.color,lights[2].data.color = key,rim
+        if plan["graph"].get("studio",{}).get("fixed"):
+            location_light(scene,look,key)
+            powers = [p*.45 for p in powers]
         for lamp,power in zip(lights,powers):
             lamp.parent = rig
             lamp.data.energy = power
