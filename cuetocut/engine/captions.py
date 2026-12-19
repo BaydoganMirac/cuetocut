@@ -1,6 +1,7 @@
 """Keep captions readable in time and in the encoded picture."""
 
 import math
+import re
 import subprocess
 import unicodedata
 from pathlib import Path
@@ -60,6 +61,7 @@ def caption_mask(script):
             fields = line.split(",", 4)
             if len(fields) < 4 or fields[3] != "Altyazı":
                 continue
+            line = re.sub(r"\{\\1c&H[0-9A-F]{6}&\}", "", line)
         if line.startswith("Style: Altyazı,"):
             fields = line.split(",")
             fields[3:7] = ["&H00FFFFFF", "&H00FFFFFF", "&H00000000", "&H00000000"]
@@ -118,7 +120,7 @@ def caption_contrast(video, script, cues, *, name="Altyazı kontrastı", platfor
             timestamp = frame / FPS
             target = max(0, (frame - .25) / FPS)
             seek = ["-ss", f"{target:.6f}"] if target else []
-            filters = (f"[0:v]setpts=PTS-STARTPTS[video];[1:v]setpts=PTS+{frame},ass=mask.ass,"
+            filters = (f"[0:v]scale=720:1280,setpts=PTS-STARTPTS[video];[1:v]setpts=PTS+{frame},ass=mask.ass,"
                        "setpts=PTS-STARTPTS[mask];[video][mask]hstack[out]")
             try:
                 pair = command([

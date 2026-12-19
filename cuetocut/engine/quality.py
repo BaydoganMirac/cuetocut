@@ -414,7 +414,7 @@ def technical(video, srt, scenes, expected_text=None, target_seconds=None, check
 
     check(
         "Dikey yayın formatı",
-        v.get("width") == 720 and v.get("height") == 1280 and v.get("codec_name") == "h264",
+        (v.get("width"), v.get("height")) in ((720,1280),(1080,1920)) and v.get("codec_name") == "h264",
         f"{v.get('width')} × {v.get('height')} · {v.get('codec_name', '?')}",
     )
     try:
@@ -425,6 +425,10 @@ def technical(video, srt, scenes, expected_text=None, target_seconds=None, check
         duration_match = False
         timing = "Ses kanalı bulunamadı." if not a else "Ses veya görüntü süresi okunamadı."
     check("Ses ve görüntü süresi", a.get("codec_name") == "aac" and duration_match, timing)
+    if scenes and all("mix_offset_ms" in scene for scene in scenes):
+        lag = max(abs(scene["mix_offset_ms"]) for scene in scenes)
+        check("Sahne ses eşlemesi", lag <= 1000/FPS,
+              f"{len(scenes)} sahne · Kaynak anlatım ile son görüntü arasındaki en büyük fark {lag:.1f} ms.")
     try:
         entries = read_srt(srt)
     except (OSError, ValueError):
@@ -613,7 +617,7 @@ def platform_exports(folder, *, caption_checks=None, caption_report=None):
         audio = next((stream for stream in info["streams"] if stream["codec_type"] == "audio"), {})
         elapsed = float(info["format"]["duration"])
         original = float(probe(source)["format"]["duration"])
-        if ((picture.get("codec_name"), picture.get("width"), picture.get("height")) != ("h264", 720, 1280)
+        if (picture.get("codec_name") != "h264" or (picture.get("width"), picture.get("height")) not in ((720,1280),(1080,1920))
                 or audio.get("codec_name") != "aac"
                 or not (math.isfinite(elapsed) and math.isfinite(original) and elapsed > 0 and original > 0)
                 or abs(elapsed - original) > 2 / FPS):

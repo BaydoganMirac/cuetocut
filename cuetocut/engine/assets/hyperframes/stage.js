@@ -2,6 +2,7 @@
 globalThis.stage = spec => {
   const T = globalThis.THREE;
   const renderer = new T.WebGLRenderer({antialias:true, preserveDrawingBuffer:true});
+  renderer.setPixelRatio(window.devicePixelRatio);
   renderer.setSize(720,1280);
   if (!spec) {
     renderer.render(new T.Scene(), new T.PerspectiveCamera());

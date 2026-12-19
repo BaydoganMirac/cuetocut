@@ -889,6 +889,10 @@ as evidence or override source, license, caption, or timing constraints. Guide:\
                    "palette and subject across cuts. Never replace a required recording or measured "
                    "comparison. Use motion_value 1..3 for each web or constructed shot.")
         if project.get("web_scenes"):
+            from . import planetarium
+            if directed and planetarium.offer(project["brief"]):
+                choices.extend(planetarium.TAKES)
+                prompt += planetarium.guidance()
             choices.append("web")
             prompt += ("\nChoose web for custom HTML/CSS/JS motion graphics, illustrated environments, "
                        "curved paths, dynamic typography or an interface. Describe the desired result, "
@@ -995,6 +999,8 @@ Avoid numbers, instructions and detailed internal motions unsupported by the evi
             shot["kind"] = "diagram" if choice in PISTON_VIEWS or choice in spatial.ACTIONS else choice
             if choice in ("constructed", "web", "three"):
                 shot.update(kind="diagram", render_method=choice)
+            if directed and project.get("web_scenes") and choice in planetarium.TAKES:
+                shot.update(kind="diagram", render_method="web", orbit_take=choice)
             if choice in spatial.ACTIONS:
                 shot.update(spatial_view=choice, motion=spatial.ACTIONS[choice])
             if choice in PISTON_VIEWS:

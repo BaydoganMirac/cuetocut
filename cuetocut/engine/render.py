@@ -92,7 +92,7 @@ def render_video(source: Path, frames: int, animated: bool, target: str, directo
             f"y='ih/2-ih/zoom/2':d={frames}:s={width}x{height}:fps={FPS},setsar=1"
         )
     ffmpeg("-i", str(source), "-an", "-vf", filters, "-frames:v", str(frames),
-           "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "fast", "-crf", "20", target,
+           "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "fast", "-crf", "14" if width == 1080 else "20", target,
            directory=directory)
     return synced_at
 
@@ -114,7 +114,7 @@ def spoken_lines(narration: str, keep_together=None) -> list[str]:
 
 def write_captions(work: Path, cues: list[tuple[int, int, str]], title: str, size: tuple[int, int],
                    columns: int | None = None, *, styles: list[tuple[int, str]] | None = None,
-                   margins: tuple[int, int, int] | None = None, social: bool | str = False) -> None:
+                   margins: tuple[int, int, int] | None = None, social: bool | str = False, colors=None) -> None:
     def ass_time(frame: int) -> str:
         base, fraction = format_time(frame).split(",")
         return f"{base}.{fraction[:2]}"
@@ -149,7 +149,11 @@ def write_captions(work: Path, cues: list[tuple[int, int, str]], title: str, siz
                 if social and start < 3 * FPS:
                     title = ""
             override = r"{\fs" + str(font) + placement + "}"
-        events.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Altyazı,,0,0,0,,{override}{ass_text(text)}")
+        shown = ass_text(text)
+        if colors:
+            from .finishing import emphasis
+            shown = r"\N".join(emphasis(line, colors) for line in shown.split(r"\N"))
+        events.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Altyazı,,0,0,0,,{override}{shown}")
     (work / "captions.srt").write_text("\n".join(srt), encoding="utf-8")
 
     if title:
@@ -176,4 +180,6 @@ Style: Başlık,Georgia,{font_size+13},&H00DEEEFF,&H00FFFFFF,&H1030231A,&H703023
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
+    if colors:
+        header = header.replace("Altyazı,Arial,", "Altyazı,Segoe UI,").replace("Başlık,Georgia,", "Başlık,Segoe UI,")
     (work / "baslik-ve-altyazi.ass").write_text(header + "\n".join(events) + "\n", encoding="utf-8")

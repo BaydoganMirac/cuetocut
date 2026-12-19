@@ -29,7 +29,7 @@ if not __package__ and not getattr(sys, "frozen", False) and Path(__file__).reso
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cuetocut.engine import director, hyperframes, remote, source_api, storytelling
 from cuetocut.engine.scene_route import supports_sources, hybrid_topic, wants_3d, mixed_3d, needs_blender, wants_three
-from cuetocut.engine.ema_assets import EMA_FILES, EMA_MODELS_ENV, EMA_REPO, EMA_REVISION, managed_ema_file
+from cuetocut.engine.ema_assets import EMA_FILES, EMA_MODELS_ENV, EMA_REPO, EMA_REVISION, HYBRID_VOICES, managed_ema_file
 
 if __package__:
     from . import archives
@@ -1977,6 +1977,21 @@ class JobAgent:
         write_local(self.workspace / "codex-model", director.codex_model(model).encode("ascii"))
         self.recheck.set()
 
+    @property
+    def hybrid_voice(self):
+        try:
+            voice = (self.workspace / "hybrid-voice").read_text(encoding="ascii").strip()
+        except FileNotFoundError:
+            return "ema"
+        if voice not in HYBRID_VOICES:
+            raise CloudError("Üretim yönteminden Türkçe anlatıcıyı yeniden seç.")
+        return voice
+
+    def set_hybrid_voice(self, voice):
+        if voice not in HYBRID_VOICES:
+            raise CloudError("Geçersiz anlatıcı.")
+        write_local(self.workspace / "hybrid-voice", voice.encode("ascii"))
+
     def hybrid_languages(self):
         if not self.cloud_codex or not shutil.which("codex.exe" if os.name == "nt" else "codex"):
             return ()
@@ -3335,7 +3350,7 @@ class JobAgent:
             self.outbox(job).unlink(missing_ok=True)
             write_local(status, json.dumps(resumed, ensure_ascii=False).encode())
             # Publish the new budget after clearing the previous attempt's terminal status.
-            inputs = {**({"codex_model": inputs["codex_model"]} if "codex_model" in (inputs or {}) else {}),
+            inputs = {**{k:inputs[k] for k in ("codex_model","hybrid_voice") if k in (inputs or {})},
                       "job": (inputs or {}).get("job", job), "scope": self.scope, "started": time.time() - JOB_LIMIT,
                       "pause_baseline": paused_total, "extension_seconds": extension,
                       "existing_only": (inputs or {}).get("existing_only", False)}
@@ -3364,6 +3379,9 @@ class JobAgent:
             inputs["job"] = job
         external = bool(cloud_request) or (local_job and job.get("mode") in ("hybrid","cloud"))
         # Only the device can select the editor. Keep the same choice through automatic retries.
+        if external and job.get("mode") == "hybrid" and "hybrid_voice" not in inputs:
+            inputs["hybrid_voice"] = self.hybrid_voice
+            write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
         if external and job["provider"] == "codex" and "codex_model" not in inputs:
             inputs["codex_model"] = self.codex_model if cloud_request else director.codex_model(job.get("codex_model", ""))
             write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
@@ -3406,7 +3424,7 @@ class JobAgent:
             environment["CUETOCUT_EXTERNAL_EDITOR"] = job["provider"]
             if job["provider"] == "codex":
                 environment["CUETOCUT_CODEX_MODEL"] = director.codex_model(inputs["codex_model"])
-            environment["STUDIO_TR_VOICE"] = "ema"
+            environment["STUDIO_TR_VOICE"] = inputs.get("hybrid_voice", "ema")
             environment.pop("CUETOCUT_USE_INSTALLED_WRITER", None)
             for name in remote.required_keys(job["mode"],job["provider"]):
                 environment["CUETOCUT_KEY_" + name.upper()] = self.ai_key(name)
@@ -6772,6 +6790,14 @@ def run(*, sign_in=False):
         editor.pack(side="right")
         connections = tk.Frame(settings,bg=subtle)
         connections.pack(fill="x")
+        voice_row = tk.Frame(settings, bg=subtle)
+        label(voice_row, "Türkçe anlatıcı", weight="bold", bg=subtle).pack(side="left")
+        voice_box = ttk.Combobox(voice_row, state="readonly", values=tuple(HYBRID_VOICES.values()), width=23)
+        try:
+            voice_box.set(HYBRID_VOICES[agent.hybrid_voice])
+        except (CloudError, OSError, UnicodeError):
+            voice_box.current(0)
+        voice_box.pack(side="right")
         hint = label(settings,bg=subtle,color=muted,wraplength=410)
         hint.pack(fill="x",pady=(4,0))
         cloud_jobs = tk.BooleanVar(dialog, value=agent.cloud_codex)
@@ -6839,9 +6865,14 @@ def run(*, sign_in=False):
                     if saved:
                         button(row,"Kaldır",lambda n=name: manage(n,True)).pack(side="right")
                     button(row,"Değiştir" if saved else "Anahtar ekle",lambda n=name: manage(n)).pack(side="right",padx=4)
+                if method.get() == "hybrid":
+                    voice_row.pack(fill="x", pady=(6,0), before=hint)
+                else:
+                    voice_row.pack_forget()
                 hint.configure(text=("Codex hesabında erişimin olan bir model seç. " if provider=="codex" else "")
                                + ("API kullanımı ücretli olabilir. " if needed else "")
-                               + ("Türkçe ses için EMA Lightning, İngilizce için Windows sesi kullanılır." if method.get()=="hybrid"
+                               + ("Pocket ilk kullanımda yaklaşık 440 MB indirir. Ses yerelde üretilir. "
+                                  "İngilizce için Windows sesi kullanılır." if method.get()=="hybrid"
                                   else "Görüntü işleme ve kurgu bilgisayarında kalır."))
 
         editor.bind("<<ComboboxSelected>>",lambda event:update())
@@ -6853,6 +6884,8 @@ def run(*, sign_in=False):
                 return
             try:
                 agent.set_codex_model(tuple(models)[model_box.current()])
+                if method.get() == "hybrid":
+                    agent.set_hybrid_voice(tuple(HYBRID_VOICES)[voice_box.current()])
                 if agent.cloud_codex != cloud_jobs.get():
                     agent.set_cloud_codex(cloud_jobs.get())
             except (OSError, CloudError):

@@ -10,19 +10,21 @@ const runtime = createRequire(resolve(root, 'package.json'));
 const {parse} = runtime('acorn');
 const {default: puppeteer} = await import(pathToFileURL(runtime.resolve('puppeteer-core')).href);
 const probe = process.argv[4] === '--probe-three';
-const {tree, css, js, three, frames, fps} = probe ? {} : JSON.parse(await readFile('input.json', 'utf8'));
+const {tree, css, js, three, orbit, frames, fps} = probe ? {} : JSON.parse(await readFile('input.json', 'utf8'));
 
 const math = new Set('sin cos tan atan atan2 asin acos abs min max round floor ceil sign sqrt pow hypot exp log trunc'.split(' '));
-const api = new Set(['style', 'attr', 'text']);
+const api = new Set(['style', 'attr', 'text', 'ease', 'mix', 'camera', 'glow', 'shade']);
+let at = 1;
 const bad = () => { throw new Error('unsupported syntax'); };
 
 // Check the exact JS program that will run in the opaque, offline child frame.
 // No arbitrary member access, function values, dynamic imports or unbounded loops.
 function validate(source) {
-  const ast = parse(source, {ecmaVersion: 2022});
+  const ast = parse(source, {ecmaVersion: 2022, locations:true});
   let budget = 12000;
   const reserved = new Set([...api, 'Math', 't', 'frame', 'frames', 'fps']);
   function visit(n, names, cost = 1) {
+    at = n.loc.start.line;
     if ((budget -= cost) < 0) bad();
     const next = x => visit(x, names, cost);
     switch (n.type) {
@@ -89,17 +91,17 @@ function validate(source) {
   visit(ast, new Set(['frame','frames','fps','t']));
 }
 
-try { if (!three && !probe) validate(js); }
-catch { process.stderr.write('SCENE_SYNTAX'); process.exit(2); }
+try { if (!three && !probe && !orbit) validate(js); }
+catch (e) { process.stderr.write('SCENE_SYNTAX:' + (e.loc?.line || at)); process.exit(2); }
 
 const browser = await puppeteer.launch({
   executablePath, headless: true, pipe: true, userDataDir: resolve('profile'),
   args: ['--disable-background-networking', '--disable-extensions', '--no-first-run',
          '--disable-sync', '--js-flags=--max-old-space-size=96'],
-  defaultViewport: {width:720, height:1280, deviceScaleFactor:1},
+  defaultViewport: {width:720, height:1280, deviceScaleFactor:1.5},
   timeout: 15000, protocolTimeout: 10000
 });
-const deadline = setTimeout(() => { browser.process()?.kill(); process.exit(3); }, 90000);
+const deadline = setTimeout(() => { browser.process()?.kill(); process.exit(3); }, 110000);
 try {
   const page = await browser.newPage();
   const session = await page.createCDPSession();
@@ -114,7 +116,15 @@ try {
     'srcdoc="<meta http-equiv=Content-Security-Policy content=&quot;default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'&quot;><body>"></iframe>');
   const child = page.mainFrame().childFrames()[0];
   if (!child || !(await child.evaluate(() => self.origin === 'null'))) throw new Error('Isolation failed');
-  if (probe || three) {
+  if (orbit) {
+    // No authored code, markup or network requests. Decode verified map bytes locally.
+    await child.evaluate(await readFile(new URL('orbit.js', import.meta.url), 'utf8'));
+    await child.evaluate(spec => globalThis.prepareOrbit(spec), orbit);
+    for (let i=0; i<frames; i++) {
+      const jpg = await child.evaluate(p => globalThis.drawOrbit(p), i/frames);
+      await writeFile(String(i).padStart(4, '0') + '.jpg', Buffer.from(jpg, 'base64'));
+    }
+  } else if (probe || three) {
     // Only pinned local library code is evaluated. Scene descriptions are passed by value.
     const bytes = await readFile(resolve(root, 'three-r180/three.cjs'));
     if (createHash('sha256').update(bytes).digest('hex') !==
@@ -150,21 +160,84 @@ async function captureWeb(child, page) {
       return el;
     }
     const template = make(tree);
-    globalThis.begin = () => document.body.replaceChildren(template.cloneNode(true));
+    const attributes = new Set(('x y x1 x2 y1 y2 cx cy r rx ry width height d points transform fill stroke ' +
+      'stroke-width stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset opacity fill-opacity ' +
+      'stroke-opacity fill-rule text-anchor font-size font-weight').split(' '));
+    function fail(code, id) {
+      const safe = /^[a-zA-Z][\w-]{0,49}$/.test(id) ? id : 'unknown';
+      throw new Error('CTC_' + code + ':' + safe);
+    }
+    const str = value => {
+      const s = String(value);
+      if (s.length > 4096 || /url\s*\(|NaN|Infinity|\\|image-set\s*\(|\/\*/i.test(s)) fail('VALUE','value');
+      return s;
+    };
+    const get = id => document.getElementById(String(id).replace(/^#/,'')) || fail('ID',id);
+    const mix = (a,b,p) => a+(b-a)*p;
+    globalThis.toolsForFrame = () => {
+      document.body.replaceChildren(template.cloneNode(true));
+      return {
+        mix,
+        ease: p => {p=Math.max(0,Math.min(1,p)); return p*p*p*(10+p*(6*p-15));},
+        style: (id,k,v) => get(id).style.setProperty(str(k),str(v)),
+        text: (id,v) => {get(id).textContent=str(v);},
+        attr: (id,k,v) => {
+          if (!attributes.has(k)) fail('ATTR',k);
+          get(id).setAttribute(k,str(v));
+        },
+        camera: (id,x,y,z) => {
+          if (!(z>=1 && z<=6)) fail('ZOOM',id);
+          const s=get(id).style;
+          s.transformOrigin='0 0';
+          s.transform=str('translate('+(360-x*z)+'px,'+(530-y*z)+'px) scale('+z+')');
+        },
+        glow: (id,color,radius) => {
+          if (!/^#[0-9a-f]{6}$/i.test(color) || !(radius>=0 && radius<=45)) fail('GLOW',id);
+          get(id).style.filter='drop-shadow(0 0 '+Number(radius)+'px '+color+')';
+        },
+        shade: (id,light,mid,dark) => {
+          // Generate local paint servers here. The program cannot supply a URL or fragment.
+          const el=get(id), svg=el.ownerSVGElement;
+          if (!svg || ![light,mid,dark].every(c=>/^#[0-9a-f]{6}$/i.test(c))) fail('SHADE',id);
+          const element = tag => document.createElementNS('http://www.w3.org/2000/svg',tag);
+          const gradient=element('radialGradient');
+          gradient.id='_light_'+el.id;
+          gradient.setAttribute('cx','31%');
+          gradient.setAttribute('cy','25%');
+          gradient.setAttribute('r','79%');
+          for (const [offset,color] of [[0,light],[.54,mid],[.94,dark],[1,mid]]) {
+            const stop=element('stop');
+            stop.setAttribute('offset',offset);
+            stop.setAttribute('stop-color',color);
+            gradient.append(stop);
+          }
+          document.getElementById(gradient.id)?.remove();
+          svg.prepend(gradient);
+          el.style.fill='url(#'+gradient.id+')';
+        }
+      };
+    };
   }, {css,tree});
   // Trusted primitives are closed over by the validated body. Reset the DOM on every seek.
   const draw = '(function(frame, frames, fps){ "use strict";\n' +
-    'begin(); const t=frame/(frames-1);\n' +
-    'const get=id=>document.getElementById(String(id));\n' +
-    'const str=v=>{v=String(v);if(v.length>4096 || /url\\s*\\(|NaN|Infinity/i.test(v))throw Error();return v};\n' +
-    'const style=(id,k,v)=>{get(id).style.setProperty(str(k),str(v))};\n' +
-    'const text=(id,v)=>{get(id).textContent=str(v)};\n' +
-    'const attr=(id,k,v)=>{if(!/^(x|y|x1|x2|y1|y2|cx|cy|r|rx|ry|width|height|d|points|transform|fill|stroke|stroke-width|stroke-dashoffset|stroke-dasharray|opacity)$/.test(k))throw Error();get(id).setAttribute(k,str(v))};\n' +
+    'const t=frame/(frames-1);\n' +
+    'const {style,attr,text,mix,ease,camera,glow,shade}=globalThis.toolsForFrame();\n' +
     '{\n' + js + '\n}})';
 
+  async function seek(i) {
+    try {
+      await child.evaluate(draw + '(' + [i, frames, fps].join(',') + ')');
+    } catch (e) {
+      const code = e.message.match(/CTC_(ID|ATTR|VALUE|ZOOM|GLOW|SHADE):[\w-]{1,50}/)?.[0] || 'CTC_DRAW:frame';
+      process.stderr.write('SCENE_FRAME:' + i + ':' + code + '\n');
+      throw e;
+    }
+  }
+  // Inspect the endpoints and the middle before encoding a potentially costly shot.
+  for (const i of [0, Math.floor(frames/2), frames-1]) await seek(i);
   for (let i=0; i<frames; i++) {
-    await child.evaluate(draw + '(' + [i, frames, fps].join(',') + ')');
-    const jpeg = await page.screenshot({type:'jpeg', quality:94, optimizeForSpeed:true});
+    await seek(i);
+    const jpeg = await page.screenshot({type:'jpeg', quality:97, optimizeForSpeed:true});
     await writeFile(String(i).padStart(4, '0') + '.jpg', jpeg);
   }
 }

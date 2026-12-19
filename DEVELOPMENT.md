@@ -22,12 +22,14 @@ Dağıtımda `CUETOCUT_CLOUD_URL` ile başlangıç Cloud adresi verilebilir. HTT
 | Yöntem | Senaryo ve kare denetimi | Seslendirme |
 | --- | --- | --- |
 | Yerel | Ollama. Bazı görsel tarzlar için ComfyUI gerekir. | Türkçe EMA Lightning veya İngilizce Windows sesi |
-| Hybrid | Codex, Claude veya Gemini | Türkçe EMA Lightning veya İngilizce Windows sesi |
+| Hybrid | Codex, Claude veya Gemini | Türkçe EMA Lightning ya da Pocket, İngilizce Windows sesi |
 | Cloud AI | Codex, Claude veya Gemini | Gemini TTS. Ses için ayrıca Gemini API erişimi gerekir. |
 
 Hybrid ve Cloud AI için **Bilgilendirici** türünü seç, dosya veya hazır metin eklemeden konuyu yaz. **Stüdyo seçsin**, **Teknik şema** ve **Belgesel** desteklenir. Bu iki yöntemde Ollama ve ComfyUI aranmaz. Öykü ve hazır dosya işlerinde Yerel’i kullan. Her üç yöntemde de bilgisayarın açık kalmalı. Python üretim bileşenleri, FFmpeg ve FFprobe gerekir. Kaynak taraması, üç boyutlu çekimler, kurgu ve dosyaların saklanması cihazda yapılır. Bu nedenle Cloud AI da cihazın işlem gücünü kullanır.
 
 **Codex** için [CLI oturumunu aç](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan). Hybrid akışında çekim planı, senaryo, kaynak değerlendirmesi ve kare denetimi için birden fazla çağrı yapılır. Plan limitleri geçerlidir.
+
+**Yerel stüdyo → Yerel ▾ → Hybrid → Türkçe anlatıcı** menüsünde varsayılan EMA kelime zamanlarını da üretir. [Pocket TTS Turkish](https://huggingface.co/wite-tech/pocket-tts-turkish) için **Tok erkek** veya **Yumuşak kadın** seçebilirsin. İkisi de ilk üretimde aynı yaklaşık 440 MB model dosyalarını Hugging Face önbelleğinde hazırlar. Ses bilgisayarında üretilir. Pocket altyazıları cümle süresi ve metin uzunluğuna göre böler. Yeni işler için **Yöntemi seç** ile kaydet. Başlatılmış işlerde anlatıcı korunur. Cloud AI seslendirmesinde Gemini kullanılır.
 
 Windows 0.2.105 ve üzerinde **Yerel stüdyo → Yerel ▾ → Codex modeli** listesinden hesabında erişimin olan modeli seçip **Yöntemi seç** ile kaydet. Daha önce Hybrid’i seçtiysen menü **Hybrid · Codex ▾** olarak görünür. Kullanılabilen modelleri Codex CLI içinde `/model` ile kontrol edebilirsin. CueToCut’taki liste hesap izinlerini sorgulamaz.
 

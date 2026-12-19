@@ -28,7 +28,7 @@ def vertical(size):
     return min(w, h * 9 / 16), min(h, w * 16 / 9)
 
 
-def measure(info, source, shot, dx=0, dy=0):
+def measure(info, source, shot, dx=0, dy=0, *, output_width=720):
     current = dimensions(info)
     excerpt = source.get("excerpt")
     original = excerpt.get("source_size") if excerpt else current
@@ -56,11 +56,12 @@ def measure(info, source, shot, dx=0, dy=0):
         scale = max(720 / w, 1280 / h)
     locked = shot.get("kind") == "diagram" and shot.get("motion_value") == 0
     zoom = 1 if source["video"] or locked else 1.09
-    peak = scale * zoom * max(1 + abs(dx) / 360, 1 + abs(dy) / 640)
+    ratio = output_width / 720
+    peak = scale * zoom * max(ratio + abs(dx) / 360, ratio + abs(dy) / 640)
     return {"status": "measured", "source_size": original, "input_size": current,
             "placement": "fit" if fitted else "cover", "used_pixels": [math.floor(w), math.floor(h)],
             "peak_scale": round(peak, 4), "upscaled": peak > 1.000001,
-            "scale_at_1080": round(peak * 1.5, 4)}
+            "scale_at_1080": round(peak * 1.5 / ratio, 4)}
 
 
 def report(scenes):

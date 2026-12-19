@@ -11,6 +11,13 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.112 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.112-preview/CueToCut-Setup-0.2.112-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
 
+## Windows · Dağıtım bekleyen değişiklikler
+
+- **Yerel stüdyo → Hybrid** menüsünde Türkçe anlatıcıyı seçebilirsin. EMA kelime zamanlarını verir. Pocket’ın tok erkek ve yumuşak kadın sesleri ilk kullanımda yaklaşık 440 MB indirir ve aynı modeli paylaşır.
+- **Bilgilendirici → Stüdyo seçsin** ile yalnızca konunu gir. **Üretim hazırlığı → Grafikler** açıksa yönetmen HTML ve Three.js çekimlerini 1080 × 1920 çözünürlükte işler. Seslendirmeye göre kamerayı ve kesmeleri zamanlar. Filmdeki özgün müzik seçimi anlatıma göre değişir.
+- Web animasyonunda eksik öğe ve hatalı SVG hareketi için sorunlu kare bulunur. Stüdyo önce o çekimi düzeltir. Devam çekiminde önceki tasarımı ve renkleri kullanabilir.
+- Son ses kanalı sahne sahne kayıtla karşılaştırılır. EMA zamanları uygun olduğunda altyazılar kısa öbeklere ayrılır. [Kullanım ve sınırlar](docs/video-direction.md#karma-çekimler-ve-web-animasyonu)
+
 ## 19 Aralık 2026 · Windows 0.2.112 önizlemesi
 
 [Kurulum, taşınabilir sürüm ve dosya doğrulama bilgileri](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.112-preview)

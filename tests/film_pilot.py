@@ -33,10 +33,20 @@ def run(topic, folder, model):
     start = time.time()
     data.write_text(json.dumps(dict(job=job, scope=scope, started=start, sources_only=True,
                                     codex_model=model)), encoding="utf8")
-    env = dict(os.environ, CUETOCUT_PRODUCTION_DATA=str(folder), CUETOCUT_DEVICE_RUNTIME="1",
-               CUETOCUT_EXTERNAL_EDITOR="codex", CUETOCUT_CODEX_MODEL=model, STUDIO_TR_VOICE="ema")
     print(topic, data, flush=True)
-    subprocess.run([sys.executable,"-B","-m","production_runner",str(data)], cwd=ROOT, env=env, check=True)
+    resume(data)
+
+
+def resume(data):
+    details = json.loads(data.read_text(encoding="utf8"))
+    env = dict(os.environ, CUETOCUT_PRODUCTION_DATA=str(data.parents[4]), CUETOCUT_DEVICE_RUNTIME="1",
+               CUETOCUT_EXTERNAL_EDITOR="codex", CUETOCUT_CODEX_MODEL=details["codex_model"], STUDIO_TR_VOICE="ema")
+    for attempt in range(6):
+        result = subprocess.run([sys.executable,"-B","-m","production_runner",str(data)], cwd=ROOT, env=env)
+        if result.returncode != 75 or attempt == 5:
+            result.check_returncode()
+            break
+        time.sleep(10)
     verify(data)
 
 
@@ -105,9 +115,12 @@ if __name__=="__main__":
     parser.add_argument("folder",type=Path)
     parser.add_argument("topics",nargs="*")
     parser.add_argument("--verify",action="store_true",help="Check an existing pilot job.json without generating media.")
+    parser.add_argument("--resume",action="store_true",help="Continue a trusted local pilot job.json after interruption.")
     parser.add_argument("--model",default="gpt-6.3-astra")
     args = parser.parse_args()
-    if args.verify and not args.topics:
+    if args.resume and not args.verify and not args.topics:
+        resume(args.folder.resolve())
+    elif args.verify and not args.topics:
         verify(args.folder.resolve())
     elif not args.verify and args.topics:
         for brief in args.topics:

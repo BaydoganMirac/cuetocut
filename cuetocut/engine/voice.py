@@ -11,7 +11,8 @@ from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
 
-from .ema_assets import EMA_FILES, EMA_MODELS_ENV, cached_ema_files, installed_ema_files
+from .ema_assets import (EMA_FILES, EMA_MODELS_ENV, HYBRID_VOICES, POCKET_REVISION, POCKET_SPEAKERS,
+                         cached_ema_files, installed_ema_files)
 from .media import ff
 
 TURKISH_VOICE_CREDIT = {
@@ -29,6 +30,8 @@ EMA_VOICE_CREDIT = {
     "changes": "Türkçe anlatım yapay zekâ ile sentezlendi.",
 }
 TURKISH_VOICES = {"ema": EMA_VOICE_CREDIT, "pocket": TURKISH_VOICE_CREDIT}
+TURKISH_VOICES.update({key: dict(TURKISH_VOICE_CREDIT, title="Pocket TTS Turkish · " + HYBRID_VOICES[key].split(" · ")[1])
+                       for key in POCKET_SPEAKERS})
 CLOUD_VOICE_CREDIT = {
     "title": "Gemini TTS · Kore", "artist": "Google", "license": "Gemini API terms",
     "source": "https://ai.google.dev/gemini-api/docs/speech-generation",
@@ -123,7 +126,7 @@ def turkish_narrator(previous_story=None):
     choice = (previous_story.get("narrator", "pocket") if previous_story is not None
               else os.environ.get("STUDIO_TR_VOICE", "ema"))
     if choice not in TURKISH_VOICES:
-        raise ValueError("Türkçe anlatıcı seçimi ema veya pocket olmalı.")
+        raise ValueError("Türkçe anlatıcı seçimi tanınmadı.")
     return choice
 
 
@@ -159,6 +162,7 @@ def speech_batch():
     from concurrent.futures import ProcessPoolExecutor
 
     with ProcessPoolExecutor(max_workers=1) as worker:
+        worker.loaded_voices = set()
         token = _speech_worker.set(worker)
         try:
             yield
@@ -176,6 +180,23 @@ def finish_speech():
 def record_ema(text, raw):
     speech = ema_voice().say(text, seed=0, path=str(raw))
     return [(word.text, float(word.start)) for word in speech.words]
+
+
+@lru_cache(maxsize=1)
+def pocket_voice():
+    from pocket_tts_turkish import TurkishTTS
+    try:
+        return TurkishTTS.from_pretrained(device="cpu", revision=POCKET_REVISION, token=False)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise RuntimeError("Pocket ses modeli açılamadı. İlk kullanım için bağlantıyı ve boş alanı "
+                           "denetle veya Üretim yöntemi ekranından EMA’yı seç.") from exc
+
+
+def record_pocket(text, raw, narrator):
+    from pocket_tts_turkish import save_wav
+    model = pocket_voice()
+    audio = model.generate(text, voice=POCKET_SPEAKERS[narrator], emotion="sakin", seed=113)
+    save_wav(str(raw), audio, model.sample_rate)
 
 
 def caption_starts(wav, groups, pronunciations=None):
@@ -229,6 +250,8 @@ class Voice:
     def speak(self, text, pace=1.0):
         text = self.pronunciations.reading(text)
         voice_id = "ema-lightning-1.1.2-s0" if self.narrator == "ema" else "sakin-v2"
+        if self.narrator in POCKET_SPEAKERS:
+            voice_id = f"pocket-{POCKET_REVISION}-{POCKET_SPEAKERS[self.narrator]}-sakin-113"
         if self.narrator == "gemini":
             from .remote import SPEECH_MODEL
             voice_id = SPEECH_MODEL + "|Kore"
@@ -254,16 +277,22 @@ class Voice:
             from .metrics import measure
             with measure("cloud_voice"):
                 speak(text, self.language, raw)
-        elif self.narrator == "ema":
+        elif self.narrator == "ema" or self.narrator in POCKET_SPEAKERS:
+            func = record_ema if self.narrator == "ema" else record_pocket
+            args = (text, raw) if self.narrator == "ema" else (text, raw, self.narrator)
             worker = _speech_worker.get()
             if worker:
                 from .providers import before_inference
-                if before_inference:
+                # A warm worker already owns the model. Requiring a second cold-load
+                # allocation between sentences would stall a memory-constrained device.
+                if before_inference and func not in worker.loaded_voices:
                     before_inference(speech=True)
-                words = worker.submit(record_ema, text, raw).result()
+                words = worker.submit(func, *args).result()
+                worker.loaded_voices.add(func)
             else:
-                words = record_ema(text, raw)
-            marks = [(word, at / float(f"{pace:.2f}")) for word, at in words]
+                words = func(*args)
+            if words:
+                marks = [(word, at / float(f"{pace:.2f}")) for word, at in words]
         elif self.language == "tr":
             from pocket_tts_turkish import TurkishTTS, save_wav
 

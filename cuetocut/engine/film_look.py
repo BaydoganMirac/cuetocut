@@ -24,6 +24,11 @@ media. Set join to continue for the same subject and geometry, match for a new s
 parts or a change of medium. Use match on the first shot. Use the same physical state on either side of a cut. For every shot describe the visible
 end_state, and start the next visual there or explicitly match that shape or motion in the new view.
 Preserve source footage and exact measurements. Never put planning notes in narration or labels.
+Build a cinematic arc: open tight on a tangible detail, reveal its context, move closer to show
+cause and end on the transformed opening image. Lead with a short, natural question or observation.
+Use one short speakable clause per beat. Choose drift for a quiet continuous original score under
+discovery or nature stories unless the brief calls for silence. Prefer clean cuts on action, no black fades.
+Choose cut for continuous motion, dissolve only for a real change of place or time.
 """
 
 

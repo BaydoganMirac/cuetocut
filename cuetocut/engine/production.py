@@ -347,6 +347,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                 "piston_view",
                 "spatial_view",
                 "render_method",
+                "orbit_take",
                 "cutout",
                 "asset_number",
                 "kind",
@@ -454,8 +455,16 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
             source_method = routes[i]
             label = "Three.js ile 3B çekim" if source_method == "three" else "Özel web animasyonu"
             notify(f"Sahne {i + 1} · {label}", 32 + int(24*i/len(story["shots"])))
-            path = web_scene.take(job["provider"], project_info, score[i], sources, cache, notify,
-                                  previous=media[-1] if media else None)
+            try:
+                path = web_scene.take(job["provider"], project_info, score[i], sources, cache, notify,
+                                      previous=media[-1] if media else None)
+            except ValueError as error:
+                if job["kind"] != "produce" or s.get("motion_take"):
+                    raise
+                raise MotionRetake(i+1, str(error)) from error
+            if path.name.startswith("orbit-"):
+                from . import planetarium
+                credits.extend(dict(row, scene=i+1) for row in planetarium.credits())
         elif routes[i] == "constructed":
             source_method = "blender"
             take_index = take_indices[i]
@@ -981,6 +990,10 @@ def produce(job, local):
                 save_candidate()
                 rejected_sheet.unlink(missing_ok=True)
             story = candidate
+            if not original_story and p.get("auto_direct") and story.get("film_look"):
+                story["finish"] = "studio-v1"
+            elif original_story and original_story.get("finish"):
+                story["finish"] = original_story["finish"]
             preservation.enforce(story, original_story, locks)
             story["social_caption_layout"] = original_story.get("social_caption_layout", False) if original_story else True
             story["check_caption_speed"] = original_story.get("check_caption_speed", False) if original_story else True

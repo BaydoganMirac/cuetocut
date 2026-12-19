@@ -9,6 +9,10 @@ from pathlib import Path
 EMA_REPO = "canberkkkkkk/ema-lightning"
 EMA_REVISION = "e7c96f2fc0ba843cd0f86e02786655bb56f50df8"
 EMA_MODELS_ENV = "STUDIO_EMA_MODEL_DIR"
+HYBRID_VOICES = {"ema": "EMA · Kelime zamanlı", "pocket_male": "Pocket · Tok erkek",
+                 "pocket_female": "Pocket · Yumuşak kadın"}
+POCKET_SPEAKERS = {"pocket_male": "male_3", "pocket_female": "female_1"}
+POCKET_REVISION = "fcbd37c74dc127be846face0ff36062e9a939f7b"
 EMA_FILES = {
     "config.json": (342, "27546c470dd4e86d9ab8172fd1c85c45a4bffdf52d9ccb3f511c4b0c3ae38241"),
     "ema.pt": (22285878, "95aec03dafbe0e1d69bca774ab597c779464729a14bc99bfcb52480090c7dfe6"),

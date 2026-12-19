@@ -109,7 +109,9 @@ def plan(root, topic, seconds, genre, language, style, *, provider="codex", key=
         prompt += ("\nChoose a medium for each beat according to its purpose. Use footage for evidence, "
                    "diagram for spatial relations and accurate measurements, layers for motion graphics. "
                    "The production planner chooses the actual renderer on this device. Describe one "
-                   "consistent subject, physical state, screen direction and match across the cuts.")
+                   "consistent subject, physical state, screen direction and match across the cuts. "
+                   "Write one conversational sentence per beat. For 15 seconds aim for 6 to 8 words "
+                   "per shot. Put each action in the same sentence as its visible effect.")
     if genre == "fiction":
         prompt += ("\nKeep one continuous story. Each action starts from the preceding result. "
                    "Preserve the subject, setting and requested ending. Write one complete spoken "

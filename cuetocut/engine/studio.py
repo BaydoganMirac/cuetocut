@@ -17,7 +17,7 @@ def plan(project, story, *, reuse=False):
         film_look.validate(story)
     for i,shot in enumerate(story["shots"]):
         beat = {k:shot[k] for k in ("visual","narration","motion","references","motion_take","drawing_take","drawing_review","sound",
-                "original_constraints","asset_number","required_media") if shot.get(k)}
+                "original_constraints","asset_number","required_media","orbit_take","action_cue") if shot.get(k)}
         route = "constructed" if project.get("construct_scene") else scene_route.choose(project,story,shot)
         if shot.get("render_method") and route != shot["render_method"]:
             if not reuse or route in ("catalog", "upload"):
@@ -32,6 +32,9 @@ def plan(project, story, *, reuse=False):
             beat.update(start_frame=cursor,frames=timings[i],seconds=round(timings[i]/FPS,3))
             cursor += timings[i]
         beats.append(beat)
+    if any(b.get("orbit_take") for b in beats):
+        from . import planetarium
+        planetarium.camera_ranges(beats)
     scene_route.check_routes(project, ["blender" if b.get("spatial_view") else b["route"] for b in beats])
     return beats
 

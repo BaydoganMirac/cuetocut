@@ -35,12 +35,18 @@ Yeni, kaynaklı ve hareketli bilgi videolarında **Stüdyo seçsin** veya **Tekn
 
 ### Teknik seçimini belirtmek
 
+Yönetmen web tasarımında `ease` ve `mix` ile hareketi zamanlar. `camera` ile ayrıntıya yaklaşabilir, `shade` ve `glow` ile hacim ve ışık verebilir. Devam çekiminde önceki HTML, CSS ve hareket kodu varsa son kareyle birlikte tasarım referansı olarak kullanılır. Yeni kod aynı izin listesiyle doğrulanır.
+
+Ay tutulması anlatımında ayrıca [dört ortak WebGL çekimi](../cuetocut/engine/planetarium.py) bulunur. Yönetmen kaynak ve anlatım uygunsa bunları seçebilir. Yüzeyler için [NASA Blue Marble](https://science.nasa.gov/svs/blue-marble-a-seamless-image-mosaic-of-the-earth-wms/) ve [CGI Moon Kit](https://svs.gsfc.nasa.gov/4720/) haritaları gerektiğinde bir kez indirilir, dosya özetleri doğrulanır ve kaynaklar yayın paketine eklenir. Kamera, ışığın saçılmasını ve gölgeye ulaşmasını anlatan cümlelere göre hareket eder. Haritalar alınamazsa aynı sahne için özel web çizimi istenir.
+
+Yeni otomatik kurguda EMA kelime verisi ve okuma süresi uygunsa altyazı kartları kısa öbeklere ayrılır. Ölçü ve telaffuz grupları korunur. Yönetmen film boyunca `drift` müziği seçerse [stereo eşlik](../cuetocut/engine/sound.py) akorları gerçek kesmelere göre değiştirir. Son H.264 dosyasındaki görüntü zamanları ve çözülen AAC sesi her sahnede temiz anlatımla karşılaştırılır. Eşleşme bulunamazsa veya fark bir kareyi aşarsa video teslim edilmez.
+
 [Üretim hazırlığı → Grafikler](../DEVELOPMENT.md#yerel-üretim) açıkken Codex, Claude veya Gemini ile hazırlanan yeni kaynaklı bilgi videolarında yönetmen, çizim ve arşiv çekimleri arasına özel bir web animasyonu ekleyebilir. Codex ile karma 3B istendiğinde en az bir 3B ve bir başka görüntü yöntemi doğrulanır. Basit mekanizma kütüphanesi uygunsa oradaki çekim seçilebilir. Birden fazla özgün 3B çekim varsa ortak modelin numaraları ile filmdeki sahne numaraları ayrı tutulur. Ara grafik boyunca modelin son pozu korunur.
 
-- **Süre.** Her çekimin filmdeki konumu ve varsa seslendirmeden ölçülen kare sayısı `direction.json` dosyasına kaydedilir. Özel web çekimi 720 × 1280 çözünürlükte 24 kare/sn ile işlenir. Tek çekim 2–240 kare olabilir. Süre bilgisi yoksa 96 kare kullanılır.
+- **Süre ve çözünürlük** — Her çekimin konumu ve seslendirmeden ölçülen kare sayısı `direction.json` dosyasına kaydedilir. Tarayıcı 720 × 1280 tasarım alanını 1,5 piksel oranıyla çizer. Yeni otomatik filmlerde web veya Three.js varsa kurgu 1080 × 1920 ve 24 kare/sn olur. Diğer çekimler bu alana sığdırılır. Tek web çekimi 2–240 kare olabilir. Süre bilgisi yoksa 96 kare kullanılır.
 - **Tasarım.** [Web çekimi](../cuetocut/engine/web_scene.py) izinli HTML ve SVG öğeleri, statik CSS ve kareye göre hareket hesaplayan JavaScript üretir. `style`, `attr` ve `text` çağrıları sahnedeki öğelere uygulanır. Matematik, koşul ve sabit sınırlı döngüler desteklenir. Her kare temiz başlangıç durumundan hesaplanır. Harici kütüphane, dosya, ağ isteği, zamanlayıcı ve genel DOM erişimi desteklenmez.
 - **İşleme.** Standart teknik çizimler mevcut HyperFrames şablonunu kullanır. Özel animasyonlarda [çekim programı](../cuetocut/engine/assets/hyperframes/scene.mjs) aynı paketteki Acorn ve Puppeteer ile çalışır. Acorn izin verilen ifadeleri denetler. Model kodu yalnız geçici tarayıcı profilindeki ayrı, çevrimdışı ve kısıtlı çerçevede çalışır. FFmpeg kareleri birleştirir. Bu yol yeni bir Node paketi veya üretken model kurmaz.
-- **Denetim.** Bozuk sahne için bir yerel yeniden yazım istenir. Kare sayısı, boyut ve değişim kontrol edilir. Mevcut hareket, anlatım ve son kurgu incelemeleri de uygulanır. İşlenmiş web sahnesi ile kod verisi projenin `work/graphics` klasöründe tutulur. Süre, anlatım, kanıt veya sahne yönü değişince yeni çıktı hazırlanır.
+- **Denetim** — Önce başlangıç, orta ve son kare denenir. Ardından tüm kareler çizilir. Hatalı kare, öğe ve komut bilgisi aynı sağlayıcıya düzeltme için gider. Doğrulanmış bir SVG varsa son denemede sayısal hareket aralıklarıyla onarılabilir. Özel çekim başarısız olursa önce sadece bu çekim tekrarlanır. Gerekirse normal plan düzeltme sınırları uygulanır. Kare sayısı, boyut, hareket ve içerik kontrolleri korunur.
 - **Kapsam.** Farklı yöntemler ardışık çekimlerde birleşir. Aynı karede 3B nesne üzerine otomatik takipli web katmanı, dışarıdan 3B model indirme ve sınırsız kullanıcı kodu çalıştırma bu sürümün kapsamı dışındadır.
 
 ## Kurulumla gelen beceriler
@@ -81,6 +87,8 @@ Bu akışta her görev için ayrı bir model oturumu açılmaz. Örneğin ışı
 Geliştirme ortamında `python -B tests/film_pilot.py D:/Pilot "Bir mekanizma nasıl açılır? 3B animasyonla anlat."` komutu tek bir konuyu gerçek üretim işçisine gönderir. İstenirse ikinci ve sonraki konular ayrı argüman olarak eklenir. Test internete ve oturum açılmış Codex hesabına erişir, hesap kotasını kullanır. Yerel EMA Lightning, FFmpeg ve 3B istekleri için Blender hazır olmalıdır. `--model` ile model seçilir. Ayrı bir test klasörü kullanın.
 
 Komut hazırlanan videoyu sesle birlikte baştan sona çözer, dosya özetlerini ve denetim kayıtlarını okur, 3B çekimlerin sürekliliğini kontrol eder. Sonuç aynı iş klasöründeki `pilot.json` dosyasına yazılır. Bu komutun kapsamı masaüstü işçisidir. Sunucu kuyruğu ve oynatma bağlantısı ayrıca sınanır.
+
+İşçi meşgulse pilot aynı işi sınırlı sayıda yeniden dener. Kendi güvenilir test klasöründeki yarım işi `python -B tests/film_pilot.py <job.json> --resume` ile sürdürebilirsin. Tamamlanmış dosyaları yeniden üretmeden denetlemek için `--verify` kullan.
 
 ## Tekrar maliyetini sınırlamak
 

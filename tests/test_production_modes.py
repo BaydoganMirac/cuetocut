@@ -80,6 +80,22 @@ class ProductionModes(unittest.TestCase):
         self.agent.set_codex_model("")
         self.assertEqual(self.agent.codex_model, "")
 
+    def test_hybrid_voice_is_a_pinned_local_preference(self):
+        self.assertEqual(self.agent.hybrid_voice, "ema")
+        with self.assertRaises(client.CloudError):
+            self.agent.set_hybrid_voice("unknown")
+        self.agent.set_hybrid_voice("pocket_male")
+        with patch.object(director, "plan", return_value=self.guide):
+            job = self.queue()
+        for choice in ("pocket_male", "pocket_female"):
+            self.agent.set_hybrid_voice(choice)
+            with (patch.object(self.agent,"python",return_value="python"),
+                  patch.object(self.agent,"production_environment",return_value={}),
+                  patch.object(client.subprocess,"Popen",side_effect=RuntimeError("launched")) as start,
+                  self.assertRaisesRegex(RuntimeError, "launched")):
+                self.agent.execute(job,local_job=True)
+            self.assertEqual(start.call_args.kwargs["env"]["STUDIO_TR_VOICE"], "pocket_male")
+
     def test_unsupported_input_stops_before_any_external_call(self):
         with patch.object(director, "plan", side_effect=AssertionError):
             for changes in [dict(genre="fiction"), dict(script="Bunu açma."), dict(confirmed_language="en"),

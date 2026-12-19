@@ -10,7 +10,7 @@ import subprocess
 import textwrap
 import wave
 
-from . import caption_focus, piston, preservation, source_detail, voice_review
+from . import caption_focus, film_look, finishing, piston, preservation, source_detail, voice_review
 from .action import spoken_anchor, spoken_time
 from .captions import CaptionTimingError, caption_contrast, fit_caption_cues
 from .media import (
@@ -214,7 +214,7 @@ def readable_cues(cues, phrases=(), speech_files=None, pronunciations=None):
     return result
 
 
-def captioned_narration(voice, shot, cursor, min_frames, scene, check_speed, notify, *, check_delivery=False, lock_speed=False):
+def captioned_narration(voice, shot, cursor, min_frames, scene, check_speed, notify, *, check_delivery=False, lock_speed=False, directed=False):
     pace = shot.get("pace", 1)
     allow_retime = check_speed and not lock_speed
     attempts = (pace, .8) if allow_retime and pace > .8 else (pace,)
@@ -224,7 +224,9 @@ def captioned_narration(voice, shot, cursor, min_frames, scene, check_speed, not
             notify(f"Sahne {scene} · {reason} için anlatım yavaşlatılıyor")
         spoken, files, seconds = speech_timeline(spoken_audio(voice, {**shot, "pace": speed}), cursor)
         frames = max(min_frames, narration_frames(seconds))
-        captions = readable_cues(spoken, shot.get("caption_phrases", []),
+        cards = (finishing.phrase_cues(spoken, files, voice.pronunciations)
+                 if directed and voice.narrator == "ema" and not shot.get("caption_phrases") else None)
+        captions = cards or readable_cues(spoken, shot.get("caption_phrases", []),
                                  files if voice.narrator == "ema" else None, voice.pronunciations)
         if check_delivery and voice.narrator == "ema" and speed != attempts[-1]:
             lines = voice_review.scene(spoken, files, voice.pronunciations, FPS, cursor, None)
@@ -269,12 +271,13 @@ def fit_documentary_photo(source, target, region=None, caption_above=False):
     )
 
 
-def reframe_video(source, destination, dx, dy):
+def reframe_video(source, destination, dx, dy, size=(720, 1280)):
     # Leave enough original picture beyond each shifted edge to cover the output.
+    w, h = size
     filters = (
-        f"scale={720 + 2 * abs(dx)}:{1280 + 2 * abs(dy)}:"
+        f"scale={w + 2 * abs(dx)}:{h + 2 * abs(dy)}:"
         "force_original_aspect_ratio=increase:force_divisible_by=2,"
-        f"crop=720:1280:(iw-ow)/2-({dx}):(ih-oh)/2-({dy}),setsar=1"
+        f"crop={w}:{h}:(iw-ow)/2-({dx}):(ih-oh)/2-({dy}),setsar=1"
     )
     ff("-i", source, "-vf", filters, "-c:v", "libx264", "-pix_fmt", "yuv420p", destination)
 
@@ -305,8 +308,12 @@ def check_story_timing(story, cache, project, animated, notify):
         if (i in animated and shot.get("kind") == "diagram" and not shot.get("asset_number")
                 and shot.get("piston_view") in (*piston.STROKES, "v_layout", "v_drive")):
             minimum = math.ceil(piston.FRAMES / 1.35)
+        directed = bool(story.get("finish"))
+        if directed and voice.narrator == "ema" and shot.get("pace", 1) == 1:
+            shot["pace"] = .92
         _, _, _, frames = captioned_narration(
             voice, shot, cursor, minimum, i + 1, story.get("check_caption_speed", False), notify, check_delivery=True,
+            directed=directed,
         )
         cursor += frames
         durations.append(frames)
@@ -319,7 +326,9 @@ def check_story_timing(story, cache, project, animated, notify):
                                       "Eylemi ve sonucu koruyarak yalnız bu sahnenin sözünü dört saniyenin altına kısalt."))
     if issues:
         raise QualityFailure(json.dumps(issues, ensure_ascii=False), category="shot_duration")
-    if project.get("construct_scene") and not project.get("recorded_narration"):
+    if (project.get("construct_scene") or (story.get("finish") and all(
+            s.get("render_method") in ("web","three","constructed") for s in story["shots"]))
+            ) and not project.get("recorded_narration"):
         durations = settle_motion(durations,target)
         cursor = sum(durations)
     low, high = DURATION_LIMITS[target]
@@ -378,6 +387,10 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
     scene_map = []
     cursor = 0
     opening = story["shots"][0]
+    directed = story.get("finish") == "studio-v1"
+    colors = film_look.PALETTES.get(story.get("film_look", {}).get("palette")) if directed else None
+    hd = directed and any(s.get("source_method") in ("web","three") for s in media)
+    size = (1080, 1920) if hd else (720, 1280)
     check_caption_speed = story.get("check_caption_speed", False)
     title_on_screen = story["title"]
     if opening.get("piston_view") in STROKES and opening.get("kind") == "diagram" and not opening.get("asset_number"):
@@ -418,7 +431,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                 spoken_cues, files, captions, frames = captioned_narration(
                     voice, shot, cursor, min_frames, i + 1, check_caption_speed,
                     lambda stage: notify(stage, 56 + int(25 * i / len(media))),
-                    lock_speed=bool(voice.protected_scene),
+                    lock_speed=bool(voice.protected_scene), directed=directed,
                 )
                 if voice.narrator == "ema":
                     speech_files = files
@@ -483,7 +496,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                 source["video"],
                 vid.name,
                 work,
-                (720, 1280),
+                size,
                 bool(i % 2),
                 length,
                 focus,
@@ -496,15 +509,17 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                 from .framing import match_offset
 
                 offset = match_offset(videos[-1], vid) or offset
-            dx = 2 * round(offset[0] * 720 / 2)
-            dy = 2 * round(offset[1] * 1280 / 2)
+            dx = 2 * round(offset[0] * size[0] / 2)
+            dy = 2 * round(offset[1] * size[1] / 2)
             if dx or dy:
                 shifted = work / f"shift{i}.mp4"
-                reframe_video(vid, shifted, dx, dy)
+                reframe_video(vid, shifted, dx, dy, size)
                 vid = shifted
             measurement = inspect_motion(shot, source, vid, i + 1, cursor / FPS, frames / FPS) if inspect_motion else None
             transition_from = None
-            if videos and shot.get("transition") in ("dissolve", "fade"):
+            continuous = directed and (shot.get("join") == "continue" or (
+                i and shot.get("orbit_take") and story["shots"][i-1].get("orbit_take")))
+            if videos and not continuous and shot.get("transition") in ("dissolve", "fade"):
                 edited = work / f"transition{i}.mp4"
                 if shot["transition"] == "fade":
                     ff(
@@ -555,7 +570,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             scene_map.append(
                 {
                     "number": i + 1,
-                    "source_detail": source_detail.measure(metadata, source, shot, dx, dy),
+                    "source_detail": source_detail.measure(metadata, source, shot, dx, dy, output_width=size[0]),
                     **({"speech_review": speech_review} if speech_review else {}),
                     "voice_files": {} if narration_audio else voice_fingerprints(files),
                     "picture_sha256": picture_digest,
@@ -604,7 +619,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
         caption_styles = caption_positions(story, scene_map, scene_cues, title_on_screen, observations, placement_locked)
         write_captions(
             work, subtitles, title_on_screen, (720, 1280), columns=24,
-            styles=caption_styles, margins=(65, 108, 220), social=story.get("social_caption_layout", False),
+            styles=caption_styles, margins=(65, 108, 220), social=story.get("social_caption_layout", False), colors=colors,
         )
         args = ["-f", "concat", "-safe", "1", "-i", join_list(work, "video.txt", videos)]
         if narration_audio:
@@ -626,7 +641,8 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
         preservation.stamp_audio(scene_map, audios, narration_audio, work / "effects.wav",
                                  work / "music.wav" if music_tracks else None)
         preservation.verify(locks, previous_scenes, scene_map)
-        mix = (f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:duration=first:normalize=0,"
+        mix = (finishing.mix_graph(mix_inputs, samples) if directed else
+               f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:duration=first:normalize=0,"
                f"{master_audio(samples)}[mix]")
         ff(
             *args,
@@ -643,13 +659,13 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             "-preset",
             "fast",
             "-crf",
-            "19",
+            "15" if directed else "19",
             "-pix_fmt",
             "yuv420p",
             "-c:a",
             "aac",
             "-b:a",
-            "128k" if platform_exports else "112k",
+            "224k" if directed else "128k" if platform_exports else "112k",
             "-movflags",
             "+faststart",
             # Without edit lists, B-frame reordering moves the first picture two frames past audio.
@@ -657,6 +673,8 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             output / "video.mp4",
             cwd=work,
         )
+        if directed and audios:
+            finishing.check_sync(output / "video.mp4", audios, scene_map)
         shutil.copyfile(work / "captions.srt", output / "captions.srt")
         if caption_checks is not None and story.get("social_caption_layout"):
             caption_checks.append(caption_contrast(output / "video.mp4", work / "baslik-ve-altyazi.ass", subtitles))
@@ -665,7 +683,8 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             variants.mkdir()
             try:
                 ff("-f", "concat", "-safe", "1", "-i", "video.txt", "-an", "-c:v", "copy", variants / "picture.mp4", cwd=work)
-                write_captions(work, subtitles, title_on_screen, (720, 1280), columns=24, styles=caption_styles, social="tiktok")
+                write_captions(work, subtitles, title_on_screen, (720, 1280), columns=24, styles=caption_styles,
+                               social="tiktok", colors=colors)
                 shutil.copyfile(work / "baslik-ve-altyazi.ass", variants / "tiktok.ass")
             except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
                 for name in ("picture.mp4", "tiktok.ass"):

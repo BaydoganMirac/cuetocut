@@ -98,10 +98,45 @@ def score(cue, rate):
     return mix
 
 
+def ambient_score(path, scenes):
+    """Original stereo bed. Change chords at the actual cuts, resolve after the last action."""
+    import numpy as np
+
+    rate = 32000
+    bed = np.zeros((round(scenes[-1]["end"]*rate), 2), dtype=np.float32)
+    chords = ((38,53,57,60,64), (34,53,57,62,65), (36,52,55,62,64), (33,52,55,60,64))
+    for i, scene in enumerate(scenes):
+        start, end = (round(scene[k]*rate) for k in ("start","end"))
+        tail = min(len(bed), end+rate)
+        t = np.arange(tail-start)/rate
+        fade = np.minimum(1,t/.48)*np.minimum(1,(len(t)/rate-t)/.96)
+        layer = bed[start:tail]
+        for j, key in enumerate(chords[i%4]):
+            w = math.tau*440*2**((key-69)/12)*t
+            for channel, detune in enumerate((.9983,1.0017)):
+                phase = w*detune + .05*np.sin(2.9*t+key)
+                layer[:,channel] += fade*(np.sin(phase)+.14*np.sin(2*phase+.8))/(j+1)
+        for offset, note in ((.08,(74,77,76,69)[i%4]), (.62*(end-start)/rate,74 if i==len(scenes)-1 else 69)):
+            p = np.maximum(0,t-offset)
+            phase = math.tau*440*2**((note-69)/12)*p
+            bell = (.56*np.sin(phase)+.12*np.sin(phase*2.001))*np.minimum(1,p/.02)*np.exp(-p/1.12)
+            layer += (bell*np.minimum(1,(len(t)/rate-t)/.4))[:,None]
+    for delay in (.143,.276,.411):
+        n = round(rate*delay)
+        bed[n:] += .1*bed[:-n,::-1]
+    bed[-rate:] *= np.linspace(1,0,min(len(bed),rate))[:,None]
+    with wave.open(str(path), "wb") as out:
+        out.setparams((2,2,rate,0,"NONE","NONE"))
+        out.writeframes((bed*680).clip(-32767,32767).astype("<i2").tobytes())
+    return [(i, dict(kind="music",start=s["start"],end=s["end"])) for i,s in enumerate(scenes)]
+
+
 def write_music(path, story, scenes):
     cues = [shot.get("music", "none") for shot in story["shots"]]
     if all(cue == "none" for cue in cues):
         return []
+    if story.get("finish") == "studio-v1" and all(cue == "drift" for cue in cues):
+        return ambient_score(path, scenes)
     rate = 32000
     tracks = {cue: read_mono(f"music-{cue}.ogg", rate) if cue in RECORDED else score(cue,rate)
               for cue in set(cues) if cue != "none"}
