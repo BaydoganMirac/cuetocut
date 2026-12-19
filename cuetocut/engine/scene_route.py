@@ -7,6 +7,14 @@ def wants_3d(topic):
                           r"(?!\s+(?:yazıcı\w*|baskı\w*|print\w*|istemiyorum|olmasın|değil))", topic, re.I))
 
 
+def wants_three(topic):
+    return bool(re.search(r"\bthree[. -]?js\b(?!\s+(?:istemiyorum|olmasın|değil))", topic, re.I))
+
+
+def needs_blender(topic):
+    return wants_3d(topic) and (not wants_three(topic) or bool(re.search(r"\bblender\b", topic, re.I)))
+
+
 def wants_web(topic):
     return bool(re.search(r"\b(?:html5?|css3?|javascript|gsap|web animasyon\w*|web animation)\b"
                           r"(?!\s+(?:istemiyorum|olmasın|değil))", topic, re.I))
@@ -18,20 +26,20 @@ def mixed_3d(topic):
             r"\b(?:tamamı\w*|tamamen|tümü\w*|her sahne\w*|baştan sona|entirely|all shots|fully|only 3d)\b",
             topic, re.I):
         return False
-    return wants_web(topic) or bool(re.search(
+    return wants_web(topic) or wants_three(topic) or bool(re.search(
         r"\b(?:karma|karışık|hibrit|hybrid|mixed media|mix with|2[db]|iki boyutlu|gerçek görüntü\w*|"
         r"real footage|hareketli grafik\w*|motion graphics|sadece (?:\w+ ){1,4}3[bd]|yalnızca (?:\w+ ){1,4}3[bd])\b",
         topic, re.I))
 
 
-def configure(project, provider, graphics):
+def configure(project, provider, graphics, *, three=False, blender=None):
     """Only called for new, sourced factual jobs. Never upgrade provider permissions."""
     topic = project["brief"]
     if project.get("style") not in ("auto", "technical"):
         return
-    if wants_3d(topic) and provider in ("claude", "gemini") and mixed_3d(topic):
+    if needs_blender(topic) and provider in ("claude", "gemini") and mixed_3d(topic):
         raise ValueError("Özgün 3B ve karma çekim için Hybrid menüsünden Codex’i seç.")
-    if provider == "codex" and wants_3d(topic):
+    if provider == "codex" and needs_blender(topic):
         if not mixed_3d(topic):
             project.update(style="technical", construct_scene=True)
             return
@@ -40,13 +48,30 @@ def configure(project, provider, graphics):
         if wants_web(topic) and not graphics and (project.get("mixed_scene") or
                 re.search(r"animasyon|animation|hareketli grafik|motion graphics", topic, re.I)):
             raise ValueError("Özel web animasyonu için Üretim hazırlığı ekranından Grafikler’i aç.")
+        if wants_three(topic) and not (graphics and three):
+            raise ValueError("Three.js için Grafikler’i açıp Three.js’i etkinleştir. WebGL 2 gerekli.")
+        if not project.get("motion", 1):
+            if wants_three(topic) or wants_web(topic):
+                raise ValueError("Özel animasyon için hareketli video seç.")
+            return
+        project["auto_direct"] = True
         if graphics:
             project["web_scenes"] = True
+            if three:
+                project["three_scenes"] = True
+        if provider == "codex" and (blender if blender is not None else project.get("mixed_scene")):
+            project["blender_scenes"] = True
+        if project.get("mixed_scene") and not project.get("blender_scenes"):
+            raise ValueError("İstenen karma Blender çekimi için Blender gerekli.")
 
 
 def check_routes(project, routes):
-    is_3d = [route in ("constructed", "blender") for route in routes]
-    if project.get("mixed_scene") and (not any(is_3d) or all(is_3d)):
+    if project.get("three_scenes") and wants_three(project["brief"]) and "three" not in routes:
+        raise ValueError("En az bir Three.js çekimi gerekli.")
+    is_3d = [route in ("constructed", "blender", "three") for route in routes]
+    if project.get("mixed_scene") and not any(route in ("constructed", "blender") for route in routes):
+        raise ValueError("İstenen Blender çekimi eksik.")
+    if project.get("mixed_scene") and all(is_3d) and not wants_three(project["brief"]):
         raise ValueError("Karma plan en az bir 3B çekim ve başka bir yöntem içermeli.")
     if project.get("web_scenes") and wants_web(project["brief"]) and "web" not in routes:
         raise ValueError("İstenen HTML animasyonu için en az bir hareketli web çekimi gerekli.")
@@ -58,10 +83,10 @@ def check_delivery(project, story, media):
         method = source["source_method"]
         custom = method == "blender" and (source.get("camera") or {}).get("action") == "constructed"
         expected = "constructed" if project.get("construct_scene") else shot.get("render_method")
-        if project.get("mixed_scene") and shot.get("spatial_view") and method != "blender":
+        if (project.get("mixed_scene") or project.get("auto_direct")) and shot.get("spatial_view") and method != "blender":
             raise ValueError(f"{i}. sahne için 3B mekanizma bulunamadı.")
         if expected and (not source.get("video") or (expected == "constructed" and not custom)
-                         or (expected == "web" and method != "web")):
+                         or (expected in ("web", "three") and method != expected)):
             raise ValueError(f"{i}. sahne için istenen görüntü yöntemi doğrulanamadı.")
         routes.append("constructed" if custom else method)
     check_routes(project, routes)
@@ -91,8 +116,12 @@ def choose(project, story, shot):
         if shot.get("original_constraints") or shot.get("required_media"):
             return "catalog"
         method = shot.get("render_method")
-        if shot["kind"] == "diagram" and method in ("constructed", "web"):
-            if method == "constructed" and project.get("mixed_scene"):
+        if project.get("auto_direct") and method and shot.get("references") and measured_diagram.mode(shot):
+            return "measured"
+        if shot["kind"] == "diagram" and method in ("constructed", "web", "three"):
+            if method == "three" and project.get("three_scenes"):
+                return method
+            if method == "constructed" and (project.get("blender_scenes") or project.get("mixed_scene")):
                 return method
             if method == "web" and project.get("web_scenes"):
                 return method
@@ -122,5 +151,5 @@ def moving(story, routes, limit, visuals):
             index = story["shots"][i]["asset_number"] - 1
             if 0 <= index < len(visuals) and visuals[index]["kind"] == "video":
                 continue
-        (native if route in ("measured", "schematic", "mechanism","constructed","web") else generation).append(i)
+        (native if route in ("measured", "schematic", "mechanism","constructed","web","three") else generation).append(i)
     return set(native + generation[:limit]) if limit else set()

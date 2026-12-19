@@ -83,11 +83,11 @@ def validated(answer, evidence, moving, language=None):
     return answer if not moving or visible_motion else None
 
 
-def drawings(layer, progress):
+def drawings(layer, progress, palette=PALETTE):
     points = layer["points"]
     xy = [(a["x"] + (b["x"] - a["x"]) * progress, a["y"] + (b["y"] - a["y"]) * progress)
           for a, b in zip(points, layer["end_points"] or points)]
-    color = r"\1c&H" + ass_color(PALETTE[layer["color"]]) + "&"
+    color = r"\1c&H" + ass_color(palette[layer["color"]]) + "&"
     kind = layer["shape"]
     if kind == "label":
         x, y = xy[0]
@@ -143,7 +143,7 @@ def progress_at(layer, t, ending):
     return (1-math.cos(math.pi*u))/2
 
 
-def render(design, target, moving):
+def render(design, target, moving, palette=PALETTE):
     count = 4 * FPS if moving else 1
     with tempfile.TemporaryDirectory(dir=target.parent) as temp:
         folder = Path(temp)
@@ -153,10 +153,10 @@ def render(design, target, moving):
                 t = frame/max(1,count-1)
                 for layer in design["layers"]:
                     progress = progress_at(layer,t,design["ending"])
-                    for shape in drawings(layer, progress):
+                    for shape in drawings(layer, progress, palette):
                         script.write(f"Dialogue: 0,{timestamp(frame)},{timestamp(frame+1)},Drawing,,0,0,0,,{shape}\n")
         output = folder / target.name
-        ff("-f", "lavfi", "-i", f"color=c=0x{PALETTE[design['background']]}:s=720x1280:r={FPS}", "-vf", "ass=drawing.ass",
+        ff("-f", "lavfi", "-i", f"color=c=0x{palette[design['background']]}:s=720x1280:r={FPS}", "-vf", "ass=drawing.ass",
            "-frames:v", str(count), "-an", *(["-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p"] if moving else []),
            output.name, cwd=folder)
         output.replace(target)
@@ -245,27 +245,28 @@ Only return suitable=true if the action and facts remain correct. Previous drawi
         return None
     if art is not None:
         art.update(previous=design,previous_line=shot["narration"])
-    return render_cached(design, folder, key, moving)
+    colors = (direction or {}).get("look", {}).get("colors")
+    return render_cached(design, folder, key, moving, colors)
 
 
-def measured_take(design, cache, moving):
+def measured_take(design, cache, moving, *, colors=None):
     folder = cache / "schematics"
     folder.mkdir(exist_ok=True)
-    key = hashlib.sha256(json.dumps(["measured-v1",design,moving], sort_keys=True).encode()).hexdigest()
-    return render_cached(design, folder, key, moving)
+    key = hashlib.sha256(json.dumps(["measured-v2",design,moving,colors], sort_keys=True).encode()).hexdigest()
+    return render_cached(design, folder, key, moving, colors)
 
 
-def render_cached(design, folder, key, moving):
+def render_cached(design, folder, key, moving, colors=None):
     from . import hyperframes
     if moving and (runtime := os.environ.get(hyperframes.ENV)):
         output = folder / (key + "-hf-" + hyperframes.VERSION + ".mp4")
         if not output.is_file():
             try:
-                hyperframes.render(Path(runtime), design, PALETTE, output, FPS)
+                hyperframes.render(Path(runtime), design, colors or PALETTE, output, FPS)
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
                 raise ValueError("Hareketli grafik doğrulanamadı. Grafikler bölümünden standart çizime geçebilirsin.") from error
         return output
     target = folder / (key + (".mp4" if moving else ".png"))
     if not target.is_file():
-        render(design, target, moving)
+        render(design, target, moving, colors or PALETTE)
     return target

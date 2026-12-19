@@ -25,7 +25,7 @@ Starting from a topic on Windows? Open **Yerel stüdyo → Yerel ▾** and [choo
 
 For a spatial explanation, include **3D** in the topic and choose the automatic or technical style. With [Blender](https://www.blender.org/download/) installed, CueToCut can build a model for the subject and check the camera angles before rendering.
 
-For mixed shots, turn on **Üretim hazırlığı → Grafikler** and use **Hybrid → Codex** for a new explainer. Try “Show two gears in 3D, then compare their rotations with an HTML animation.” [Setup and limits][tools]
+For a new explainer, select **Stüdyo seçsin** and describe your topic. The director chooses the medium for each shot and carries the subject and palette across cuts. Enable **Üretim hazırlığı → Grafikler** to add HTML animation and Three.js. [Setup and limits][tools]
 
 ## Türkçe
 
@@ -43,7 +43,7 @@ Windows’ta **Yerel stüdyo → Yerel ▾** menüsünden [üretim yöntemini se
 
 Bir hareketi farklı açılardan göstermek için konuna **3B** ekle ve **Stüdyo seçsin** veya **Teknik şema** ile devam et. [Blender](https://www.blender.org/download/) kuruluysa CueToCut konuya göre bir model oluşturabilir ve çekimden önce kamera açılarını denetleyebilir.
 
-Aynı bilgi videosunda 3B ve hareketli grafikleri birlikte kullanmak için **Üretim hazırlığı → Grafikler** seçeneğini aç. **Hybrid → Codex** ile örneğin “İki dişliyi 3B göster, ardından dönüşlerini HTML animasyonuyla karşılaştır” yaz. [Kurulum ve kapsam][tools]
+Yeni bir **Bilgilendirici** projede **Stüdyo seçsin** ile konunu yaz. Yönetmen her sahnenin tekniğini seçer, ana nesneyle renkleri çekimler arasında korur. HTML ve Three.js için **Üretim hazırlığı → Grafikler** seçeneğini aç. [Kurulum ve kapsam][tools]
 
 Mac paketi Apple Silicon işlemcili bilgisayarlar içindir. Windows’ta taşınabilir paketi seçtiysen ZIP’i bir klasöre çıkar ve `CueToCut.exe` dosyasını aç.
 

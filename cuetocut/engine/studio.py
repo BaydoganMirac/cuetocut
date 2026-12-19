@@ -3,7 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from . import blender_scene, construction, director, scene_route, spatial, storytelling, timeline
+from . import blender_scene, construction, director, film_look, scene_route, spatial, storytelling, timeline
 from .providers import INT, STRING, array, obj
 from .render import FPS
 
@@ -13,6 +13,8 @@ def plan(project, story, *, reuse=False):
     timings = project.get("voice_frames")
     if timings and (len(timings)!=len(story["shots"]) or any(type(n) is not int or n<1 for n in timings)):
         raise ValueError("Ses ve çekim planı uyuşmuyor.")
+    if story.get("film_look"):
+        film_look.validate(story)
     for i,shot in enumerate(story["shots"]):
         beat = {k:shot[k] for k in ("visual","narration","motion","references","motion_take","drawing_take","drawing_review","sound",
                 "original_constraints","asset_number","required_media") if shot.get(k)}
@@ -22,6 +24,8 @@ def plan(project, story, *, reuse=False):
                 raise ValueError(f"{i+1}. sahnenin yöntemi zorunlu görüntü veya cihaz koşullarıyla çelişiyor.")
             route = "previous"
         beat.update(scene=i+1,route=route)
+        if story.get("film_look"):
+            beat.update(film_look.direction(story, i))
         if route == "mechanism" and shot.get("spatial_view"):
             beat["spatial_view"] = shot["spatial_view"]
         if timings:
@@ -197,7 +201,10 @@ def build(cache, project, score, sources, notify, *, findings=""):
     evidence = [[k,v] for k,v in allowed.items() if any(k in b["references"] for b in score)]
     brief = dict(topic=project["brief"],shots=score,sources=evidence)
     design_prompt = construction.DESIGN+FORMS+storytelling.guidance(("cuetocut-art-direction","cuetocut-rig","cuetocut-animation"))
-    if project.get("mixed_scene"):
+    if score[0].get("look"):
+        design_prompt += ("\nKeep shot.look.identity, screen direction, and material colors from look.colors. "
+                          "Match incoming and end_state. Keep recurring parts recognizable across media.")
+    if project.get("mixed_scene") or project.get("auto_direct"):
         design_prompt += ("\nBuild only the 3D inserts in shots. film_scene denotes the position in the "
                           "full edit. Use local scene numbers for all takes. Hold the model between inserts.")
     action_prompt = MOTION+storytelling.guidance(("cuetocut-animation","cuetocut-blocking","motion-design"))

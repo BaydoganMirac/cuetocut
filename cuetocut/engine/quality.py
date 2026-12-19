@@ -239,7 +239,7 @@ def isolated_motion_retake(issues, media):
     if ((source.get("camera") or {}).get("action")=="constructed" and issues[0].get("category")=="pacing"
             and not source.get("reference_scene") and not issues[0].get("identical_edit")):
         return MotionRetake(number, json.dumps([{**issues[0], "retake_motion": True}], ensure_ascii=False))
-    if (source.get("source_method") in ("blender", "web") and issues[0].get("category") == "visual"
+    if (source.get("source_method") in ("blender", "web", "three") and issues[0].get("category") == "visual"
             and (not issues[0].get("opening_check") or (source.get("camera") or {}).get("action") == "constructed")
             and not source.get("reference_scene")):
         return MotionRetake(number, json.dumps([{**issues[0], "retake_motion": True}], ensure_ascii=False))

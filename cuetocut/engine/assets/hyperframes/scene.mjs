@@ -3,12 +3,14 @@ import {readFile, writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {resolve} from 'node:path';
+import {createHash} from 'node:crypto';
 
 const [root, executablePath] = process.argv.slice(2);
 const runtime = createRequire(resolve(root, 'package.json'));
 const {parse} = runtime('acorn');
 const {default: puppeteer} = await import(pathToFileURL(runtime.resolve('puppeteer-core')).href);
-const {tree, css, js, frames, fps} = JSON.parse(await readFile('input.json', 'utf8'));
+const probe = process.argv[4] === '--probe-three';
+const {tree, css, js, three, frames, fps} = probe ? {} : JSON.parse(await readFile('input.json', 'utf8'));
 
 const math = new Set('sin cos tan atan atan2 asin acos abs min max round floor ceil sign sqrt pow hypot exp log trunc'.split(' '));
 const api = new Set(['style', 'attr', 'text']);
@@ -87,7 +89,7 @@ function validate(source) {
   visit(ast, new Set(['frame','frames','fps','t']));
 }
 
-try { validate(js); }
+try { if (!three && !probe) validate(js); }
 catch { process.stderr.write('SCENE_SYNTAX'); process.exit(2); }
 
 const browser = await puppeteer.launch({
@@ -112,6 +114,27 @@ try {
     'srcdoc="<meta http-equiv=Content-Security-Policy content=&quot;default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'&quot;><body>"></iframe>');
   const child = page.mainFrame().childFrames()[0];
   if (!child || !(await child.evaluate(() => self.origin === 'null'))) throw new Error('Isolation failed');
+  if (probe || three) {
+    // Only pinned local library code is evaluated. Scene descriptions are passed by value.
+    const bytes = await readFile(resolve(root, 'three-r180/three.cjs'));
+    if (createHash('sha256').update(bytes).digest('hex') !==
+        '2980c5831824f46d79a39a93feb70dd851538ce5b5480a6463883b319022c51f') throw Error('Three.js integrity');
+    await child.evaluate('globalThis.THREE=(()=>{const exports={};\n'+bytes.toString('utf8')+'\nreturn exports})()');
+    const setup = await readFile(new URL('stage.js', import.meta.url), 'utf8');
+    await child.evaluate(setup);
+    await child.evaluate(spec => globalThis.stage(spec), three || null);
+    for (let i = 0; i < (frames || 0); i++) {
+      await child.evaluate(t => globalThis.paintFrame(t), i / (frames - 1));
+      const jpeg = await page.screenshot({type:'jpeg', quality:94, optimizeForSpeed:true});
+      await writeFile(String(i).padStart(4, '0') + '.jpg', jpeg);
+    }
+  } else await captureWeb(child, page);
+} finally {
+  await browser.close();
+  clearTimeout(deadline);
+}
+
+async function captureWeb(child, page) {
   await child.evaluate(({css, tree}) => {
     const style = document.createElement('style');
     style.textContent = 'body{margin:0;width:720px;height:1280px;overflow:hidden;font:32px Segoe UI,sans-serif}' +
@@ -144,7 +167,4 @@ try {
     const jpeg = await page.screenshot({type:'jpeg', quality:94, optimizeForSpeed:true});
     await writeFile(String(i).padStart(4, '0') + '.jpg', jpeg);
   }
-} finally {
-  await browser.close();
-  clearTimeout(deadline);
 }

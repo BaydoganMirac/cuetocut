@@ -11,6 +11,12 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.111 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.111-preview/CueToCut-Setup-0.2.111-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
 
+## Windows · Dağıtım bekleyen değişiklikler
+
+- Yeni bir **Bilgilendirici** projede **Stüdyo seçsin** ile konunu yaz. Yönetmen sahneye göre arşiv görüntüsü, ölçülü çizim, HTML animasyonu, Three.js veya uygun 3B çekimi seçer. Teknik adı vermen gerekmez.
+- **Üretim hazırlığı → Grafikler** üzerinden Three.js desteğini açabilirsin. Grafikler zaten açıksa aynı menüden ekle. Chrome ya da Edge’de WebGL 2 gerektiği için üretim başlamadan önce cihazda denenir.
+- Stüdyo film boyunca aynı renkleri ve nesne tanımını kullanır. Devam eden Three.js çekimleri parçaların ölçülerini ve son konumunu devralır. [Kurulum ve sınırlar](DEVELOPMENT.md#yerel-üretim)
+
 ## 19 Aralık 2026 · Windows 0.2.111 önizlemesi
 
 [Kurulum, taşınabilir sürüm ve dosya doğrulama bilgileri](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.111-preview)

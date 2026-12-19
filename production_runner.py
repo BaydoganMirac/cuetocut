@@ -442,7 +442,7 @@ def style_sample(job, manifest, summary, timing):
         return None
     methods = {"generated_video", "layers", "water_impact"}
     if style == "technical":
-        methods.update({"schematic","diagram","library","blender","web"})
+        methods.update({"schematic","diagram","library","blender","web","three"})
     if style == "documentary":
         methods.add("catalog")
     for scene in manifest["scenes"]:
@@ -716,6 +716,9 @@ class LocalProduction:
             project["use_local_media"] = True
         project.pop("existing_only", None)
         project.pop("sources_only", None)
+        # A remote request cannot grant rendering capabilities on this device.
+        for key in ("auto_direct", "construct_scene", "mixed_scene", "web_scenes", "three_scenes", "blender_scenes"):
+            project.pop(key, None)
         if getattr(self, "sources_only", False):
             project["sources_only"] = True
             if project["style"] == "auto":

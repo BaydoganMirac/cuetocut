@@ -67,6 +67,59 @@ def install(root, bundled):
         folder.rename(root)
 
 
+THREE_DIR = "three-r180"
+THREE_URL = "https://registry.npmjs.org/three/-/three-0.180.0.tgz"
+THREE_ARCHIVE = ("a3eab2700319ae1f93b04d351aa594c5420a47500bd12f29abbcc3918390c3c1"
+                 "aa7d7f1bf15a022985281db8625f98feee1afc5ecb870d553afa09102502a0f7")
+THREE_HASH = "2980c5831824f46d79a39a93feb70dd851538ce5b5480a6463883b319022c51f"
+THREE_FILES = {"build/three.cjs": THREE_HASH,
+               "LICENSE": "bfe119ea4fd413f5f7ca3fcd63adb0c4a073ed39daa2fe7d3e6b769e21272601"}
+
+
+def three_ready(root):
+    import hashlib
+    try:
+        for name, digest in THREE_FILES.items():
+            path = root / THREE_DIR / Path(name).name
+            if path.stat().st_size > 2100000 or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+                return False
+        return True
+    except OSError:
+        return False
+
+
+def install_three(root):
+    """Optional sidecar for existing graphics installs. No npm scripts or runtime CDN."""
+    import hashlib
+    import io
+    import tarfile
+    from urllib.request import urlopen
+    if three_ready(root):
+        return
+    target = root / THREE_DIR
+    if not installed(root) or target.exists():
+        raise ValueError("Three.js klasörünü ve Grafikler kurulumunu denetle. Mevcut dosyalar korundu.")
+    if shutil.disk_usage(root).free < 16 * 1024**2:
+        raise ValueError("Three.js için üretim diskinde 16 MiB boş alan gerekli.")
+    try:
+        with urlopen(THREE_URL, timeout=35) as response:
+            data = response.read(10000000)
+        if hashlib.sha512(data).hexdigest() != THREE_ARCHIVE:
+            raise ValueError("Three.js arşivi doğrulanamadı.")
+        with tempfile.TemporaryDirectory(dir=root, prefix="ctc-three-") as tmp:
+            staged = Path(tmp) / THREE_DIR
+            staged.mkdir()
+            with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+                for name in THREE_FILES:
+                    with archive.extractfile("package/" + name) as src:
+                        (staged / Path(name).name).write_bytes(src.read(2100000))
+            if not three_ready(Path(tmp)):
+                raise ValueError("Three.js dosyaları doğrulanamadı.")
+            staged.rename(target)
+    except (OSError, tarfile.TarError, KeyError) as exc:
+        raise ValueError("Three.js indirilemedi. Grafikler menüsünden tekrar deneyebilirsin.") from exc
+
+
 def composition(design, palette):
     # Escaped JSON in an inert block. Labels are painted as text, never interpreted as markup.
     data = json.dumps([design, palette], allow_nan=False).replace("<", r"\u003c").replace(">", r"\u003e")

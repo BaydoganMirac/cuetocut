@@ -76,8 +76,8 @@ def validate(plan, seconds):
 
 
 def plan(root, topic, seconds, genre, language, style, *, provider="codex", key=None, model=None):
-    from .scene_route import mixed_3d, wants_3d
-    custom = provider == "codex" and genre == "factual" and style in ("auto", "technical") and wants_3d(topic)
+    from .scene_route import mixed_3d, needs_blender
+    custom = provider == "codex" and genre == "factual" and style in ("auto", "technical") and needs_blender(topic)
     mixed = custom and mixed_3d(topic)
     if custom and not mixed:
         style = "technical"
@@ -105,6 +105,11 @@ def plan(root, topic, seconds, genre, language, style, *, provider="codex", key=
                    "Never invent safety guidance. For high-risk subjects keep narration "
                    "educational and qualified, no risky exercises, speed targets or stunts. "
                    "Use short natural spoken language, no technical drawing instructions in narration.")
+    if genre == "factual" and style in ("auto", "technical") and not custom:
+        prompt += ("\nChoose a medium for each beat according to its purpose. Use footage for evidence, "
+                   "diagram for spatial relations and accurate measurements, layers for motion graphics. "
+                   "The production planner chooses the actual renderer on this device. Describe one "
+                   "consistent subject, physical state, screen direction and match across the cuts.")
     if genre == "fiction":
         prompt += ("\nKeep one continuous story. Each action starts from the preceding result. "
                    "Preserve the subject, setting and requested ending. Write one complete spoken "

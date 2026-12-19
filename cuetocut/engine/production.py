@@ -282,7 +282,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
         studio.record_score(cache, score)
     group, take_indices = studio.constructed_group(score)
     animated = set() if existing_only else scene_route.moving(story, routes, project_info["motion"], visuals)
-    if any(route in ("constructed", "web") and (i not in animated or not story["shots"][i].get("motion_value")
+    if any(route in ("constructed", "web", "three") and (i not in animated or not story["shots"][i].get("motion_value")
                                               or story["shots"][i]["kind"] != "diagram")
            for i, route in enumerate(routes)):
         raise ValueError("Özel 3B çekimler ve web animasyonları hareketli olmalı.")
@@ -450,10 +450,12 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                         # The excerpt editor already inspected the full source and chose a vertical crop.
                         s.update(offset_x=0, offset_y=0, match_subject=False)
             credits.append({**credit, "scene": i + 1})
-        elif routes[i] == "web":
-            notify(f"Sahne {i + 1} · Özel web animasyonu", 32 + int(24*i/len(story["shots"])))
-            source_method = "web"
-            path = web_scene.take(job["provider"], project_info, score[i], sources, cache, notify)
+        elif routes[i] in ("web", "three"):
+            source_method = routes[i]
+            label = "Three.js ile 3B çekim" if source_method == "three" else "Özel web animasyonu"
+            notify(f"Sahne {i + 1} · {label}", 32 + int(24*i/len(story["shots"])))
+            path = web_scene.take(job["provider"], project_info, score[i], sources, cache, notify,
+                                  previous=media[-1] if media else None)
         elif routes[i] == "constructed":
             source_method = "blender"
             take_index = take_indices[i]
@@ -498,7 +500,9 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                     measured = diagrams.get(i)
                     if measured:
                         diagram_kind, design = measured
-                        path = schematic.measured_take(design, cache, i in animated)
+                        colors = score[i].get("look", {}).get("colors")
+                        path = schematic.measured_take(design, cache, i in animated,
+                                                       **({"colors": colors} if colors else {}))
                     else:
                         direction = score[i]
                         if s.get("drawing_review"):
@@ -556,7 +560,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
         source = {"path": path, "video": is_video, "documentary": routes[i] == "catalog",
                   "source_method": source_method, "reused_source": bool(prior),
                   "can_retake_motion": generated_motion and not water_take}
-        if source_method == "web" and score[i].get("frames") and not prior:
+        if source_method in ("web", "three") and score[i].get("frames") and not prior:
             source["motion_frames"] = score[i]["frames"]
         if diagram_kind:
             source["diagram_kind"] = diagram_kind
@@ -569,7 +573,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
         if excerpt:
             source.update(excerpt=excerpt, fit_short_clip=True)
         if is_video and (
-            s.get("piston_view") or source_method in ("schematic", "blender", "web") or generated_motion or layers
+            s.get("piston_view") or source_method in ("schematic", "blender", "web", "three") or generated_motion or layers
             or ((prior or retouched) and previous["scenes"][i].get("fit_short_clip"))
         ):
             source["fit_short_clip"] = True
@@ -585,7 +589,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
         cue = s.get("action_cue", "").strip()
         prior_action = previous["scenes"][i].get("action") if prior else None
         if is_video and (cue or generated_motion or retouched or layers or prior_action or s.get("piston_view")
-                         or source_method in ("schematic", "blender", "web")):
+                         or source_method in ("schematic", "blender", "web", "three")):
             if water_take:
                 source["action"] = water_take[1]
             elif prior_action and all(
@@ -607,14 +611,14 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                     cue,
                     s["narration"],
                     cache,
-                    motion=s["motion"] if generated_motion or retouched or shadow_plate or source_method in ("schematic", "blender", "web") or not cue else "",
+                    motion=s["motion"] if generated_motion or retouched or shadow_plate or source_method in ("schematic", "blender", "web", "three") or not cue else "",
                     check_artifacts=bool(generated_motion or retouched),
                     opening=opening,
                     shadow_plate=shadow_plate,
                     story_brief=brief,
                     later_beat=later_beat,
                     cylinder=source_method == "diagram" and s.get("piston_view") in piston.STROKES,
-                    procedural=source_method in ("blender", "diagram", "schematic", "web"),
+                    procedural=source_method in ("blender", "diagram", "schematic", "web", "three"),
                     # Retain the reviewer only between CPU drawings. Cycles needs the GPU for the next take.
                     follow_up=(source_method != "blender" and routes[i:i + 2] == ["mechanism", "mechanism"]
                                and not spatial.direct(project_info, story, next_shot, i+1)),
@@ -668,7 +672,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                         keep_review_copy(path, cache / (job["id"] + "-review-take.mp4"),
                                          [{"number": i + 1, "start": 0}], [issue])
                     findings = json.dumps([issue], ensure_ascii=False)
-                    if (source_method in ("blender", "web") or routes[i]=="schematic") and job["kind"] == "produce" and not prior and not s.get("motion_take"):
+                    if (source_method in ("blender", "web", "three") or routes[i]=="schematic") and job["kind"] == "produce" and not prior and not s.get("motion_take"):
                         raise MotionRetake(i + 1, findings)
                     if source_method == "generated_video" and drawn_still and job["kind"] == "produce" and issue["retake_motion"]:
                         raise MotionRetake(i + 1, findings)
@@ -694,7 +698,12 @@ def produce(job, local):
     (base / "versions").mkdir(exist_ok=True)
     p, profile, preferences, assets, previous, notes = local.inputs()
     if not previous and p.get("sources_only") and p.get("genre") == "factual":
-        scene_route.configure(p, job["provider"], web_scene.available())
+        graphics = web_scene.available()
+        probe_three = (graphics and job["provider"] in ("codex", "claude", "gemini")
+                       and p.get("style") in ("auto", "technical") and p.get("motion", 1)
+                       and (not scene_route.needs_blender(p["brief"]) or scene_route.mixed_3d(p["brief"])))
+        scene_route.configure(p, job["provider"], graphics, three=bool(probe_three and web_scene.three_available()),
+                              blender=not assets and bool(spatial.executable()))
     progress_detail = ""
     progress_guard = RetryProgress()
 
@@ -800,7 +809,7 @@ def produce(job, local):
                         and previous and previous["scenes"]
                         and editorial.whole_film_feedback(original_story, notes)
                         and {s["number"] for s in previous["scenes"]} <= set(coverage.get("requested_scenes", ()))
-                        and all(s.get("source_method") in {"diagram", "schematic", "library", "illustration", "blender", "web",
+                        and all(s.get("source_method") in {"diagram", "schematic", "library", "illustration", "blender", "web", "three",
                                                           "generated_video", "cleaned_video", "layers", "water_impact"}
                                 for s in previous["scenes"])):
                     raise research.MissingOriginal(min(coverage["requested_scenes"]), coverage)
@@ -833,8 +842,9 @@ def produce(job, local):
         {key: p.get(key) for key in ("title", "brief", "language", "genre", "style", "motion", "current_version")},
         profile, preferences, sources, notes, [(a["id"], a["fingerprint"]) for a in assets],
     ]
-    if p.get("mixed_scene") or p.get("web_scenes"):
-        plan_inputs.append({k: True for k in ("mixed_scene", "web_scenes") if p.get(k)})
+    capabilities = ("mixed_scene", "web_scenes", "auto_direct", "three_scenes", "blender_scenes")
+    if any(p.get(k) for k in capabilities):
+        plan_inputs.append({k: True for k in capabilities if p.get(k)})
     if locks:
         plan_inputs.append({"revision_locks": locks})
     if p.get("existing_only"):
@@ -1095,7 +1105,7 @@ def produce(job, local):
             media, credits = make_media(job, p, story, base, cache, assets, previous, visual_notes, sources,
                                         notify=notify, evidence=evidence,
                                         findings=failures[-1] if failures else "")
-            if p.get("construct_scene") or p.get("mixed_scene") or p.get("web_scenes"):
+            if p.get("construct_scene") or p.get("mixed_scene") or p.get("web_scenes") or p.get("auto_direct"):
                 scene_route.check_delivery(p, story, media)
             progress_detail = visual_progress(media, len(story["shots"]))
             requirements.check(rules, story, media, credits, fixed_voice=fixed_voice)
@@ -1220,7 +1230,7 @@ def produce(job, local):
                         s["number"]: s["action"]["detail"]
                         for s in scenes
                         if s.get("action", {}).get("state") == "uncertain" and
-                        (s["action"].get("cue") or s.get("source_method") in ("blender", "schematic", "diagram", "web")
+                        (s["action"].get("cue") or s.get("source_method") in ("blender", "schematic", "diagram", "web", "three")
                          or (p["genre"] == "fiction" and s.get("source_method") == "generated_video"))
                     },
                 )
@@ -1250,7 +1260,7 @@ def produce(job, local):
                         notes,
                         prior_sheet,
                         {i: detail_positions(grid, i, cylinder=i-1 in cylinders) for i, grid in grids.items()},
-                        spatial_scenes={s["number"] for s in scenes if s.get("source_method") == "blender"},
+                        spatial_scenes={s["number"] for s in scenes if s.get("source_method") in ("blender", "three")},
                         verified_order=order,
                     )
                 # A later full-scene review must not excuse a late reveal in the first two seconds.
@@ -1262,7 +1272,7 @@ def produce(job, local):
                     sequence_rows = {k: {**row, "change": order[int(k)]["observed_on_source"]}
                                      if int(k) in order and not row.get("change") else row for k, row in observations.items()}
                     sequence_cut = sequence.audit(job["provider"], story["shots"], p["genre"], sequence_rows)
-                    if (p.get("construct_scene") or p.get("mixed_scene")) and observation:
+                    if (p.get("construct_scene") or p.get("mixed_scene") or p.get("auto_direct")) and observation:
                         sequence.compare_disputed_cuts(job["provider"],sequence_cut,observation,scenes)
                     if cylinders:
                         sequence.verify_stroke_links(sequence_cut, story["shots"], scenes)

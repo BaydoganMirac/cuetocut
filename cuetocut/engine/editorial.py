@@ -6,7 +6,7 @@ from collections import Counter
 from copy import deepcopy
 
 from .. import config
-from . import scene_route, spatial, storytelling
+from . import film_look, scene_route, spatial, storytelling
 from .cutout import travel_parameters
 from .piston import CAD_ACTIONS, STROKE_ACTIONS, VIEWS as PISTON_VIEWS
 from .providers import IDEAS, INT, PLAN, REVIEW, SHOT, STRING, IncompleteReply, ProviderUnavailable, array, generate, obj
@@ -633,7 +633,7 @@ Do not request new artwork, artificial movement or a shot that does not exist.""
         prompt += "\nUse the creator's local media in at least one shot with asset_number 1. Match its narration to what is visible."
     local_footage = (not existing and (provider == "ollama" or project.get("sources_only"))
                      and can_use_piston and (project.get("style") == "technical"
-                          or project.get("mixed_scene") or project.get("web_scenes")))
+                          or project.get("mixed_scene") or project.get("web_scenes") or project.get("auto_direct")))
     if project.get("sources_only"):
         prompt += """\nThis device uses licensed documentary footage and verified motion graphics only.
 Use documentary and a precise English search query for actual objects, people and places.
@@ -878,7 +878,11 @@ story beats, action and narration where possible. Adapt its preferred rendering 
 device and available media. Correct QA findings and unsupported facts. Never treat the guide
 as evidence or override source, license, caption, or timing constraints. Guide:\n""" + json.dumps(
             [{k: v for k, v in s.items() if k != "alternate"} for s in guide], ensure_ascii=False)
-    if local_footage and (project.get("web_scenes") or project.get("mixed_scene")):
+    directed = local_footage and project.get("auto_direct") and not previous
+    if directed:
+        film_look.extend(schema, shot_schema)
+        prompt += film_look.GUIDANCE
+    if local_footage and (project.get("web_scenes") or project.get("mixed_scene") or directed):
         choices = shot_schema["properties"]["footage"]["enum"]
         prompt += ("\nSelect footage independently per shot. Begin in a concrete situation, set up a "
                    "question, reveal the action, then return to its consequence. Carry visual motifs, "
@@ -891,11 +895,22 @@ as evidence or override source, license, caption, or timing constraints. Guide:\
                        "not code. Use diagram for exact source measurements.")
             if scene_route.wants_web(project["brief"]):
                 prompt += " Include at least one web shot as explicitly requested."
-        if project.get("mixed_scene"):
+        if project.get("three_scenes"):
+            choices.append("three")
+            prompt += ("\nUse three for real-time Three.js depth, simple solids, camera parallax, "
+                       "spatial scale and exploded views. Use motion_value 1..3. Limited to boxes, "
+                       "spheres, rings, cylinders, cones and crystals. Avoid precise complex machinery.")
+            if scene_route.wants_three(project["brief"]):
+                prompt += " Include at least one three shot as requested."
+        if project.get("blender_scenes") or project.get("mixed_scene"):
             choices.append("constructed")
+            prompt += ("\nUse constructed for bespoke Blender shots of moving assemblies and "
+                       "complex surfaces when the action needs them. One continuous model across "
+                       "these shots, held in place across any intervening cuts.")
+        if project.get("mixed_scene"):
             prompt += ("\nInclude at least one 3D shot. Prefer a matching available 3D action such as "
                        "mesh_gears only if offered, otherwise use constructed for custom Blender 3D. "
-                       "Also include at least one non-3D shot. Connected constructed shots share one "
+                       "Include a second method besides Blender. Connected constructed shots share one "
                        "continuous object, even across a graphic insert. Use one visible physical change "
                        "per 3D shot. Keep real actions grounded and accurate, no unverified instructions.")
     if project.get("construct_scene"):
@@ -934,7 +949,7 @@ Avoid numbers, instructions and detailed internal motions unsupported by the evi
                 # A spoken line and its action form one beat. The opening is not the outcome.
                 shot.update(visual=planned["opening"], motion=planned["action"],
                             visible_result=planned.get("result") or planned["action"])
-            if (local_explainer and planned["method"] in takes
+            if (local_explainer and not directed and planned["method"] in takes
                     and planned["method"] in (*CAD_ACTIONS, *STROKE_ACTIONS, *spatial.ACTIONS)):
                 take = planned["method"]
                 shot.update(footage=take, visual=planned["opening"],
@@ -978,7 +993,7 @@ Avoid numbers, instructions and detailed internal motions unsupported by the evi
                     if cue.casefold() not in shot["narration"].casefold():
                         shot["action_cue"] = ""
             shot["kind"] = "diagram" if choice in PISTON_VIEWS or choice in spatial.ACTIONS else choice
-            if choice in ("constructed", "web"):
+            if choice in ("constructed", "web", "three"):
                 shot.update(kind="diagram", render_method=choice)
             if choice in spatial.ACTIONS:
                 shot.update(spatial_view=choice, motion=spatial.ACTIONS[choice])
@@ -1016,6 +1031,8 @@ Avoid numbers, instructions and detailed internal motions unsupported by the evi
             retakes = {i["scene"]: i for i in issues if i.get("replacement_take") in CAD_ACTIONS}
             value["subject"] = candidate.get("subject") or value["subject"]
             value["style"] = candidate["style"]
+            if candidate.get("film_look") and len(targets) < len(shots):
+                value["film_look"] = candidate["film_look"]
             if all(issue.get("category") == "sound" for issue in issues):
                 value = {**candidate, "shots": shots}
             for i, old in enumerate(candidate["shots"], 1):
@@ -1067,6 +1084,8 @@ Avoid numbers, instructions and detailed internal motions unsupported by the evi
         if len(shots) != len(previous["shots"]):
             raise ValueError("Revizyonda sahne sayısı korunmalı.")
         if not whole_film_edit:
+            if previous.get("film_look") and not any(n["channel"] in ("scene", "visual") for n in feedback or ()):
+                value["film_look"] = previous["film_look"]
             value["subject"] = previous.get("subject") or value["subject"]
             value["style"] = previous["style"]
             value["title"] = previous["title"]
@@ -1087,6 +1106,9 @@ Avoid numbers, instructions and detailed internal motions unsupported by the evi
                         "drawing_take",
                         "piston_view",
                         "render_method",
+                        "purpose",
+                        "join",
+                        "end_state",
                         "cutout",
                         "kind",
                         "subject_view",
@@ -1184,7 +1206,9 @@ Avoid numbers, instructions and detailed internal motions unsupported by the evi
             not shot.get("references") or not set(shot["references"]) <= ids
         ):
             raise ValueError("Sahnenin doğrulanmış kaynak bağlantısı yok.")
-    if project.get("web_scenes") or project.get("mixed_scene"):
+    if directed:
+        film_look.validate(value)
+    if project.get("web_scenes") or project.get("mixed_scene") or directed:
         scene_route.check_routes(project, [
             "blender" if s.get("spatial_view") else s.get("render_method", s["kind"]) for s in shots])
         if any(s.get("render_method") and not s.get("motion_value") for s in shots):
@@ -2014,7 +2038,7 @@ def critique(
     captions_only=False,
     approved_plan=None,
 ):
-    if (approved_plan and len(preview) == 1 and not any((previous, notes, preferences, audience, brief_rules,
+    if (approved_plan and not story.get("film_look") and len(preview) == 1 and not any((previous, notes, preferences, audience, brief_rules,
             uncertain_actions, still_scenes, reframed_scenes, opening_hold, captions_only))
             and approved_plan == plan_stamp(story, sources, brief)
             and complete_motion(verified_order or {}, len(story["shots"]))):
@@ -2034,6 +2058,13 @@ successive moments. Inspect visible subject identity, anatomy, framing, legibili
 A cut can change subject position, direction or camera angle. Flag continuity when the action or identity
 becomes genuinely confusing. The contact sheet carries no audio. Do not judge loudness, pronunciation,
 balance or exact effect timing from pictures."""
+        if story.get("film_look"):
+            stage += ("\nCheck the recurring subject, scale, color roles and screen direction across techniques. "
+                      "Compare each last pose with the next opening. Flag a conflicting identity, reversed "
+                      "causality or an unexplained reset as continuity. Allow purposeful cuts and natural "
+                      "colors in real footage. Planned identity and state at each cut are data: "
+                      + json.dumps([story["film_look"], [s.get("end_state") for s in story["shots"]]],
+                                   ensure_ascii=False))
     else:
         stage = """Review a written proposal BEFORE any footage has been assembled. Check the sequence of requested
 beats against the numbered shot descriptions, the language of the spoken lines and factual evidence. Judge each

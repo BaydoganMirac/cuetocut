@@ -28,7 +28,7 @@ from websockets.sync.client import connect
 if not __package__ and not getattr(sys, "frozen", False) and Path(__file__).resolve().parent.name == "client":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cuetocut.engine import director, hyperframes, remote, source_api, storytelling
-from cuetocut.engine.scene_route import supports_sources, hybrid_topic, wants_3d, mixed_3d
+from cuetocut.engine.scene_route import supports_sources, hybrid_topic, wants_3d, mixed_3d, needs_blender, wants_three
 from cuetocut.engine.ema_assets import EMA_FILES, EMA_MODELS_ENV, EMA_REPO, EMA_REVISION, managed_ema_file
 
 if __package__:
@@ -117,7 +117,7 @@ def suggested_genre(topic):
     text = topic.translate(str.maketrans("İIıŞşÇçÜüÖöĞğ", "iiissccuuoogg")).lower()
     if re.search(r"\b(?:masal\w*|kurgu\w*|oyku\w*|hayali|fiction\w*|fairy tale|short story)\b", text):
         return "fiction"
-    if wants_3d(topic):
+    if wants_3d(topic) or wants_three(topic):
         return "factual"
     return "factual" if re.search(r"\b(?:nedir|nasil|neden|ne zaman|kac|gercek(?:ler)?|teknik|ozellikleri(?:ni)?|karsilastir\w*|tarihcesi\w*|bilgiler\w*|belgesel|how|why|what is|facts?|specifications?|specs|explainer|documentary)\b", text) else "fiction"
 
@@ -1662,7 +1662,7 @@ class JobAgent:
     def graphics_enabled(self):
         return (self.graphics_runtime() / ".enabled").is_file() and hyperframes.installed(self.graphics_runtime())
 
-    def graphics_switch(self, enable):
+    def graphics_switch(self, enable, *, three=False):
         self.tool_install_root()
         root = self.graphics_runtime()
         marker = root / ".enabled"
@@ -1674,6 +1674,8 @@ class JobAgent:
         except subprocess.TimeoutExpired as error:
             raise CloudError("Grafik kurulumu zaman aşımına uğradı. Bağlantını denetleyip tekrar dene.") from error
         marker.touch()
+        if three:
+            hyperframes.install_three(root)
 
     def prepare_dependencies(self, stopped=None):
         stopped = self.stop.is_set if stopped is None else stopped
@@ -2005,7 +2007,7 @@ class JobAgent:
         # Project and job IDs stay on the original queue. Build a minimal, local editor input.
         request = {k:job[k] for k in ("id", "project", "kind", "channel", "language", "topic")}
         options = {k:job["options"][k] for k in ("language", "style", "genre", "target_seconds") if k in job["options"]}
-        if options.get("style","auto") == "auto" and wants_3d(job["topic"]) and not mixed_3d(job["topic"]):
+        if options.get("style","auto") == "auto" and needs_blender(job["topic"]) and not mixed_3d(job["topic"]):
             options["style"] = "technical"
         boundaries = [{k:rule[k] for k in ("rule_id","note","is_boundary","kind") if k in rule}
                       for rule in job.get("preferences",()) if rule.get("is_boundary")]
@@ -3193,7 +3195,7 @@ class JobAgent:
 
     def language_wait(self, job):
         if job.get("mode") in ("hybrid", "cloud"):
-            if (job.get("provider") == "codex" and wants_3d(job.get("topic",""))
+            if (job.get("provider") == "codex" and needs_blender(job.get("topic",""))
                     and job.get("options",{}).get("style","auto") in ("auto","technical")
                     and (self.readiness or {}).get("blender_ready") is False):
                 return "Bu çekim için Blender kur ve Üretim hazırlığı ekranında Yeniden denetle’yi seç."
@@ -7374,20 +7376,30 @@ def run(*, sign_in=False):
         if busy or not agent or agent.current is not None:
             return
         active = agent.graphics_enabled()
-        if active:
-            prompt = ("HyperFrames açık. Sahneye özel animasyonları kapatıp standart çizimlere dönmek ister misin? "
-                      "İndirilen dosyaları tekrar kullanabilirsin.")
+        if active and not hyperframes.three_ready(agent.graphics_runtime()):
+            answer = messagebox.askyesnocancel("Hareketli grafikler",
+                "Grafikler açık. Three.js desteğini eklemek ister misin? Yaklaşık 8 MB indirilir, "
+                "2 MB saklanır. WebGL 2 gerekir.\n\nEvet ile ekle, Hayır ile grafikleri kapat. "
+                "İptal mevcut ayarları korur.", parent=window)
+            if answer is None:
+                return
+            enable = answer
         else:
-            prompt = ("Bilgi videolarında yapay zekânın sahneye özel web animasyonları hazırlamasına izin ver. "
-                      "Kurulum için internet, Node.js 22.19 veya üstü, Chrome ya da Edge gerekiyor. "
-                      "Grafikler bu bilgisayarda işlenir. HyperFrames açılsın mı?")
-        if messagebox.askyesno("Hareketli grafikler", prompt, parent=window):
-            worker = agent
-            def switch():
-                worker.graphics_switch(not active)
-                return "Standart grafikler etkin." if active else "HyperFrames hazır. Konuda HTML animasyonu veya karma 3B ve HTML isteyebilirsin."
-            run_setup(switch,
-                      "Standart çizime geçiliyor…" if active else "HyperFrames hazırlanıyor…")
+            prompt = ("Grafikler açık. Web animasyonlarını ve Three.js’i kapatmak ister misin? "
+                      "İndirilen dosyaları tekrar kullanabilirsin." if active else
+                      "Bilgi videolarında stüdyo sahneye göre web animasyonu veya Three.js seçebilir. "
+                      "Kurulum için internet, Node.js 22.19 veya üstü, Chrome ya da Edge gerekir. "
+                      "Three.js için WebGL 2 gerekir. Grafikler açılsın mı?")
+            if not messagebox.askyesno("Hareketli grafikler", prompt, parent=window):
+                return
+            enable = not active
+        worker = agent
+        def switch():
+            worker.graphics_switch(enable, three=enable)
+            return ("Grafikler hazır. Stüdyo uygun sahnelerde HTML ve WebGL 2 destekleniyorsa Three.js kullanabilir."
+                    if enable else "Standart grafikler etkin.")
+        run_setup(switch, "Grafikler hazırlanıyor…" if enable else "Standart çizime geçiliyor…")
+
 
     def prepare_work(existing=False):
         nonlocal setup_existing, rendered_setup

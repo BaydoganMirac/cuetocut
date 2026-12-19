@@ -25,7 +25,11 @@ def story_for(p):
     shots = [dict(footage=method, motion="Door swings out.", visual="Hinged door",
                   narration="Kapı açılıyor.", action_cue="", references=["a"], motion_value=2)
              for method in ("web", "constructed", "web", "constructed")]
-    with patch.object(editorial, "generate", return_value=dict(style="technical", title="Kapı", shots=shots)) as ask:
+    for s in shots:
+        s.update(purpose="Explain the hinge", end_state="Door open")
+    look = dict(palette="copper", identity="Copper door", screen_direction="left to right")
+    with patch.object(editorial, "generate", return_value=dict(style="technical", title="Kapı", shots=shots,
+                                                              film_look=look)) as ask:
         story = editorial.plan("codex", p, {}, SOURCES, [])
     choices = ask.call_args.args[2]["properties"]["shots"]["items"]["properties"]["footage"]["enum"]
     assert {"web", "constructed", "documentary", "diagram"} <= set(choices)
@@ -146,6 +150,7 @@ class WebSceneTests(unittest.TestCase):
             target.write_bytes(b"fixture")
         p = project()
         beat = studio.plan(p, story_for(p))[0]
+        beat.pop("look")  # Legacy receipt without a film palette.
         with (tempfile.TemporaryDirectory() as tmp, patch.object(web_scene,"render",side_effect=draw),
               patch.object(web_scene,"generate",side_effect=[dict(WEB,html="broken"),WEB,WEB]) as ask):
             def take(b):

@@ -17,6 +17,24 @@ Bu projeler yöntemleri karşılaştırmak için incelendi. Kullanıcıdan bu de
 
 ## Karma çekimler ve web animasyonu
 
+### Otomatik yönetmen
+
+Yeni, kaynaklı ve hareketli bilgi videolarında **Stüdyo seçsin** veya **Teknik şema** ile konu yazmak yeterlidir. Yönetmen her sahnede hangi iddianın nasıl gösterileceğini seçer. Aynı yöntem gerekiyorsa arka arkaya kullanabilir. Aşağıdaki seçimler örnektir.
+
+| Sahnenin amacı | Uygun yöntem |
+| --- | --- |
+| Belirli bir kişi, ürün veya gerçek olayı göstermek | Doğrulanmış arşiv görüntüsü |
+| Sayı ve ölçekleri karşılaştırmak | Ölçülü çizim |
+| Bir işleyişi etiket ve oklarla açıklamak | HTML, CSS, SVG ve sınırlı JavaScript |
+| Konum, derinlik veya parçaların ilişkisini göstermek | Three.js |
+| Ayrıntılı bir mekanizmayı hareket ettirmek | Uygun hazır mekanizma veya Codex ile özel Blender modeli |
+
+[Çekim planı](../cuetocut/engine/film_look.py) her çekim için seçim gerekçesini, bitiş durumunu, önceki durumu ve sonraki açılışı saklar. Filmin ortak renkleri, ana nesnesi ve hareket yönü tüm çekimlere taşınır. Teknik çizim ve Three.js aynı renk tablosunu kullanır. HTML tasarımında arka plan ve vurgu kodları kontrol edilir. Uygun geçişlerde önceki üretimin sonuna yakın bir kare de sağlayıcıya iletilir. Gerçek görüntülerin doğal renkleri korunur. Son kurgu denetimi, açıklanamayan konum değişikliklerini ve kimlik uyuşmazlıklarını inceler.
+
+[Three.js çizimi](../cuetocut/engine/assets/hyperframes/stage.js) çevrimdışı bir tarayıcı çerçevesinde çalışır. Yapay zekâ en fazla 36 parça, malzeme, kamera ve hareket bilgisi üretir. Küre, kutu, silindir, koni, halka ve kristal kullanılabilir. Aynı düzenin devamında önceki parçalar son konum ve dönüşleriyle yeniden kullanılır. Yeni bir kompozisyon gerekiyorsa yönetmen ayrı çekim seçebilir. Dosya, doku, dış model, shader veya serbest Three.js kodu alınmaz. [WebGL 2 desteği](https://threejs.org/docs/pages/WebGLRenderer.html) gerçek bir çizimle sınanır. Grafik bileşeni bulunmadığında bu seçenek plana eklenmez.
+
+### Teknik seçimini belirtmek
+
 [Üretim hazırlığı → Grafikler](../DEVELOPMENT.md#yerel-üretim) açıkken Codex, Claude veya Gemini ile hazırlanan yeni kaynaklı bilgi videolarında yönetmen, çizim ve arşiv çekimleri arasına özel bir web animasyonu ekleyebilir. Codex ile karma 3B istendiğinde en az bir 3B ve bir başka görüntü yöntemi doğrulanır. Basit mekanizma kütüphanesi uygunsa oradaki çekim seçilebilir. Birden fazla özgün 3B çekim varsa ortak modelin numaraları ile filmdeki sahne numaraları ayrı tutulur. Ara grafik boyunca modelin son pozu korunur.
 
 - **Süre.** Her çekimin filmdeki konumu ve varsa seslendirmeden ölçülen kare sayısı `direction.json` dosyasına kaydedilir. Özel web çekimi 720 × 1280 çözünürlükte 24 kare/sn ile işlenir. Tek çekim 2–240 kare olabilir. Süre bilgisi yoksa 96 kare kullanılır.
