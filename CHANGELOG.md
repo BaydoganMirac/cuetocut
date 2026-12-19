@@ -11,6 +11,12 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.110 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.110-preview/CueToCut-Setup-0.2.110-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
 
+## Windows · Dağıtım bekleyen değişiklikler
+
+- **Üretim hazırlığı → Grafikler** açıkken bilgi videosunda “HTML animasyonu” isteyebilirsin. Seçtiğin sağlayıcı sahneye özgü HTML, CSS ve hareket kodunu yazar. Animasyon bilgisayarında işlenir.
+- **Hybrid → Codex** ile aynı videoda 3B çekim, hareketli grafik ve uygun arşiv görüntüsü kullanabilirsin. Örneğin “İki dişliyi 3B göster, ardından dönüşlerini HTML animasyonuyla karşılaştır” yaz. [Kurulum ve sınırlar](DEVELOPMENT.md#yerel-üretim)
+- İsteğe bağlı grafik paketi yeniden kullanılır. Ek bir görsel üretim modeli indirmen gerekmez.
+
 ## 19 Aralık 2026 · Windows 0.2.110 önizlemesi
 
 [Kurulum, taşınabilir sürüm ve dosya doğrulama bilgileri](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.110-preview)

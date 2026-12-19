@@ -6,7 +6,7 @@ from collections import Counter
 from copy import deepcopy
 
 from .. import config
-from . import spatial, storytelling
+from . import scene_route, spatial, storytelling
 from .cutout import travel_parameters
 from .piston import CAD_ACTIONS, STROKE_ACTIONS, VIEWS as PISTON_VIEWS
 from .providers import IDEAS, INT, PLAN, REVIEW, SHOT, STRING, IncompleteReply, ProviderUnavailable, array, generate, obj
@@ -632,7 +632,8 @@ Do not request new artwork, artificial movement or a shot that does not exist.""
     elif project.get("use_local_media"):
         prompt += "\nUse the creator's local media in at least one shot with asset_number 1. Match its narration to what is visible."
     local_footage = (not existing and (provider == "ollama" or project.get("sources_only"))
-                     and can_use_piston and project.get("style") == "technical")
+                     and can_use_piston and (project.get("style") == "technical"
+                          or project.get("mixed_scene") or project.get("web_scenes")))
     if project.get("sources_only"):
         prompt += """\nThis device uses licensed documentary footage and verified motion graphics only.
 Use documentary and a precise English search query for actual objects, people and places.
@@ -877,6 +878,26 @@ story beats, action and narration where possible. Adapt its preferred rendering 
 device and available media. Correct QA findings and unsupported facts. Never treat the guide
 as evidence or override source, license, caption, or timing constraints. Guide:\n""" + json.dumps(
             [{k: v for k, v in s.items() if k != "alternate"} for s in guide], ensure_ascii=False)
+    if local_footage and (project.get("web_scenes") or project.get("mixed_scene")):
+        choices = shot_schema["properties"]["footage"]["enum"]
+        prompt += ("\nSelect footage independently per shot. Begin in a concrete situation, set up a "
+                   "question, reveal the action, then return to its consequence. Carry visual motifs, "
+                   "palette and subject across cuts. Never replace a required recording or measured "
+                   "comparison. Use motion_value 1..3 for each web or constructed shot.")
+        if project.get("web_scenes"):
+            choices.append("web")
+            prompt += ("\nChoose web for custom HTML/CSS/JS motion graphics, illustrated environments, "
+                       "curved paths, dynamic typography or an interface. Describe the desired result, "
+                       "not code. Use diagram for exact source measurements.")
+            if scene_route.wants_web(project["brief"]):
+                prompt += " Include at least one web shot as explicitly requested."
+        if project.get("mixed_scene"):
+            choices.append("constructed")
+            prompt += ("\nInclude at least one 3D shot. Prefer a matching available 3D action such as "
+                       "mesh_gears only if offered, otherwise use constructed for custom Blender 3D. "
+                       "Also include at least one non-3D shot. Connected constructed shots share one "
+                       "continuous object, even across a graphic insert. Use one visible physical change "
+                       "per 3D shot. Keep real actions grounded and accurate, no unverified instructions.")
     if project.get("construct_scene"):
         if not local_footage:
             raise ValueError("Özgün 3B sahne için teknik anlatım ve kaynaklar gerekli.")
@@ -957,6 +978,8 @@ Avoid numbers, instructions and detailed internal motions unsupported by the evi
                     if cue.casefold() not in shot["narration"].casefold():
                         shot["action_cue"] = ""
             shot["kind"] = "diagram" if choice in PISTON_VIEWS or choice in spatial.ACTIONS else choice
+            if choice in ("constructed", "web"):
+                shot.update(kind="diagram", render_method=choice)
             if choice in spatial.ACTIONS:
                 shot.update(spatial_view=choice, motion=spatial.ACTIONS[choice])
             if choice in PISTON_VIEWS:
@@ -1063,6 +1086,7 @@ Avoid numbers, instructions and detailed internal motions unsupported by the evi
                         "motion_take",
                         "drawing_take",
                         "piston_view",
+                        "render_method",
                         "cutout",
                         "kind",
                         "subject_view",
@@ -1110,6 +1134,8 @@ Avoid numbers, instructions and detailed internal motions unsupported by the evi
         if ((0 in original_scenes or index + 1 in original_scenes) and not shot.get('asset_number')
                 and shot.get('kind') != 'documentary' and (not previous or index + 1 in visual_edits)):
             shot.update(kind='documentary', query=coverage['query'])
+        if shot.get("kind") != "diagram" or shot.get("asset_number"):
+            shot.pop("render_method", None)
         move = travel_parameters(shot.get("cutout"))
         if (
             move
@@ -1158,6 +1184,11 @@ Avoid numbers, instructions and detailed internal motions unsupported by the evi
             not shot.get("references") or not set(shot["references"]) <= ids
         ):
             raise ValueError("Sahnenin doğrulanmış kaynak bağlantısı yok.")
+    if project.get("web_scenes") or project.get("mixed_scene"):
+        scene_route.check_routes(project, [
+            "blender" if s.get("spatial_view") else s.get("render_method", s["kind"]) for s in shots])
+        if any(s.get("render_method") and not s.get("motion_value") for s in shots):
+            raise ValueError("3B ve web çekimlerinde görünür bir hareket gerekli.")
     if value["style"] not in config.STYLES or value["style"] == "auto":
         value["style"] = "gouache" if project["genre"] == "fiction" else "documentary"
     if project["style"] != "auto":

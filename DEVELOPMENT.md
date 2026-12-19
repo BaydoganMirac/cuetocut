@@ -55,7 +55,11 @@ Aşağıdaki tek çağrı seçeneği, yerel üretimde sadece ilk planı Codex’
 
 **Üretim hazırlığı → Grafikler** isteğe bağlı HyperFrames 0.10.42 desteğini açar. Node.js 22.19+ ile npm ve Chrome veya Edge gerekir. Kurulum sürümleri ve dosya bütünlükleri sabitlenmiştir. Teknik çizim için yalnızca doğrulanmış geometriler ve yazılar yerel şablona verilir. Kurulum kapalıyken standart çizim motoru kullanılır. Açıkken süre, boyut veya hareket kontrolü başarısız olursa ilgili sahne bildirilir. Hazırlık ekranından kapatmak kurulu paketi silmez.
 
-Gerçek grafik entegrasyon testi için `CUETOCUT_TEST_HYPERFRAMES` değerini kurulu çalışma dizinine ayarla ve `python -B -m unittest tests.test_hyperframes` çalıştır. Sınama yalnızca geçici bir ölçü grafiği üretir.
+**Sahneye özel animasyonlar.** Grafikler açıkken yeni, dosyasız bir Bilgilendirici proje başlat. Stüdyo seçsin veya Teknik şema ile 15 ya da 30 saniye seç. Konuda “HTML animasyonu” yazarsan en az bir sahne bu yöntemle hazırlanır. Bağlı sağlayıcı sahnenin HTML, CSS ve sınırlı JavaScript kodunu üretir. Geçerli sağlayıcılar Codex, Claude ve Gemini’dir. Chrome veya Edge bilgisayarında kareleri oluşturur. İstemci bu iş için FLUX, Wan veya yeni bir tarayıcı indirmez.
+
+**Karma 3B çekimler.** Blender kuruluysa Hybrid → Codex ile “İki dişlinin hareketini 3B göster, sonra dönüşlerini HTML animasyonuyla karşılaştır” yaz. Uygun Cloud Codex Hybrid işlerinde seçimi işi alan bilgisayarda yap. Yalnızca “3B” dediğinde tüm çekimlerde özgün 3B koşulu korunur. Animasyon gerekli gerçek görüntünün yerine geçemez. [Çalışma biçimi ve sınırlamalar](docs/video-direction.md#karma-çekimler-ve-web-animasyonu)
+
+Gerçek grafik entegrasyon testi için `CUETOCUT_TEST_HYPERFRAMES` değerini kurulu çalışma dizinine ayarla ve `python -B -m unittest tests.test_hyperframes tests.test_web_scene` çalıştır. Bu testler geçici bir ölçü grafiği ve kısa bir SVG animasyonu işler. Model çağrısı yapmaz.
 
 Kurulum dosyası masaüstü istemcisini ve üretim motoru kaynaklarını taşır. Windows’ta **Üretim hazırlığı** ekranını aç. **Bileşenleri kur**, `requirements-engine.txt` paketleri için ayrı bir Python ortamı hazırlar. Bu ekranda video araçlarını ve depolamayı denetleyebilir, gereken modelleri indirebilirsin. Yerel dosyalar ve iş durumları cihazda saklanır. PostgreSQL Cloud’da çalışır.
 

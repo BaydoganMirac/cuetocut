@@ -8,21 +8,40 @@ from .providers import INT, STRING, array, obj
 from .render import FPS
 
 
-def plan(project, story):
+def plan(project, story, *, reuse=False):
     beats, cursor = [], 0
     timings = project.get("voice_frames")
     if timings and (len(timings)!=len(story["shots"]) or any(type(n) is not int or n<1 for n in timings)):
         raise ValueError("Ses ve çekim planı uyuşmuyor.")
     for i,shot in enumerate(story["shots"]):
-        beat = {k:shot[k] for k in ("visual","narration","motion","references","motion_take","sound",
+        beat = {k:shot[k] for k in ("visual","narration","motion","references","motion_take","drawing_take","drawing_review","sound",
                 "original_constraints","asset_number","required_media") if shot.get(k)}
         route = "constructed" if project.get("construct_scene") else scene_route.choose(project,story,shot)
+        if shot.get("render_method") and route != shot["render_method"]:
+            if not reuse or route in ("catalog", "upload"):
+                raise ValueError(f"{i+1}. sahnenin yöntemi zorunlu görüntü veya cihaz koşullarıyla çelişiyor.")
+            route = "previous"
         beat.update(scene=i+1,route=route)
+        if route == "mechanism" and shot.get("spatial_view"):
+            beat["spatial_view"] = shot["spatial_view"]
         if timings:
             beat.update(start_frame=cursor,frames=timings[i],seconds=round(timings[i]/FPS,3))
             cursor += timings[i]
         beats.append(beat)
+    scene_route.check_routes(project, ["blender" if b.get("spatial_view") else b["route"] for b in beats])
     return beats
+
+
+def constructed_group(score):
+    """Keep public film positions stable while Blender numbers just its own takes."""
+    group, indices = [], {}
+    for i, beat in enumerate(score):
+        if beat["route"] == "constructed":
+            indices[i] = len(group)
+            group.append(beat)
+    if len(group) != len(score):
+        group = [dict(beat, film_scene=beat["scene"], scene=n) for n, beat in enumerate(group, 1)]
+    return group, indices
 
 
 def record_score(cache, score):
@@ -178,6 +197,9 @@ def build(cache, project, score, sources, notify, *, findings=""):
     evidence = [[k,v] for k,v in allowed.items() if any(k in b["references"] for b in score)]
     brief = dict(topic=project["brief"],shots=score,sources=evidence)
     design_prompt = construction.DESIGN+FORMS+storytelling.guidance(("cuetocut-art-direction","cuetocut-rig","cuetocut-animation"))
+    if project.get("mixed_scene"):
+        design_prompt += ("\nBuild only the 3D inserts in shots. film_scene denotes the position in the "
+                          "full edit. Use local scene numbers for all takes. Hold the model between inserts.")
     action_prompt = MOTION+storytelling.guidance(("cuetocut-animation","cuetocut-blocking","motion-design"))
     screening = storytelling.guidance(("cuetocut-screening",))
     pipeline = hashlib.sha256(spatial.SCRIPT.read_bytes()+Path(timeline.__file__).read_bytes()+

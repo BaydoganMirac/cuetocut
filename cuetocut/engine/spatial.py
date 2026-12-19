@@ -32,7 +32,7 @@ def executable():
 
 
 def direct(project, story, shot, index):
-    if (project.get("genre") != "factual" or story["style"] != "technical"
+    if (project.get("genre") != "factual" or (story["style"] != "technical" and not project.get("mixed_scene"))
             or shot.get("kind") != "diagram"
             or any(shot.get(k) for k in ("asset_number", "original_constraints", "required_media"))
             or not project.get("motion", 1) or not shot.get("references") or not shot.get("motion_value", 1)):
@@ -180,7 +180,7 @@ def cut_evidence(video, scenes, media, shots):
     result = {}
     for scene, source, shot in zip(scenes, media, shots, strict=True):
         action = source.get("action") or {}
-        if (source.get("source_method") not in {"blender", "schematic", "diagram", "generated_video", "cleaned_video"}
+        if (source.get("source_method") not in {"blender", "schematic", "diagram", "web", "generated_video", "cleaned_video"}
                 or action.get("state") != "visible" or not action.get("detail", "").strip()
                 or not scene.get("animated") or scene.get("flat_reframing")
                 or scene.get("narration") != shot["narration"]):

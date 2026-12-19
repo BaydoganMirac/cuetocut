@@ -11,9 +11,19 @@ Bir videoyu iki kez izleyerek değerlendirebiliriz. İlkinde sesi kapatıp neyin
 | [Blender eğitim videosu becerisi](https://github.com/sunxiayi/make-blender-education-video-skill) | Kaynak kontrolü ve temsilî kare incelemesi maliyetli işlemlerden önce gelir. | Bilgi videolarında her çekim bir kaynağa bağlıdır. Denetçi kareleri, söylenenleri ve kaynakları birlikte görür. |
 | [Blender Procedural Animation](https://github.com/remi-kailli/blender-procedural-animation-skill) | Malzeme, eklem, poz ve hareketin ağırlığı ayrı tasarım kararlarıdır. | Ortak model bir kez kurulur. Kamera, hareket ve ortak parça düzeltmeleri farklı kapsamda uygulanır. |
 | [Remotion Skills](https://github.com/remotion-dev/skills) ve [kareler arası değer hesabı](https://www.remotion.dev/docs/interpolate) | Hareket belirli bir karede yeniden hesaplanabilir. | Blender aynı zaman değerini hem önizlemede hem son çekimde kullanır. Önceki konumlar dünya koordinatlarında örneklenir. |
-| [HyperFrames](https://github.com/heygen-com/hyperframes) | Zaman çizelgesi, doğrulama ve işleme ayrı adımlar olarak sınanabilir. | Modelin çıktısı sınırlı sahne verisi olarak kontrol edilir. Kod çalıştırma yetkisi modele verilmez. |
+| [HyperFrames](https://github.com/heygen-com/hyperframes) | Zaman çizelgesi, doğrulama ve işleme ayrı adımlar olarak sınanabilir. | Modelin çıktısı sınırlı sahne verisi olarak kontrol edilir. Özel web çekimlerinde izinli JavaScript ayrıca denetlenir. |
 
 Bu projeler yöntemleri karşılaştırmak için incelendi. Kullanıcıdan bu depoları kurması veya farklı bir sağlayıcıya geçmesi beklenmez. Örnek videolar farklı bütçeler, hazır varlıklar ve insan düzenlemeleri içerebilir. Aynı koşullarda ölçülmüş bir model sıralaması yok.
+
+## Karma çekimler ve web animasyonu
+
+[Üretim hazırlığı → Grafikler](../DEVELOPMENT.md#yerel-üretim) açıkken Codex, Claude veya Gemini ile hazırlanan yeni kaynaklı bilgi videolarında yönetmen, çizim ve arşiv çekimleri arasına özel bir web animasyonu ekleyebilir. Codex ile karma 3B istendiğinde en az bir 3B ve bir başka görüntü yöntemi doğrulanır. Basit mekanizma kütüphanesi uygunsa oradaki çekim seçilebilir. Birden fazla özgün 3B çekim varsa ortak modelin numaraları ile filmdeki sahne numaraları ayrı tutulur. Ara grafik boyunca modelin son pozu korunur.
+
+- **Süre.** Her çekimin filmdeki konumu ve varsa seslendirmeden ölçülen kare sayısı `direction.json` dosyasına kaydedilir. Özel web çekimi 720 × 1280 çözünürlükte 24 kare/sn ile işlenir. Tek çekim 2–240 kare olabilir. Süre bilgisi yoksa 96 kare kullanılır.
+- **Tasarım.** [Web çekimi](../cuetocut/engine/web_scene.py) izinli HTML ve SVG öğeleri, statik CSS ve kareye göre hareket hesaplayan JavaScript üretir. `style`, `attr` ve `text` çağrıları sahnedeki öğelere uygulanır. Matematik, koşul ve sabit sınırlı döngüler desteklenir. Her kare temiz başlangıç durumundan hesaplanır. Harici kütüphane, dosya, ağ isteği, zamanlayıcı ve genel DOM erişimi desteklenmez.
+- **İşleme.** Standart teknik çizimler mevcut HyperFrames şablonunu kullanır. Özel animasyonlarda [çekim programı](../cuetocut/engine/assets/hyperframes/scene.mjs) aynı paketteki Acorn ve Puppeteer ile çalışır. Acorn izin verilen ifadeleri denetler. Model kodu yalnız geçici tarayıcı profilindeki ayrı, çevrimdışı ve kısıtlı çerçevede çalışır. FFmpeg kareleri birleştirir. Bu yol yeni bir Node paketi veya üretken model kurmaz.
+- **Denetim.** Bozuk sahne için bir yerel yeniden yazım istenir. Kare sayısı, boyut ve değişim kontrol edilir. Mevcut hareket, anlatım ve son kurgu incelemeleri de uygulanır. İşlenmiş web sahnesi ile kod verisi projenin `work/graphics` klasöründe tutulur. Süre, anlatım, kanıt veya sahne yönü değişince yeni çıktı hazırlanır.
+- **Kapsam.** Farklı yöntemler ardışık çekimlerde birleşir. Aynı karede 3B nesne üzerine otomatik takipli web katmanı, dışarıdan 3B model indirme ve sınırsız kullanıcı kodu çalıştırma bu sürümün kapsamı dışındadır.
 
 ## Kurulumla gelen beceriler
 

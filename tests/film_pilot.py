@@ -68,14 +68,26 @@ def verify(data):
     assert calls and all(c["model"]==model for c in calls)
     plan = json.loads((project/"work"/"direction.json").read_text(encoding="utf8"))
     assert len(plan["shots"])>=2 and all(s.get("frames") for s in plan["shots"])
+    built = []
     if scene_route.wants_3d(topic):
-        assert all(s["route"]=="constructed" for s in plan["shots"])
-        assert all(s["source_method"]=="blender" for s in manifest["scenes"])
-        for scene in manifest["scenes"]:
+        pairs = list(zip(plan["shots"], manifest["scenes"], strict=True))
+        built = [scene for shot, scene in pairs if shot["route"] == "constructed"]
+        if scene_route.mixed_3d(topic):
+            assert 0 < sum(s["source_method"] == "blender" for s in manifest["scenes"]) < len(pairs)
+            for shot, scene in pairs:
+                if shot.get("spatial_view"):
+                    assert scene["source_method"] == "blender"
+            if scene_route.wants_web(topic):
+                assert any(shot["route"] == scene["source_method"] == "web" for shot, scene in pairs)
+        else:
+            assert len(built) == len(pairs)
+        for scene in built:
+            assert scene["source_method"] == "blender"
             assert scene["camera"]["action"]=="constructed"
             source = version/scene["source_file"]
             assert hashlib.sha256(source.read_bytes()).hexdigest()==scene["source_sha256"]
-        proofs = {s["camera"]["scene_id"] for s in manifest["scenes"]}
+    if built:
+        proofs = {s["camera"]["scene_id"] for s in built}
         assert len(proofs)==1
         proof = project/"work"/("studio-"+proofs.pop()+".json")
         record = json.loads(proof.read_text(encoding="utf8"))

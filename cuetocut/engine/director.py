@@ -76,9 +76,10 @@ def validate(plan, seconds):
 
 
 def plan(root, topic, seconds, genre, language, style, *, provider="codex", key=None, model=None):
-    from .scene_route import wants_3d
+    from .scene_route import mixed_3d, wants_3d
     custom = provider == "codex" and genre == "factual" and style in ("auto", "technical") and wants_3d(topic)
-    if custom:
+    mixed = custom and mixed_3d(topic)
+    if custom and not mixed:
         style = "technical"
     if not topic.strip() or len(topic) > 2500 or seconds not in (15, 30) or language not in ("tr", "en"):
         raise ValueError("Konu, süre ve anlatım dilini kontrol et.")
@@ -91,7 +92,11 @@ def plan(root, topic, seconds, genre, language, style, *, provider="codex", key=
         if not spatial.executable():
             takes = {k: v for k, v in takes.items() if k not in spatial.ACTIONS}
     prompt = (root / SKILL).read_text(encoding="utf-8") + storytelling.directions(language, root)
-    if custom:
+    if mixed:
+        prompt += ("\nDirect a mixed film. Mark custom 3D shots as diagram, other motion graphics as layers, "
+                   "licensed sources as footage. Include both 3D and other shots. In the opening describe "
+                   "the intended medium. Carry the subject, palette and visual outcome across cuts.")
+    elif custom:
         prompt += storytelling.guidance(["cuetocut-blocking"], root)
         prompt += ("\nDirect one short 3D film in a shared location. Use diagram for every method. "
                    "Use one shared time axis. Do not restart the action at a cut. Choose a consistent reference frame. "
@@ -128,7 +133,7 @@ def plan(root, topic, seconds, genre, language, style, *, provider="codex", key=
                    "inside the drawing. These are available actions, not factual sources.\n" + json.dumps(takes))
     prompt += "\n\n" + json.dumps(brief, ensure_ascii=False)
     spec = schema(4 if seconds == 15 else 6, takes, story=genre == "fiction")
-    if custom:
+    if custom and not mixed:
         spec["properties"]["shots"]["items"]["properties"]["method"]["enum"] = ["diagram"]
     if provider == "codex":
         answer = codex_json(prompt, spec, model=model)

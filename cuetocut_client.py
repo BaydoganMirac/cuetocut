@@ -28,7 +28,7 @@ from websockets.sync.client import connect
 if not __package__ and not getattr(sys, "frozen", False) and Path(__file__).resolve().parent.name == "client":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cuetocut.engine import director, hyperframes, remote, source_api, storytelling
-from cuetocut.engine.scene_route import supports_sources, hybrid_topic, wants_3d
+from cuetocut.engine.scene_route import supports_sources, hybrid_topic, wants_3d, mixed_3d
 from cuetocut.engine.ema_assets import EMA_FILES, EMA_MODELS_ENV, EMA_REPO, EMA_REVISION, managed_ema_file
 
 if __package__:
@@ -2005,7 +2005,7 @@ class JobAgent:
         # Project and job IDs stay on the original queue. Build a minimal, local editor input.
         request = {k:job[k] for k in ("id", "project", "kind", "channel", "language", "topic")}
         options = {k:job["options"][k] for k in ("language", "style", "genre", "target_seconds") if k in job["options"]}
-        if options.get("style","auto") == "auto" and wants_3d(job["topic"]):
+        if options.get("style","auto") == "auto" and wants_3d(job["topic"]) and not mixed_3d(job["topic"]):
             options["style"] = "technical"
         boundaries = [{k:rule[k] for k in ("rule_id","note","is_boundary","kind") if k in rule}
                       for rule in job.get("preferences",()) if rule.get("is_boundary")]
@@ -7375,17 +7375,17 @@ def run(*, sign_in=False):
             return
         active = agent.graphics_enabled()
         if active:
-            prompt = ("HyperFrames açık. Teknik çizimlerde standart grafiklere dönmek ister misin? "
+            prompt = ("HyperFrames açık. Sahneye özel animasyonları kapatıp standart çizimlere dönmek ister misin? "
                       "İndirilen dosyaları tekrar kullanabilirsin.")
         else:
-            prompt = ("Doğrulanmış ölçüleri, karşılaştırmaları ve kesitleri HyperFrames ile hareketlendir. "
+            prompt = ("Bilgi videolarında yapay zekânın sahneye özel web animasyonları hazırlamasına izin ver. "
                       "Kurulum için internet, Node.js 22.19 veya üstü, Chrome ya da Edge gerekiyor. "
                       "Grafikler bu bilgisayarda işlenir. HyperFrames açılsın mı?")
         if messagebox.askyesno("Hareketli grafikler", prompt, parent=window):
             worker = agent
             def switch():
                 worker.graphics_switch(not active)
-                return "Standart grafikler etkin." if active else "HyperFrames hazır. Teknik çizimlerde otomatik kullanılacak."
+                return "Standart grafikler etkin." if active else "HyperFrames hazır. Konuda HTML animasyonu veya karma 3B ve HTML isteyebilirsin."
             run_setup(switch,
                       "Standart çizime geçiliyor…" if active else "HyperFrames hazırlanıyor…")
 

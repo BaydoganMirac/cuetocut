@@ -25,6 +25,8 @@ Starting from a topic on Windows? Open **Yerel stüdyo → Yerel ▾** and [choo
 
 For a spatial explanation, include **3D** in the topic and choose the automatic or technical style. With [Blender](https://www.blender.org/download/) installed, CueToCut can build a model for the subject and check the camera angles before rendering.
 
+For mixed shots, turn on **Üretim hazırlığı → Grafikler** and use **Hybrid → Codex** for a new explainer. Try “Show two gears in 3D, then compare their rotations with an HTML animation.” [Setup and limits][tools]
+
 ## Türkçe
 
 **[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac için indir][mac] · [Windows için indir][exe] · [Taşınabilir ZIP][zip]**
@@ -40,6 +42,8 @@ Reels ve TikTok için kısa videolar hazırla. Konunu yaz, görsel tarzını se�
 Windows’ta **Yerel stüdyo → Yerel ▾** menüsünden [üretim yöntemini seç][tools]. Bilgilendirici videolarda **Hybrid → Codex** seçtiğinde senaryoyu Codex hazırlar, Türkçe seslendirmeyi bilgisayarındaki EMA Lightning yapar. Ollama ve ComfyUI gerekmez. **Codex modeli** listesinden hesabında erişimin olan modeli seç. Bu bilgisayarın Cloud’dan aldığı yeni Codex Hybrid işlerinde de aynı seçim kullanılır.
 
 Bir hareketi farklı açılardan göstermek için konuna **3B** ekle ve **Stüdyo seçsin** veya **Teknik şema** ile devam et. [Blender](https://www.blender.org/download/) kuruluysa CueToCut konuya göre bir model oluşturabilir ve çekimden önce kamera açılarını denetleyebilir.
+
+Aynı bilgi videosunda 3B ve hareketli grafikleri birlikte kullanmak için **Üretim hazırlığı → Grafikler** seçeneğini aç. **Hybrid → Codex** ile örneğin “İki dişliyi 3B göster, ardından dönüşlerini HTML animasyonuyla karşılaştır” yaz. [Kurulum ve kapsam][tools]
 
 Mac paketi Apple Silicon işlemcili bilgisayarlar içindir. Windows’ta taşınabilir paketi seçtiysen ZIP’i bir klasöre çıkar ve `CueToCut.exe` dosyasını aç.
 
