@@ -60,9 +60,15 @@ Aynı konularda 15 saniyelik Türkçe senaryo denemelerinin ilk iki sahnesini ku
 
 ## Dördüncü konu ve iki farklı anlatı
 
-30 saniyelik otomatik film için yalnızca “Sabun baloncukları neden rengârenk görünür?” konusu verildi. Kabul edilen metin “Pembe şerit nasıl turkuaza döndü?” diye açılıyor. Sonraki söz zardaki incelmeyi işaret ediyor. Dış ve iç yüzeyden yansıyan iki ışık yolunu izliyoruz. Film baştaki renk değişimine dönüyor. [Arizona Üniversitesi’nin optik açıklaması](https://webs.optics.arizona.edu/gsmith/BubbleColor.html) ince filmde ışığın girişimini ve kalınlığın etkisini anlatıyor. Renk sırası bu örneğin görsel tercihi. Her baloncuk aynı sırayla renk değiştirmez.
+30 saniye hedefiyle, içerik girdisi olarak yalnızca “Sabun baloncukları neden rengârenk görünür?” konusu verildi. Son video 24,19 saniye sürdü. Altı WebGL sahnesi, Türkçe ses ve 19 altyazı parçası otomatik oluşturuldu. Görsel incelemede ikinci sahne geri döndü. Motor, zarı turkuaz bölgede daha ince gösterecek şekilde sahneyi ve devamındaki çekimleri yeniden üretti. Kabul edilen metin “Pembe şerit nasıl turkuaza döndü?” diye açılıyor. Sonraki söz zardaki incelmeyi işaret ediyor. Dış ve iç yüzeyden yansıyan iki ışık yolunu izliyoruz. Film baştaki renk değişimine dönüyor. [Arizona Üniversitesi’nin optik açıklaması](https://webs.optics.arizona.edu/gsmith/BubbleColor.html) ince filmde ışığın girişimini ve kalınlığın etkisini anlatıyor. Renk sırası bu örneğin görsel tercihi. Her baloncuk aynı sırayla renk değiştirmez.
 
 Film metni kesinleştikten sonra aday üretimi ve seçim ayrıldı. Bu son akışla yapılan **ayrı 15 saniyelik metin denemesinde** model “Sabunlu su renksiz. Bu pembe nereden çıktı?” girişini seçti. Burada izleyici rengin kaynağını merak ediyor. Filmde ise aynı noktada rengin neden değiştiğini. Birinin ikinci cümlesini ötekine eklemek merakın yönünü değiştiriyor.
+
+### Liste ve öyküde ne oldu?
+
+Son seçim akışını iki ayrı türde de denedik. Evde telefonla yemek fotoğrafı çekerken yapılan üç hata için “Kek bulanık, peçete net çıkmış.” sözü seçildi. “Telefon öndeki peçeteye odaklanmış.” diyerek ilk hata açıklanıyor. Diğer iki hata gölge ve flaş. Girişte sayıyı duymuyoruz. Bu, açıkça numaralı anlatım isteyen bir yaratıcı için ayrıca belirtilmesi gereken bir tercih.
+
+Türkçe bölge etiketiyle (tr-TR) yapılan öykü denemesinde “Vapura sırtını döndü, yine kaçırdı.” diye başlıyor. İkinci cümlede adamın beklediği yolda annesi görünüyor. Sonraki vapura birlikte biniyorlar. Açılıştaki davranışın anlamı sona doğru değişiyor. Bu iki örnek de yalnızca senaryo denemesi.
 
 ## Yayın sonrasında nasıl sınanır?
 
