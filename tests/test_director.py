@@ -61,7 +61,9 @@ class DirectorTests(unittest.TestCase):
             self.assertNotIn("Private channel", prompt)
             self.assertNotIn(self.channel["id"], prompt)
             self.assertEqual([p.name for p in kwargs["cwd"].iterdir()], ["schema.json"])
-            (kwargs["cwd"] / "plan.json").write_text(json.dumps(example()), encoding="utf-8")
+            hooks = [dict(angle="story", line="Tekne suya iniyor."), dict(angle="puzzle", line="Tekne yüzer mi?"),
+                     dict(angle="contrast", line="Kâğıt suyu sever mi?")]
+            (kwargs["cwd"] / "plan.json").write_text(json.dumps(dict(example(), hooks=hooks)), encoding="utf-8")
             return subprocess.CompletedProcess(command, 0)
         with (patch.dict(os.environ, {"OPENAI_API_KEY":"private"}),
               patch.object(director.shutil, "which", return_value="codex"),

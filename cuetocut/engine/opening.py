@@ -59,7 +59,7 @@ moved and in what direction. Use the first strip to check if the subject is read
     return {**row, "measured_travel": travel} if travel else row
 
 
-def assess(provider, observed, brief, genre, shots, scenes, rules, credits):
+def assess(provider, observed, brief, genre, shots, scenes, rules, credits, *, hook=False):
     samples = opening_samples(scenes)
     number = samples[max(0, observed["sample"]-1)][0]
     result = {"observation":observed, "scene":number, "passed":False}
@@ -90,11 +90,16 @@ number of the fact showing that opening event. Choose 0 for a setting alone or a
     elif action:
         prompt += """The opening needs an action. Choose a fact showing the requested action or its
 result. Choose 0 if only a still subject or camera movement is visible."""
+    elif hook:
+        prompt += "Choose a fact that matches the particular subject or detail named in the opening line."
     else:
         prompt += """For this factual introduction choose the visual fact that shows the specific topic of
 the request. A still view of the requested subject is sufficient. Motion is irrelevant."""
     if genre == "fiction" or action:
         prompt += "\nVisible subject for context: " + observed["subject"]
+    if hook:
+        from .reels import SILENT
+        prompt += SILENT
     prompt += "\nRequest: " + brief + "\nOpening dialogue: " + " ".join(lines)
     prompt += "\nNumbered visual facts: " + json.dumps(facts, ensure_ascii=False)
     verdict = generate(provider, prompt, obj(choice={"type":"integer","enum":list(range(len(facts)+1))}),

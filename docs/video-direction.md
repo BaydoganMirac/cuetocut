@@ -4,6 +4,8 @@ Bir videoyu iki kez izleyerek değerlendirebiliriz. İlkinde sesi kapatıp neyin
 
 ## Konudan yayına
 
+[Reels kancası ve dil seçenekleri](reels-hooks.md) ilk görüntünün, ilk cümlenin ve sonucun birlikte nasıl denetlendiğini açıklar.
+
 Yeni Hybrid veya Cloud AI bilgilendirici işlerinde **Stüdyo seçsin** sahneleri eldeki kaynaklara ve cihazda doğrulanmış araçlara göre planlar. Birbirini izleyen sahneler renkleri, öznenin kimliğini ve önceki çekimin son durumunu paylaşır. Kamera, derinlik, malzeme ve zaman gösterimi farklı teknikler gerektirebilir. Planlayıcı uygun gördüğünde aynı yöntemi birden çok çekimde kullanır.
 
 1. **Kaynaklar** için uzun yayınların ilgili bölümleri taranır. Sürüş konularında [New York DMV motosiklet rehberi](https://dmv.ny.gov/book/export/html/14381) ve [Highway Code](https://www.gov.uk/guidance/the-highway-code/general-rules-techniques-and-advice-for-all-drivers-and-riders-103-to-158) de seçilebilir. Model yalnızca kayıtlı rehberi ve arama ifadelerini seçer. Motor gerçek sayfa metninden alıntı çıkarır, adresi ve içeriğin özet değerini saklar. Birim ve bağlam denetimi sürer. Konu için kanıt bulunamazsa üretim durabilir.

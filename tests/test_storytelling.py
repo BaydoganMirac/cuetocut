@@ -14,7 +14,7 @@ class StoryTests(unittest.TestCase):
         self.project = dict(brief="Bir buluş", language="tr", genre="factual", channel="private-profile")
         self.shots = [dict(narration=t, visual="hidden-spoiler", references=["secret"])
                       for t in ("Neden?", "İp gerildi.", "Düğüm çözüldü.", "Kapı açıldı.")]
-        self.ok = dict(opening="İp", change="Düğüm", payoff="Kapı", verdict="pass", scene=4, reason="Bağ açık.")
+        self.ok = dict(opening="Neden?", change="Düğüm", payoff="Kapı", verdict="pass", scene=4, reason="Bağ açık.")
 
     def test_installed_skills_are_required_and_used_in_planning(self):
         root = Path(__file__).resolve().parents[1]
@@ -24,7 +24,9 @@ class StoryTests(unittest.TestCase):
                  for s in self.shots]
         for shot in shots:
             del shot["visual"], shot["references"]
-        with patch.object(director, "codex_json", return_value={"shots": shots}) as ask:
+        hooks = [dict(angle="puzzle", line="Neden?"), dict(angle="story", line="Kilit nerede?"),
+                 dict(angle="contrast", line="İp gevşek.")]
+        with patch.object(director, "codex_json", return_value={"shots": shots, "hooks":hooks}) as ask:
             director.plan(root, "Bir buluş", 15, "factual", "tr", "auto")
         prompt = ask.call_args.args[0]
         for name in storytelling.WRITING + storytelling.VISUALS:
@@ -42,6 +44,7 @@ class StoryTests(unittest.TestCase):
             for private in ("hidden-spoiler", "secret", "private-profile"):
                 self.assertNotIn(private, prompt)
             self.shots.reverse()
+            ask.return_value = dict(self.ok, opening="Kapı", payoff="Neden?")
             self.assertNotEqual(stamp, run(stamp))
             self.assertEqual(ask.call_count, 2)
 

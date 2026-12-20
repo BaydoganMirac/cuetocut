@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import storytelling
+from . import reels, storytelling
 
 
 METHODS = ("footage", "diagram", "illustration", "layers", "video")
@@ -76,12 +76,17 @@ def validate(plan, seconds):
 
 
 def plan(root, topic, seconds, genre, language, style, *, provider="codex", key=None, model=None):
+    return _draft(root, topic, seconds, genre, language, style, provider=provider, key=key, model=model)["shots"]
+
+
+def _draft(root, topic, seconds, genre, language, style, *, provider, key, model, correction=""):
     from .scene_route import mixed_3d, needs_blender
     custom = provider == "codex" and genre == "factual" and style in ("auto", "technical") and needs_blender(topic)
     mixed = custom and mixed_3d(topic)
     if custom and not mixed:
         style = "technical"
-    if not topic.strip() or len(topic) > 2500 or seconds not in (15, 30) or language not in ("tr", "en"):
+    language = reels.locale(language)
+    if not topic.strip() or len(topic) > 2500 or seconds not in (15, 30):
         raise ValueError("Konu, süre ve anlatım dilini kontrol et.")
     brief = dict(topic=topic, seconds=seconds, genre=genre, language=language, style=style)
     takes = technical_takes() if genre == "factual" and style == "technical" else {}
@@ -112,8 +117,8 @@ def plan(root, topic, seconds, genre, language, style, *, provider="codex", key=
                    "diagram for spatial relations and accurate measurements, layers for motion graphics. "
                    "The production planner chooses the actual renderer on this device. Describe one "
                    "consistent subject, physical state, screen direction and match across the cuts. "
-                   "Write one conversational sentence per beat. For 15 seconds aim for 6 to 8 words "
-                   "per shot. Put each action in the same sentence as its visible effect.")
+                   "Write one conversational sentence per beat. Put each action in the same sentence "
+                   "as its visible effect. Let the opening be shorter than later beats.")
     if genre == "fiction":
         prompt += ("\nKeep one continuous story. Each action starts from the preceding result. "
                    "Preserve the subject, setting and requested ending. Write one complete spoken "
@@ -140,16 +145,55 @@ def plan(root, topic, seconds, genre, language, style, *, provider="codex", key=
                    "moving parts must remain in view. Vary between overall "
                    "mechanism, joint detail and travel as the explanation changes. Never request text "
                    "inside the drawing. These are available actions, not factual sources.\n" + json.dumps(takes))
-    prompt += "\n\n" + json.dumps(brief, ensure_ascii=False)
+    if correction:
+        brief["editor_feedback"] = correction
+    prompt += reels.CHOICES + "\n\n" + json.dumps(brief, ensure_ascii=False)
     spec = schema(4 if seconds == 15 else 6, takes, story=genre == "fiction")
+    reels.extend(spec)
     if custom and not mixed:
         spec["properties"]["shots"]["items"]["properties"]["method"]["enum"] = ["diagram"]
-    if provider == "codex":
-        answer = codex_json(prompt, spec, model=model)
-    else:
-        from .remote import structured
-        answer = structured(provider, prompt, spec, key=key)
-    return validate(answer, seconds)
+    for attempt in range(2):
+        if provider == "codex":
+            answer = codex_json(prompt, spec, model=model)
+        else:
+            from .remote import structured
+            answer = structured(provider, prompt, spec, key=key)
+        try:
+            hooks = reels.choices(answer)
+        except ValueError:
+            if attempt:
+                raise
+            prompt += ("\nRegenerate three distinct lines and angles. Include a concrete statement. "
+                       "Copy hooks[0].line into shots[0].narration exactly.")
+            continue
+        shots = validate({"shots":answer["shots"]}, seconds)
+        return dict(language=language, hooks=hooks, shots=shots)
+
+
+def reel_script(root, topic, seconds, genre, language, *, model=None):
+    """Text-only preview. No source lookup, media job, user files or voice selection."""
+    from .quality import QualityFailure
+    from .providers import IncompleteReply
+    language = reels.locale(language)
+    project = dict(brief=topic, language=language, genre=genre)
+
+    def judge(provider, prompt, spec, **kwargs):
+        return codex_json(prompt, spec, model=model)
+
+    correction = ""
+    for attempt in range(2):
+        draft = _draft(root, topic, seconds, genre, language, "auto", provider="codex", key=None,
+                       model=model, correction=correction)
+        try:
+            storytelling.review("codex", project, draft["shots"], judge=judge, root=root)
+        except QualityFailure as error:
+            correction = json.loads(str(error))[0]["detail"]
+            if attempt:
+                raise ValueError(correction) from error
+        except IncompleteReply as error:
+            raise ValueError("Senaryo kontrolü tamamlanamadı.") from error
+        else:
+            return draft
 
 
 class DirectorTimeout(ValueError):

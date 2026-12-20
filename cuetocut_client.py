@@ -6107,6 +6107,92 @@ def run(*, sign_in=False):
         studio_script = script
         studio_script_button.configure(text="Senaryoyu düzenle" if script else "Hazır senaryom var")
 
+    def reel_preview():
+        topic = studio_topic.get("1.0", "end-1c").strip()
+        if busy or not agent:
+            return
+        if not 3 <= len(topic) <= 2500:
+            message("Önce konu alanına 3–2500 karakterlik bir konu yaz.", error_color)
+            studio_topic.focus_set()
+            return
+        worker = agent
+        seconds = int(studio_duration.get().split()[0])
+        genre = suggested_genre(topic) if studio_genre_auto else tuple(LOCAL_GENRES)[studio_genre.current()]
+        selected = studio_channel.current()
+        dialog = tk.Toplevel(window, bg=surface, padx=16, pady=14)
+        dialog.title("Reels senaryosu")
+        dialog.transient(window)
+        apply_windows_chrome(dialog, dark_titlebar=not light)
+        label(dialog, "Kanca ve senaryo", weight="bold").pack(fill="x")
+        label(dialog, f"{topic[:92]} · {seconds} sn", wraplength=490).pack(fill="x", pady=(3, 8))
+        row = tk.Frame(dialog, bg=surface)
+        row.pack(fill="x")
+        label(row, "Hedef dil").pack(side="left")
+        locale = ttk.Combobox(row, width=14, values=("tr", "en", "es-MX", "pt-BR", "fr", "de", "ar", "hi", "ja", "zh-Hant"))
+        locale.set(studio_channels[selected]["language"] if selected >= 0 else "tr")
+        locale.pack(side="left", padx=8)
+        label(dialog, "Listede olmayan bir dil kodunu da yazabilirsin. Codex’e konu, dil, tür ve süre gönderilir. "
+              "Bu taslak kaynak doğrulaması, seslendirme veya video üretimi başlatmaz.",
+              color=muted, wraplength=490).pack(fill="x", pady=(6, 0))
+        status = label(dialog, "", wraplength=490)
+        status.pack(fill="x", pady=(6, 2))
+        body = tk.Text(dialog, wrap="word", width=58, height=14, padx=10, pady=8, bg=field,
+                       fg=text, insertbackground=text, highlightbackground=border, state="disabled")
+        body.pack(fill="both", expand=True)
+        actions = tk.Frame(dialog, bg=surface)
+        actions.pack(fill="x", pady=(10, 0))
+        def notify_preview(line, color):
+            if dialog.winfo_exists():
+                status.configure(text=line, fg=color)
+        def ready(draft):
+            if not dialog.winfo_exists():
+                return
+            script = "\n".join(s["narration"] for s in draft["shots"])
+            alternatives = "\n".join(h["line"] for h in draft["hooks"][1:])
+            body.configure(state="normal")
+            body.delete("1.0", "end")
+            body.insert("1.0", script + "\n\nDiğer kanca seçenekleri\n" + alternatives)
+            body.configure(state="disabled")
+            def copy():
+                window.clipboard_clear()
+                window.clipboard_append(script)
+                notify_preview("Seslendirilecek metin kopyalandı.", accent)
+            copy_button.configure(command=copy, state="normal")
+            notify_preview(f"{draft['language']} · İlk cümle seçilen kanca. Kopyalama yalnızca ana metni alır.", accent)
+        def draft_script():
+            from cuetocut.engine import reels
+            try:
+                language = reels.locale(locale.get().strip())
+            except ValueError as error:
+                notify_preview(str(error), error_color)
+                return
+            def work():
+                try:
+                    return director.reel_script(worker.root, topic, seconds, genre, language, model=worker.codex_model)
+                except ValueError as error:
+                    raise CloudError(str(error)) from error
+            def finish(error):
+                if dialog.winfo_exists():
+                    locale.configure(state="normal")
+                    generate_button.configure(state="normal")
+            generate_button.configure(state="disabled")
+            copy_button.configure(state="disabled")
+            locale.configure(state="disabled")
+            body.configure(state="normal")
+            body.delete("1.0", "end")
+            body.configure(state="disabled")
+            start(work, ready, "Üç giriş hazırlanıyor ve seçilen metin denetleniyor…",
+                  notify=notify_preview, finished=finish)
+        generate_button = button(row, "Codex ile yaz", draft_script, primary=True)
+        generate_button.pack(side="right")
+        button(actions, "Kapat", dialog.destroy).pack(side="left")
+        copy_button = button(actions, "Senaryoyu kopyala", lambda: None)
+        copy_button.pack(side="right")
+        copy_button.configure(state="disabled")
+        dialog.bind("<Escape>", lambda _: dialog.destroy())
+        dialog.grab_set()
+        locale.focus_set()
+
     def edit_studio_script():
         editor = tk.Toplevel(window, bg=surface, padx=18, pady=15)
         editor.title("Hazır senaryo")
@@ -6758,6 +6844,7 @@ def run(*, sign_in=False):
         enabled(studio_asset, not busy)
         enabled(studio_files, bool(studio_channels) and not busy)
         enabled(studio_script_button, not busy)
+        enabled(studio_reel_button, not busy)
         enabled(studio_clear, not busy)
         enabled(studio_back, not busy)
 
@@ -7609,6 +7696,8 @@ def run(*, sign_in=False):
     studio_back = button(studio_actions, "Kliplere dön", lambda: show("library"))
     studio_script_button = button(studio_topic_row, "Hazır senaryom var", edit_studio_script)
     studio_script_button.pack(side="right")
+    studio_reel_button = button(studio_topic_row, "Reels senaryosu", reel_preview)
+    studio_reel_button.pack(side="right", padx=4)
     studio_style = button(studio_options, "Görsel tarz", choose_studio_style)
     studio_style.pack(side="left")
     studio_method = button(studio_options, "Yerel ▾", select_production_method)
@@ -7867,6 +7956,12 @@ if __name__ == "__main__":
         if getattr(sys, "frozen", False):
             engine = Path(sys._MEIPASS) / "engine"
             storytelling.directions("tr", engine)
+            # Exercise the packaged script reviewer without opening a provider connection.
+            sample_script = [{"narration":"¿Qué flota?"}, {"narration":"El hielo flota."}]
+            sample_verdict = dict(opening="Qué flota", change="Buz", payoff="El hielo", verdict="pass",
+                                  scene=2, reason="Yanıt ikinci cümlede.")
+            storytelling.review("codex", dict(brief="Hielo", language="es-MX", genre="factual"),
+                                sample_script, judge=lambda *args, **kwargs: sample_verdict, root=engine)
             storytelling.guidance(storytelling.ANIMATION, engine)
             (engine / director.SKILL).read_text(encoding="utf-8")
             if app_version() == "unknown" or not all((engine / name).is_file() for name in (

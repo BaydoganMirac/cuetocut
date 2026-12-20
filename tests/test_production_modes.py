@@ -137,7 +137,10 @@ class ProductionModes(unittest.TestCase):
             requests = []
             def accept(req,timeout):
                 requests.append(req)
-                text = json.dumps({"shots":self.guide} if len(requests)==1 else {"visible":True})
+                hooks = [dict(angle="puzzle",line=self.guide[0]["narration"]),
+                         dict(angle="demonstration",line="İşaret ilerliyor."),
+                         dict(angle="contrast",line="Öteki uç sabit kalıyor.")]
+                text = json.dumps({"shots":self.guide, "hooks":hooks} if len(requests)==1 else {"visible":True})
                 parts = [dict(type="text",text=text)]
                 response = (dict(stop_reason="end_turn",content=parts) if name=="claude" else
                             dict(status="completed",steps=[dict(type="model_output",content=parts)]))

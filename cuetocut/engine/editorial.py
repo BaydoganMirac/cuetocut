@@ -669,7 +669,10 @@ Do not request illustrations, invented footage or a generated camera move."""
         # For a missing link, let the writer hear both sides of the cut once.
         # Repeated story findings require a fresh outline instead of a loop of line edits.
         repair_categories = {"narration"}
-        if local_explainer and provider=="codex" and not any("story_arc" in f for f in failures[:-1]):
+        rewrite_hook = isinstance(issues, list) and any(
+            isinstance(issue, dict) and issue.get("rewrite_hook") for issue in issues)
+        if (local_explainer and provider=="codex" and not rewrite_hook
+                and not any("story_arc" in f for f in failures[:-1])):
             repair_categories.add("story_arc")
         if isinstance(issues, list) and issues and all(
             isinstance(item, dict) and item.get("category") in repair_categories
@@ -865,11 +868,15 @@ When internal_only is set, never illustrate a non-mechanism view."""
                    "if exterior is specified). Video requires an actual moving clip, photo requires a still. "
                    "Do not substitute one for the other. " + json.dumps(types))
     guide = project.get("scene_guide") if not previous and not fixed_narration else None
+    if not previous and not fixed_narration and not project.get("device_draft"):
+        from . import reels
+        prompt += reels.writing(project["language"])
     if project.get("device_draft") and not previous and not fixed_narration:
         prompt += storytelling.directions(project["language"])
         if failures and '"story_arc"' in failures[-1]:
             prompt += ("\nThe previous narration failed a listening review. Rewrite the whole passage "
-                       "around the identified gap. The draft guide is provisional. Supplied evidence, "
+                       "around the identified gap. Revise the first image, spoken hook, next clue and "
+                       "payoff as a unit. The draft guide is provisional. Supplied evidence, "
                        "timing, creator requirements and safety constraints remain binding.\n" + failures[-1])
     if guide:
         schema["properties"]["shots"].update(minItems=len(guide), maxItems=len(guide))

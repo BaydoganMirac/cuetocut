@@ -1058,7 +1058,7 @@ def produce(job, local):
                 voice_review.check_load(story["shots"], p["language"])
             if spoken_review:
                 if phase == "review_plan":
-                    notify("Anlatımın akışı, tekrarlar ve sonuç denetleniyor", 18)
+                    notify("Kanca, anlatım akışı ve kancanın karşılığı denetleniyor", 18)
                 listen()
             factual = p["genre"] == "factual"
             evidence = []
@@ -1242,7 +1242,7 @@ def produce(job, local):
                     first_look = opening.observe(job["provider"], observation / "opening.jpg",
                                                  detail if detail.is_file() else None)
                     opening_check = opening.assess(job["provider"], first_look, p["brief"], p["genre"],
-                                                   story["shots"], scenes, rules, credits)
+                                                   story["shots"], scenes, rules, credits, hook=spoken_review)
                     if not observations:
                         notify("Altyazısız çekimlerde hareket ve devamlılık denetleniyor", 88)
                         observations = editorial.observe_cut(job["provider"], observation, len(scenes), track_story=track_story)
@@ -1346,7 +1346,7 @@ def produce(job, local):
                     checks.insert(0, {"name": "Sahne akışı", "passed": True, "detail": sequence.describe(sequence_cut)})
                 if approved_text:
                     checks.insert(0, {"name":"Anlatım akışı", "passed":True,
-                                      "detail":"Metin bir bütün olarak incelendi. Açılış, gelişme, tekrarlar ve sonuç denetlendi."})
+                                      "detail":"İlk cümledeki kanca ve sonraki karşılığı anlatım metninde doğrulandı. Akış ve tekrarlar incelendi."})
                 if opening_check:
                     checks.insert(0, {"name": "İlk iki saniye", "passed": True,
                                       "detail": "Sessiz ve altyazısız izlendi. " + opening_check["detail"]})
