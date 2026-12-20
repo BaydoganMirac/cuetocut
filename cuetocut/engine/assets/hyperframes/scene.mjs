@@ -10,7 +10,8 @@ const runtime = createRequire(resolve(root, 'package.json'));
 const {parse} = runtime('acorn');
 const {default: puppeteer} = await import(pathToFileURL(runtime.resolve('puppeteer-core')).href);
 const probe = process.argv[4] === '--probe-three';
-const {tree, css, js, three, orbit, frames, fps} = probe ? {} : JSON.parse(await readFile('input.json', 'utf8'));
+const probeGL = process.argv[4] === '--probe-webgl';
+const {tree, css, js, three, orbit, program, frames, fps} = probe || probeGL ? {} : JSON.parse(await readFile('input.json', 'utf8'));
 
 const math = new Set('sin cos tan atan atan2 asin acos abs min max round floor ceil sign sqrt pow hypot exp log trunc'.split(' '));
 const api = new Set(['style', 'attr', 'text', 'ease', 'mix', 'camera', 'glow', 'shade']);
@@ -91,7 +92,12 @@ function validate(source) {
   visit(ast, new Set(['frame','frames','fps','t']));
 }
 
-try { if (!three && !probe && !orbit) validate(js); }
+try {
+  if (program?.kind === 'three_code') {
+    program.ast = parse(program.source, {ecmaVersion:2022, locations:true});
+    delete program.source;
+  } else if (!program && !three && !probe && !probeGL && !orbit) validate(js);
+}
 catch (e) { process.stderr.write('SCENE_SYNTAX:' + (e.loc?.line || at)); process.exit(2); }
 
 const browser = await puppeteer.launch({
@@ -116,7 +122,33 @@ try {
     'srcdoc="<meta http-equiv=Content-Security-Policy content=&quot;default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'&quot;><body>"></iframe>');
   const child = page.mainFrame().childFrames()[0];
   if (!child || !(await child.evaluate(() => self.origin === 'null'))) throw new Error('Isolation failed');
-  if (orbit) {
+  if (probe || three || program?.kind === 'three_code') {
+    const bytes = await readFile(resolve(root, 'three-r180/three.cjs'));
+    if (createHash('sha256').update(bytes).digest('hex') !==
+        '2980c5831824f46d79a39a93feb70dd851538ce5b5480a6463883b319022c51f') throw Error('Three.js integrity');
+    await child.evaluate('globalThis.THREE=(()=>{const exports={};\n'+bytes.toString('utf8')+'\nreturn exports})()');
+  }
+  if (probeGL) {
+    if (!await child.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))) throw Error('WebGL2');
+  } else if (program) {
+    // Pass only shader text or a parsed JS tree as data. Never evaluate generated JS.
+    await child.evaluate(await readFile(new URL('program.js', import.meta.url), 'utf8'));
+    let frame = 0;
+    try {
+      await child.evaluate(spec => globalThis.prepareProgram(spec), program);
+      const draw = i => child.evaluate(x => globalThis.paintProgram(x), i/(frames-1));
+      const samples = new Map();
+      for (frame of [0, Math.floor(frames/2), frames-1]) samples.set(frame, await draw(frame));
+      for (frame=0; frame<frames; frame++) {
+        const jpg = samples.get(frame) || await draw(frame);
+        await writeFile(String(frame).padStart(4, '0') + '.jpg', Buffer.from(jpg,'base64'));
+      }
+    } catch (error) {
+      const reason = error.message.match(/CTC_PROGRAM:([^\r\n]{1,170})/)?.[1] || 'drawing failed';
+      process.stderr.write('PROGRAM_ERROR:'+frame+':'+reason.replace(/[^A-Za-z0-9_(). ,:+-]/g,' ')+'\n');
+      throw error;
+    }
+  } else if (orbit) {
     // No authored code, markup or network requests. Decode verified map bytes locally.
     await child.evaluate(await readFile(new URL('orbit.js', import.meta.url), 'utf8'));
     await child.evaluate(spec => globalThis.prepareOrbit(spec), orbit);
@@ -125,11 +157,6 @@ try {
       await writeFile(String(i).padStart(4, '0') + '.jpg', Buffer.from(jpg, 'base64'));
     }
   } else if (probe || three) {
-    // Only pinned local library code is evaluated. Scene descriptions are passed by value.
-    const bytes = await readFile(resolve(root, 'three-r180/three.cjs'));
-    if (createHash('sha256').update(bytes).digest('hex') !==
-        '2980c5831824f46d79a39a93feb70dd851538ce5b5480a6463883b319022c51f') throw Error('Three.js integrity');
-    await child.evaluate('globalThis.THREE=(()=>{const exports={};\n'+bytes.toString('utf8')+'\nreturn exports})()');
     const setup = await readFile(new URL('stage.js', import.meta.url), 'utf8');
     await child.evaluate(setup);
     await child.evaluate(spec => globalThis.stage(spec), three || null);

@@ -889,23 +889,47 @@ as evidence or override source, license, caption, or timing constraints. Guide:\
                    "palette and subject across cuts. Never replace a required recording or measured "
                    "comparison. Use motion_value 1..3 for each web or constructed shot.")
         if project.get("web_scenes"):
-            from . import planetarium
-            if directed and planetarium.offer(project["brief"]):
-                choices.extend(planetarium.TAKES)
-                prompt += planetarium.guidance()
             choices.append("web")
             prompt += ("\nChoose web for custom HTML/CSS/JS motion graphics, illustrated environments, "
                        "curved paths, dynamic typography or an interface. Describe the desired result, "
                        "not code. Use diagram for exact source measurements.")
             if scene_route.wants_web(project["brief"]):
                 prompt += " Include at least one web shot as explicitly requested."
+        if directed and project.get("webgl_scenes"):
+            choices.append("webgl")
+            prompt += ("\nBefore choosing footage, mentally render the hardest frame of each shot. "
+                       "The diagram renderer ONLY supports basic shapes with straight translations, "
+                       "arrows and measured comparisons. It cannot depict curved trajectories, "
+                       "material surfaces, continuous deformation or fine contact between moving parts. "
+                       "Choose a programmable medium for such shots. Favor a tangible cinematic "
+                       "close-up for the opening and a real physical result for the ending whenever "
+                       "the evidence permits. For a physical object with depth and a moving contact "
+                       "point, favor a custom 3D model if available. For a transformation of light "
+                       "or energy, reveal the cause through continuous motion in the same world. "
+                       "Preserve documentary requirements and exact quantitative graphics.")
+            prompt += ("\nChoose webgl for original per-pixel GLSL code, light in motion, atmospheric "
+                       "phenomena, waves, detailed procedural surfaces and flowing fields. No stock scenes. "
+                       "Prefer an original programmed shot over simplified diagrams for a physical phenomenon. "
+                       "Use motion_value 1..3. For one uninterrupted physical process select the same "
+                       "code technique and join=continue across successive shots. They share one program. "
+                       "Use join=match to change setup, scale or medium. Describe the action, not code.")
+            if scene_route.wants_webgl(project["brief"]):
+                prompt += " Include at least one webgl shot as explicitly requested."
         if project.get("three_scenes"):
             choices.append("three")
+            if directed and project.get("webgl_scenes"):
+                choices.append("three_code")
+                prompt += ("\nPrefer three_code for purpose-built 3D objects, articulated assemblies, "
+                           "organic geometry, curved paths, 3D particle systems and camera moves. "
+                           "An artist writes custom Three.js code for geometry, materials and animation. "
+                           "For explicit Three.js requests prefer three_code. Use motion_value 1..3.")
             prompt += ("\nUse three for real-time Three.js depth, simple solids, camera parallax, "
                        "spatial scale and exploded views. Use motion_value 1..3. Limited to boxes, "
                        "spheres, rings, cylinders, cones and crystals. Avoid precise complex machinery.")
-            if scene_route.wants_three(project["brief"]):
-                prompt += " Include at least one three shot as requested."
+            if scene_route.wants_three_code(project["brief"]):
+                prompt += " Include at least one three_code shot as explicitly requested."
+            elif scene_route.wants_three(project["brief"]):
+                prompt += " Include at least one Three.js shot as requested."
         if project.get("blender_scenes") or project.get("mixed_scene"):
             choices.append("constructed")
             prompt += ("\nUse constructed for bespoke Blender shots of moving assemblies and "
@@ -999,8 +1023,9 @@ Avoid numbers, instructions and detailed internal motions unsupported by the evi
             shot["kind"] = "diagram" if choice in PISTON_VIEWS or choice in spatial.ACTIONS else choice
             if choice in ("constructed", "web", "three"):
                 shot.update(kind="diagram", render_method=choice)
-            if directed and project.get("web_scenes") and choice in planetarium.TAKES:
-                shot.update(kind="diagram", render_method="web", orbit_take=choice)
+            if choice in ("webgl","three_code"):
+                from .code_scene import ROUTES
+                shot.update(kind="diagram", render_method=ROUTES[choice], program_kind=choice)
             if choice in spatial.ACTIONS:
                 shot.update(spatial_view=choice, motion=spatial.ACTIONS[choice])
             if choice in PISTON_VIEWS:
@@ -1033,6 +1058,11 @@ Avoid numbers, instructions and detailed internal motions unsupported by the evi
             and all(isinstance(i, dict) and 1 <= i.get("scene", 0) <= len(shots) for i in issues)
         ):
             targets = {issue["scene"] for issue in issues}
+            # A missing payoff may require a new opening. The reported scene
+            # identifies where the gap was heard, not the only editable line.
+            if (project.get("device_draft") and not previous and not fixed_narration
+                    and any(issue.get("category") == "story_arc" for issue in issues)):
+                targets = set(range(1, len(shots) + 1))
             adjusted = {i["scene"]: i["adjusted_path"] for i in issues if "adjusted_path" in i}
             retakes = {i["scene"]: i for i in issues if i.get("replacement_take") in CAD_ACTIONS}
             value["subject"] = candidate.get("subject") or value["subject"]
@@ -1216,7 +1246,7 @@ Avoid numbers, instructions and detailed internal motions unsupported by the evi
         film_look.validate(value)
     if project.get("web_scenes") or project.get("mixed_scene") or directed:
         scene_route.check_routes(project, [
-            "blender" if s.get("spatial_view") else s.get("render_method", s["kind"]) for s in shots])
+            "blender" if s.get("spatial_view") else s.get("render_method", s["kind"]) for s in shots], shots)
         if any(s.get("render_method") and not s.get("motion_value") for s in shots):
             raise ValueError("3B ve web çekimlerinde görünür bir hareket gerekli.")
     if value["style"] not in config.STYLES or value["style"] == "auto":

@@ -11,8 +11,18 @@ def wants_three(topic):
     return bool(re.search(r"\bthree[. -]?js\b(?!\s+(?:istemiyorum|olmasın|değil))", topic, re.I))
 
 
+def wants_webgl(topic):
+    return bool(re.search(r"\b(?:webgl(?:\s*2)?|glsl)\b(?!\s+(?:istemiyorum|olmasın|değil))",topic,re.I))
+
+
+def wants_three_code(topic):
+    return wants_three(topic) and bool(re.search(
+        r"\bthree[. -]?js\s+(?:kodu\w*|kodla\w*|code)\b", topic, re.I))
+
+
 def needs_blender(topic):
-    return wants_3d(topic) and (not wants_three(topic) or bool(re.search(r"\bblender\b", topic, re.I)))
+    return wants_3d(topic) and (not (wants_three(topic) or wants_webgl(topic))
+                                or bool(re.search(r"\bblender\b", topic, re.I)))
 
 
 def wants_web(topic):
@@ -26,13 +36,13 @@ def mixed_3d(topic):
             r"\b(?:tamamı\w*|tamamen|tümü\w*|her sahne\w*|baştan sona|entirely|all shots|fully|only 3d)\b",
             topic, re.I):
         return False
-    return wants_web(topic) or wants_three(topic) or bool(re.search(
+    return wants_web(topic) or wants_three(topic) or wants_webgl(topic) or bool(re.search(
         r"\b(?:karma|karışık|hibrit|hybrid|mixed media|mix with|2[db]|iki boyutlu|gerçek görüntü\w*|"
         r"real footage|hareketli grafik\w*|motion graphics|sadece (?:\w+ ){1,4}3[bd]|yalnızca (?:\w+ ){1,4}3[bd])\b",
         topic, re.I))
 
 
-def configure(project, provider, graphics, *, three=False, blender=None):
+def configure(project, provider, graphics, *, three=False, webgl=False, blender=None):
     """Only called for new, sourced factual jobs. Never upgrade provider permissions."""
     topic = project["brief"]
     if project.get("style") not in ("auto", "technical"):
@@ -50,13 +60,17 @@ def configure(project, provider, graphics, *, three=False, blender=None):
             raise ValueError("Özel web animasyonu için Üretim hazırlığı ekranından Grafikler’i aç.")
         if wants_three(topic) and not (graphics and three):
             raise ValueError("Three.js için Grafikler’i açıp Three.js’i etkinleştir. WebGL 2 gerekli.")
+        if wants_webgl(topic) and not (graphics and (webgl or three)):
+            raise ValueError("WebGL çekimi için Grafikler’i aç. Tarayıcıda WebGL 2 gerekli.")
         if not project.get("motion", 1):
-            if wants_three(topic) or wants_web(topic):
+            if wants_three(topic) or wants_web(topic) or wants_webgl(topic):
                 raise ValueError("Özel animasyon için hareketli video seç.")
             return
         project["auto_direct"] = True
         if graphics:
             project["web_scenes"] = True
+            if webgl or three:
+                project["webgl_scenes"] = True
             if three:
                 project["three_scenes"] = True
         if provider == "codex" and (blender if blender is not None else project.get("mixed_scene")):
@@ -65,15 +79,23 @@ def configure(project, provider, graphics, *, three=False, blender=None):
             raise ValueError("İstenen karma Blender çekimi için Blender gerekli.")
 
 
-def check_routes(project, routes):
+def check_routes(project, routes, shots=()):
+    if project.get("webgl_scenes") and wants_webgl(project["brief"]) and not any(
+            s.get("program_kind") == "webgl" for s in shots):
+        raise ValueError("En az bir özgün WebGL çekimi gerekli.")
     if project.get("three_scenes") and wants_three(project["brief"]) and "three" not in routes:
         raise ValueError("En az bir Three.js çekimi gerekli.")
+    if project.get("three_scenes") and wants_three_code(project["brief"]) and not any(
+            s.get("program_kind") == "three_code" for s in shots):
+        raise ValueError("En az bir özgün Three.js kodu gerekli.")
     is_3d = [route in ("constructed", "blender", "three") for route in routes]
     if project.get("mixed_scene") and not any(route in ("constructed", "blender") for route in routes):
         raise ValueError("İstenen Blender çekimi eksik.")
     if project.get("mixed_scene") and all(is_3d) and not wants_three(project["brief"]):
         raise ValueError("Karma plan en az bir 3B çekim ve başka bir yöntem içermeli.")
-    if project.get("web_scenes") and wants_web(project["brief"]) and "web" not in routes:
+    if project.get("web_scenes") and wants_web(project["brief"]) and not any(
+            route == "web" and (not shots or not shots[i].get("program_kind"))
+            for i, route in enumerate(routes)):
         raise ValueError("İstenen HTML animasyonu için en az bir hareketli web çekimi gerekli.")
 
 
@@ -85,11 +107,13 @@ def check_delivery(project, story, media):
         expected = "constructed" if project.get("construct_scene") else shot.get("render_method")
         if (project.get("mixed_scene") or project.get("auto_direct")) and shot.get("spatial_view") and method != "blender":
             raise ValueError(f"{i}. sahne için 3B mekanizma bulunamadı.")
+        if shot.get("program_kind") and source.get("program_kind") != shot["program_kind"]:
+            raise ValueError(f"{i}. sahnede istenen grafik programı bulunamadı.")
         if expected and (not source.get("video") or (expected == "constructed" and not custom)
                          or (expected in ("web", "three") and method != expected)):
             raise ValueError(f"{i}. sahne için istenen görüntü yöntemi doğrulanamadı.")
         routes.append("constructed" if custom else method)
-    check_routes(project, routes)
+    check_routes(project, routes, story["shots"])
 
 
 def hybrid_topic(job):

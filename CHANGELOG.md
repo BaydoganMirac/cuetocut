@@ -11,6 +11,13 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.113 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.113-preview/CueToCut-Setup-0.2.113-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
 
+## Windows · Dağıtım bekleyen değişiklikler
+
+- **Yerel stüdyo → Hybrid → Bilgilendirici → Stüdyo seçsin** yolunda konunu yaz. Yönetmen her sahne için tekniği seçebilir. Işık ve akış için WebGL kodu, hareketli parçalar ve kamera için özel Three.js kodu yazabilir.
+- **Üretim hazırlığı → Grafikler** açık olmalı. WebGL 2 ve isteğe bağlı Three.js desteği cihazda sınanır. [Kurulum ve sınırlar](docs/video-direction.md#karma-çekimler-ve-web-animasyonu)
+- Kesintisiz çekimler aynı programı ve zaman çizelgesini paylaşır. Derleme, geometri veya hareket hatası çıktığında stüdyo ilgili çekim için düzeltme isteyebilir.
+- Anlatımın sonu açılıştaki soruyu karşılamadığında, otomatik senaryo düzeltmesi artık ilk cümleyi de değiştirebilir.
+
 ## 20 Aralık 2026 · Windows 0.2.113 önizlemesi
 
 [Kurulum, taşınabilir sürüm ve dosya doğrulama bilgileri](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.113-preview)

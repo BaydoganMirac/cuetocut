@@ -586,6 +586,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                     **({"effect_onset":cue} if shot.get("sound") in ("wood","latch","impact","metal") and cue is not None else {}),
                     **({"flat_reframing": source["flat_reframing"]} if source.get("flat_reframing") else {}),
                     **({"source_method": source["source_method"]} if source.get("source_method") else {}),
+                    **({k:source[k] for k in ("program_kind","program_sha256") if k in source}),
                     **({"transition_from_sha256": transition_from} if transition_from else {}),
                     **({"excerpt": source["excerpt"]} if source.get("excerpt") else {}),
                     **({"fit_short_clip": True} if fit_short_clip else {}),

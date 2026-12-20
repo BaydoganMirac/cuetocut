@@ -1,4 +1,4 @@
-"""Optional, source-checked WebGL takes on one shared camera path."""
+"""Compatibility renderer for existing projects with saved orbit takes."""
 import base64
 import hashlib
 import json
@@ -25,15 +25,6 @@ MAPS = {
 
 def offer(topic):
     return bool(re.search(r"\b(?:ay tutulma\w*|kanlı ay|kızıl ay|lunar eclipse\w*|blood moon)\b", topic, re.I))
-
-
-def guidance():
-    return ("\nFor a lunar eclipse the following optional web takes share a single planetarium camera, "
-            "ocean palette, left-to-right sun rays and the same textured Earth and Moon. Prefer the "
-            "sequence in order with cut joins if the claims match. Use only when supported by the cited "
-            "evidence. Describe exactly what each take shows. This is an illustration, not to scale. "
-            "Choose another medium if the claim needs different action. "
-            + json.dumps({k:v[2] for k,v in TAKES.items()}))
 
 
 def credits():

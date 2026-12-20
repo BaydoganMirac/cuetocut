@@ -348,6 +348,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                 "spatial_view",
                 "render_method",
                 "orbit_take",
+                "program_kind",
                 "cutout",
                 "asset_number",
                 "kind",
@@ -453,7 +454,8 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
             credits.append({**credit, "scene": i + 1})
         elif routes[i] in ("web", "three"):
             source_method = routes[i]
-            label = "Three.js ile 3B çekim" if source_method == "three" else "Özel web animasyonu"
+            label = {"three_code":"Özgün Three.js kodu", "webgl":"Özgün WebGL çizimi"}.get(
+                s.get("program_kind"), "Three.js ile 3B çekim" if source_method == "three" else "Özel web animasyonu")
             notify(f"Sahne {i + 1} · {label}", 32 + int(24*i/len(story["shots"])))
             try:
                 path = web_scene.take(job["provider"], project_info, score[i], sources, cache, notify,
@@ -571,6 +573,14 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                   "can_retake_motion": generated_motion and not water_take}
         if source_method in ("web", "three") and score[i].get("frames") and not prior:
             source["motion_frames"] = score[i]["frames"]
+        if s.get("program_kind"):
+            if prior:
+                previous_scene = previous["scenes"][i]
+                for key in ("program_kind","program_sha256"):
+                    if key in previous_scene:
+                        source[key] = previous_scene[key]
+            else:
+                source.update(program_kind=s["program_kind"], program_sha256=digest(path.with_suffix(".json")))
         if diagram_kind:
             source["diagram_kind"] = diagram_kind
         if camera:
@@ -711,7 +721,9 @@ def produce(job, local):
         probe_three = (graphics and job["provider"] in ("codex", "claude", "gemini")
                        and p.get("style") in ("auto", "technical") and p.get("motion", 1)
                        and (not scene_route.needs_blender(p["brief"]) or scene_route.mixed_3d(p["brief"])))
-        scene_route.configure(p, job["provider"], graphics, three=bool(probe_three and web_scene.three_available()),
+        three = bool(probe_three and web_scene.three_available())
+        scene_route.configure(p, job["provider"], graphics, three=three,
+                              webgl=bool(probe_three and (three or web_scene.probe_graphics())),
                               blender=not assets and bool(spatial.executable()))
     progress_detail = ""
     progress_guard = RetryProgress()
@@ -851,7 +863,7 @@ def produce(job, local):
         {key: p.get(key) for key in ("title", "brief", "language", "genre", "style", "motion", "current_version")},
         profile, preferences, sources, notes, [(a["id"], a["fingerprint"]) for a in assets],
     ]
-    capabilities = ("mixed_scene", "web_scenes", "auto_direct", "three_scenes", "blender_scenes")
+    capabilities = ("mixed_scene", "web_scenes", "auto_direct", "three_scenes", "webgl_scenes", "blender_scenes")
     if any(p.get(k) for k in capabilities):
         plan_inputs.append({k: True for k in capabilities if p.get(k)})
     if locks:

@@ -70,7 +70,9 @@ class StoryTests(unittest.TestCase):
                  reference_shot=0, motion_value=2, transition="cut", sound="none") for _ in self.shots])
         issues = [json.dumps([dict(category="story_arc", scene=2, detail="Bağ eksik")])]
         with patch.object(editorial, "generate", return_value=fresh) as writer:
-            result = editorial.plan("ollama", project, {}, [], [], failures=issues)
+            rejected = dict(fresh, subject="A brass lock",
+                            shots=[dict(s, narration="Eski söz.") for s in fresh["shots"]])
+            result = editorial.plan("ollama", project, {}, [], [], failures=issues, candidate=rejected)
         self.assertIn("Rewrite the whole passage", writer.call_args.args[1])
         self.assertEqual(result["shots"][0]["narration"], "Yeni söz.")
 

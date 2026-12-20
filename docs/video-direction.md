@@ -26,18 +26,23 @@ Yeni, kaynaklı ve hareketli bilgi videolarında **Stüdyo seçsin** veya **Tekn
 | Belirli bir kişi, ürün veya gerçek olayı göstermek | Doğrulanmış arşiv görüntüsü |
 | Sayı ve ölçekleri karşılaştırmak | Ölçülü çizim |
 | Bir işleyişi etiket ve oklarla açıklamak | HTML, CSS, SVG ve sınırlı JavaScript |
-| Konum, derinlik veya parçaların ilişkisini göstermek | Three.js |
+| Konum, derinlik veya parçaların ilişkisini göstermek | Basit Three.js sahnesi veya özgün Three.js kodu |
+| Işığın yayılmasını, akışı veya yüzeydeki değişimi göstermek | WebGL 2 için özgün GLSL kodu |
 | Ayrıntılı bir mekanizmayı hareket ettirmek | Uygun hazır mekanizma veya Codex ile özel Blender modeli |
 
 [Çekim planı](../cuetocut/engine/film_look.py) her çekim için seçim gerekçesini, bitiş durumunu, önceki durumu ve sonraki açılışı saklar. Filmin ortak renkleri, ana nesnesi ve hareket yönü tüm çekimlere taşınır. Teknik çizim ve Three.js aynı renk tablosunu kullanır. HTML tasarımında arka plan ve vurgu kodları kontrol edilir. Uygun geçişlerde önceki üretimin sonuna yakın bir kare de sağlayıcıya iletilir. Gerçek görüntülerin doğal renkleri korunur. Son kurgu denetimi, açıklanamayan konum değişikliklerini ve kimlik uyuşmazlıklarını inceler.
 
-[Three.js çizimi](../cuetocut/engine/assets/hyperframes/stage.js) çevrimdışı bir tarayıcı çerçevesinde çalışır. Yapay zekâ en fazla 36 parça, malzeme, kamera ve hareket bilgisi üretir. Küre, kutu, silindir, koni, halka ve kristal kullanılabilir. Aynı düzenin devamında önceki parçalar son konum ve dönüşleriyle yeniden kullanılır. Yeni bir kompozisyon gerekiyorsa yönetmen ayrı çekim seçebilir. Dosya, doku, dış model, shader veya serbest Three.js kodu alınmaz. [WebGL 2 desteği](https://threejs.org/docs/pages/WebGLRenderer.html) gerçek bir çizimle sınanır. Grafik bileşeni bulunmadığında bu seçenek plana eklenmez.
+**Konuya özel kod** · [Yönetmen](../cuetocut/engine/editorial.py) her çekimin hareketine ve cihazın özelliklerine göre yöntem seçer. [Sahne yazarı](../cuetocut/engine/code_scene.py) doğrulanmış alıntıları, sahne hedefini, renkleri ve seslendirme süresini alır. WebGL için piksel rengini hesaplayan bir GLSL işlevi yazar. Three.js için nesneleri, malzemeleri, kamerayı ve hareketi oluşturan JavaScript yazar. Örneğin bir kanadın kesitini noktalardan kurup dönen bir göbeğe bağlayabilir. Aynı yöntemle kesintisiz süren çekimler tek programı paylaşır. Programın zamanı toplam kare sayısına, tek çekimin zamanı kendi süresine göre ilerler.
+
+**Çalışma sınırları** · [Grafik oynatıcı](../cuetocut/engine/assets/hyperframes/program.js) üretilen JavaScript’in sözdizimi ağacını izinli işlemlerle yorumlar. En fazla 450 nesne, 180 geometri, 180 malzeme ve 300.000 üçgen kullanılır. GLSL tarafında döngü sınırları sabittir. Dosya, dış model, doku, ağ ve tarayıcı nesnelerine erişim yoktur. Kaynak kodu çalışma klasöründe çekimin yanındaki JSON dosyasında kalır. Sahne kaydı program türünü ve JSON dosyasının SHA-256 özetini içerir.
+
+[Basit Three.js çizimi](../cuetocut/engine/assets/hyperframes/stage.js) en fazla 36 hazır geometrik parçayı birleştirir. Grafik desteği üretim öncesinde sınanır. WebGL 2 çalışıyor ve Three.js kurulu değilse yönetmen yine özel GLSL yazabilir.
 
 ### Teknik seçimini belirtmek
 
 Yönetmen web tasarımında `ease` ve `mix` ile hareketi zamanlar. `camera` ile ayrıntıya yaklaşabilir, `shade` ve `glow` ile hacim ve ışık verebilir. Devam çekiminde önceki HTML, CSS ve hareket kodu varsa son kareyle birlikte tasarım referansı olarak kullanılır. Yeni kod aynı izin listesiyle doğrulanır.
 
-Ay tutulması anlatımında ayrıca [dört ortak WebGL çekimi](../cuetocut/engine/planetarium.py) bulunur. Yönetmen kaynak ve anlatım uygunsa bunları seçebilir. Yüzeyler için [NASA Blue Marble](https://science.nasa.gov/svs/blue-marble-a-seamless-image-mosaic-of-the-earth-wms/) ve [CGI Moon Kit](https://svs.gsfc.nasa.gov/4720/) haritaları gerektiğinde bir kez indirilir, dosya özetleri doğrulanır ve kaynaklar yayın paketine eklenir. Kamera, ışığın saçılmasını ve gölgeye ulaşmasını anlatan cümlelere göre hareket eder. Haritalar alınamazsa aynı sahne için özel web çizimi istenir.
+Yeni projelerde teknikleri yönetmenin seçmesi için yalnızca konuyu yaz. Özellikle bir yöntem istiyorsan konuya `WebGL` veya `Three.js kodu` ekleyebilirsin. Eski projelerde kayıtlı [Ay tutulması çekimleri](../cuetocut/engine/planetarium.py) açılabilir. Yeni planlarda konuya göre hazır tutulma çekimi seçilmez.
 
 Yeni otomatik kurguda EMA kelime verisi ve okuma süresi uygunsa altyazı kartları kısa öbeklere ayrılır. Ölçü ve telaffuz grupları korunur. Yönetmen film boyunca `drift` müziği seçerse [stereo eşlik](../cuetocut/engine/sound.py) akorları gerçek kesmelere göre değiştirir. Son H.264 dosyasındaki görüntü zamanları ve çözülen AAC sesi her sahnede temiz anlatımla karşılaştırılır. Eşleşme bulunamazsa veya fark bir kareyi aşarsa video teslim edilmez.
 
@@ -127,6 +132,20 @@ Konuyu, kaynakları, modeli ve anlatımı sabit tutarak önceki sürümle karş�
 Beş karelik bir önizleme ses eşlemesini, tüm ara kareleri veya cihazdan oynatmayı doğrulamaz. Bunlar için son video ve panel teslimi ayrıca sınanır.
 
 ## Windows önizlemesinde gözlenen sonuçlar
+
+### WebGL ve Three.js · 20 Aralık 2026
+
+Üç denemede model toplam yedi program yazdı. Windows paketindeki grafik motoru on çekimin her birinden altı kareyi aynı kodlarla yeniden işledi. Videolar 1080 × 1920 ve 24 kare/sn olarak kodlandı.
+
+| Konu | Verilen bilgi | Sonuç |
+| --- | --- | --- |
+| Kutup ışıkları | Türkçe konu, otomatik kaynak araması ve 15 saniye hedefi | Yönetmen dört çekimde WebGL seçti. Dört ayrı GLSL programı, EMA seslendirmesi, altyazılar ve yayın paketi üretildi. 386 karelik film 21 denetimi geçti. Kaynak sesle son sesteki en büyük zaman farkı 0,2 ms ölçüldü. |
+| Pikap | Konu ve [kartuşun çalışma ilkesi](https://ortofon.com/blogs/news/understanding-vinyl-cartridges) | Yönetmen Three.js seçti. İlk üç çekim aynı iğneyi ve oluğu tek programla canlandırdı. Hoparlör için ikinci program üretildi. Sessiz önizleme 12 saniye sürdü. |
+| Rüzgâr türbini | [Kaynak](https://www.energy.gov/articles/how-wind-turbine-works), iki çekim tarifi ve Three.js tercihi | Model kanat profilini ve hava akımını tek programda oluşturdu. İki çekimin kaynak kodu aynıydı. Sessiz önizleme 5,5 saniye sürdü. |
+
+Kutup ışıkları denemesi ilk senaryo incelemelerinde durdu. Metin bütünlüğü düzeltildikten sonra aynı iş sürdürüldü. İş kaydında toplam 41 model çağrısı ve 18 dakika 41 saniye var. Bu ölçüm ilk denemeleri de kapsar. Pikap ve türbin denemeleri yalnızca görüntü üretimini sınar.
+
+### Blender · 19 Aralık 2026
 
 19 Aralık 2026 tarihli geliştirme denemelerinde GPT-6.3 Astra ve Blender kullanıldı. Süreler tek bir bilgisayardaki gözlemlerdir. Modelin yanıtı, sahnenin karmaşıklığı ve ekran kartı süreyi değiştirir.
 
