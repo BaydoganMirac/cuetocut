@@ -359,7 +359,13 @@ def caption_positions(story, scene_map, scene_cues, title_on_screen, observation
     caption_styles = []
     for i, (shot, scene, cues) in enumerate(zip(story["shots"], scene_map, scene_cues, strict=True)):
         position = shot.get("caption_position","lower")
-        if observations:
+        if story.get("adaptive_captions") and social and shot.get("kind") != "documentary":
+            chapter = story["chapters"][i] if story.get("chapters") else None
+            decision, band = caption_focus.compose(shot, cues, (observations or {}).get(str(i+1)), chapter,
+                    title=bool(title_on_screen and scene["start"] < 3), locked=placement_locked)
+            scene.update(caption_focus=decision, caption_band=band)
+            position = shot["caption_position"] = decision["position"]
+        elif observations:
             decision = caption_focus.layout(shot, cues, observations.get(str(i+1)),
                 locked=placement_locked, title=bool(title_on_screen and scene["start"] < 3))
             scene["caption_focus"] = decision
@@ -371,8 +377,12 @@ def caption_positions(story, scene_map, scene_cues, title_on_screen, observation
                        shot["narration"],font,cues]
         if position != "lower":
             visual_edit.append(position)
+        signature = [cues,font,position,social]
+        if "caption_band" in scene:
+            signature.append(scene["caption_band"])
+            visual_edit.append(scene["caption_band"])
         scene["review_sha256"] = hashlib.sha256(json.dumps(visual_edit).encode()).hexdigest()
-        scene["caption_sha256"] = hashlib.sha256(json.dumps([cues,font,position,social]).encode()).hexdigest()
+        scene["caption_sha256"] = hashlib.sha256(json.dumps(signature).encode()).hexdigest()
     return caption_styles
 
 
@@ -618,9 +628,14 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
         social = story.get("social_caption_layout", False)
         observations = inspect_layout(scene_map) if social and inspect_layout else {}
         caption_styles = caption_positions(story, scene_map, scene_cues, title_on_screen, observations, placement_locked)
+        bands = [dict(scene["caption_band"], start=round(scene["start"]*FPS), end=round(scene["end"]*FPS))
+                 for scene in scene_map if scene.get("caption_band")]
+        if bands and bands[0].get("chapter") and bands[0]["start"] == 0:
+            title_on_screen = ""
         write_captions(
             work, subtitles, title_on_screen, (720, 1280), columns=24,
             styles=caption_styles, margins=(65, 108, 220), social=story.get("social_caption_layout", False), colors=colors,
+            bands=bands,
         )
         args = ["-f", "concat", "-safe", "1", "-i", join_list(work, "video.txt", videos)]
         if narration_audio:
@@ -685,7 +700,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             try:
                 ff("-f", "concat", "-safe", "1", "-i", "video.txt", "-an", "-c:v", "copy", variants / "picture.mp4", cwd=work)
                 write_captions(work, subtitles, title_on_screen, (720, 1280), columns=24, styles=caption_styles,
-                               social="tiktok", colors=colors)
+                               social="tiktok", colors=colors, bands=bands)
                 shutil.copyfile(work / "baslik-ve-altyazi.ass", variants / "tiktok.ass")
             except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
                 for name in ("picture.mp4", "tiktok.ass"):

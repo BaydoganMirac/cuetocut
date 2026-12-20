@@ -1,4 +1,5 @@
 """Shared art direction and explicit state at every cut."""
+from . import storytelling
 from .providers import STRING, obj
 
 # Slots also match the technical drawing engine. Preserve contrast in diagrams.
@@ -29,7 +30,11 @@ cause and end on the transformed opening image. Lead with a short, natural quest
 Use one short speakable clause per beat. Choose drift for a quiet continuous original score under
 discovery or nature stories unless the brief calls for silence. Prefer clean cuts on action, no black fades.
 Choose cut for continuous motion, dissolve only for a real change of place or time.
-"""
+Give each scene the strongest available method. For different needs in one film, combine
+procedural light and materials, 3D spatial demonstrations and precise timed vector overlays.
+Keep essential action in the central half, away from the edges and the caption band.
+Keep relative distances and screen direction consistent. Do not stage dangerous near misses.
+""" + storytelling.MEASUREMENTS
 
 
 def extend(schema, shot_schema):
@@ -55,8 +60,11 @@ def validate(story):
 def direction(story, index):
     look = story["film_look"]
     shots = story["shots"]
-    return dict(look=dict(look, colors=PALETTES[look["palette"]]),
+    result = dict(look=dict(look, colors=PALETTES[look["palette"]]),
                 join=shots[index].get("join", "continue" if index else "match"),
                 purpose=shots[index]["purpose"], end_state=shots[index]["end_state"],
                 incoming=shots[index-1]["end_state"] if index else "",
                 next_opening=shots[index+1]["visual"][:220] if index+1 < len(shots) else "")
+    if story.get("chapters"):
+        result["caption_area"] = "Keep all key silhouettes and labels above 50% height throughout. Extend the background to all edges."
+    return result

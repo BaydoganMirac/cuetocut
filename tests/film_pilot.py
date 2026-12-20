@@ -17,15 +17,15 @@ from cuetocut_client import disk_key
 from cuetocut.engine import scene_route, timeline
 
 
-def run(topic, folder, model):
+def run(topic, folder, model, *, seconds=15, style="technical"):
     def uid():
         return str(uuid.uuid4())
 
     scope = uid()
     job = dict(id=uid(), project=uid(), channel=uid(), kind="produce", topic=topic, title=topic[:160],
                language="tr", mode="hybrid", provider="codex", base=None, comments=[], preferences=[],
-               channel_name="Pilot", concept="", options=dict(style="technical", language="tr",
-                                                            target_seconds=15, genre="factual"))
+               channel_name="Pilot", concept="", options=dict(style=style, language="tr",
+                                                            target_seconds=seconds, genre="factual"))
     workspace = folder/"workspaces"/disk_key(scope)
     state = workspace/"jobs"/disk_key(job["id"])
     state.mkdir(parents=True)
@@ -58,6 +58,9 @@ def verify(data):
     version = project/"versions"/disk_key(job["id"])
     video = version/"video.mp4"
     receipt,_ = archives.read_production_receipt(version/"receipt.json")
+    if not receipt:
+        status = json.loads((state/"status.json").read_text(encoding="utf8"))
+        raise RuntimeError(status.get("error") or status.get("stage") or "Üretim kaydı bulunamadı.")
     summary,digest,files = archives.production_integrity(receipt)
     assert receipt["checks"] and all(c["passed"] for c in receipt["checks"])
     manifest = receipt["manifest"]
@@ -117,6 +120,8 @@ if __name__=="__main__":
     parser.add_argument("--verify",action="store_true",help="Check an existing pilot job.json without generating media.")
     parser.add_argument("--resume",action="store_true",help="Continue a trusted local pilot job.json after interruption.")
     parser.add_argument("--model",default="gpt-6.3-astra")
+    parser.add_argument("--seconds",type=int,choices=[15,30],default=15)
+    parser.add_argument("--style",choices=["auto","technical"],default="technical")
     args = parser.parse_args()
     if args.resume and not args.verify and not args.topics:
         resume(args.folder.resolve())
@@ -124,6 +129,6 @@ if __name__=="__main__":
         verify(args.folder.resolve())
     elif not args.verify and args.topics:
         for brief in args.topics:
-            run(brief,args.folder.resolve(),args.model)
+            run(brief,args.folder.resolve(),args.model,seconds=args.seconds,style=args.style)
     else:
         parser.error("Supply a folder and topics, or --verify and a pilot job.json.")

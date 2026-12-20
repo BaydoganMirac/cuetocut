@@ -34,11 +34,11 @@ STYLE_PROMPTS = {
 MATERIAL_STYLES = {"clay", "collage", "pastel", "retro"}
 
 
-def media_scratch(parent):
+def media_scratch(parent, *, reserve=45):
     if os.name == "nt":
         name = str(parent).removeprefix("\\\\?\\")
         # Windows can open a qualified filename yet reject it as a child process's working directory.
-        if len(name) > 215 or name.startswith("UNC\\"):
+        if len(name) + reserve > 260 or name.startswith("UNC\\"):
             parent = Path(tempfile.gettempdir())
             storage.require_space(path=parent)
         else:

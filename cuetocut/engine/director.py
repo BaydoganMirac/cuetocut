@@ -106,6 +106,8 @@ def plan(root, topic, seconds, genre, language, style, *, provider="codex", key=
                    "educational and qualified, no risky exercises, speed targets or stunts. "
                    "Use short natural spoken language, no technical drawing instructions in narration.")
     if genre == "factual" and style in ("auto", "technical") and not custom:
+        order = storytelling.list_order(topic, 4 if seconds == 15 else 6)
+        prompt += storytelling.MEASUREMENTS + storytelling.list_guidance(order)
         prompt += ("\nChoose a medium for each beat according to its purpose. Use footage for evidence, "
                    "diagram for spatial relations and accurate measurements, layers for motion graphics. "
                    "The production planner chooses the actual renderer on this device. Describe one "
@@ -154,8 +156,12 @@ class DirectorTimeout(ValueError):
     pass
 
 
-def codex_json(prompt, spec, images=(), *, timeout=150, drafting=False, model=None):
+def codex_json(prompt, spec, images=(), *, timeout=None, drafting=False, model=None):
     """One isolated call. Only studio-selected frames are attached, never the workspace."""
+    if timeout is None:
+        # Authoring executable scenes is slower than reviewing text or a contact sheet.
+        fields = set(spec.get("properties", {}))
+        timeout = 300 if fields in ({"html", "css", "js"}, {"source"}) else 150
     model = codex_model(model)
     binary = shutil.which("codex.exe" if os.name == "nt" else "codex")
     if not binary:

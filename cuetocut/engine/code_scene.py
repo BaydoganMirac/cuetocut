@@ -21,6 +21,8 @@ occlusion before writing. Have substantial visible movement in every beat, not j
 Keep the final state readable. Carry the SAME world and art direction across all listed beats.
 t is continuous 0..1 across the listed beats, proportional to their frame counts. beat is zero-based,
 phase runs 0..1 within this beat. A single beat has t=phase. Match both sides of each boundary.
+Check the full camera sweep. Extend all moving surfaces beyond both ends of the portrait
+viewport, including the first and last frame. Use the beat frame counts for timed actions.
 """
 SHADER = """
 Write actual GLSL ES 3.00 fragment shader code for WebGL2. Define vec3 paint(vec2 p, float t)

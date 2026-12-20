@@ -9,12 +9,22 @@ LENGTH = {"nm", "mm", "cm", "m", "km"}
 YEAR = re.compile(r"(?:19|20)\d{2}")
 
 
+def timed_event(shot):
+    text = " ".join([shot.get("visual",""), shot.get("motion","")]).casefold()
+    return (not YEAR.search(text)
+            and bool(re.search(r"\b(?:stopwatch|timer|countdown|elapsed time|kronometre\w*|sayaç\w*|geri sayım)\b",text)))
+
+
 def mode(shot):
     direction = " ".join([shot.get("visual",""), shot.get("motion","")]).casefold()
     if re.search(r"\b(?:tube|pipe|boru|hollow cylinder)\b", direction) and re.search(
             r"cross[ -]?section|kesit", direction):
         return "section"
     if re.search(r"\b(?:timeline chart|year.by.year|yearly chart|yıllara göre|zaman grafiği)\b", direction):
+        if (shot.get("render_method") in ("web", "three")
+                and not YEAR.search(direction)
+                and (timed_event(shot) or re.search(r"\b(?:seconds?|milliseconds?|saniye\w*)\b", direction))):
+            return None
         return "timeline"
     if re.search(r"\b(?:length comparison|common scale|to.scale lengths|ortak ölçek|uzunluk karşılaştırması)\b", direction):
         return "scale"

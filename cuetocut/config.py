@@ -5,6 +5,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("CUETOCUT_PRODUCTION_DATA", ROOT / ".studio-data")).resolve()
+if os.name == "nt" and len(str(DATA)) >= 80 and not str(DATA).startswith("\\\\?\\"):
+    # Deep workspaces plus digest-based receipts can cross MAX_PATH even when the input fits.
+    raw = str(DATA)
+    DATA = Path("\\\\?\\UNC\\" + raw[2:] if raw.startswith("\\\\") else "\\\\?\\" + raw)
 FRONTEND = ROOT / "frontend"
 OLLAMA_PORT = int(os.environ.get("OLLAMA_PORT", "11434"))
 COMFY_PORT = int(os.environ.get("COMFY_PORT", "8188"))

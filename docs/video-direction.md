@@ -2,6 +2,18 @@
 
 Bir videoyu iki kez izleyerek değerlendirebiliriz. İlkinde sesi kapatıp neyin değiştiğini tarif ederiz. İkincisinde ekrana bakmadan hikâyeyi dinleriz. Her iki anlatım da aynı sonuca götürmeli. CueToCut bu iki değerlendirmeyi ayrı adımlarda yapar.
 
+## Konudan yayına
+
+Yeni Hybrid veya Cloud AI bilgilendirici işlerinde **Stüdyo seçsin** sahneleri eldeki kaynaklara ve cihazda doğrulanmış araçlara göre planlar. Birbirini izleyen sahneler renkleri, öznenin kimliğini ve önceki çekimin son durumunu paylaşır. Kamera, derinlik, malzeme ve zaman gösterimi farklı teknikler gerektirebilir. Planlayıcı uygun gördüğünde aynı yöntemi birden çok çekimde kullanır.
+
+1. **Kaynaklar** için uzun yayınların ilgili bölümleri taranır. Sürüş konularında [New York DMV motosiklet rehberi](https://dmv.ny.gov/book/export/html/14381) ve [Highway Code](https://www.gov.uk/guidance/the-highway-code/general-rules-techniques-and-advice-for-all-drivers-and-riders-103-to-158) de seçilebilir. Model yalnızca kayıtlı rehberi ve arama ifadelerini seçer. Motor gerçek sayfa metninden alıntı çıkarır, adresi ve içeriğin özet değerini saklar. Birim ve bağlam denetimi sürer. Konu için kanıt bulunamazsa üretim durabilir.
+2. **Anlatım** önce kaynaklarla karşılaştırılır. Kaynak taramasından önceki otomatik taslak, düzeltilmiş cümlelerin üzerine yazılmaz. Sentezlenen sesin süresi hareketin kare sayısını belirler. Takvim yıllarını karşılaştıran bir grafik ile iki olay arasındaki süre ayrı işlenir. Grafikler açıksa canlı sayaç gerektiren basit çizimler için web animasyonu kullanılabilir.
+3. **Görüntü** kontrolünde dokuz örnek kare üzerinden hareket, kenarlarda açılan boşluklar ve katman sorunları incelenir. HTML sahnesinde belirgin bir çizim kusuru görülürse motor önce JavaScript'i ve kare sayısını koruyan dar kapsamlı bir HTML/CSS düzeltmesi ister. Kod yeniden doğrulanır ve çekim tekrar incelenir. Başarısızsa standart yeniden çekim kuralları uygulanır. Görüntü incelemesi örneklemeye dayanır.
+4. **Altyazı** için beş yazısız karede yüz, hareketli özne, göstergeler ve grubun ön ve arka üyeleri aranır. Motor iki platformun ortak güvenli alanında sahne boyunca sabit bir yer seçer. Kontrast ve zamanlama çıktı üzerinden denetlenir. Açık yerleşim istekleri önceliklidir.
+5. **Yerel inceleme** için desteklenen programlı çekimlerin bulunduğu sürümün video dosyasının yanında `sahneler.html` açılabilir. Video ve altyazıyı aynı dizinde tut. Zaman çizelgesinden bir çekime geçince o çekimin kaynak kodu metin olarak görüntülenir. İnceleme sayfası yayın ZIP'ine girmez.
+
+Gerçek kabul testi için üretim ortamında `python -B tests/film_pilot.py C:\CueToCutPilot "Motosikletle grup sürüşünde dikkat edilmesi gereken 5 şey" --seconds 30 --style auto` çalıştırılabilir. Bu işlem yapılandırılmış Codex hesabını, kaynak erişimini, yerel EMA sesini ve hazır grafik araçlarını kullanır. Model çağrıları kotaya tabidir. Çevrimdışı regresyon testleri `python -B -m unittest tests.test_unattended` ile çalışır.
+
 ## Üretim araçlarından aldığımız dersler
 
 | Kaynak | Gözlem | CueToCut’ta karşılığı |

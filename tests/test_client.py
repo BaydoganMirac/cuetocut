@@ -4755,9 +4755,11 @@ class LocalPlaybackTests(unittest.TestCase):
 
     def test_suggest_genre_for_new_projects(self):
         for topic in ("Kumpas nasıl okunur?", "Multistrada V2 S motor özelliklerini anlat", "ÖZELLİKLERİ",
-                      "How does an engine work?", "Az bilinen bilgiler"):
+                      "How does an engine work?", "Az bilinen bilgiler", "Five key steps",
+                      "Motosikletle grup sürüşünde dikkat edilmesi gereken 5 şey"):
             self.assertEqual(desktop.suggested_genre(topic), "factual", topic)
-        for topic in ("", "Tilkinin macerası", "Öyküde usta nasıl kazandı?", "A short story about facts"):
+        for topic in ("", "Tilkinin macerası", "Öyküde usta nasıl kazandı?", "A short story about facts",
+                      "5 kural hakkında masal", "İki arkadaş yolda"):
             self.assertEqual(desktop.suggested_genre(topic), "fiction", topic)
 
     def test_factual_draft_waits_for_sources_then_sends_the_same_genre_to_cloud_and_engine(self):

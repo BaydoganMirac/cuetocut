@@ -114,7 +114,8 @@ def spoken_lines(narration: str, keep_together=None) -> list[str]:
 
 def write_captions(work: Path, cues: list[tuple[int, int, str]], title: str, size: tuple[int, int],
                    columns: int | None = None, *, styles: list[tuple[int, str]] | None = None,
-                   margins: tuple[int, int, int] | None = None, social: bool | str = False, colors=None) -> None:
+                   margins: tuple[int, int, int] | None = None, social: bool | str = False, colors=None,
+                   bands=()) -> None:
     def ass_time(frame: int) -> str:
         base, fraction = format_time(frame).split(",")
         return f"{base}.{fraction[:2]}"
@@ -137,6 +138,32 @@ def write_captions(work: Path, cues: list[tuple[int, int, str]], title: str, siz
     columns = columns or (45 if width > height else 33)
     srt = []
     events = []
+    center = (left + width - right)//2
+    for band in bands:
+        def panel(text, layer=0):
+            events.append(f"Dialogue: {layer},{ass_time(band['start'])},{ass_time(band['end'])},Bant,,0,0,0,,{text}")
+        def rect(x,y,w,h,color,alpha):
+            panel(rf"{{\an7\pos({x},{y})\p1\bord0\shad0\1c&H{color}&\1a&H{alpha:02X}&}}m 0 0 l {w} 0 {w} {h} 0 {h}")
+        def ink(key):
+            rgb = colors[key]
+            return rgb[4:] + rgb[2:4] + rgb[:2]
+        top, bottom = band["top"], band["bottom"]
+        if colors:
+            # A short feather on each side avoids a hard cut across the live picture.
+            rect(0,top,width,bottom-top+6,ink("ink"),36)
+            for j in range(12):
+                rect(0,top-5*(j+1),width,5,ink("ink"),45+18*j)
+                rect(0,bottom+6+5*j,width,5,ink("ink"),45+18*j)
+        if colors and (item := band.get("chapter")):
+            number, total = item["index"], item["total"]
+            step = 480 // total
+            for j in range(total):
+                color = "orange" if j+1 == number else "mint" if j < number else "pale"
+                rect(center-240+j*step,top+4,step-6,4,ink(color),0 if j < number else 146)
+            label = ass_text(item["label"])
+            count = f"{number:02} / {total:02}" if number else f"{total:02}"
+            panel(rf"{{\an5\pos({center},{top+36})\fad(95,85)\fs28\1c&H{ink('orange')}&}}"
+                  + count + r"   {\1c&HFFFFFF&}" + label, 1)
     for index, (start, end, text) in enumerate(cues, 1):
         text = textwrap.fill(text, width=columns, break_long_words=False, break_on_hyphens=False)
         srt.append(f"{index}\n{format_time(start)} --> {format_time(end)}\n{text}\n")
@@ -148,12 +175,16 @@ def write_captions(work: Path, cues: list[tuple[int, int, str]], title: str, siz
                 placement = rf"\an2\pos({(left + width - right) // 2},{round(height * 0.26)})"
                 if social and start < 3 * FPS:
                     title = ""
+            box = next((b for b in bands if b["start"] <= start < b["end"]), None)
+            if box:
+                placement = rf"\an2\pos({center},{box['bottom']})"
             override = r"{\fs" + str(font) + placement + "}"
         shown = ass_text(text)
         if colors:
             from .finishing import emphasis
             shown = r"\N".join(emphasis(line, colors) for line in shown.split(r"\N"))
-        events.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Altyazı,,0,0,0,,{override}{shown}")
+        layer = 2 if bands else 0
+        events.append(f"Dialogue: {layer},{ass_time(start)},{ass_time(end)},Altyazı,,0,0,0,,{override}{shown}")
     (work / "captions.srt").write_text("\n".join(srt), encoding="utf-8")
 
     if title:
@@ -182,4 +213,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     if colors:
         header = header.replace("Altyazı,Arial,", "Altyazı,Segoe UI,").replace("Başlık,Georgia,", "Başlık,Segoe UI,")
+    if bands:
+        header = header.replace("[Events]", "Style: Bant,Segoe UI,28,&H00FFFFFF,&H00FFFFFF,&H00121212,"
+                                "&H00000000,-1,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1\n\n[Events]")
     (work / "baslik-ve-altyazi.ass").write_text(header + "\n".join(events) + "\n", encoding="utf-8")

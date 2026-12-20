@@ -129,6 +129,19 @@ def supports_sources(job):
             and options.get("style", "auto") in ("auto", "technical", "documentary"))
 
 
+def fit_timing(project, shot):
+    """A live counter needs frame-dependent text, which static drawing layers cannot supply."""
+    from . import measured_diagram
+    if (project.get("auto_direct") and project.get("web_scenes") and shot.get("kind") == "diagram"
+            and shot.get("references") and shot.get("motion_value")
+            and not any(shot.get(k) for k in ("render_method","spatial_view","piston_view","asset_number",
+                                             "original_constraints","required_media"))
+            and measured_diagram.timed_event(shot)):
+        animated = dict(shot, render_method="web")
+        if not measured_diagram.mode(animated):
+            shot["render_method"] = "web"
+
+
 def choose(project, story, shot):
     from . import measured_diagram, piston
 

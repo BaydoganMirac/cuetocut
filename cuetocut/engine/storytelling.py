@@ -7,11 +7,50 @@ from pathlib import Path
 
 # Keep the Cloud capability stable across changes to the local generation cache.
 EDITORIAL_PROTOCOL = "story-1"
-EDITION = "director-2"
+EDITION = "director-3"
 WRITING = ("story", "speech")
 VISUALS = ("cuetocut-directing", "cuetocut-storyboard", "cuetocut-art-direction", "imagegen", "motion-design")
 STUDIO = ("cuetocut-rig", "cuetocut-blocking", "cuetocut-screening", "cuetocut-coverage")
 ANIMATION = STUDIO + ("cuetocut-animation",)
+MEASUREMENTS = """
+The plotting tool needs two or three sourced measurements. A timeline chart compares values
+by calendar year (1900-2099). A clock, a stopwatch or an interval between physical events is
+an animation. Choose a programmable medium when available. Describe the events and the fixed
+reference, not a chart or a common scale. Keep any exact duration linked to its source.
+"""
+
+
+def list_size(brief):
+    """Recognize a requested list in both the desktop and the production planner."""
+    match = re.search(r"\b([2-6]|iki|üç|dört|beş|altı|two|three|four|five|six)\s+"
+                      r"(?:(?:önemli|temel|basit|pratik|essential|key|simple)\s+)?"
+                      r"(?:şey|kural|nokta|ipucu|öneri|adım|hata|madde|yol|yöntem|neden|"
+                      r"things|rules|points|tips|steps|mistakes|ways|reasons)\b", brief, re.I)
+    if not match:
+        return 0
+    # Python's IGNORECASE matches both Turkish forms of I.
+    word = match[1].lower().replace("i\u0307", "i").replace("ı", "i")
+    numbers = {n:i for group in ("iki üç dört beş alti", "two three four five six")
+               for i,n in enumerate(group.split(), 2)}
+    return int(word) if word.isdigit() else numbers[word]
+
+
+def list_order(brief, shots):
+    """Leave one hook when possible. A continuation keeps the same number."""
+    count = list_size(brief)
+    if not count or count > shots:
+        return []
+    hook = int(shots > count)
+    return [0]*hook + [1 + i*count//(shots-hook) for i in range(shots-hook)]
+
+
+def list_guidance(order):
+    if not order:
+        return ""
+    return ("\nCover exactly " + str(max(order)) + " distinct items, in the requested order. "
+            "Shot numbers correspond to these item indices: " + str(order) + ". Zero means a short "
+            "opening question. A repeated index develops that same item. Avoid spoken numbering. "
+            "Reserve the lower 48 percent for captions and the item counter. No text in that area.")
 
 
 def guidance(names, root=None):

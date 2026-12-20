@@ -32,7 +32,8 @@ UNITS = {
     "Hz": ("hz", "hertz"), "MHz": ("mhz",), "GHz": ("ghz",),
 }
 ALIASES = {alias: key for key, aliases in UNITS.items() for alias in aliases}
-UNIT = re.compile(r"\s*(" + "|".join(map(re.escape, sorted(ALIASES, key=len, reverse=True))) + r")(?![\w/])", re.I)
+UNIT = re.compile(r"(?:\s*|[-‐‑](?=seconds?\b))(" +
+                  "|".join(map(re.escape, sorted(ALIASES, key=len, reverse=True))) + r")(?![\w/])", re.I)
 NUMBER = re.compile(r"(?<![\w])(?P<percent>%\s*|yüzde\s+)?(?P<value>[+−-]?\d+(?:[.,]\d+)*)(?!\d)", re.I)
 WORDS = {}
 for tens, digits in (
@@ -109,7 +110,10 @@ def excerpts(source):
             if len(part) <= 240:
                 yield part
             else:
-                for match in re.finditer(r"\d+|\b(?:yüz|bin|thousand|hundred)\b", part):
+                for match in re.finditer(r"\d+|\b(?:yüz|bin|thousand|hundred)\b|" + SPOKEN.pattern, part, re.I):
+                    if (not match[0][0].isdigit() and match[0].lower() not in ("yüz", "bin", "thousand", "hundred")
+                            and number_words(match) == match[0]):
+                        continue
                     start = max(0, min(match.start() - 110, len(part) - 240))
                     yield part[start:start+240]
 

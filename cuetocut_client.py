@@ -117,7 +117,7 @@ def suggested_genre(topic):
     text = topic.translate(str.maketrans("İIıŞşÇçÜüÖöĞğ", "iiissccuuoogg")).lower()
     if re.search(r"\b(?:masal\w*|kurgu\w*|oyku\w*|hayali|fiction\w*|fairy tale|short story)\b", text):
         return "fiction"
-    if wants_3d(topic) or wants_three(topic):
+    if wants_3d(topic) or wants_three(topic) or storytelling.list_size(topic):
         return "factual"
     return "factual" if re.search(r"\b(?:nedir|nasil|neden|ne zaman|kac|gercek(?:ler)?|teknik|ozellikleri(?:ni)?|karsilastir\w*|tarihcesi\w*|bilgiler\w*|belgesel|how|why|what is|facts?|specifications?|specs|explainer|documentary)\b", text) else "fiction"
 
@@ -2598,6 +2598,8 @@ class JobAgent:
             if provider == "codex" or codex:
                 options["model"] = job["codex_model"] = self.codex_model
             job["scene_guide"] = director.plan(self.root, topic, seconds, genre, profile["language"], job["options"]["style"], **options)
+            if provider:
+                job["generated_guide"] = True
         if mode == "local" and (pronunciations := [rule for rule in profile.get("pronunciations", ()) if rule["language"] == job["language"]]):
             job["pronunciations"] = pronunciations
         sources = (source,) if isinstance(source, (str, os.PathLike)) else source or ()

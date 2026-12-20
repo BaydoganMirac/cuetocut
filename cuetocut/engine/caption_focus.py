@@ -70,5 +70,49 @@ def layout(shot, cues, observation, *, locked=False, title=False):
     return {**result,"status":"review","subjects":conflict}
 
 
+def compose(shot, cues, observation, chapter, *, title=False, locked=False):
+    """Find one stable strip for the entire shot, shared by both platform exports."""
+    position = shot.get("caption_position", "lower")
+    regions_seen = regions(observation)
+    focus = dict(regions_seen or {})
+    for key in ("front", "rear"):
+        item = ((observation or {}).get("focus") or {}).get(key, {})
+        if isinstance(item, dict):
+            a, b = item.get("top"), item.get("bottom")
+            if type(a) is type(b) is int and 0 <= a < b <= 1000:
+                focus[key] = (a,b)
+    font = shot.get("caption_size", 37)
+    lines = max((len(textwrap.wrap(text, 24, break_long_words=False, break_on_hyphens=False))
+                 for _,_,text in cues), default=1)
+    height = math.ceil(lines * font * 1.2) + 12
+    extra = 65 if chapter else 0
+    # Coordinates are in the 720x1280 ASS canvas. Respect both platforms' insets.
+    lower = min(1280 - math.ceil(1280*b/100) for _,_,_,b in CAPTION_INSETS.values()) - 12
+    upper = max(math.ceil(1280*t/100) for _,t,_,_ in CAPTION_INSETS.values()) + 12 + height + extra
+    preferred = upper if position == "upper" else lower
+    if title and not chapter:
+        focus["title"] = (135, 305)
+    def penalty(y):
+        top = y-height-extra
+        overlaps = [max(0, min(y+14, b*1.28) - max(top-14, a*1.28)) for a,b in focus.values()]
+        return (sum(overlaps), abs(y-preferred))
+    candidates = [preferred] if locked else [lower, upper, *range(upper, lower, 12)]
+    y = min(candidates, key=penalty)
+    actual = "upper" if y < 570 else "lower"
+    # Cloud's position enum distinguishes only the two bands. A small displacement
+    # within the same band stays in caption_band, not a cross-band move.
+    status = ("review" if penalty(y)[0] else "unknown" if regions_seen is None else
+              "moved" if actual != position else "clear" if focus else "none_detected")
+    decision = dict(position=actual, status=status)
+    if status in ("review", "moved"):
+        where = y if status == "review" else preferred
+        aliases = {"front":"part", "rear":"part", "title":"graphic"}
+        decision["subjects"] = sorted({aliases.get(key,key) for key,(a,b) in focus.items()
+                                       if where+14 > a*1.28 and where-height-extra-14 < b*1.28})
+    if status == "moved":
+        decision["prior"] = position
+    return decision, dict(bottom=y, top=y-height-extra, chapter=chapter)
+
+
 def report(scenes):
     return {str(s["number"]):s["caption_focus"] for s in scenes if "caption_focus" in s}

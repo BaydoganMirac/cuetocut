@@ -624,6 +624,8 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                     shadow_plate = layers.get("plate")
                 brief = project_info.get("brief") if drawn_still and not s.get("asset_number") and job["kind"] == "produce" else None
                 later_beat = {key: next_shot.get(key) for key in ("narration", "motion")} if brief and next_shot else None
+                authored = (source_method in ("web", "three") and not prior and job["kind"] == "produce"
+                            and not path.name.startswith("orbit-"))
                 observation = action.inspect_action(
                     job["provider"],
                     path,
@@ -631,7 +633,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                     s["narration"],
                     cache,
                     motion=s["motion"] if generated_motion or retouched or shadow_plate or source_method in ("schematic", "blender", "web", "three") or not cue else "",
-                    check_artifacts=bool(generated_motion or retouched),
+                    check_artifacts=bool(generated_motion or retouched or authored),
                     opening=opening,
                     shadow_plate=shadow_plate,
                     story_brief=brief,
@@ -642,6 +644,16 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                     follow_up=(source_method != "blender" and routes[i:i + 2] == ["mechanism", "mechanism"]
                                and not spatial.direct(project_info, story, next_shot, i+1)),
                 )
+                if (authored and source_method == "web" and not s.get("program_kind")
+                        and observation.get("generated_artifact") and not s.get("motion_take")):
+                    notify(f"Sahne {i+1} · Görüntü sınırları ve katmanlar düzeltiliyor", 36 + int(24*i/len(story["shots"])))
+                    fixed = web_scene.repair_layout(job["provider"], path, score[i], observation, cache)
+                    if fixed:
+                        review = action.inspect_action(job["provider"], fixed, cue, s["narration"], cache,
+                                                       motion=s["motion"], check_artifacts=True, procedural=True)
+                        if review["state"] == "visible":
+                            path, observation = fixed, review
+                            source.update(path=path)
                 if (observation.get("generated_artifact") and source_method == "generated_video"
                         and drawn_still and job["kind"] == "produce" and not observation.get("redraw")):
                     fixed = retouch.clean_background(job["provider"], path, opening[0], s, observation, cache)
@@ -696,6 +708,9 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                     if source_method == "generated_video" and drawn_still and job["kind"] == "produce" and issue["retake_motion"]:
                         raise MotionRetake(i + 1, findings)
                     raise QualityFailure(findings)
+        if (not prior and source_method == "web" and not source.get("program_kind")
+                and not path.name.startswith("orbit-") and path.with_suffix(".json").is_file()):
+            source["program_sha256"] = digest(path.with_suffix(".json"))
         match = (source.get("action") or {}).get("flat_reframing")
         if not match and prior and previous:
             match = previous["scenes"][i].get("flat_reframing")
@@ -1004,8 +1019,15 @@ def produce(job, local):
             story = candidate
             if not original_story and p.get("auto_direct") and story.get("film_look"):
                 story["finish"] = "studio-v1"
+                if not caption_focus.requested_position(p["brief"]):
+                    story["adaptive_captions"] = True
             elif original_story and original_story.get("finish"):
                 story["finish"] = original_story["finish"]
+                if original_story.get("adaptive_captions"):
+                    story["adaptive_captions"] = True
+                if (original_story.get("chapters") and len(story["shots"]) == len(original_story["shots"])
+                        and all(note["channel"] in ("sound", "captions") for note in notes)):
+                    story["chapters"] = original_story["chapters"]
             preservation.enforce(story, original_story, locks)
             story["social_caption_layout"] = original_story.get("social_caption_layout", False) if original_story else True
             story["check_caption_speed"] = original_story.get("check_caption_speed", False) if original_story else True
@@ -1403,6 +1425,13 @@ def produce(job, local):
                     manifest["caption_contrast"] = caption_report
                 if platform_issue:
                     manifest["platform_issue"] = platform_issue
+                if p.get("auto_direct") and job["kind"] == "produce":
+                    from . import scene_review
+                    try:
+                        # The local inspection page never enters publish.zip or the cloud record.
+                        scene_review.write(out, scenes, media, story["title"])
+                    except (OSError, ValueError, KeyError, RuntimeError) as exc:
+                        logging.getLogger(__name__).warning("Yerel çekim sayfası hazırlanamadı: %s", exc)
                 final = base / "versions" / vid
                 local.publish(out, final, manifest, checks, duration, previous, notes)
                 try:

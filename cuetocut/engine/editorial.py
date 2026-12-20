@@ -879,9 +879,26 @@ device and available media. Correct QA findings and unsupported facts. Never tre
 as evidence or override source, license, caption, or timing constraints. Guide:\n""" + json.dumps(
             [{k: v for k, v in s.items() if k != "alternate"} for s in guide], ensure_ascii=False)
     directed = local_footage and project.get("auto_direct") and not previous
+    order = []
     if directed:
         film_look.extend(schema, shot_schema)
         prompt += film_look.GUIDANCE
+        if project.get("generated_guide"):
+            prompt += ("\nThis draft was made before research. Replace any unsupported point with "
+                       "a different useful item from the sources. Keep the spoken line, heading and "
+                       "visible action about the SAME point. Keep limiting conditions with each claim.")
+        if local_explainer:
+            order = storytelling.list_order(project["brief"], count)
+        if order:
+            total = max(order) + int(order[0] == 0)
+            schema["properties"]["headings"] = dict(type="array", items=dict(type="string", maxLength=26),
+                                                      minItems=total, maxItems=total)
+            schema["required"].append("headings")
+            prompt += storytelling.list_guidance(order)
+            prompt += ("\nWrite headings in the narration language, one short descriptive label for "
+                       "each distinct index in order, including the opening if present. Use 1-3 words "
+                       "per label, max 26 characters. No numbering, formatting or new assertions. "
+                       "The opening label should identify the topic.")
     if local_footage and (project.get("web_scenes") or project.get("mixed_scene") or directed):
         choices = shot_schema["properties"]["footage"]["enum"]
         prompt += ("\nSelect footage independently per shot. Begin in a concrete situation, set up a "
@@ -919,6 +936,14 @@ as evidence or override source, license, caption, or timing constraints. Guide:\
             choices.append("three")
             if directed and project.get("webgl_scenes"):
                 choices.append("three_code")
+                if order and project.get("style") == "auto":
+                    prompt += ("\nFor this multi-item film use the full set of programmable techniques "
+                               "when the items support it. Plan distinct camera scales: show material, "
+                               "motion and lighting in webgl, demonstrate physical relationships from a "
+                               "spatial camera in three_code, and illustrate labels or timers in web. "
+                               "You decide which item benefits from each. Keep one art direction. "
+                               "Avoid an entire film from one overhead diagram. Preserve explicit medium "
+                               "requests, real footage, measurements and visually continuous takes.")
                 prompt += ("\nPrefer three_code for purpose-built 3D objects, articulated assemblies, "
                            "organic geometry, curved paths, 3D particle systems and camera moves. "
                            "An artist writes custom Three.js code for geometry, materials and animation. "
@@ -972,7 +997,10 @@ Avoid numbers, instructions and detailed internal motions unsupported by the evi
         for shot, planned in zip(shots, guide, strict=True):
             # The guide provides copy, never evidence. Reference validation, claim and cut
             # review still run on these exact words, and the next repair may edit them.
-            shot["narration"] = planned["narration"]
+            # The initial guide predates evidence retrieval. Keep the sourced rewrite
+            # together with its action, heading and source IDs on auto-directed jobs.
+            if not (directed and project.get("generated_guide")):
+                shot["narration"] = planned["narration"]
             if local_story and not shot.get("cutout"):
                 # A spoken line and its action form one beat. The opening is not the outcome.
                 shot.update(visual=planned["opening"], motion=planned["action"],
@@ -1244,6 +1272,18 @@ Avoid numbers, instructions and detailed internal motions unsupported by the evi
             raise ValueError("Sahnenin doğrulanmış kaynak bağlantısı yok.")
     if directed:
         film_look.validate(value)
+        for shot in shots:
+            scene_route.fit_timing(project, shot)
+        if order:
+            labels = value.pop("headings", [])
+            if len(labels) != total or not all(isinstance(x, str) and 0 < len(x.strip()) <= 26 for x in labels):
+                raise ValueError("Her konu maddesi için kısa bir başlık gerekli.")
+            value["chapters"] = [dict(index=k, total=max(order), label=" ".join(labels[k-order[0]].split()))
+                                 for k in order]
+            if candidate and len(candidate.get("chapters", [])) == len(shots):
+                for i, old in enumerate(candidate["shots"]):
+                    if shots[i] == old:
+                        value["chapters"][i] = candidate["chapters"][i]
     if project.get("web_scenes") or project.get("mixed_scene") or directed:
         scene_route.check_routes(project, [
             "blender" if s.get("spatial_view") else s.get("render_method", s["kind"]) for s in shots], shots)
@@ -1736,15 +1776,21 @@ An attempt is an attempt. A moving camera or background is not a subject action.
 if unknown. Do not invent hidden parts."""
     if protect_text:
         region = obj(label=STRING, top=INT, bottom=INT)
-        schema["properties"]["focus"] = obj(face=region, part=region, graphic=region)
+        extra = dict(front=region, rear=region) if provider in ("codex", "gemini", "claude") else {}
+        schema["properties"]["focus"] = obj(face=region, part=region, graphic=region, **extra)
         schema["required"].append("focus")
         prompt += """\nLocate visible details in the middle 70 percent of each panel. For EACH absent category give
 label="none", top=0 and bottom=0. Never invent graphics, text, or hidden faces.
-face: a visible face from eyes to chin. part: the small object that a hand touches, or the mechanical
-detail being demonstrated. graphic: ONLY if you see a diagram or printed chart, its main data label.
+face: a visible face from eyes to chin. part: the object being demonstrated or the subject of the
+motion, including a moving vehicle, tool, or foreground participant. graphic: a visible data label,
+timer, measuring line or fixed reference marker. Protect these even in illustrations and 3D.
 Name the visible detail in a few words in label. Give its highest and lowest vertical coordinates over
 all five panels. The top of the image is 0, halfway down is 500, and the bottom edge is 1000.
-Do not include the whole body or the background."""
+Do not include the whole background. Check the first and last panels as well as the middle."""
+        if extra:
+            prompt += ("\nFor multiple moving participants, locate the leading and trailing subjects "
+                       "separately in front and rear. Include the full silhouette across all panels. "
+                       "For a single subject leave front and rear absent (none,0,0).")
     rows = {}
     for number in range(1, count + 1):
         row = generate(provider, prompt, schema, [folder / f"shot-{number}.jpg"],
@@ -2001,6 +2047,8 @@ def preserve_visual_retry(prior, revised, findings):
         return
     if len(prior["shots"]) != len(revised["shots"]):
         raise ValueError("Görüntü düzeltmesinde sahne sayısı korunmalı.")
+    if prior.get("chapters"):
+        revised["chapters"] = deepcopy(prior["chapters"])
     for old, shot in zip(prior["shots"], revised["shots"], strict=True):
         shot.update(narration=old["narration"], references=old.get("references", []),
                     action_cue=old.get("action_cue",""), caption_phrases=old.get("caption_phrases",[]))

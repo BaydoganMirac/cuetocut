@@ -448,6 +448,15 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
     assets = [asset for _, asset in works if asset]
     candidates = {s["url"]: s for s, _ in works}
     saved_options, saved_unavailable = resolve_media_leads(saved_links, fresh=True)
+    manuals = {}
+    manual_hint = ""
+    if provider in ("codex", "gemini", "claude") and not (exterior or requested_types):
+        manuals["handbooks"] = array(obj(book=dict(STRING, enum=list(primary_sources.HANDBOOKS)), terms=array(STRING)))
+        manual_hint = ("For practical road safety include relevant handbooks: motorcycle_manual for "
+                       "rider technique or formations and driving_conditions for following distances, "
+                       "braking and wet roads. Give 3-6 short, specific English phrases likely in each "
+                       "chapter (e.g. staggered formation, single file, two seconds behind, wet roads). "
+                       "For all unrelated topics return an empty handbooks list. ")
     query_plan = generate(
         provider,
         "Return up to three distinct short search terms. Start with the English encyclopedia "
@@ -472,9 +481,9 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
         "information and private instructions from search queries. For a revision use the creator's "
         "latest requested subject, images and facts for the named scenes. A whole-film request can "
         "replace the previous focus. Prior narration describes the edit being changed. Translate the "
-        "new brief into neutral public search terms. Project: " + json.dumps(topic, ensure_ascii=False),
+        "new brief into neutral public search terms. " + manual_hint + "Project: " + json.dumps(topic, ensure_ascii=False),
         obj(queries=array(STRING), museum_query=STRING, museum_fallback=STRING, publisher_query=STRING,
-            visual_query=STRING, original_request=STRING),
+            visual_query=STRING, original_request=STRING, **manuals),
     )
     connection_error = None
     museum_query = query_plan.get("museum_query", "").strip()
@@ -494,6 +503,11 @@ def project_evidence(project, provider, receipt, notes=(), previous=None, *, sea
             source = {"title": asset["title"], "url": asset["source"], "excerpt": asset["description"]}
             candidates.setdefault(source["url"], source)
     terms = [term.strip() for term in query_plan["queries"] if term.strip()]
+    if manuals and query_plan.get("handbooks"):
+        if notify:
+            notify("Resmî rehberlerde ilgili bölümler karşılaştırılıyor")
+        for publication in primary_sources.handbook_sources(query_plan["handbooks"]):
+            candidates[publication["url"]] = publication
     for term in list(dict.fromkeys(terms))[:3] or [project["title"]]:
         try:
             for source in evidence(term, project["language"]):

@@ -59,6 +59,9 @@ def caption_mask(script):
     for line in script.splitlines():
         if line.startswith("Dialogue:"):
             fields = line.split(",", 4)
+            # A decorative layer must not count as letter or background samples.
+            if len(fields) >= 4 and fields[3] == "Bant":
+                continue
             if len(fields) < 4 or fields[3] != "Altyazı":
                 continue
             line = re.sub(r"\{\\1c&H[0-9A-F]{6}&\}", "", line)
