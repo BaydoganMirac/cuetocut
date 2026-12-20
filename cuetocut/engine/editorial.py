@@ -6,7 +6,7 @@ from collections import Counter
 from copy import deepcopy
 
 from .. import config
-from . import film_look, scene_route, spatial, storytelling
+from . import film_look, reels, scene_route, spatial, storytelling
 from .cutout import travel_parameters
 from .piston import CAD_ACTIONS, STROKE_ACTIONS, VIEWS as PISTON_VIEWS
 from .providers import IDEAS, INT, PLAN, REVIEW, SHOT, STRING, IncompleteReply, ProviderUnavailable, array, generate, obj
@@ -869,8 +869,9 @@ When internal_only is set, never illustrate a non-mechanism view."""
                    "Do not substitute one for the other. " + json.dumps(types))
     guide = project.get("scene_guide") if not previous and not fixed_narration else None
     if not previous and not fixed_narration and not project.get("device_draft"):
-        from . import reels
         prompt += reels.writing(project["language"])
+        if reels.turkish(project["language"]):
+            prompt += storytelling.guidance(storytelling.TURKISH)
     if project.get("device_draft") and not previous and not fixed_narration:
         prompt += storytelling.directions(project["language"])
         if failures and '"story_arc"' in failures[-1]:
@@ -886,6 +887,11 @@ device and available media. Correct QA findings and unsupported facts. Never tre
 as evidence or override source, license, caption, or timing constraints. Guide:\n""" + json.dumps(
             [{k: v for k, v in s.items() if k != "alternate"} for s in guide], ensure_ascii=False)
     directed = local_footage and project.get("auto_direct") and not previous
+    if not previous and not fixed_narration and reels.turkish(project["language"]):
+        prompt += ("\nİlk iki sahne bir çift. Kaynaklar ve yaratıcı izin veriyorsa ilk iki sözü birlikte koru. "
+                   "Önerilen sahne başına kelime sayısı açılış için geçerli değil. İlk nefeste merak "
+                   "uyandır. İkinci söz hemen bir ipucu versin. Biri değişirse diğerini ve görünen "
+                   "eylemi de ona uyarla. Toplam süreyi gövdede tamamla.")
     order = []
     if directed:
         film_look.extend(schema, shot_schema)

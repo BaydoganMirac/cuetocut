@@ -6148,10 +6148,12 @@ def run(*, sign_in=False):
             if not dialog.winfo_exists():
                 return
             script = "\n".join(s["narration"] for s in draft["shots"])
-            alternatives = "\n".join(h["line"] for h in draft["hooks"][1:])
+            alternatives = "\n\n".join(" ".join(filter(None, (h["line"], h.get("next_line"))))
+                                        for h in draft["hooks"][1:])
             body.configure(state="normal")
             body.delete("1.0", "end")
-            body.insert("1.0", script + "\n\nDiğer kanca seçenekleri\n" + alternatives)
+            heading = "Diğer girişler ve devamları" if "next_line" in draft["hooks"][0] else "Diğer kanca seçenekleri"
+            body.insert("1.0", f"{script}\n\n{heading}\n{alternatives}")
             body.configure(state="disabled")
             def copy():
                 window.clipboard_clear()

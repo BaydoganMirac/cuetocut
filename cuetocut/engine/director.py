@@ -147,23 +147,35 @@ def _draft(root, topic, seconds, genre, language, style, *, provider, key, model
                    "inside the drawing. These are available actions, not factual sources.\n" + json.dumps(takes))
     if correction:
         brief["editor_feedback"] = correction
-    prompt += reels.CHOICES + "\n\n" + json.dumps(brief, ensure_ascii=False)
+
+    def ask(instructions, output):
+        if provider == "codex":
+            return codex_json(instructions, output, model=model)
+        from .remote import structured
+        return structured(provider, instructions, output, key=key)
+
     spec = schema(4 if seconds == 15 else 6, takes, story=genre == "fiction")
-    reels.extend(spec)
+    pairs = None
+    if reels.turkish(language):
+        standard = storytelling.guidance(storytelling.TURKISH, root)
+        standard += storytelling.list_guidance(storytelling.list_order(topic, 4 if seconds == 15 else 6))
+        pairs = reels.propose_pairs(ask, brief, standard)
+        prompt += reels.pair_prompt(pairs)
+    else:
+        prompt += reels.CHOICES
+        reels.extend(spec, language)
+    prompt += "\n\n" + json.dumps(brief, ensure_ascii=False)
     if custom and not mixed:
         spec["properties"]["shots"]["items"]["properties"]["method"]["enum"] = ["diagram"]
     for attempt in range(2):
-        if provider == "codex":
-            answer = codex_json(prompt, spec, model=model)
-        else:
-            from .remote import structured
-            answer = structured(provider, prompt, spec, key=key)
+        answer = ask(prompt, spec)
         try:
-            hooks = reels.choices(answer)
+            hooks = reels.selected_pairs(pairs, answer) if pairs else reels.choices(answer, language)
         except ValueError:
             if attempt:
                 raise
-            prompt += ("\nRegenerate three distinct lines and angles. Include a concrete statement. "
+            prompt += ("\nİlk iki narration alanına tek bir adayın iki cümlesini harfi harfine kopyala."
+                       if pairs else "\nRegenerate three distinct lines and angles. Include a concrete statement. "
                        "Copy hooks[0].line into shots[0].narration exactly.")
             continue
         shots = validate({"shots":answer["shots"]}, seconds)

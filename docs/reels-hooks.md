@@ -2,9 +2,9 @@
 
 ## Kullanım
 
-**Yerel stüdyo** içinde konuyu yaz. Yeni bir konu üretiminde kanca otomatik planlanır. Codex, Gemini veya Claude ile oluşturulan çekim rehberinde üç ayrı giriş aynı istekte yazılır. İlk sıraya alınan cümle birinci çekimin sesiyle eşleşmelidir. Kalan iki giriş görüntüye, altyazıya veya seslendirmeye eklenmez. Rehber araştırmadan önce hazırlandığı için kaynaklar başka bir sonuca işaret ederse asıl senaryo yeniden yazılabilir.
+**Yerel stüdyo** içinde konuyu yaz. Yeni bir konu üretiminde kanca otomatik planlanır. Türkçede üç açılışın her biri ikinci sahnedeki ipucuyla birlikte yazılır. Seçilen sağlayıcıya yapılan ayrı bir metin çağrısında sırası karıştırılan ikililerden biri seçilir ve iki sahne aynen bu sözlerle yazılır. Diğer dillerde üç ayrı giriş çekim rehberiyle aynı istekte yazılır. Kalan iki giriş görüntüye, altyazıya veya seslendirmeye eklenmez. Rehber araştırmadan önce hazırlandığı için kaynaklar başka bir sonuca işaret ederse asıl senaryo yeniden yazılabilir. [Türkçe araştırma ve karşılaştırmayı oku](turkce-kanca-arastirmasi.md).
 
-**Reels senaryosu** üzerinden üretimden bağımsız metin denemesi yapılabilir. Bir dil kodu seç veya yaz. **Codex ile yaz** düğmesi konuyu, dili, süreyi ve türü seçili Codex modeliyle işler. İlk yanıtın ardından ikinci bir çağrı seslendirilecek metni denetler. Kabul edilmeyen giriş ve yanıt yeniden yazılabilir. Bu çağrılar hesap kotasını kullanır. **Senaryoyu kopyala** yalnızca seçili metni alır. Bu işlem stüdyo taslağını değiştirmez.
+**Reels senaryosu** üzerinden üretimden bağımsız metin denemesi yapılabilir. Bir dil kodu seç veya yaz. **Codex ile yaz** düğmesi konuyu, dili, süreyi ve türü seçili Codex modeliyle işler. Türkçe için aday üretimi ek bir metin çağrısı kullanır. Bir dinleme editörü senaryo metnini ayrıca denetler. Kabul edilmeyen giriş ve yanıt yeniden yazılabilir. Bu çağrılar hesap kotasını kullanır. **Senaryoyu kopyala** yalnızca seçili metni alır. Bu işlem stüdyo taslağını değiştirmez.
 
 Önizleme metni kaynak taramasından geçmez. Bilgiye dayalı içerikte normal üretimin kaynak denetimini kullan. Önizleme sonuçları kanalın mevcut ses desteğini genişletmez. Masaüstündeki otomatik ses hatları Türkçe ve İngilizcedir. Özel ses, kullanıcının verdiği metin ve düzenleme işlerinde otomatik kanca yazımı özgün sözü değiştirmez.
 
@@ -24,7 +24,7 @@ Konu olarak bir yanardağı ele alalım. “Bugün yanardağları anlatıyoruz�
 
 ## Kalite kontrolü
 
-- Önce dinleme kontrolü görüntüyü ve reddedilen girişleri görmeden gerçek metni inceler. Selamlama, boş merak, karşılıksız vaat ve hedef dile yabancı hitap yeniden yazım nedenidir. Denetçinin açılış alıntısı ilk cümlede, yanıt alıntısı sonraki sahnelerden birinde bulunmalıdır. Alıntı eşlemesi anlamsal değerlendirmenin tek başına doğru olduğunu göstermez.
+- Önce dinleme kontrolü görüntüyü ve reddedilen girişleri görmeden gerçek metni inceler. Selamlama, boş merak, karşılıksız vaat ve hedef dile yabancı hitap yeniden yazım nedenidir. Denetçinin açılış alıntısı ilk cümlede, yanıt alıntısı sonraki sahnelerden birinde bulunmalıdır. Türkçe için ikinci sahnedeki ipucu da alıntıyla doğrulanır. Alıntı eşlemesi anlamsal değerlendirmenin tek başına doğru olduğunu göstermez.
 - Görsel kontrolde ilk iki saniye sessiz ve yazısız örneklenir. İzleyiciye gösterilen nesne veya olay girişle örtüşmelidir. Hazır medya ve kaynak şartları korunur.
 - Uygulama dil, yazı sistemi ve bölge içeren yaygın etiketleri kabul eder. Örnekler arasında es-MX, pt-BR, sr-Cyrl ve zh-Hant-TW bulunur. Bir kodun biçimsel olarak kabul edilmesi modelin o dilde akıcı olduğunu garanti etmez.
 - Yayın denemesinde dil, konu, gövde, kapak ve süreyi mümkün olduğunca sabit tut. İlk saniyelerdeki kaybı, ortalama izlenme süresinin video süresine oranını ve paylaşım sayısını erişimle birlikte karşılaştır. İzlenme artarken tamamlama düşüyorsa cevabın geciktiği yeri incele. Farklı dillere ait izlenme sayılarını doğrudan yarıştırma.

@@ -33,6 +33,7 @@ class ProductionModes(unittest.TestCase):
         self.addCleanup(remote.clear_worker_keys)
         self.guide = [dict(narration="Sarkaç yön değiştirir.", opening="Initially still.",
                            action="It swings.", method="pendulum") for _ in range(4)]
+        self.guide[1]["narration"] = "Tam o an hızı sıfırdır."
 
     def queue(self, **changes):
         opts = dict(genre="factual", visual_style="technical", mode="hybrid", provider="codex",
@@ -137,10 +138,10 @@ class ProductionModes(unittest.TestCase):
             requests = []
             def accept(req,timeout):
                 requests.append(req)
-                hooks = [dict(angle="puzzle",line=self.guide[0]["narration"]),
-                         dict(angle="demonstration",line="İşaret ilerliyor."),
-                         dict(angle="contrast",line="Öteki uç sabit kalıyor.")]
-                text = json.dumps({"shots":self.guide, "hooks":hooks} if len(requests)==1 else {"visible":True})
+                hooks = [dict(angle="puzzle",line=self.guide[0]["narration"],next_line=self.guide[1]["narration"]),
+                         dict(angle="demonstration",line="İşaret ilerliyor.",next_line="Sonra hızlanıyor."),
+                         dict(angle="contrast",line="Öteki uç sabit kalıyor.",next_line="Buna rağmen salınıyor.")]
+                text = json.dumps([{"hooks":hooks},{"shots":self.guide},{"visible":True}][len(requests)-1])
                 parts = [dict(type="text",text=text)]
                 response = (dict(stop_reason="end_turn",content=parts) if name=="claude" else
                             dict(status="completed",steps=[dict(type="model_output",content=parts)]))
@@ -155,13 +156,13 @@ class ProductionModes(unittest.TestCase):
                 job = self.queue(provider=name)
                 self.assertEqual(job["scene_guide"],self.guide)
                 self.assertTrue(providers.generate(name,"Check",schema,[frame])["visible"])
-            self.assertEqual(len(requests),2)
+            self.assertEqual(len(requests),3)
             for req in requests:
                 self.assertEqual(req.full_url,remote.ENDPOINTS[name])
                 self.assertIn(key,req.headers.values())
                 self.assertNotIn(key,req.data.decode())
                 self.assertNotIn("private concept",req.data.decode())
-            payload = json.loads(requests[1].data)
+            payload = json.loads(requests[2].data)
             if name=="claude":
                 self.assertEqual(payload["messages"][0]["content"][0]["source"]["media_type"],"image/jpeg")
                 self.assertEqual(payload["output_config"]["format"]["schema"],schema)

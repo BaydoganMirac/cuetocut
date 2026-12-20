@@ -19,8 +19,8 @@ TOPIC = "Bir kâğıt teknenin su birikintisini geçmesi"
 
 
 def example():
-    return {"shots": [dict(narration="Tekne suya iniyor.", opening="A paper boat.", action="It floats.",
-                           method="video") for _ in range(4)]}
+    return {"shots": [dict(narration=line, opening="A paper boat.", action="It floats.", method="video")
+                      for line in ("Tekne suya iniyor.", "Kâğıt hemen ıslanıyor.", "Peki nasıl yüzüyor?", "İçi hâlâ kuru.")]}
 
 
 class DirectorTests(unittest.TestCase):
@@ -61,9 +61,12 @@ class DirectorTests(unittest.TestCase):
             self.assertNotIn("Private channel", prompt)
             self.assertNotIn(self.channel["id"], prompt)
             self.assertEqual([p.name for p in kwargs["cwd"].iterdir()], ["schema.json"])
-            hooks = [dict(angle="story", line="Tekne suya iniyor."), dict(angle="puzzle", line="Tekne yüzer mi?"),
-                     dict(angle="contrast", line="Kâğıt suyu sever mi?")]
-            (kwargs["cwd"] / "plan.json").write_text(json.dumps(dict(example(), hooks=hooks)), encoding="utf-8")
+            hooks = [dict(angle="story", line="Tekne suya iniyor.", next_line="Kâğıt hemen ıslanıyor."),
+                     dict(angle="puzzle", line="Tekne yüzer mi?", next_line="Ya kağıttansa?"),
+                     dict(angle="contrast", line="Kâğıt suyu sever mi?", next_line="Bu tekne kâğıttan.")]
+            spec = json.loads((kwargs["cwd"] / "schema.json").read_text(encoding="utf-8"))
+            payload = dict(hooks=hooks) if "hooks" in spec["properties"] else example()
+            (kwargs["cwd"] / "plan.json").write_text(json.dumps(payload), encoding="utf-8")
             return subprocess.CompletedProcess(command, 0)
         with (patch.dict(os.environ, {"OPENAI_API_KEY":"private"}),
               patch.object(director.shutil, "which", return_value="codex"),
@@ -71,7 +74,7 @@ class DirectorTests(unittest.TestCase):
             job = self.create(codex=True)
             self.assertEqual(self.inputs(job)[0]["scene_guide"], example()["shots"])
             self.create(codex=True, draft_id=job["id"])
-            execute.assert_called_once()
+            self.assertEqual(execute.call_count,2)  # candidate and independent selection, no retry
 
     def test_explicit_model_is_checked_and_only_cli_metadata_is_recorded(self):
         model = "gpt-6.3-astra"
@@ -302,7 +305,8 @@ class DirectorTests(unittest.TestCase):
                     for _ in range(4)]}
         with patch.object(editorial,"generate",side_effect=respond):
             result = editorial.plan("ollama", project, profile, [], preferences)
-        self.assertEqual([shot["narration"] for shot in result["shots"]],["Tekne suya iniyor."]*4)
+        self.assertEqual([shot["narration"] for shot in result["shots"]],
+                         [shot["narration"] for shot in example()["shots"]])
 
     @unittest.skipUnless(os.environ.get("CUETOCUT_TEST_DIRECTOR") == "1", "Opt-in CLI and Ollama integration")
     def test_local_editor_and_live_cli(self):

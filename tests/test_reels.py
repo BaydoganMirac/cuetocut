@@ -25,6 +25,89 @@ def verdict(**changes):
 
 
 class ReelsTests(unittest.TestCase):
+    def paired(self):
+        hooks = [dict(angle="contrast", line="Bu kapı hep açık.", next_line="Yine de içeri kimse giremiyor."),
+                 dict(angle="story", line="Anahtarı kim aldı?", next_line="Kilit hâlâ yerinde."),
+                 dict(angle="puzzle", line="Kapı mı, ayna mı?", next_line="Kola biraz yaklaş.")]
+        lines = [hooks[0]["line"], hooks[0]["next_line"], "Yerdeki gölgeye bak.", "Kapı duvara çizilmiş."]
+        return dict(hooks=hooks, shots=[dict(narration=line,opening="Door",action="A hand moves.",
+                                            method="diagram") for line in lines])
+
+    def test_turkish_skill_and_schema_are_scoped_to_the_language(self):
+        for lang in ("tr", "tr-TR", "TR-cy"):
+            payloads = [dict(hooks=self.paired()["hooks"]), dict(shots=self.paired()["shots"])]
+            with patch.object(director, "codex_json", side_effect=payloads) as ask:
+                shots = director.plan(ROOT, "Kapı", 15, "fiction", lang, "auto")
+            self.assertEqual(shots, self.paired()["shots"])
+            text, spec = ask.call_args_list[0].args
+            self.assertIn(storytelling.guidance(storytelling.TURKISH, ROOT), text)
+            self.assertIn("next_line", spec["properties"]["hooks"]["items"]["required"])
+            self.assertNotIn("hooks", ask.call_args.args[1]["properties"])
+            self.assertTrue(all("next_line" not in s for s in shots))
+        self.assertNotIn("İlk nefeste", storytelling.directions("en"))
+        self.assertNotIn("İlk nefeste", storytelling.directions("ar-EG"))
+
+    def test_pairs_are_copied_together_and_alternatives_are_checked(self):
+        for text in ("Tek başına başka söz.", " ", self.paired()["hooks"][0]["line"], "http://a", None):
+            data = self.paired()
+            data["hooks"][0]["next_line"] = text
+            with self.assertRaises(ValueError):
+                reels.choices(data, "tr")
+        data = self.paired()
+        data["hooks"][2]["next_line"] = "<script>"
+        with self.assertRaises(ValueError):
+            reels.choices(data, "tr")
+        self.assertEqual(reels.choices(self.paired(), "tr"), self.paired()["hooks"])
+
+    def test_turkish_listener_demands_evidence_from_the_second_line(self):
+        project = dict(brief="Kapı",language="tr",genre="fiction")
+        shots = self.paired()["shots"]
+        ok = verdict(opening="kapı hep açık",change="kimse giremiyor",payoff="duvara çizilmiş")
+        with patch.object(providers,"generate",return_value=ok) as ask:
+            stamp = storytelling.review("codex",project,shots)
+            self.assertNotIn("Anahtarı kim aldı?",ask.call_args.args[1])
+            self.assertIn("tahmini hece",ask.call_args.args[1])
+            shots[1],shots[2] = shots[2],shots[1]
+            with self.assertRaises(QualityFailure) as failure:
+                storytelling.review("codex",project,shots,stamp)
+            self.assertTrue(json.loads(str(failure.exception))[0]["rewrite_hook"])
+
+    def test_first_breath_is_an_estimate_not_a_word_limit(self):
+        self.assertEqual(reels.first_breath("İki ışık! Peki nasıl?"),4)
+        self.assertEqual(reels.first_breath("Bu yanardağın ağzını soğuyup katılaşan lav tıkıyor."),19)
+        self.assertEqual(reels.first_breath("Kâğıt suda."),4)
+
+    def test_failed_pair_rewrites_both_scenes_in_preview(self):
+        bad = verdict(verdict="missing_link", scene=2, reason="İkinci söz ilkini unutuyor.")
+        ok = verdict(opening="kapı hep açık",change="kimse giremiyor",payoff="duvara çizilmiş")
+        responses = [dict(hooks=self.paired()["hooks"]),dict(shots=self.paired()["shots"])]
+        with patch.object(director,"codex_json",side_effect=[*responses,bad,*responses,ok]) as ask:
+            draft = director.reel_script(ROOT, "Kapı", 15, "fiction", "tr")
+        self.assertIn(bad["reason"], ask.call_args_list[3].args[0])
+        self.assertEqual(draft["hooks"][0]["next_line"],draft["shots"][1]["narration"])
+
+    def test_author_order_and_angle_labels_are_hidden_from_selector(self):
+        hooks = self.paired()["hooks"]
+        def propose(rows):
+            return reels.propose_pairs(lambda text, spec: {"hooks":rows}, {"language":"tr"}, "")
+        candidates = propose(hooks)
+        self.assertEqual(candidates,propose(hooks[::-1]))
+        prompt = reels.pair_prompt(candidates)
+        for hook in hooks:
+            self.assertIn(hook["line"], prompt)
+            self.assertNotIn(hook["angle"], prompt)
+        other = self.paired()["shots"]
+        other[0]["narration"] = hooks[1]["line"]
+        with self.assertRaises(ValueError):
+            reels.selected_pairs(candidates, dict(shots=other))
+        other[1]["narration"] = hooks[1]["next_line"]
+        self.assertEqual(reels.selected_pairs(candidates,dict(shots=other))[0],hooks[1])
+
+    def test_turkish_case_preserves_dotted_and_dotless_vowels(self):
+        lines = ["İçeride ne var?", "Işık sızıyor.", "İki delik var."]
+        self.assertEqual(reels.evidence(verdict(opening="içeride", change="ışık", payoff="iki"),lines,"tr"),3)
+        self.assertIsNone(reels.evidence(verdict(opening="içeride", change="işık", payoff="iki"),lines,"tr"))
+
     def test_locale_normalization_and_free_language_input(self):
         for value, tag in (("es-mx","es-MX"), ("zh-hant-tw","zh-Hant-TW"), ("ar","ar"), ("pt-br","pt-BR"),
                            ("hi-IN","hi-IN"), ("sr-cyrl","sr-Cyrl"), ("es-419","es-419"), ("yue","yue")):
