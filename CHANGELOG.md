@@ -5,13 +5,15 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
 | macOS | Apple Silicon için 0.2.96 önizlemesi indirilebilir. | [Mac sürüm notları](#12-aralık-2026--macos-0296-önizlemesi) |
-| Windows | Vitrin 0.2.113 önizlemesi indirilebilir. | [Son Windows sürüm notları](#20-aralık-2026--windows-02113-önizlemesi) |
+| Windows | 0.2.114 önizlemesi indirilebilir. | [Son Windows sürüm notları](#20-aralık-2026--windows-02114-önizlemesi) |
 | Cloud | Konuya göre sahne önerileri, Codex Hybrid kuyruğu ve anlatım denetimi yayında. | [Cloud güncellemesi](#18-aralık-2026--cloud-güncellemesi) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.113 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.113-preview/CueToCut-Setup-0.2.113-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.114 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.114-preview/CueToCut-Setup-0.2.114-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
 
-## Windows · Dağıtım bekleyen değişiklikler
+## 20 Aralık 2026 · Windows 0.2.114 önizlemesi
+
+[Kurulum, taşınabilir sürüm ve dosya doğrulama bilgileri](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.114-preview)
 
 - **Yerel stüdyo → Hybrid → Bilgilendirici → Stüdyo seçsin** yolunda konunu yaz. Yönetmen her sahne için tekniği seçebilir. Işık ve akış için WebGL kodu, hareketli parçalar ve kamera için özel Three.js kodu yazabilir.
 - **Üretim hazırlığı → Grafikler** açık olmalı. WebGL 2 ve isteğe bağlı Three.js desteği cihazda sınanır. [Kurulum ve sınırlar](docs/video-direction.md#karma-çekimler-ve-web-animasyonu)

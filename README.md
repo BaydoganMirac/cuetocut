@@ -11,7 +11,7 @@ Make short videos for Reels and TikTok. Start with a topic, choose a look and re
 | Platform | Download · İndir |
 | --- | --- |
 | macOS · Apple Silicon · 0.2.96 | [Mac disk image (.dmg)][mac] |
-| Windows · x64 · 0.2.113 | [Windows installer (.exe)][exe] · [Portable (.zip)][zip] |
+| Windows · x64 · 0.2.114 | [Windows installer (.exe)][exe] · [Portable (.zip)][zip] |
 
 [All files and checksums · Tüm dosyalar ve doğrulama kodları][release]
 
@@ -25,7 +25,7 @@ Starting from a topic on Windows? Open **Yerel stüdyo → Yerel ▾** and [choo
 
 For a spatial explanation, include **3D** in the topic and choose the automatic or technical style. With [Blender](https://www.blender.org/download/) installed, CueToCut can build a model for the subject and check the camera angles before rendering.
 
-For a new explainer, select **Stüdyo seçsin** and describe your topic. The director chooses the medium for each shot and carries the subject and palette across cuts. Enable **Üretim hazırlığı → Grafikler** to add HTML animation and Three.js. [Setup and limits][tools]
+For a new explainer, select **Stüdyo seçsin** and describe your topic. The director chooses the medium for each shot and carries the subject and palette across cuts. Enable **Üretim hazırlığı → Grafikler** for HTML animation and custom WebGL shaders. With Three.js installed, the director can also write 3D scenes for your topic. [Setup and limits][tools]
 
 ## Türkçe
 
@@ -43,15 +43,15 @@ Windows’ta **Yerel stüdyo → Yerel ▾** menüsünden [üretim yöntemini se
 
 Bir hareketi farklı açılardan göstermek için konuna **3B** ekle ve **Stüdyo seçsin** veya **Teknik şema** ile devam et. [Blender](https://www.blender.org/download/) kuruluysa CueToCut konuya göre bir model oluşturabilir ve çekimden önce kamera açılarını denetleyebilir.
 
-Yeni bir **Bilgilendirici** projede **Stüdyo seçsin** ile konunu yaz. Yönetmen her sahnenin tekniğini seçer, ana nesneyle renkleri çekimler arasında korur. HTML ve Three.js için **Üretim hazırlığı → Grafikler** seçeneğini aç. [Kurulum ve kapsam][tools]
+Yeni bir **Bilgilendirici** projede **Stüdyo seçsin** ile konunu yaz. Yönetmen her sahnenin tekniğini seçer, ana nesneyle renkleri çekimler arasında korur. HTML animasyonları ve konuya özel WebGL kodu için **Üretim hazırlığı → Grafikler** seçeneğini aç. Three.js kuruluysa yönetmen özgün 3B sahneler de yazabilir. [Kurulum ve kapsam][tools]
 
 Mac paketi Apple Silicon işlemcili bilgisayarlar içindir. Windows’ta taşınabilir paketi seçtiysen ZIP’i bir klasöre çıkar ve `CueToCut.exe` dosyasını aç.
 
 [Yenilikler](CHANGELOG.md) · [Hizmet durumu](https://cuetocut.baydoganmirac.net/status) · [Gizlilik](https://cuetocut.baydoganmirac.net/gizlilik)
 
 [mac]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg
-[exe]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.113-preview/CueToCut-Setup-0.2.113-x64.exe
-[zip]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.113-preview/CueToCut-Portable-0.2.113-x64.zip
-[release]: https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.113-preview
+[exe]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.114-preview/CueToCut-Setup-0.2.114-x64.exe
+[zip]: https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.114-preview/CueToCut-Portable-0.2.114-x64.zip
+[release]: https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.114-preview
 [pair]: https://cuetocut.baydoganmirac.net/#bilgisayari-bagla
 [tools]: DEVELOPMENT.md#yerel-üretim
