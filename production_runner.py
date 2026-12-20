@@ -24,14 +24,14 @@ if __package__:
     from .cuetocut_client import (VISUAL_CLEANUP_PENDING, disk_key, draft_media_manifest, draft_media_metadata,
                                  measure_job_duration, presentation_edit, read_json, stop_child_process, visual_cleanup_endpoint, write_local)
     from .ffmpeg_tools import DOWNLOAD_BYTES as VIDEO_DOWNLOAD_BYTES
-    from .local_storage import DeviceBusy, device_slot, file_digest, file_identity, memory_status, physical_memory
+    from .local_storage import DeviceBusy, device_slot, file_digest, file_identity, memory_status, physical_memory, protect
 else:
     from archives import PLATFORM_FILES, VERSION_FILES, publication_file_sizes
     from comfy_models import MODELS, configured_model_directories, device_plan
     from cuetocut_client import (VISUAL_CLEANUP_PENDING, disk_key, draft_media_manifest, draft_media_metadata,
                                 measure_job_duration, presentation_edit, read_json, stop_child_process, visual_cleanup_endpoint, write_local)
     from ffmpeg_tools import DOWNLOAD_BYTES as VIDEO_DOWNLOAD_BYTES
-    from local_storage import DeviceBusy, device_slot, file_digest, file_identity, memory_status, physical_memory
+    from local_storage import DeviceBusy, device_slot, file_digest, file_identity, memory_status, physical_memory, protect
 
 from cuetocut.engine.ema_assets import EMA_FILES, EMA_REPO, cached_ema_files, installed_ema_files, valid_ema_file
 
@@ -992,7 +992,8 @@ def configure_review_device():
 
 def run(path):
     os.environ["CUETOCUT_DEVICE_RUNTIME"] = "1"
-    from cuetocut.engine import director, providers, remote
+    from cuetocut.engine import director, providers, remote, vox_assets, voxcpm
+    voice_session = os.environ.pop(vox_assets.SESSION, None)
     remote.take_worker_keys()
     previous_guard = providers.before_inference
     providers.before_inference = check_writer_memory
@@ -1130,7 +1131,8 @@ def run(path):
         from cuetocut.engine.metrics import Measurements
         if external and job["mode"] == "cloud":
             engine_job["cloud_voice"] = True
-        with device_slot(config.DATA, compute=True), (nullcontext() if external else writer_service()):
+        with (device_slot(config.DATA, compute=True), voxcpm.session(voice_session, protect),
+              (nullcontext() if external else writer_service())):
             local.metrics = Measurements(path.parent, physical_memory, save)
             if existing_only or sources_only:
                 # Do not claim, interrupt or flush ComfyUI for a job that only edits existing media.
@@ -1233,11 +1235,31 @@ def prepare_draft_audio():
     install_model()
 
 
+def preview_voice():
+    from cuetocut import config
+    from cuetocut.engine import vox_assets, voxcpm
+    config.DATA.mkdir(parents=True, exist_ok=True)
+    with (device_slot(config.DATA, compute=True),
+          voxcpm.session(os.environ.pop(vox_assets.SESSION), protect) as speaker,
+          tempfile.TemporaryDirectory() as work):
+        take = Path(work) / "preview.wav"
+        speaker.synthesize("Bu sesi daha önce duymuş muydun? Şimdi sana bir hikâye anlatacağım.", "curious", take)
+        return take.read_bytes()
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--check"]:
         print(json.dumps(check_setup()))
     elif sys.argv[1:] == ["--download-voice"]:
         download_voice_files()
+    elif sys.argv[1:] == ["--preview-voice"]:
+        try:
+            sys.stdout.buffer.write(preview_voice())
+        except (DeviceBusy, ValueError) as error:
+            if isinstance(error, DeviceBusy):
+                error = "Devam eden üretim bittikten sonra sesini deneyebilirsin."
+            sys.stderr.buffer.write(("VOX:" + str(error)).encode())
+            raise SystemExit(1) from None
     elif sys.argv[1:] == ["--prepare-draft-audio"]:
         from cuetocut.storage import LowSpace
 

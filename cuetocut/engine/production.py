@@ -776,9 +776,16 @@ def produce(job, local):
     cloud_voice = job.get("cloud_voice") is True
     if cloud_voice and (audio or previous or assets):
         raise ValueError("Cloud AI için dosyasız bir konu ile başla.")
-    narrator = ("gemini" if cloud_voice else
+    from . import voxcpm
+    from .vox_assets import NARRATOR as VOX
+    use_vox = not (cloud_voice or audio) and (
+        original_story.get("narrator") == VOX if original_story else os.environ.get("STUDIO_TR_VOICE") == VOX)
+    if use_vox:
+        voxcpm.current()
+        p["direct_voice"] = True
+    narrator = ("gemini" if cloud_voice else VOX if use_vox else
                 turkish_narrator(original_story) if p["language"] == "tr" and not audio else None)
-    if not cloud_voice and p["language"] == "en" and not audio and os.name == "nt":
+    if not narrator and p["language"] == "en" and not audio and os.name == "nt":
         windows_english_voice()
     p["word_timed_narration"] = narrator == "ema"
     recorded = None
@@ -1387,7 +1394,7 @@ def produce(job, local):
                                               rules or (previous or {}).get("brief_rules", {}), notify, cloud_voice=cloud_voice)
                 notify("Yayın paketi hazırlanıyor", 95)
                 if narrator:
-                    credit = CLOUD_VOICE_CREDIT if cloud_voice else TURKISH_VOICES[narrator]
+                    credit = CLOUD_VOICE_CREDIT if cloud_voice else voxcpm.CREDIT if use_vox else TURKISH_VOICES[narrator]
                     credits.append({**credit, "role": "narrator"})
                 if any(shot.get("sound") == "shore" for shot in story["shots"]):
                     credits.append({**SHORE_CREDIT, "role": "sound"})

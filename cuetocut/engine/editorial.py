@@ -1000,9 +1000,12 @@ accurate in the requested language. Ground every claim in the supplied sources. 
 topics give a cautious conceptual explanation with appropriate context, never a dangerous exercise.
 Avoid numbers, instructions and detailed internal motions unsupported by the evidence. Use motion_value
 1 to 3 on EVERY shot. Do not request documentary footage, titles or embedded text."""
+    if project.get("direct_voice"):
+        from .voxcpm import direct
+        prompt = direct(prompt, shot_schema)
     # The first review follows immediately. The last check before rendering still releases the GPU.
     value = generate(provider, prompt, schema, [*images, *([rejected_sheet] if rejected_sheet else [])],
-                     keep_alive=30 if project.get("device_draft") else 0)
+                     keep_alive=30 if project.get("device_draft") and not project.get("direct_voice") else 0)
     shots = value.get("shots", [])
     if guide and len(shots) != len(guide):
         raise ValueError("Doğrulanan sahne sayısı ilk çekim planıyla eşleşmiyor.")

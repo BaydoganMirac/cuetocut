@@ -27,7 +27,7 @@ from websockets.sync.client import connect
 # The development launcher can run this script directly from the client directory.
 if not __package__ and not getattr(sys, "frozen", False) and Path(__file__).resolve().parent.name == "client":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cuetocut.engine import director, hyperframes, remote, source_api, storytelling
+from cuetocut.engine import director, hyperframes, remote, source_api, storytelling, vox_assets
 from cuetocut.engine.scene_route import supports_sources, hybrid_topic, wants_3d, mixed_3d, needs_blender, wants_three
 from cuetocut.engine.ema_assets import EMA_FILES, EMA_MODELS_ENV, EMA_REPO, EMA_REVISION, HYBRID_VOICES, managed_ema_file
 
@@ -1593,6 +1593,9 @@ class JobAgent:
             environment.pop(variable, None)
             environment.pop("CUETOCUT_KEY_" + name.upper(), None)
         environment.pop("CUETOCUT_EXTERNAL_EDITOR", None)
+        environment.pop(vox_assets.SESSION, None)
+        if environment.get("STUDIO_TR_VOICE") == vox_assets.NARRATOR:
+            environment.pop("STUDIO_TR_VOICE")
         if self.comfy_endpoint and "COMFY_PORT" not in environment:
             environment.setdefault("STUDIO_COMFY_URL", self.comfy_endpoint)
         if self.prepared_python():
@@ -1991,6 +1994,92 @@ class JobAgent:
         if voice not in HYBRID_VOICES:
             raise CloudError("Geçersiz anlatıcı.")
         write_local(self.workspace / "hybrid-voice", voice.encode("ascii"))
+
+    @property
+    def voice_profile(self):
+        # Lives outside project archives, scoped to this Windows account and paired library.
+        return self.local.path.parent / "voices" / self.scope / "sample.dpapi"
+
+    @property
+    def vox_config(self):
+        return self.local.path.parent / "voxcpm2-runtime.json"
+
+    @property
+    def vox_folder(self):
+        return self.data / "models" / "voxcpm2"
+
+    def vox_ready(self):
+        try:
+            return vox_assets.ready(vox_assets.paths(self.vox_folder, self.vox_config))
+        except ValueError:
+            return False
+
+    def prepare_vox(self, progress, stopped):
+        self.tool_install_root()
+        if self.vox_config.is_file() and self.vox_ready():
+            if not vox_assets.ready(vox_assets.paths(self.vox_folder, self.vox_config), full=True):
+                raise CloudError(vox_assets.PACK_ERROR)
+            return
+        self.vox_folder.mkdir(parents=True, exist_ok=True)
+        with model_download_lock(self.vox_folder):
+            vox_assets.install(self.vox_folder, progress, stopped, download_checked, disk_reserve())
+            if not self.vox_ready():
+                raise CloudError(vox_assets.PACK_ERROR)
+
+    def import_voice(self, source, *, consent):
+        if consent is not True:
+            raise CloudError("Kendi sesini kullanmak için izin kutusunu işaretle.")
+        tools = self.video_tools_directory()
+        sample = vox_assets.reference(Path(source), Path(tools) / "ffmpeg.exe" if tools else "ffmpeg")
+        write_local(self.voice_profile, protect(sample, True))
+
+    @property
+    def personal_voice(self):
+        return self.voice_profile.with_suffix(".enabled").is_file()
+
+    def voice_pin(self):
+        try:
+            if not self.vox_ready():
+                raise CloudError(vox_assets.PACK_ERROR)
+            return hashlib.sha256(protect(self.voice_profile.read_bytes(), False)).hexdigest()
+        except OSError:
+            raise CloudError(vox_assets.PROFILE_ERROR) from None
+
+    def set_personal_voice(self, enabled):
+        marker = self.voice_profile.with_suffix(".enabled")
+        if enabled:
+            self.voice_pin()
+            write_local(marker, b"local-and-hybrid")
+        else:
+            marker.unlink(missing_ok=True)
+        self.recheck.set()
+
+    def forget_voice(self):
+        self.set_personal_voice(False)
+        self.voice_profile.unlink(missing_ok=True)
+
+    def voice_session(self, pin):
+        return json.dumps({"profile": str(self.voice_profile), "pin": pin,
+                           "config": str(self.vox_config), "folder": str(self.vox_folder)})
+
+    def preview_voice(self):
+        if self.engine_active.is_set():
+            raise CloudError("Ses denemesi için devam eden üretimin tamamlanmasını bekle.")
+        if not self.python():
+            raise CloudError("Önce Üretim hazırlığı bölümünden Python bileşenlerini kur.")
+        env = self.engine_environment()
+        env[vox_assets.SESSION] = self.voice_session(self.voice_pin())
+        try:
+            result = subprocess.run([self.python(), "-m", self.runner, "--preview-voice"], cwd=self.root,
+                                    env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=780,
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.SubprocessError):
+            raise CloudError("Ses denemesi başlatılamadı. Üretim bileşenlerini kontrol et.") from None
+        if result.returncode or not result.stdout.startswith(b"RIFF"):
+            error = result.stderr.decode("utf-8", "replace")
+            raise CloudError(error[4:] if error.startswith("VOX:") else
+                             "Ses denemesi başarısız. Üretim bileşenleri ve FFmpeg kurulumunu denetle.")
+        return result.stdout
 
     def hybrid_languages(self):
         if not self.cloud_codex or not shutil.which("codex.exe" if os.name == "nt" else "codex"):
@@ -2587,6 +2676,11 @@ class JobAgent:
             # Never pass private channel preferences, examples or profile text to the external editor.
             job.update(mode=mode, provider=provider, concept="", channel_name="", preferences=[])
             job.pop("audience", None)
+        sources = (source,) if isinstance(source, (str, os.PathLike)) else source or ()
+        # Device-only metadata, never in job options sent to the planning provider or Cloud.
+        if mode != "cloud" and self.personal_voice and not any(
+                LOCAL_MEDIA.get(Path(path).suffix.lower()) == "audio" for path in sources):
+            job["voice_pin"] = self.voice_pin()
         # Planning-only consent does not carry over into rendering or review.
         if codex:
             if script or source:
@@ -2602,7 +2696,6 @@ class JobAgent:
                 job["generated_guide"] = True
         if mode == "local" and (pronunciations := [rule for rule in profile.get("pronunciations", ()) if rule["language"] == job["language"]]):
             job["pronunciations"] = pronunciations
-        sources = (source,) if isinstance(source, (str, os.PathLike)) else source or ()
         project = self.workspace / "projects" / disk_key(jid)
         manifest = project / "inputs.json"
         assets = []
@@ -3219,7 +3312,7 @@ class JobAgent:
             checks = (self.readiness or {}).get("checks", {})
             voice = "voice" if job.get("language") == "tr" else "voice_en"
             required = ("engine","disk","ffmpeg")
-            for key in (required if job["mode"] == "cloud" else (*required,voice)):
+            for key in (required if job["mode"] == "cloud" or job.get("voice_pin") else (*required,voice)):
                 if not checks.get(key, {}).get("ready"):
                     return checks.get(key, {}).get("detail") or "Üretim hazırlığını denetle."
             return None
@@ -3227,6 +3320,12 @@ class JobAgent:
         if languages is None or job.get("kind") == "ideas":
             return None
         language = job.get("options", {}).get("language", job.get("language", "tr"))
+        if job.get("voice_pin"):
+            checks = (self.readiness or {}).get("checks", {})
+            # Do not block a local voice job on EMA or Windows speech installation.
+            if all(checks.get(k, {}).get("ready") for k in ("engine", "disk", "ffmpeg", "writer")):
+                if checks.get("graphics", {}).get("ready") or supports_sources(job) or (job.get("media") or {}).get("items"):
+                    return None
         recorded_voice = self.recorded_voice_ready
         if language in languages and recorded_voice is not False:
             return None
@@ -3432,6 +3531,10 @@ class JobAgent:
                 environment["CUETOCUT_KEY_" + name.upper()] = self.ai_key(name)
         elif (self.readiness or {}).get("checks", {}).get("writer", {}).get("on_demand"):
             environment["CUETOCUT_USE_INSTALLED_WRITER"] = "1"
+        # A remote job can never opt into a personal voice, even if it copies an identifier.
+        if local_job and job.get("kind") == "produce" and job.get("mode") != "cloud" and job.get("voice_pin"):
+            environment["STUDIO_TR_VOICE"] = vox_assets.NARRATOR
+            environment[vox_assets.SESSION] = self.voice_session(job["voice_pin"])
         if performance := job.get("idea_performance"):
             environment["CUETOCUT_IDEA_PERFORMANCE"] = json.dumps(performance, ensure_ascii=False)
 
@@ -6852,6 +6955,153 @@ def run(*, sign_in=False):
 
     studio_mode, studio_provider = "local", None
 
+    def personal_voice_settings(parent, refresh):
+        worker = agent
+        box = tk.Toplevel(parent, bg=surface, padx=20, pady=16)
+        box.title("Kendi sesim · VoxCPM2")
+        box.transient(parent)
+        apply_windows_chrome(box, dark_titlebar=not light)
+        label(box, "Kendi sesim", weight="bold", size=15).pack(fill="x")
+        label(box, "Yerel ve Hybrid videolarında aynı ses örneği kullanılır. Yapay zekâ her sahnenin "
+              "duygusunu seçer. Cloud işleri ve hazır ses dosyası olan projeler bu ayarı kullanmaz.",
+              color=muted, wraplength=450).pack(fill="x", pady=(4,12))
+        pack_row = tk.Frame(box, bg=subtle, padx=10, pady=8)
+        pack_row.pack(fill="x")
+        pack_state = label(pack_row, bg=subtle)
+        pack_state.pack(side="left")
+        label(box, "Ses örneği", weight="bold").pack(fill="x", pady=(14,2))
+        label(box, "5–30 saniyelik temiz bir kayıt seç. Tek başına, müziksiz ve doğal konuş. "
+              "Kayıt Windows hesabında şifreli saklanır. Üretilen ses videoda duyulur.",
+              color=muted, wraplength=450).pack(fill="x")
+        consent = tk.BooleanVar(box, value=False)
+        tk.Checkbutton(box, text="Bu ses bana ait ve klonlanmasına izin veriyorum.", variable=consent,
+                       bg=surface, fg=text, activebackground=surface, activeforeground=text,
+                       selectcolor=field, anchor="w").pack(fill="x", pady=6)
+        row = tk.Frame(box, bg=surface)
+        row.pack(fill="x")
+        status = label(box, "", color=muted, wraplength=445)
+        status.pack(fill="x", pady=(10,6))
+        footer = tk.Frame(box, bg=surface)
+        footer.pack(fill="x")
+        cancel = threading.Event()
+        running = False
+        progress = None
+
+        def show(message, color=muted):
+            status.configure(text=message, fg=color)
+
+        def redraw():
+            ready = worker.vox_ready()
+            saved = worker.voice_profile.is_file()
+            pack_state.configure(text="Ses paketi hazır" if ready else "İsteğe bağlı paket · 3,63 GB")
+            install.configure(text="Doğrula" if ready else "Paketi indir")
+            load.configure(text="Örneği değiştir" if saved else "Ses dosyası seç")
+            toggle.configure(text="Kullanmayı bırak" if worker.personal_voice else "Sesimi kullan")
+            for control, available in ((install,True), (load,True), (remove,saved), (preview,ready and saved),
+                                       (toggle, worker.personal_voice or (ready and saved)), (close,True)):
+                enabled(control, available and not running)
+            if not running:
+                refresh()
+
+        def close_box():
+            if running:
+                cancel.set()
+                show("İşlem bittiğinde pencereyi kapatabilirsin.")
+                return
+            box.destroy()
+            parent.grab_set()
+
+        def perform(action, message, result):
+            nonlocal running, progress
+            cancel.clear()
+            running = True
+            progress = None
+            redraw()
+
+            def finish(error):
+                nonlocal running
+                running = False
+                redraw()
+
+            def work():
+                try:
+                    action()
+                except (DownloadError, ModelSetupError, ValueError) as exc:
+                    raise CloudError(str(exc)) from None
+                except RuntimeError:
+                    raise CloudError("Ses önizlemesi oynatılamadı. Ses çıkışını denetle.") from None
+
+            def report():
+                if running and box.winfo_exists():
+                    if progress:
+                        done, total, verifying = progress
+                        show("Dosyalar doğrulanıyor…" if verifying else f"Ses paketi indiriliyor · %{100*done//max(total,1)}")
+                    box.after(300, report)
+
+            start(work, lambda _: show(result, success), message, notify=show, finished=finish)
+            report()
+
+        def prepare():
+            def track(done, total, checking):
+                nonlocal progress
+                progress = done, total, checking
+            perform(lambda: worker.prepare_vox(track, lambda: cancel.is_set() or worker.stop.is_set()),
+                    "Ses paketi hazırlanıyor…", "Paket hazır. Ses örneğini seçip deneme yapabilirsin.")
+
+        def choose_sample():
+            if not consent.get():
+                show("Önce sesin sana ait olduğunu onayla.", error_color)
+                return
+            path = filedialog.askopenfilename(parent=box, title="Ses örneğini seç",
+                    filetypes=[("Ses dosyası", "*.wav *.mp3 *.m4a *.ogg *.flac *.webm")])
+            if not path:
+                return
+            if worker.voice_profile.exists() and not messagebox.askyesno("Örneği değiştir",
+                    "Önceki örneğin üzerine yazılacak. Sıradaki eski işler aynı kayıt geri yüklenene kadar "
+                    "üretilemez. Devam edilsin mi?", parent=box, default="no"):
+                return
+            consent.set(False)
+            perform(lambda: worker.import_voice(path, consent=True), "Kayıt kontrol ediliyor…",
+                    "Ses örneği kaydedildi. Yeni bir cümle dinlemek için Sesimi dene’yi seç.")
+
+        def listen():
+            def play():
+                import winsound
+                winsound.PlaySound(worker.preview_voice(), winsound.SND_MEMORY)
+            perform(play, "Yeni bir cümle üretiliyor. İlk deneme birkaç dakika sürebilir.",
+                    "Deneme tamamlandı. Videolarda kullanmak için Sesimi kullan’ı seç.")
+
+        def forget():
+            if messagebox.askyesno("Örneği kaldır", "Şifreli ses örneği silinsin mi? Sıradaki işler bu kayıt olmadan "
+                    "üretilemez. Kaynak dosyan ve üretilmiş videolar korunur.", parent=box, default="no"):
+                perform(worker.forget_voice, "Kaldırılıyor…", "Örnek kaldırıldı.")
+
+        def enable():
+            try:
+                worker.set_personal_voice(not worker.personal_voice)
+                close_box()
+                refresh()
+            except (OSError, CloudError, ValueError) as exc:
+                show(str(exc) if not isinstance(exc,OSError) else "Ses tercihi kaydedilemedi.", error_color)
+
+        install = button(pack_row, "Paketi indir", prepare)
+        install.pack(side="right")
+        load = button(row, "Ses dosyası seç", choose_sample)
+        load.pack(side="left")
+        preview = button(row, "Sesimi dene", listen)
+        preview.pack(side="left", padx=6)
+        remove = button(row, "Kaldır", forget)
+        remove.pack(side="right")
+        close = button(footer, "Kapat", close_box)
+        close.pack(side="left")
+        toggle = button(footer, "Sesimi kullan", enable, primary=True)
+        toggle.pack(side="right")
+        box.protocol("WM_DELETE_WINDOW", close_box)
+        box.bind("<Escape>", lambda _: close_box())
+        redraw()
+        box.grab_set()
+        box.focus_set()
+
     def select_production_method():
         if not agent:
             message("Üretim yöntemini seçmek için önce bu bilgisayarı bağla.", error_color)
@@ -6939,6 +7189,9 @@ def run(*, sign_in=False):
                 dialog.grab_set()
 
         def update():
+            personal = agent.personal_voice
+            personal_button.configure(text="Kendi sesim ✓" if personal and method.get() != "cloud" else "Kendi sesim…")
+            enabled(personal_button, method.get() != "cloud")
             for row in connections.winfo_children():
                 row.destroy()
             if method.get() == "local":
@@ -6956,13 +7209,14 @@ def run(*, sign_in=False):
                     if saved:
                         button(row,"Kaldır",lambda n=name: manage(n,True)).pack(side="right")
                     button(row,"Değiştir" if saved else "Anahtar ekle",lambda n=name: manage(n)).pack(side="right",padx=4)
-                if method.get() == "hybrid":
+                if method.get() == "hybrid" and not personal:
                     voice_row.pack(fill="x", pady=(6,0), before=hint)
                 else:
                     voice_row.pack_forget()
                 hint.configure(text=("Codex hesabında erişimin olan bir model seç. " if provider=="codex" else "")
                                + ("API kullanımı ücretli olabilir. " if needed else "")
-                               + ("Pocket ilk kullanımda yaklaşık 440 MB indirir. Ses yerelde üretilir. "
+                               + ("VoxCPM2 kendi sesini ve sahneye uygun duyguyu kullanır." if personal and method.get()=="hybrid"
+                                  else "Pocket ilk kullanımda yaklaşık 440 MB indirir. Ses yerelde üretilir. "
                                   "İngilizce için Windows sesi kullanılır." if method.get()=="hybrid"
                                   else "Görüntü işleme ve kurgu bilgisayarında kalır."))
 
@@ -6996,6 +7250,8 @@ def run(*, sign_in=False):
             dialog.destroy()
 
         button(actions,"Vazgeç",dialog.destroy).pack(side="left")
+        personal_button = button(actions, "Kendi sesim…", lambda: personal_voice_settings(dialog, update))
+        personal_button.pack(side="left", padx=6)
         button(actions,"Yöntemi seç",choose,primary=True).pack(side="right")
         dialog.bind("<Escape>",lambda event: dialog.destroy())
         update()
@@ -7970,7 +8226,8 @@ if __name__ == "__main__":
                 "client/production_runner.py", "client/comfy_models.py", "client/ffmpeg_tools.py", "client/local_storage.py",
                 "client/python_runtime.py", "client/setup_download.py", "client/archives.py",
                 "client/requirements-engine.txt", "cuetocut/archive_stream.py", "cuetocut/readiness.py",
-                "cuetocut/engine/production.py", "cuetocut/engine/voice.ps1",
+                "cuetocut/engine/production.py", "cuetocut/engine/voice.ps1", "cuetocut/engine/voxcpm.py",
+                "cuetocut/engine/vox_assets.py", "cuetocut/engine/voice_match.py",
                 "cuetocut/engine/flux.py", "cuetocut/engine/render.py", "cuetocut/engine/wan.py",
                 "cuetocut/engine/assets/shore.ogg", "cuetocut/engine/source_api.py",
                 "cuetocut/engine/assets/music-calm.ogg", "cuetocut/engine/assets/music-reveal.ogg",

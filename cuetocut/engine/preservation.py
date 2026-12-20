@@ -6,7 +6,7 @@ import wave
 from copy import deepcopy
 
 
-SOUND = {"narration", "sound", "music", "pace"}
+SOUND = {"narration", "sound", "music", "pace", "delivery"}
 CAPTIONS = {"caption_position", "caption_size", "caption_phrases"}
 
 

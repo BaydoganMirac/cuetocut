@@ -21,8 +21,8 @@ Dağıtımda `CUETOCUT_CLOUD_URL` ile başlangıç Cloud adresi verilebilir. HTT
 
 | Yöntem | Senaryo ve kare denetimi | Seslendirme |
 | --- | --- | --- |
-| Yerel | Ollama. Bazı görsel tarzlar için ComfyUI gerekir. | Türkçe EMA Lightning veya İngilizce Windows sesi |
-| Hybrid | Codex, Claude veya Gemini | Türkçe EMA Lightning ya da Pocket, İngilizce Windows sesi |
+| Yerel | Ollama. Bazı görsel tarzlar için ComfyUI gerekir. | Türkçe EMA Lightning, İngilizce Windows sesi veya iki dilde de kişisel VoxCPM2 |
+| Hybrid | Codex, Claude veya Gemini | Türkçe EMA Lightning ya da Pocket, İngilizce Windows sesi veya iki dilde de kişisel VoxCPM2 |
 | Cloud AI | Codex, Claude veya Gemini | Gemini TTS. Ses için ayrıca Gemini API erişimi gerekir. |
 
 Hybrid ve Cloud AI için **Bilgilendirici** türünü seç, dosya veya hazır metin eklemeden konuyu yaz. **Stüdyo seçsin**, **Teknik şema** ve **Belgesel** desteklenir. Bu iki yöntemde Ollama ve ComfyUI aranmaz. Öykü ve hazır dosya işlerinde Yerel’i kullan. Her üç yöntemde de bilgisayarın açık kalmalı. Python üretim bileşenleri, FFmpeg ve FFprobe gerekir. Kaynak taraması, üç boyutlu çekimler, kurgu ve dosyaların saklanması cihazda yapılır. Bu nedenle Cloud AI da cihazın işlem gücünü kullanır.
@@ -34,6 +34,29 @@ Hybrid ve Cloud AI için **Bilgilendirici** türünü seç, dosya veya hazır me
 Windows 0.2.105 ve üzerinde **Yerel stüdyo → Yerel ▾ → Codex modeli** listesinden hesabında erişimin olan modeli seçip **Yöntemi seç** ile kaydet. Daha önce Hybrid’i seçtiysen menü **Hybrid · Codex ▾** olarak görünür. Kullanılabilen modelleri Codex CLI içinde `/model` ile kontrol edebilirsin. CueToCut’taki liste hesap izinlerini sorgulamaz.
 
 **Codex varsayılanı** seçeneği, bilgisayardaki Codex komut satırının kişisel ayarları okumadan belirlediği modeli kullanır. Belirli bir model seçildiğinde 3B tasarım ve sahne düzeltmeleri yüksek düşünme düzeyinde çalışır. Bu işlem daha uzun sürebilir. Modeli değiştirmek başka bir uygulamanın ayarlarını etkilemez.
+
+### Kendi sesim
+
+Windows 0.2.118 önizlemesinde **Yerel stüdyo → Üretim yöntemi → Yerel veya Hybrid → Kendi sesim** yolunu izle. Yöntem penceresini geçerli yöntemin yanındaki ▾ düğmesi açar.
+
+1. Üretim bileşenlerini ve FFmpeg’i hazırla. **Paketi indir** yaklaşık 3,63 GB indirir. Dosyalar üretim diskinde tutulur. **Doğrula** görünüyorsa paket zaten bulundu. Windows x64 ve Vulkan destekli bir ekran kartı gerekir. Test sistemi 8 GB RTX 3070 kullandı.
+2. Kendine ait 5–30 saniyelik temiz, müziksiz bir kayıt seç. Tek kişi konuşsun. WAV, MP3, M4A, OGG, FLAC ve WebM kabul edilir. Kayıt iznini onayla ve **Ses dosyası seç** düğmesine bas.
+3. **Sesimi dene** yeni bir cümle üretir. **Sesimi kullan** ile kişisel sesi yeni Yerel ve Hybrid işlerinde etkinleştir. **Yöntemi seç** ile üretim yöntemini kaydet. Türkçe ve İngilizce kanallarda konu girmek yeterlidir. Kişisel ses etkinken Hybrid menüsündeki hazır ses tercihin saklanır.
+4. **Kullanmayı bırak** yeni üretimler için hazır seslere döner. **Kaldır** şifreli örneği de siler. Kaynak dosyan, önceden oluşturulmuş konuşma kayıtları ve videoların korunur. Sıraya alınmış bir iş eski örneği gerektirir. Örnek değişirse aynı kaydı geri yükle veya yeni iş başlat.
+
+Referans, eşleşen kitaplık için Windows DPAPI ile saklanır. Üretim sırasında geçici bir WAV oluşturulur. İşlem sonunda temizlenir. Kişisel ses örneği senaryo modeline, Cloud’a veya arşive eklenmez. Videoda üretilen konuşma duyulur. Cloud’dan gelen işlerde ve Cloud AI yönteminde kişisel ses kullanılmaz. Projeye anlatım dosyası eklersen o dosya kullanılır. Ses örneğini proje medyası olarak ekleme.
+
+Mevcut senaryo modeli her sahne için bir söyleyiş seçer. Etiketler konuşma metnine eklenmez. [VoxCPM2](https://huggingface.co/ggml-org/VoxCPM2-GGUF) (Apache 2.0) ve [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/docs/multimodal/tts.md#voxcpm2) yerelde çalışır. Seslendirme için API ücreti yoktur. Hybrid sağlayıcısının kendi ücretleri ve kullanım limitleri geçerlidir. Yalnızca yerel modeller için Yerel’i ve Ollama’yı seç.
+
+### Ses tutarlılığını sınama
+
+İlk sesleme, süre tahmini ve kurgu aynı kayıt önbelleğini paylaşır. Örnek özeti, söyleyiş, model sürümü, metin, dil ve hız değiştiğinde anahtar değişir. Ses kilitleri söyleyişi de korur. Altyazılar cümle süresine göre yerleştirilir. Kelime başlangıçları tahminidir.
+
+WeSpeaker ekibinin [ResNet34-LM modeli](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) değiştirilmeden kullanılır. OpenCV ile hesaplanan ses vektörlerinin kosinüs benzerliği 1,6 saniyeden kısa kayıtlarda 0,32, diğerlerinde 0,45 altına düşerse duygulu okuma aynı referansla nötr olarak tekrar denenir. Yeterli eşleşme olmazsa üretim durur. Bunlar deneysel eşiklerdir. Telaffuz, canlılık veya birebir benzerlik garantisi vermez. Kimlik doğrulamak için kullanılmaz.
+
+Paket seçimli yüklenir. Sabit sürümler ve SHA-256 özetleri `cuetocut/engine/vox_assets.py` dosyasındadır. Önceden indirilmiş bir paket için yerel istemci verisinin yanındaki `voxcpm2-runtime.json` dosyasında `models` iki GGUF’ın, `tools` llama-tts.exe’nin, `match` ONNX dosyasının bulunduğu mutlak dizinlerdir. Denetimler aynı özetleri kullanır. `python -B -m unittest discover -s tests -p test_voxcpm.py` ek model indirmeden yönlendirme, kayıt kilidi, gizlilik ve yeniden deneme davranışını sınar.
+
+### Dış sağlayıcılar ve Cloud işleri
 
 **Cloud’dan gelen bilgilendirici konular için Codex Hybrid kullan** açıksa seçim yeni işleri alan bilgisayarda uygulanır. Yerel işler sıraya alındığında, Cloud işleri bilgisayarda başladığında seçim sabitlenir. Otomatik düzeltme sırasında başka modele geçilmez. Seçilen modele erişemiyorsan seçimi değiştirip Cloud’da **Yeniden dene** ile yeni bir üretim başlat.
 

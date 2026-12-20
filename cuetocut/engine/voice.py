@@ -14,6 +14,8 @@ from pathlib import Path
 from .ema_assets import (EMA_FILES, EMA_MODELS_ENV, HYBRID_VOICES, POCKET_REVISION, POCKET_SPEAKERS,
                          cached_ema_files, installed_ema_files)
 from .media import ff
+from . import voxcpm
+from .vox_assets import NARRATOR as VOX
 
 TURKISH_VOICE_CREDIT = {
     "title": "Pocket TTS Turkish",
@@ -125,7 +127,7 @@ def windows_english_voice():
 def turkish_narrator(previous_story=None):
     choice = (previous_story.get("narrator", "pocket") if previous_story is not None
               else os.environ.get("STUDIO_TR_VOICE", "ema"))
-    if choice not in TURKISH_VOICES:
+    if choice != VOX and choice not in TURKISH_VOICES:
         raise ValueError("Türkçe anlatıcı seçimi tanınmadı.")
     return choice
 
@@ -240,19 +242,22 @@ class Voice:
     def __init__(self, language, cache, narrator=None, pronunciations=()):
         self.language = language
         self.pronunciations = Pronunciations(pronunciations, language)
-        self.narrator = (narrator or turkish_narrator()) if language == "tr" or narrator == "gemini" else None
+        self.narrator = (narrator or turkish_narrator()) if language == "tr" or narrator in ("gemini", VOX) else None
+        self.speaker = voxcpm.current() if self.narrator == VOX else None
         self.cache = cache / "voice"
         self.cache.mkdir(exist_ok=True)
         self.tts = None
         self.english_voice = None
         self.protected_scene = None
 
-    def speak(self, text, pace=1.0):
+    def speak(self, text, pace=1.0, *, delivery="neutral"):
         text = self.pronunciations.reading(text)
         voice_id = "ema-lightning-1.1.2-s0" if self.narrator == "ema" else "sakin-v2"
         if self.narrator in POCKET_SPEAKERS:
             voice_id = f"pocket-{POCKET_REVISION}-{POCKET_SPEAKERS[self.narrator]}-sakin-113"
-        if self.narrator == "gemini":
+        if self.speaker:
+            voice_id = self.speaker.cache_key(delivery)
+        elif self.narrator == "gemini":
             from .remote import SPEECH_MODEL
             voice_id = SPEECH_MODEL + "|Kore"
         elif self.language == "en" and os.name == "nt":
@@ -266,13 +271,18 @@ class Voice:
             raise RuntimeError(f"Sahne {self.protected_scene} için eski ses kaydı bulunamadı. "
                                "Özgün ses önbelleğini geri yükle. Yeni ses oluşturulmadı.")
         with tempfile.TemporaryDirectory(dir=self.cache) as staging:
-            self._synthesize(text, pace, Path(staging), output)
+            options = {"delivery": delivery} if self.speaker else {}
+            self._synthesize(text, pace, Path(staging), output, **options)
         return output
 
-    def _synthesize(self, text, pace, staging, output):
+    def _synthesize(self, text, pace, staging, output, delivery="neutral"):
         raw = staging / "raw.wav"
         marks = None
-        if self.narrator == "gemini":
+        if self.speaker:
+            from .metrics import measure
+            with measure("voxcpm2"):
+                self.speaker.synthesize(text, delivery, raw)
+        elif self.narrator == "gemini":
             from .remote import speak
             from .metrics import measure
             with measure("cloud_voice"):

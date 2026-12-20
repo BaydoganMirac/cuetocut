@@ -64,8 +64,9 @@ def voice_fingerprints(files):
 
 
 def spoken_audio(voice, shot):
+    options = {"delivery": shot.get("delivery", "neutral")} if getattr(voice, "speaker", None) else {}
     for line in spoken_lines(shot["narration"], voice.pronunciations.keep_together):
-        yield line, voice.speak(line, shot.get("pace", 1))
+        yield line, voice.speak(line, shot.get("pace", 1), **options)
 
 
 def narration_frames(seconds):
@@ -174,6 +175,11 @@ def readable_cues(cues, phrases=(), speech_files=None, pronunciations=None):
             passage = words[first:index]
             lines = wrapper.wrap(keep_together(" ".join(passage)))
             cards = [" ".join(lines[i : i + 2]) for i in range(0, len(lines), 2)]
+            # Never leave one word on a flash card when wrapping a single planned phrase.
+            if phrases and len(cards) > 1 and len(cards[-1].split()) == 1:
+                preceding = cards[-2].split(" ")
+                if len(preceding) >= 4 and len(wrapper.wrap(" ".join([*preceding[-2:], cards[-1]]))) <= 2:
+                    cards[-2:] = [" ".join(preceding[:-2]), " ".join([*preceding[-2:], cards[-1]])]
             if not phrases and len(cards) == 2:
                 # Prefer a spoken clause boundary when both sides still fit on a two-line card.
                 choices = []
