@@ -52,7 +52,9 @@ Yerel kontroller için `python -B -m unittest tests.test_story_direction tests.t
 
 ### Kendi sesim
 
-Windows 0.2.118 önizlemesinde **Yerel stüdyo → Üretim yöntemi → Yerel veya Hybrid → Kendi sesim** yolunu izle. Yöntem penceresini geçerli yöntemin yanındaki ▾ düğmesi açar.
+Windows önizlemesinde **Yerel stüdyo → Üretim yöntemi → Yerel veya Hybrid → Kendi sesim** yolunu izle. Yöntem penceresini geçerli yöntemin yanındaki ▾ düğmesi açar.
+
+0.2.121 ile gelen [tam VoxCPM2 servisi ve bütünsel okuma](docs/vox-full.md) için **Klasör seç** düğmesini kullan. Tam servis kendi modelini ve eşleştiricisini içerir. Aşağıdaki ilk adım standart Vulkan paketi içindir.
 
 1. Üretim bileşenlerini ve FFmpeg’i hazırla. **Paketi indir** yaklaşık 3,63 GB indirir. Dosyalar üretim diskinde tutulur. **Doğrula** görünüyorsa paket zaten bulundu. Windows x64 ve Vulkan destekli bir ekran kartı gerekir. Test sistemi 8 GB RTX 3070 kullandı.
 2. Kendine ait 5–30 saniyelik temiz, müziksiz bir kayıt seç. Tek kişi konuşsun. WAV, MP3, M4A, OGG, FLAC ve WebM kabul edilir. Kayıt iznini onayla ve **Ses dosyası seç** düğmesine bas.

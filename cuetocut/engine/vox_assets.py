@@ -13,6 +13,7 @@ from pathlib import Path
 
 NARRATOR = "voxcpm2"
 SESSION = "CUETOCUT_VOX_SESSION"
+FULL = "CUETOCUT_VOX_FULL"
 PROFILE_ERROR = "Bu işin ses örneği eksik veya değişmiş. Kendi sesim bölümünden aynı kaydı yükle."
 PACK_ERROR = "VoxCPM2 dosyaları eksik veya değişmiş. Kendi sesim bölümünden ses paketini hazırla."
 REV = "7ea3060b0878d56dc14325b24daadd18de7a943c"
@@ -32,6 +33,28 @@ ARCHIVE = ("https://github.com/ggml-org/llama.cpp/releases/download/b13555/llama
            31114028, "8d482a9db274f16121dc71e534a23fcc28285ea3899476c185bcbdb5afca5480")
 EXE = "llama-tts.exe"
 EXE_HASH = "8a5591766445ea7dc3386ebe58cf9eb2cee4b317ec48a3104d7d0a78502e5e92"
+
+
+def service_ready(root, *, verify=False):
+    """The optional service lives outside the desktop bundle and the GGUF pack."""
+    root = Path(root)
+    python = root / ("env/Scripts/python.exe" if os.name == "nt" else "env/bin/python")
+    try:
+        if not (root.is_absolute() and python.is_file() and (root / "tmp").is_dir()):
+            return False
+        for name, size, expected in [
+            ("VoxCPM2/model.safetensors", 4580080592, "f7f964cfa9da23653baec6e6f7750719977ad944ed9f95fe52fe3a620506891d"),
+            ("VoxCPM2/audiovae.pth", 376951122, "94b5d51e107e0507d4acc976cfdadb64edd6fd06d1f751dadbf2fd1594274bf1"),
+            ("faster-whisper-small/model.bin", 483546902, "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671"),
+            (MATCHER, *FILES[MATCHER][1:]),
+        ]:
+            item = root / name
+            if item.stat().st_size != size or (verify and digest(item) != expected):
+                return False
+        return all((root / model / name).is_file() for name in ("tokenizer.json", "config.json")
+                   for model in ("VoxCPM2", "faster-whisper-small"))
+    except OSError:
+        return False
 
 
 def paths(folder, config):

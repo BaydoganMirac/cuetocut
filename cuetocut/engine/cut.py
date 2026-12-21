@@ -10,7 +10,7 @@ import subprocess
 import textwrap
 import wave
 
-from . import caption_focus, film_look, finishing, piston, preservation, source_detail, voice_review
+from . import caption_focus, film_look, finishing, piston, preservation, source_detail, voice_review, whole_voice
 from .action import spoken_anchor, spoken_time
 from .captions import CaptionTimingError, caption_contrast, fit_caption_cues
 from .media import (
@@ -147,7 +147,11 @@ def opening_duration(story, cache, language, recorded=None, shot_count=1):
         return frames / FPS
     voice = Voice(language, cache, story.get("narrator"), story.get("pronunciations", ()))
     voice.continuity = bool(getattr(voice, "speaker", None))
-    for shot in story["shots"][:shot_count]:
+    whole_voice.prepare(voice, story["shots"])
+    for number, shot in enumerate(story["shots"][:shot_count], 1):
+        if clip := getattr(voice, "passages", {}).get(number):
+            frames += whole_voice.frames(clip, number == len(story["shots"]))
+            continue
         seconds = sum(seconds_wav(wav) for _, wav in spoken_audio(voice, shot))
         frames += narration_frames(seconds)
     return frames / FPS
@@ -225,6 +229,19 @@ def readable_cues(cues, phrases=(), speech_files=None, pronunciations=None):
 
 
 def captioned_narration(voice, shot, cursor, min_frames, scene, check_speed, notify, *, check_delivery=False, lock_speed=False, directed=False):
+    if voice.narrator == whole_voice.NARRATOR and (clip := getattr(voice, "passages", {}).get(scene)):
+        frames = whole_voice.frames(clip, scene == voice.last_scene)
+        # Preserve every interior sample. The visual should follow the word,
+        # not insert a fresh pad after each shot of a continuous recording.
+        if scene == voice.last_scene:
+            frames = max(frames, min_frames)
+        spoken = [(cursor, cursor + round(seconds_wav(clip)*FPS), shot["narration"])]
+        files = {cursor: clip}
+        captions = readable_cues(spoken, shot.get("caption_phrases", []), files, voice.pronunciations)
+        if check_speed:
+            captions = fit_caption_cues(captions, cursor + frames, scene, FPS)
+        voice.previous = clip
+        return spoken, files, captions, frames
     pace = shot.get("pace", 1)
     allow_retime = check_speed and not lock_speed
     attempts = (pace, .8) if allow_retime and pace > .8 else (pace,)
@@ -316,6 +333,7 @@ def check_story_timing(story, cache, project, animated, notify):
         return
     voice = Voice(project["language"], cache, story.get("narrator"), story.get("pronunciations", ()))
     voice.continuity = bool(getattr(voice, "speaker", None))
+    whole_voice.prepare(voice, story["shots"])
     cursor, issues, durations = 0, [], []
     for i, shot in enumerate(story["shots"]):
         moving = i in animated and shot.get("kind") == "illustration" and not shot.get("cutout")
@@ -348,7 +366,7 @@ def check_story_timing(story, cache, project, animated, notify):
         raise QualityFailure(json.dumps(issues, ensure_ascii=False), category="shot_duration")
     if (project.get("construct_scene") or (story.get("finish") and all(
             s.get("render_method") in ("web","three","constructed") for s in story["shots"]))
-            ) and not project.get("recorded_narration"):
+            ) and not project.get("recorded_narration") and not getattr(voice, "passages", None):
         if story.get("arc"):
             # Keep the ending chosen above. Spend spare time on earlier motion.
             durations = settle_motion(durations[:-1], target, reserved=durations[-1]) + durations[-1:]
@@ -431,6 +449,8 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
         title_on_screen = ""
     if narration_audio and (not recorded or len(recorded["groups"]) != len(story["shots"])):
         raise ValueError("Ses kaydı için zamanlanmış konuşma dökümü gerekli.")
+    if not narration_audio:
+        whole_voice.prepare(voice, story["shots"], locks, previous_scenes)
     with media_scratch(output) as temp:
         from pathlib import Path
 
@@ -477,7 +497,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                     lambda stage: notify(stage, 56 + int(25 * i / len(media))),
                     lock_speed=bool(voice.protected_scene), directed=directed,
                 )
-                if voice.narrator == "ema":
+                if voice.narrator == "ema" or i + 1 in getattr(voice, "passages", {}):
                     speech_files = files
                 if performance_info:
                     performance_info["performance"] = voice.speaker.report(files.values(), prior)

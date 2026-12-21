@@ -46,6 +46,25 @@ class TestVoxCPM(unittest.TestCase):
     def session(self):
         return voxcpm.session(self.agent.voice_session(self.agent.voice_pin()), protect)
 
+    def test_service_folder_is_local_and_reversible(self):
+        root = self.folder / "service"
+        with patch.object(pack, "service_ready", return_value=True):
+            self.agent.set_full_voice(root)
+            self.assertEqual(self.agent.full_voice_root(), str(root))
+            self.assertNotIn(str(root), self.agent.voice_session(self.agent.voice_pin()))
+            with patch.dict(os.environ, {pack.FULL: str(root)}), self.session() as speaker:
+                self.assertEqual(speaker.files, {pack.MATCHER: root / pack.MATCHER})
+                self.assertEqual(speaker.sample, self.sample)
+            self.agent.set_full_voice("")
+            self.assertFalse(self.agent.full_voice_root())
+            self.assertTrue(self.agent.personal_voice)
+
+    def test_missing_full_service_never_uses_other_pack(self):
+        pin = self.agent.voice_pin()
+        with patch.dict(os.environ, {pack.FULL: str(self.folder)}), self.assertRaisesRegex(ValueError, "Tam VoxCPM2"):
+            with voxcpm.session(self.agent.voice_session(pin),protect):
+                self.fail()
+
     def test_local_plan_chooses_delivery_in_one_call(self):
         lines = ["Kim geldi?", "Kapıyı açtı.", "Kedi içeri koştu!", "Eve dönmüştü."]
         job = dict(base=None, kind="produce", project=str(uuid4()), channel=self.channel, title="Kedi",

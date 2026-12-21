@@ -1594,6 +1594,8 @@ class JobAgent:
             environment.pop("CUETOCUT_KEY_" + name.upper(), None)
         environment.pop("CUETOCUT_EXTERNAL_EDITOR", None)
         environment.pop(vox_assets.SESSION, None)
+        if root := self.full_voice_root():
+            environment[vox_assets.FULL] = root
         if environment.get("STUDIO_TR_VOICE") == vox_assets.NARRATOR:
             environment.pop("STUDIO_TR_VOICE")
         if self.comfy_endpoint and "COMFY_PORT" not in environment:
@@ -2008,14 +2010,43 @@ class JobAgent:
     def vox_folder(self):
         return self.data / "models" / "voxcpm2"
 
+    @property
+    def full_voice_file(self):
+        return self.local.path.parent / "voxcpm2-service.dpapi"
+
+    def full_voice_root(self):
+        if value := os.environ.get(vox_assets.FULL):
+            return value
+        if not self.full_voice_file.is_file():
+            return ""
+        try:
+            return protect(self.full_voice_file.read_bytes(), False).decode()
+        except (OSError, ValueError):
+            raise CloudError("Yerel ses servisi tercihi okunamadı.") from None
+
+    def set_full_voice(self, root):
+        if root:
+            if not vox_assets.service_ready(root, verify=True):
+                raise CloudError("Tam VoxCPM2 paketi doğrulanamadı. Kurulum klasörünü denetle.")
+            write_local(self.full_voice_file, protect(str(root).encode(), True))
+        else:
+            self.full_voice_file.unlink(missing_ok=True)
+        self.recheck.set()
+
     def vox_ready(self):
         try:
+            if root := self.full_voice_root():
+                return vox_assets.service_ready(root)
             return vox_assets.ready(vox_assets.paths(self.vox_folder, self.vox_config))
         except ValueError:
             return False
 
     def prepare_vox(self, progress, stopped):
         self.tool_install_root()
+        if root := self.full_voice_root():
+            if not vox_assets.service_ready(root, verify=True):
+                raise CloudError("Tam VoxCPM2 paketi doğrulanamadı.")
+            return
         if self.vox_config.is_file() and self.vox_ready():
             if not vox_assets.ready(vox_assets.paths(self.vox_folder, self.vox_config), full=True):
                 raise CloudError(vox_assets.PACK_ERROR)
@@ -6971,6 +7002,9 @@ def run(*, sign_in=False):
         pack_row.pack(fill="x")
         pack_state = label(pack_row, bg=subtle)
         pack_state.pack(side="left")
+        service_row = tk.Frame(box, bg=surface)
+        service_row.pack(fill="x", pady=(6,0))
+        label(service_row, "Bütünsel okuma · Yerel CUDA servisi", color=muted).pack(side="left")
         label(box, "Ses örneği", weight="bold").pack(fill="x", pady=(14,2))
         label(box, "5–30 saniyelik temiz bir kayıt seç. Tek başına, müziksiz ve doğal konuş. "
               "Kayıt Windows hesabında şifreli saklanır. Üretilen ses videoda duyulur.",
@@ -6995,8 +7029,13 @@ def run(*, sign_in=False):
         def redraw():
             ready = worker.vox_ready()
             saved = worker.voice_profile.is_file()
-            pack_state.configure(text="Ses paketi hazır" if ready else "İsteğe bağlı paket · 3,63 GB")
-            install.configure(text="Doğrula" if ready else "Paketi indir")
+            full = worker.full_voice_root()
+            state = ("Tam servis hazır" if ready else "Tam servis eksik") if full else (
+                "Ses paketi hazır" if ready else "İsteğe bağlı paket · 3,63 GB")
+            pack_state.configure(text=state)
+            install.configure(text="Doğrula" if ready or full else "Paketi indir")
+            service_button.configure(text="Servisi ayır" if full else "Klasör seç")
+            enabled(service_button, not running and not os.environ.get(vox_assets.FULL))
             load.configure(text="Örneği değiştir" if saved else "Ses dosyası seç")
             toggle.configure(text="Kullanmayı bırak" if worker.personal_voice else "Sesimi kullan")
             for control, available in ((install,True), (load,True), (remove,saved), (preview,ready and saved),
@@ -7086,6 +7125,19 @@ def run(*, sign_in=False):
             except (OSError, CloudError, ValueError) as exc:
                 show(str(exc) if not isinstance(exc,OSError) else "Ses tercihi kaydedilemedi.", error_color)
 
+        def service_folder():
+            if worker.full_voice_root():
+                perform(lambda: worker.set_full_voice(""), "Servis ayrılıyor…", "Standart ses paketi seçildi.")
+                return
+            folder = filedialog.askdirectory(parent=box, title="VoxCPM2 servis klasörünü seç", mustexist=True)
+            if not folder or not messagebox.askyesno("Yerel ses servisi",
+                    f"Bu klasördeki Python çalışacak ve ses örneğini okuyacak. Yalnızca kendi kurduğun, "
+                    f"güvendiğin servisi seç.\n\n{folder}\n\nBağlansın mı?", parent=box, default="no"):
+                return
+            perform(lambda: worker.set_full_voice(folder), "Yerel modeller doğrulanıyor…", "Tam servis bağlandı.")
+
+        service_button = button(service_row, "Klasör seç", service_folder)
+        service_button.pack(side="right")
         install = button(pack_row, "Paketi indir", prepare)
         install.pack(side="right")
         load = button(row, "Ses dosyası seç", choose_sample)
@@ -8230,6 +8282,7 @@ if __name__ == "__main__":
                 "client/requirements-engine.txt", "cuetocut/archive_stream.py", "cuetocut/readiness.py",
                 "cuetocut/engine/production.py", "cuetocut/engine/voice.ps1", "cuetocut/engine/voxcpm.py",
                 "cuetocut/engine/vox_assets.py", "cuetocut/engine/voice_match.py",
+                "cuetocut/engine/whole_voice.py", "cuetocut/engine/vox_service.py",
                 "cuetocut/engine/flux.py", "cuetocut/engine/render.py", "cuetocut/engine/wan.py",
                 "cuetocut/engine/assets/shore.ogg", "cuetocut/engine/source_api.py",
                 "cuetocut/engine/assets/music-calm.ogg", "cuetocut/engine/assets/music-reveal.ogg",

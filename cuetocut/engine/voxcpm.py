@@ -51,6 +51,12 @@ _current = ContextVar("voxcpm_session", default=None)
 def direct(prompt, shot_schema):
     shot_schema["properties"]["delivery"] = {"type": "string", "enum": list(TONES)}
     shot_schema["required"].append("delivery")
+    if os.environ.get(pack.FULL):
+        prompt += """
+Write the entire spoken script as a single conversation in the target language before
+assigning it to shots. Let each idea lead directly into the next one. Use idiomatic speech,
+short clauses and natural punctuation. Do not restart the topic or greet the viewer at a cut.
+Read numbers aloud in words unless the creator supplied exact text. Keep acting notes out of speech."""
     return prompt + """
 Direct one consistent narrator across the whole film. Choose delivery for EACH shot based on
 the spoken meaning, visible event and its place in the story. Let emotion build and resolve.
@@ -68,9 +74,14 @@ def session(settings, protect):
         yield
         return
     data = json.loads(settings)
-    files = pack.paths(Path(data["folder"]), Path(data["config"]))
-    if not pack.ready(files, full=True):
-        raise ValueError(pack.PACK_ERROR)
+    if root := os.environ.get(pack.FULL):
+        if not pack.service_ready(root, verify=True):
+            raise ValueError("Tam VoxCPM2 servisi eksik veya değişmiş. Kendi sesim bölümünde klasörü doğrula.")
+        files = {pack.MATCHER: Path(root) / pack.MATCHER}
+    else:
+        files = pack.paths(Path(data["folder"]), Path(data["config"]))
+        if not pack.ready(files, full=True):
+            raise ValueError(pack.PACK_ERROR)
     try:
         sample = protect(Path(data["profile"]).read_bytes(), False)
     except (OSError, ValueError):

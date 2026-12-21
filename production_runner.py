@@ -1247,12 +1247,19 @@ def preview_voice():
           tempfile.TemporaryDirectory() as work):
         narrator = Voice("tr", Path(work), vox_assets.NARRATOR)
         narrator.continuity = True
+        if os.environ.get(vox_assets.FULL):
+            from cuetocut.engine import whole_voice
+            whole_voice.prepare(narrator, [
+                dict(narration="Bu sesi daha önce duymuş muydun?", delivery="curious"),
+                dict(narration="Şimdi sana bir hikâye anlatacağım.", delivery="warm", cadence="reflect"),
+            ])
         sample = io.BytesIO()
         with wave.open(sample, "wb") as result:
             result.setparams((1, 2, 48000, 0, "NONE", "NONE"))
             for line, tone, cadence in (("Bu sesi daha önce duymuş muydun?", "curious", None),
                                         ("Şimdi sana bir hikâye anlatacağım.", "warm", "reflect")):
-                path = narrator.speak(line, delivery=tone, cadence=cadence)
+                path = (narrator.passages[2 if cadence else 1] if narrator.passages
+                        else narrator.speak(line, delivery=tone, cadence=cadence))
                 with wave.open(str(path), "rb") as take:
                     result.writeframes(take.readframes(take.getnframes()))
         return sample.getvalue()

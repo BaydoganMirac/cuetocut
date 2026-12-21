@@ -206,6 +206,22 @@ def caption_starts(wav, groups, pronunciations=None):
     receipt = wav.with_suffix(".words.json")
     if len(groups) < 2 or not receipt.is_file():
         return None
+    if wav.name.startswith("full-"):
+        from .whole_voice import terms
+        try:
+            words = json.loads(receipt.read_bytes())
+            starts, offset = [], 0
+            for group in groups:
+                tokens = terms(pronunciations.reading(group) if pronunciations else group)
+                if not tokens or [w for w, _ in words[offset:offset + len(tokens)]] != tokens:
+                    return None
+                starts.append(words[offset][1])
+                offset += len(tokens)
+            if offset == len(words) and all(math.isfinite(t) and t >= 0 for t in starts):
+                return starts
+        except (OSError, ValueError, TypeError, IndexError):
+            pass
+        return None
     try:
         from normalizer_tr import Normalizer, NormalizationError
     except ImportError:
@@ -244,6 +260,7 @@ class Voice:
         self.pronunciations = Pronunciations(pronunciations, language)
         self.narrator = (narrator or turkish_narrator()) if language == "tr" or narrator in ("gemini", VOX) else None
         self.speaker = voxcpm.current() if self.narrator == VOX else None
+        self.passages = {}
         self.cache = cache / "voice"
         self.cache.mkdir(exist_ok=True)
         self.tts = None

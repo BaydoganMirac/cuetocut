@@ -777,7 +777,7 @@ def produce(job, local):
     if cloud_voice and (audio or previous or assets):
         raise ValueError("Cloud AI için dosyasız bir konu ile başla.")
     from . import voxcpm
-    from .vox_assets import NARRATOR as VOX
+    from .vox_assets import FULL, NARRATOR as VOX
     use_vox = not (cloud_voice or audio) and (
         original_story.get("narrator") == VOX if original_story else os.environ.get("STUDIO_TR_VOICE") == VOX)
     if use_vox:
@@ -787,7 +787,7 @@ def produce(job, local):
                 turkish_narrator(original_story) if p["language"] == "tr" and not audio else None)
     if not narrator and p["language"] == "en" and not audio and os.name == "nt":
         windows_english_voice()
-    p["word_timed_narration"] = narrator == "ema"
+    p["word_timed_narration"] = narrator == "ema" or bool(use_vox and os.environ.get(FULL))
     recorded = None
     if audio:
         from .transcription import align_script, transcript
@@ -1412,6 +1412,8 @@ def produce(job, local):
                 notify("Yayın paketi hazırlanıyor", 95)
                 if narrator:
                     credit = CLOUD_VOICE_CREDIT if cloud_voice else voxcpm.CREDIT if use_vox else TURKISH_VOICES[narrator]
+                    if use_vox and any(t.get("engine") == "voxcpm2-full" for s in scenes for t in s.get("performance", [])):
+                        credit = dict(credit, source="https://huggingface.co/openbmb/VoxCPM2")
                     credits.append({**credit, "role": "narrator"})
                 if any(shot.get("sound") == "shore" for shot in story["shots"]):
                     credits.append({**SHORE_CREDIT, "role": "sound"})

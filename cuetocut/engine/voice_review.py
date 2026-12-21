@@ -64,7 +64,7 @@ def measure(wav, text, pronunciations, cue_seconds=None):
         if (starts and all(type(t) in (int,float) and 0 <= t < len(levels)/50 for t in starts)
                 and sorted(starts) == starts):
             words = len(starts)
-            source = "ema"
+            source = "whisper" if wav.name.startswith("full-") else "ema"
     except (OSError, ValueError, TypeError):
         pass
     matches = list(pronunciations.pattern.finditer(text)) if pronunciations.pattern else []
