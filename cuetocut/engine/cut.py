@@ -146,6 +146,7 @@ def opening_duration(story, cache, language, recorded=None, shot_count=1):
             frames += recorded_frames(recorded, index, frames)
         return frames / FPS
     voice = Voice(language, cache, story.get("narrator"), story.get("pronunciations", ()))
+    voice.continuity = bool(getattr(voice, "speaker", None))
     for shot in story["shots"][:shot_count]:
         seconds = sum(seconds_wav(wav) for _, wav in spoken_audio(voice, shot))
         frames += narration_frames(seconds)
@@ -228,8 +229,11 @@ def captioned_narration(voice, shot, cursor, min_frames, scene, check_speed, not
     allow_retime = check_speed and not lock_speed
     attempts = (pace, .8) if allow_retime and pace > .8 else (pace,)
     reason = "Altyazı"
+    prior = getattr(voice, "previous", None)
     for speed in attempts:
         if speed != pace:
+            if getattr(voice, "speaker", None):
+                voice.previous = prior
             notify(f"Sahne {scene} · {reason} için anlatım yavaşlatılıyor")
         spoken, files, seconds = speech_timeline(spoken_audio(voice, {**shot, "pace": speed}), cursor)
         frames = max(min_frames, narration_frames(seconds))
@@ -311,6 +315,7 @@ def check_story_timing(story, cache, project, animated, notify):
     if target not in DURATION_LIMITS:
         return
     voice = Voice(project["language"], cache, story.get("narrator"), story.get("pronunciations", ()))
+    voice.continuity = bool(getattr(voice, "speaker", None))
     cursor, issues, durations = 0, [], []
     for i, shot in enumerate(story["shots"]):
         moving = i in animated and shot.get("kind") == "illustration" and not shot.get("cutout")
@@ -434,6 +439,14 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
         audios = []
         for i, (shot, source) in enumerate(zip(story["shots"], media, strict=True)):
             voice.protected_scene = i + 1 if preservation.includes(locks or {}, i + 1, "sound") else None
+            performance_info = {}
+            if getattr(voice, "speaker", None) and not narration_audio:
+                # A protected revision must hit its original cache even after a different lead-in.
+                voice.locked_link = previous_scenes[i].get("voice_link") if voice.protected_scene else None
+                voice.continuity = not voice.protected_scene or bool(voice.locked_link)
+                prior = voice.previous
+                if voice.continuity:
+                    performance_info["voice_link"] = voice.voice_link()
             first_cue = len(subtitles)
             speech_files = {}
             notify("Ses ve kurgu", 56 + int(25 * i / len(media)))
@@ -466,6 +479,8 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                 )
                 if voice.narrator == "ema":
                     speech_files = files
+                if performance_info:
+                    performance_info["performance"] = voice.speaker.report(files.values(), prior)
                 parts = []
                 for j, wav in enumerate(files.values()):
                     dest = work / f"a{i}_{j}.wav"
@@ -604,6 +619,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                     "source_detail": source_detail.measure(metadata, source, shot, dx, dy, output_width=size[0]),
                     **({"speech_review": speech_review} if speech_review else {}),
                     "voice_files": {} if narration_audio else voice_fingerprints(files),
+                    **performance_info,
                     "picture_sha256": picture_digest,
                     "start": cursor / FPS,
                     "end": (cursor + frames) / FPS,

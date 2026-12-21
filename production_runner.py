@@ -1236,15 +1236,26 @@ def prepare_draft_audio():
 
 
 def preview_voice():
+    import io
+    import wave
     from cuetocut import config
     from cuetocut.engine import vox_assets, voxcpm
+    from cuetocut.engine.voice import Voice
     config.DATA.mkdir(parents=True, exist_ok=True)
     with (device_slot(config.DATA, compute=True),
-          voxcpm.session(os.environ.pop(vox_assets.SESSION), protect) as speaker,
+          voxcpm.session(os.environ.pop(vox_assets.SESSION), protect),
           tempfile.TemporaryDirectory() as work):
-        take = Path(work) / "preview.wav"
-        speaker.synthesize("Bu sesi daha önce duymuş muydun? Şimdi sana bir hikâye anlatacağım.", "curious", take)
-        return take.read_bytes()
+        narrator = Voice("tr", Path(work), vox_assets.NARRATOR)
+        narrator.continuity = True
+        sample = io.BytesIO()
+        with wave.open(sample, "wb") as result:
+            result.setparams((1, 2, 48000, 0, "NONE", "NONE"))
+            for line, tone, cadence in (("Bu sesi daha önce duymuş muydun?", "curious", None),
+                                        ("Şimdi sana bir hikâye anlatacağım.", "warm", "reflect")):
+                path = narrator.speak(line, delivery=tone, cadence=cadence)
+                with wave.open(str(path), "rb") as take:
+                    result.writeframes(take.readframes(take.getnframes()))
+        return sample.getvalue()
 
 
 if __name__ == "__main__":

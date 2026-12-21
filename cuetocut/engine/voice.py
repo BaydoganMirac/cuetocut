@@ -249,6 +249,12 @@ class Voice:
         self.tts = None
         self.english_voice = None
         self.protected_scene = None
+        self.continuity = False
+        self.previous = None
+        self.locked_link = None
+
+    def voice_link(self):
+        return self.locked_link or (self.previous.stem if self.previous else "start")
 
     def speak(self, text, pace=1.0, *, delivery="neutral", cadence=None):
         text = self.pronunciations.reading(text)
@@ -257,6 +263,8 @@ class Voice:
             voice_id = f"pocket-{POCKET_REVISION}-{POCKET_SPEAKERS[self.narrator]}-sakin-113"
         if self.speaker:
             voice_id = self.speaker.cache_key(delivery, cadence)
+            if self.continuity:
+                voice_id += f"|{voxcpm.performance.EDITION}|{self.voice_link()}"
         elif self.narrator == "gemini":
             from .remote import SPEECH_MODEL
             voice_id = SPEECH_MODEL + "|Kore"
@@ -265,25 +273,33 @@ class Voice:
             voice_id = f"windows-english-v1|{self.english_voice}"
         key = hashlib.sha256((self.language + f"|{voice_id}|{pace:.2f}|" + text).encode()).hexdigest()
         output = self.cache / (key + ".wav")
-        if output.exists():
-            return output
-        if self.protected_scene:
-            raise RuntimeError(f"Sahne {self.protected_scene} için eski ses kaydı bulunamadı. "
-                               "Özgün ses önbelleğini geri yükle. Yeni ses oluşturulmadı.")
-        with tempfile.TemporaryDirectory(dir=self.cache) as staging:
-            options = {"delivery": delivery} if self.speaker else {}
-            if cadence and self.speaker:
-                options["cadence"] = cadence
-            self._synthesize(text, pace, Path(staging), output, **options)
+        if not output.exists():
+            if self.protected_scene:
+                raise RuntimeError(f"Sahne {self.protected_scene} için eski ses kaydı bulunamadı. "
+                                   "Özgün ses önbelleğini geri yükle. Yeni ses oluşturulmadı.")
+            with tempfile.TemporaryDirectory(dir=self.cache) as staging:
+                options = {"delivery": delivery} if self.speaker else {}
+                if cadence and self.speaker:
+                    options["cadence"] = cadence
+                self._synthesize(text, pace, Path(staging), output, **options)
+        if self.speaker:
+            self.previous = output
+            self.locked_link = None
         return output
 
     def _synthesize(self, text, pace, staging, output, delivery="neutral", cadence=None):
         raw = staging / "raw.wav"
         marks = None
+        gain = ""
         if self.speaker:
             from .metrics import measure
             with measure("voxcpm2"):
-                self.speaker.synthesize(text, delivery, raw, cadence=cadence)
+                if self.continuity:
+                    selected = self.speaker.perform(text, delivery, raw, cadence, self.previous)
+                    self.speaker.selections[output.name] = selected
+                    gain = f"volume={selected['gain_db']:.2f}dB,"
+                else:
+                    self.speaker.synthesize(text, delivery, raw, cadence=cadence)
         elif self.narrator == "gemini":
             from .remote import speak
             from .metrics import measure
@@ -329,7 +345,7 @@ class Voice:
             "-i",
             raw,
             "-af",
-            f"atempo={pace:.2f},apad=pad_dur=0.12",
+            f"{gain}atempo={pace:.2f},apad=pad_dur=0.12",
             "-ar",
             "48000",
             "-ac",

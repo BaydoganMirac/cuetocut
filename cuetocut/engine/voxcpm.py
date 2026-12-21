@@ -9,7 +9,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
-from . import vox_assets as pack
+from . import performance, vox_assets as pack
+from .voice_match import SilentSpeech
 
 CREDIT = {
     "title": "VoxCPM2 · Sentetik anlatım", "artist": "OpenBMB", "license": "Apache 2.0",
@@ -55,6 +56,9 @@ Direct one consistent narrator across the whole film. Choose delivery for EACH s
 the spoken meaning, visible event and its place in the story. Let emotion build and resolve.
 Keep the same tone when the beat continues. Use excitement only for a genuine peak, serious
 for caution, sad for loss, curious for a real question. Respect the creator's requested mood.
+Read the sentences as one conversation. Let the delivery follow a real turn in meaning.
+Use a transition beat into a strong emotion, and ease back after the peak. Keep one normal
+speaking pace across adjacent shots unless the words call for an intentional pause.
 Only set the delivery field. Never add performance directions to narration or captions."""
 
 
@@ -94,44 +98,105 @@ class Speaker:
         self.sample = sample
         self.pin = hashlib.sha256(sample).hexdigest()
         self.net = None
+        self.reference = None
+        self.observed = {}
+        self.selections = {}
 
     def cache_key(self, tone, cadence=None):
         return f"vox-v1-{pack.RUNTIME}-{pack.REV}-{SEED}|{self.pin}|{direction(tone, cadence)}"
 
-    def similarity(self, raw):
+    def inspect(self, audio):
         import cv2
-        from .voice_match import embedding
+        key = hashlib.sha256(audio).digest()
+        if key in self.observed:
+            return self.observed[key]
         try:
             if self.net is None:
                 self.net = cv2.dnn.readNetFromONNX(str(self.files[pack.MATCHER]))
-                self.anchor = embedding(self.net, self.sample)
-            return float(self.anchor @ embedding(self.net, raw.read_bytes()))
+            if self.reference is None:
+                self.reference = performance.measure(self.net, self.sample)
+            take = performance.measure(self.net, audio)
+            self.observed[key] = take
+            return take
+        except SilentSpeech:
+            raise
         except (cv2.error, OSError, ValueError, subprocess.SubprocessError):
             raise ValueError("Ses tutarlılığı ölçülemedi. Ses örneğini ve VoxCPM2 paketini denetle.") from None
 
+    def similarity(self, raw):
+        take = self.inspect(raw.read_bytes())
+        return float(self.reference.vector @ take.vector)
+
+    def report(self, files, previous):
+        rows = []
+        prior = self.inspect(previous.read_bytes()) if previous else None
+        for path in files:
+            take = self.inspect(path.read_bytes())
+            row = performance.compare(take, self.reference, prior)
+            if row["similarity"] < (.32 if take.seconds < 1.6 else .45):
+                raise ValueError("Son kurgudaki bir ses kaydı seçilen anlatıcıyla eşleşmedi.")
+            row.update(self.selections.get(path.name, {}))
+            rows.append(row)
+            prior = take
+        return rows
+
+    def perform(self, text, tone, raw, cadence, previous):
+        """Pick a local take without carrying audio or speaker features into the writing prompt."""
+        direction(tone, cadence)
+        script = clean_script(text)
+        prior = self.inspect(previous.read_bytes()) if previous else None
+        best = None
+        with tempfile.TemporaryDirectory(prefix="cuetocut-speech-") as tmp:
+            scratch = Path(tmp)
+            (scratch / "speaker.wav").write_bytes(self.sample)
+            for attempt, instruction in enumerate(performance.readings(tone, cadence), 1):
+                wav, _ = self.record(scratch, script, instruction)
+                if wav is None:
+                    continue
+                data = wav.read_bytes()
+                try:
+                    take = self.inspect(data)
+                except SilentSpeech:
+                    continue
+                result = performance.evaluate(take, self.reference, prior)
+                if result is None:
+                    continue
+                rank, retry = result
+                if best is None or rank > best[0]:
+                    best = rank, data, take, attempt
+                if not retry:
+                    break
+        if best is None:
+            raise ValueError("VoxCPM2 aynı anlatıcıyla tutarlı bir geçiş üretemedi. "
+                             "Farklı bir sese geçilmedi. Temiz bir ses örneğiyle yeniden dene.")
+        _, data, take, choice = best
+        raw.write_bytes(data)
+        return dict(gain_db=round(performance.gain(take, prior), 2), reading=choice, attempts=attempt)
+
+    def record(self, scratch, script, instruction):
+        (scratch / "line.txt").write_text(f"({instruction}){script}", encoding="utf-8")
+        wav = scratch / "take.wav"
+        wav.unlink(missing_ok=True)
+        self._run(scratch)
+        try:
+            with wave.open(str(wav), "rb") as audio:
+                duration = audio.getnframes() / audio.getframerate()
+        except (wave.Error, EOFError, OSError):
+            return None, 0
+        limit = max(5, len(script.split()) * 1.5)
+        if not any(c.isspace() for c in script):
+            limit = max(limit, len(script) * .4)
+        return (wav if .25 <= duration <= min(45, limit) else None), duration
+
     def synthesize(self, text, tone, raw, cadence=None):
         direction(tone, cadence)
-        # Neither the writer nor the text can override the reference, language or CLI options.
-        script = " ".join(text.translate(str.maketrans("()（）", ",,,,")).split()).strip(", ")
-        if not script:
-            raise ValueError("VoxCPM2 için okunacak metin gerekli.")
+        script = clean_script(text)
         with tempfile.TemporaryDirectory(prefix="cuetocut-speech-") as tmp:
             scratch = Path(tmp)
             (scratch / "speaker.wav").write_bytes(self.sample)
             for delivery in (tone, "neutral"):
-                (scratch / "line.txt").write_text(f"({direction(delivery, cadence)}){script}", encoding="utf-8")
-                wav = scratch / "take.wav"
-                wav.unlink(missing_ok=True)
-                self._run(scratch)
-                try:
-                    with wave.open(str(wav), "rb") as audio:
-                        duration = audio.getnframes() / audio.getframerate()
-                except (wave.Error, EOFError, OSError):
-                    continue
-                limit = max(5, len(script.split()) * 1.5)
-                if not any(c.isspace() for c in script):
-                    limit = max(limit, len(script) * .4)
-                if not .25 <= duration <= min(45, limit):
+                wav, duration = self.record(scratch, script, direction(delivery, cadence))
+                if wav is None:
                     continue
                 # Screening, not identity authentication. Short utterances have noisier embeddings.
                 score = self.similarity(wav)
@@ -159,3 +224,10 @@ class Speaker:
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except (OSError, subprocess.SubprocessError):
             raise ValueError("VoxCPM2 çalışmadı. Vulkan sürücüsünü, boş ekran kartı belleğini ve ses paketini denetle.") from None
+
+
+def clean_script(text):
+    script = " ".join(text.translate(str.maketrans("()（）", ",,,,")).split()).strip(", ")
+    if not script:
+        raise ValueError("VoxCPM2 için okunacak metin gerekli.")
+    return script

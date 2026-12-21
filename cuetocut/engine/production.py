@@ -1355,6 +1355,14 @@ def produce(job, local):
                     checks.insert(0, {"name":"Ölçülü çizimler", "passed":True, "detail":" · ".join(measured_views)})
                 if sequence_cut:
                     checks.insert(0, {"name": "Sahne akışı", "passed": True, "detail": sequence.describe(sequence_cut)})
+                performances = [row for scene in scenes for row in scene.get("performance", [])]
+                if performances:
+                    floor = min(r["similarity"] for r in performances)
+                    steps = [r["step_st"] for r in performances if r.get("step_st") is not None]
+                    detail = f"{len(performances)} kayıt aynı ses örneğiyle karşılaştırıldı. En düşük benzerlik {floor:.2f}."
+                    if steps:
+                        detail += f" Ardışık kayıtlarda ortanca perde farkı en çok {max(steps):.1f} yarım ses."
+                    checks.insert(0, {"name":"Ses tutarlılığı", "passed":True, "detail":detail})
                 if approved_text:
                     checks.insert(0, {"name":"Anlatım akışı", "passed":True,
                                       "detail":"İlk cümledeki kanca ve sonraki karşılığı anlatım metninde doğrulandı. Akış ve tekrarlar incelendi."})

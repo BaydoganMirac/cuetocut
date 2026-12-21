@@ -7064,13 +7064,13 @@ def run(*, sign_in=False):
                 return
             consent.set(False)
             perform(lambda: worker.import_voice(path, consent=True), "Kayıt kontrol ediliyor…",
-                    "Ses örneği kaydedildi. Yeni bir cümle dinlemek için Sesimi dene’yi seç.")
+                    "Ses örneği kaydedildi. İki farklı tonu dinlemek için Sesimi dene’yi seç.")
 
         def listen():
             def play():
                 import winsound
                 winsound.PlaySound(worker.preview_voice(), winsound.SND_MEMORY)
-            perform(play, "Yeni bir cümle üretiliyor. İlk deneme birkaç dakika sürebilir.",
+            perform(play, "Meraklı ve sıcak iki cümle hazırlanıyor. Deneme birkaç dakika sürebilir.",
                     "Deneme tamamlandı. Videolarda kullanmak için Sesimi kullan’ı seç.")
 
         def forget():

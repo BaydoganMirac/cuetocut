@@ -2,8 +2,12 @@
 import subprocess
 
 
-def embedding(model, audio):
-    """WeSpeaker ResNet34-LM: mono 16 kHz, 25/10 ms Kaldi mel features with utterance CMN."""
+class SilentSpeech(ValueError):
+    """The decoder succeeded but the take has no usable speech."""
+
+
+def decode(audio):
+    """Bounded mono PCM for both speaker matching and performance measurements."""
     import numpy as np
 
     pcm = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", "pipe:0", "-ac", "1", "-ar", "16000",
@@ -11,7 +15,17 @@ def embedding(model, audio):
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=True).stdout
     samples = np.frombuffer(pcm, dtype="<i2").astype("f")
     if len(samples) < 3200 or np.max(np.abs(samples)) < 100:
-        raise ValueError("Okuma çok kısa veya sessiz.")
+        raise SilentSpeech("Okuma çok kısa veya sessiz.")
+    return samples
+
+
+def embedding(model, audio):
+    return vector_from_samples(model, decode(audio))
+
+
+def vector_from_samples(model, samples):
+    """WeSpeaker ResNet34-LM: mono 16 kHz, 25/10 ms Kaldi mel features with utterance CMN."""
+    import numpy as np
     frames = np.lib.stride_tricks.sliding_window_view(samples, 400)[::160]
     frames = frames - frames.mean(axis=1, keepdims=True)
     frames[:, 1:] -= .97 * frames[:, :-1]
