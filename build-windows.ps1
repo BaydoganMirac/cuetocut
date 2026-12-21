@@ -102,6 +102,10 @@ try {
         }
         "--add-data=$(Join-Path $repo 'cuetocut/engine/voice.ps1');engine/cuetocut/engine"
         "--add-data=$(Join-Path $repo 'cuetocut/engine/assets/hyperframes');engine/cuetocut/engine/assets/hyperframes"
+        foreach ($file in @("package.json", "package-lock.json", "run.cjs", "src/index.jsx")) {
+            $sub = if ($file.StartsWith("src/")) { "/src" } else { "" }
+            "--add-data=$(Join-Path $repo "cuetocut/engine/assets/remotion/$file");engine/cuetocut/engine/assets/remotion$sub"
+        }
         "--add-data=$(Join-Path $repo 'cuetocut/engine/assets/cuetocut-director/SKILL.md');engine/cuetocut/engine/assets/cuetocut-director"
         "--add-data=$(Join-Path $repo 'cuetocut/engine/assets/skills');engine/cuetocut/engine/assets/skills"
         "--add-data=$(Join-Path $repo 'cuetocut/engine/assets/shore.ogg');engine/cuetocut/engine/assets"

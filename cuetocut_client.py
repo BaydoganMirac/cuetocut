@@ -27,7 +27,7 @@ from websockets.sync.client import connect
 # The development launcher can run this script directly from the client directory.
 if not __package__ and not getattr(sys, "frozen", False) and Path(__file__).resolve().parent.name == "client":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cuetocut.engine import director, hyperframes, remote, source_api, storytelling, vox_assets
+from cuetocut.engine import director, hyperframes, remote, remotion, source_api, storytelling, vox_assets
 from cuetocut.engine.scene_route import supports_sources, hybrid_topic, wants_3d, mixed_3d, needs_blender, wants_three
 from cuetocut.engine.ema_assets import EMA_FILES, EMA_MODELS_ENV, EMA_REPO, EMA_REVISION, HYBRID_VOICES, managed_ema_file
 
@@ -1654,6 +1654,8 @@ class JobAgent:
         environment = self.engine_environment(**options)
         if self.graphics_enabled():
             environment[hyperframes.ENV] = str(self.graphics_runtime())
+        if runtime := self.remotion_runtime():
+            environment[remotion.ENV] = str(runtime)
         for provider, variable in source_api.KEY_ENV.items():
             try:
                 environment[variable] = self.source_key(provider)
@@ -1663,6 +1665,34 @@ class JobAgent:
 
     def graphics_runtime(self):
         return self.tools_root / ("graphics-" + hyperframes.VERSION)
+
+    @property
+    def remotion_file(self):
+        return self.local.path.parent / "remotion.dpapi"
+
+    def remotion_runtime(self):
+        try:
+            if self.remotion_file.is_file():
+                return Path(protect(self.remotion_file.read_bytes(), False).decode())
+        except (OSError, ValueError):
+            return None
+
+    def remotion_switch(self, enable, existing=None):
+        if not enable:
+            self.remotion_file.unlink(missing_ok=True)
+            return
+        assets = self.root / "cuetocut/engine/assets/remotion"
+        if existing:
+            root = Path(existing).resolve()
+            if not remotion.installed(root, assets):
+                raise CloudError("Seçilen klasör bu sürümle uyumlu bir CueToCut Remotion projesi içermiyor.")
+        else:
+            root = self.tool_install_root() / ("remotion-" + remotion.VERSION)
+            try:
+                remotion.install(root, assets)
+            except subprocess.TimeoutExpired as error:
+                raise CloudError("Remotion kurulumu zaman aşımına uğradı.") from error
+        write_local(self.remotion_file, protect(str(root).encode(), True))
 
     def graphics_enabled(self):
         return (self.graphics_runtime() / ".enabled").is_file() and hyperframes.installed(self.graphics_runtime())
@@ -7656,6 +7686,8 @@ def run(*, sign_in=False):
             model_folder_button.pack_forget()
         enabled(recheck_button, not busy)
         enabled(graphics_button, not busy and agent is not None and agent.current is None)
+        enabled(remotion_button, not busy and agent is not None and agent.current is None)
+        remotion_button.configure(text="Remotion açık" if agent and agent.remotion_runtime() else "Remotion")
         enabled(prep_back, not (closing or close_after_media) and (not busy or setup_download is not None))
 
     def run_setup(work=None, pending="Üretim hazırlığı denetleniyor…", download=None, requested=()):
@@ -7805,6 +7837,33 @@ def run(*, sign_in=False):
             stop_worker = agent.stop
             run_setup(lambda: prepare(lambda: stop_download.is_set() or stop_worker.is_set()),
                       setup_work[action][1], download=action)
+
+    def choose_remotion():
+        worker = agent
+        if busy or not worker or worker.current is not None:
+            return
+        root = worker.remotion_runtime()
+        existing = None
+        if root:
+            if not messagebox.askyesno("Remotion", f"Etkin proje\n{root}\n\nRemotion kapatılsın mı? "
+                                      "Kurulu dosyalar ve diğer grafik ayarları korunur.", parent=window):
+                return
+        else:
+            answer = messagebox.askyesnocancel("Remotion",
+                "Hareketli şemaları ve ölçülü çizimleri Remotion ile üretebilirsin. Node.js ve Chrome veya Edge gerekir. "
+                "Üç kişiden büyük ekipler remotion.dev/pricing adresinden lisansı kontrol etmeli.\n\n"
+                "Evet ile kur veya mevcut kurulumu aç. Hayır ile güvendiğin bir CueToCut Remotion klasörü seç.",
+                parent=window)
+            if answer is None:
+                return
+            if not answer:
+                existing = filedialog.askdirectory(parent=window, title="CueToCut Remotion projesini seç")
+                if not existing:
+                    return
+        def switch():
+            worker.remotion_switch(not root, existing)
+            return "Remotion kapatıldı." if root else "Remotion hareketli şemalar için hazır."
+        run_setup(switch, "Remotion kapatılıyor…" if root else "Remotion hazırlanıyor…")
 
     def choose_graphics():
         if busy or not agent or agent.current is not None:
@@ -8059,6 +8118,8 @@ def run(*, sign_in=False):
     recheck_button.pack(side="left")
     graphics_button = button(setup_actions_row, "Grafikler", choose_graphics)
     graphics_button.pack(side="left", padx=(8, 0))
+    remotion_button = button(setup_actions_row, "Remotion", choose_remotion)
+    remotion_button.pack(side="left", padx=(8, 0))
     button(setup_actions_row, "Tanılama raporu", lambda: save_diagnostics(show_setup_feedback)).pack(side="left", padx=(8, 0))
     setup_action = button(preparation_primary, "Hazırlık adımı", choose_setup_action, primary=True)
     setup_action.pack(side="left")

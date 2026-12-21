@@ -1,0 +1,17 @@
+{
+  "name": "cuetocut-remotion",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "studio": "remotion studio src/index.jsx",
+    "render": "remotion render src/index.jsx CueToCutDiagram out/diagram.mp4 --concurrency=2 --image-format=png --crf=17"
+  },
+  "dependencies": {
+    "@remotion/bundler": "4.0.551",
+    "@remotion/cli": "4.0.551",
+    "@remotion/renderer": "4.0.551",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "remotion": "4.0.551"
+  }
+}

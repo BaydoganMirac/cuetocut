@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .. import config
 from . import brief as requirements
-from . import scene_route, spatial, storytelling, web_scene
+from . import remotion, scene_route, spatial, storytelling, web_scene
 from . import action, audible, caption_focus, claims, cutout, editorial, footage, measured_diagram, opening, paint, piston, preservation, research, retouch, schematic, sequence, surface, voice_review
 from .captions import CaptionTimingError
 from .cut import assemble, check_story_timing, narration_order_options, opening_duration
@@ -571,6 +571,12 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
         source = {"path": path, "video": is_video, "documentary": routes[i] == "catalog",
                   "source_method": source_method, "reused_source": bool(prior),
                   "can_retake_motion": generated_motion and not water_take}
+        if source_method == "schematic" and is_video:
+            if path.stem.endswith(remotion.CACHE_TAG) or (prior and previous["scenes"][i].get("renderer") == "remotion"):
+                source["renderer"] = "remotion"
+                notify(f"Sahne {i+1} · Remotion çizimi hazır", 35 + int(24*i/len(story["shots"])))
+            elif not prior and os.environ.get(remotion.ENV):
+                notify(f"Sahne {i+1} · Remotion yerine yedek çizim kullanıldı", 35 + int(24*i/len(story["shots"])))
         if source_method in ("web", "three") and score[i].get("frames") and not prior:
             source["motion_frames"] = score[i]["frames"]
         if s.get("program_kind"):

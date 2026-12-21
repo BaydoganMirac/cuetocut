@@ -150,26 +150,31 @@ def render(root, design, palette, target, fps):
         # Fast capture can freeze a canvas even when the timeline advances.
         run([*cli, "render", str(project), "--fps", str(fps), "--workers", "1", "--experimental-fast-capture=false",
              "--output", str(output)], 150)
-        info = json.loads(run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                               "stream=width,height,nb_frames,duration", "-of", "json", str(output)], 10))
-        stream = (info.get("streams") or [{}])[0]
-        if (stream.get("width"), stream.get("height"), stream.get("nb_frames")) != (720, 1280, str(4*fps)) or (
-                abs(float(stream.get("duration", 0))-4) > .01):
-            raise ValueError("Hareketli grafik boyutu veya süresi doğrulanamadı.")
-        frames = run(["ffmpeg", "-v", "error", "-i", str(output), "-vf", "fps=2,scale=180:320",
-                      "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1"], 15)
-        size = 180*320
-        if len(frames) != 8*size or not any(
-                sum(abs(a-b)>20 for a,b in zip(frames[:size], frames[i:i+size])) > 15
-                for i in range(size, len(frames), size)):
-            raise ValueError("Hareketli çizimde değişim doğrulanamadı.")
-        with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as staged:
-            partial = Path(staged.name)
-        try:
-            shutil.copyfile(output, partial)
-            partial.replace(target)
-        finally:
-            partial.unlink(missing_ok=True)
+        publish(output, target, fps, run)
+
+
+def publish(output, target, fps, run):
+    """Validate and atomically publish a four-second animated diagram from either renderer."""
+    info = json.loads(run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                           "stream=width,height,nb_frames,duration", "-of", "json", str(output)], 10))
+    stream = (info.get("streams") or [{}])[0]
+    if (stream.get("width"), stream.get("height"), stream.get("nb_frames")) != (720, 1280, str(4*fps)) or (
+            abs(float(stream.get("duration", 0))-4) > .01):
+        raise ValueError("Hareketli grafik boyutu veya süresi doğrulanamadı.")
+    frames = run(["ffmpeg", "-v", "error", "-i", str(output), "-vf", "fps=2,scale=180:320",
+                  "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1"], 15)
+    size = 180*320
+    if len(frames) != 8*size or not any(
+            sum(abs(a-b)>20 for a,b in zip(frames[:size], frames[i:i+size])) > 15
+            for i in range(size, len(frames), size)):
+        raise ValueError("Hareketli çizimde değişim doğrulanamadı.")
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as staged:
+        partial = Path(staged.name)
+    try:
+        shutil.copyfile(output, partial)
+        partial.replace(target)
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 TEMPLATE = """<!doctype html>

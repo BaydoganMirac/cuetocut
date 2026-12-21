@@ -257,7 +257,17 @@ def measured_take(design, cache, moving, *, colors=None):
 
 
 def render_cached(design, folder, key, moving, colors=None):
-    from . import hyperframes
+    from . import hyperframes, remotion
+    if moving and (runtime := os.environ.get(remotion.ENV)):
+        output = folder / (key + remotion.CACHE_TAG + ".mp4")
+        try:
+            if not output.is_file():
+                remotion.render(Path(runtime), design, colors or PALETTE, output, FPS)
+            return output
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            import logging
+            logging.getLogger(__name__).warning("Remotion kullanılamadı (%s). Yedek çizime geçiliyor.",
+                                                type(error).__name__)
     if moving and (runtime := os.environ.get(hyperframes.ENV)):
         output = folder / (key + "-hf-" + hyperframes.VERSION + ".mp4")
         if not output.is_file():
