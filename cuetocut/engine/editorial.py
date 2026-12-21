@@ -9,7 +9,7 @@ from .. import config
 from . import film_look, reels, scene_route, spatial, storytelling
 from .cutout import travel_parameters
 from .piston import CAD_ACTIONS, STROKE_ACTIONS, VIEWS as PISTON_VIEWS
-from .providers import IDEAS, INT, PLAN, REVIEW, SHOT, STRING, IncompleteReply, ProviderUnavailable, array, generate, obj
+from .providers import IDEAS, INT, PLAN, REVIEW, SHOT, STRING, IncompleteReply, ProviderUnavailable, array, generate, matches_schema, obj
 
 MUSIC_DIRECTION = (
     "Set music to none for silence, dense instruction, or a scene led by a key sound effect. "
@@ -1000,6 +1000,9 @@ accurate in the requested language. Ground every claim in the supplied sources. 
 topics give a cautious conceptual explanation with appropriate context, never a dangerous exercise.
 Avoid numbers, instructions and detailed internal motions unsupported by the evidence. Use motion_value
 1 to 3 on EVERY shot. Do not request documentary footage, titles or embedded text."""
+    direct_story = project.get("direct_story") and not previous and not fixed_narration
+    if direct_story:
+        prompt += storytelling.plan_arc(schema)
     if project.get("direct_voice"):
         from .voxcpm import direct
         prompt = direct(prompt, shot_schema)
@@ -1324,6 +1327,8 @@ Avoid numbers, instructions and detailed internal motions unsupported by the evi
             and not project.get("uploaded_visuals") and not any(s.get("motion_value", 1) > 0 for s in shots)):
         raise ValueError("Hareketli öykü istendi ama bütün sahneler sabit çizim olarak planlandı. "
                          "Öykünün görünmesi gereken eylemini seç ve o çekime pozitif motion_value ver.")
+    if direct_story:
+        storytelling.apply_arc(value, schema["properties"]["arc"])
     return value
 
 
@@ -2044,7 +2049,7 @@ def clear_stale_cues(shots):
 
 def plan_stamp(story, sources, brief):
     """Retakes, measured speaking speed and automatic subtitle placement have separate checks."""
-    shots = [{k: v for k, v in s.items() if k not in {"motion_take", "pace", "caption_position"}}
+    shots = [{k: v for k, v in s.items() if k not in {"motion_take", "pace", "caption_position", "closing_frames"}}
              for s in story["shots"]]
     payload = json.dumps([{**story, "shots": shots}, sources, brief], sort_keys=True)
     return hashlib.sha256(payload.encode()).hexdigest()
@@ -2065,7 +2070,12 @@ def preserve_visual_retry(prior, revised, findings):
         raise ValueError("Görüntü düzeltmesinde sahne sayısı korunmalı.")
     if prior.get("chapters"):
         revised["chapters"] = deepcopy(prior["chapters"])
+    if prior.get("arc") and revised.get("arc"):
+        revised["arc"]["ending"] = prior["arc"]["ending"]
     for old, shot in zip(prior["shots"], revised["shots"], strict=True):
+        for key in ("delivery", "cadence"):
+            if key in old:
+                shot[key] = old[key]
         shot.update(narration=old["narration"], references=old.get("references", []),
                     action_cue=old.get("action_cue",""), caption_phrases=old.get("caption_phrases",[]))
 
@@ -2138,7 +2148,8 @@ def critique(
     captions_only=False,
     approved_plan=None,
 ):
-    if (approved_plan and not story.get("film_look") and len(preview) == 1 and not any((previous, notes, preferences, audience, brief_rules,
+    if (approved_plan and not story.get("film_look") and not story.get("arc")
+            and len(preview) == 1 and not any((previous, notes, preferences, audience, brief_rules,
             uncertain_actions, still_scenes, reframed_scenes, opening_hold, captions_only))
             and approved_plan == plan_stamp(story, sources, brief)
             and complete_motion(verified_order or {}, len(story["shots"]))):
@@ -2469,6 +2480,22 @@ bu bir öneridir. Bilgi kaynaksızsa veya yön yanlışsa engelle. Duyulacak cü
         fields = schema["properties"]
         fields["passed"] = fields.pop("passed")
         schema["required"] = list(fields)
+    check_ending = preview and story.get("arc") and not previous and not captions_only
+    if check_ending:
+        schema["properties"]["closing"] = obj(
+            observation=STRING,
+            verdict={"type": "string", "enum": ["complete", "cut_short", "unrelated", "intentional"]})
+        schema["required"].append("closing")
+        prompt += """
+For closing inspect the actual opening and the final row through its last frame. Describe in
+one short Turkish sentence the concrete result you can still see at the end and how it relates
+to the opening. State what is missing if interrupted. Ignore text overlays as visual evidence.
+Choose complete for a legible result, consequence or requested last item. A new action still
+in progress is fine if its relevant outcome is already visible. Choose intentional for a
+deliberate open ending, punchline or loop that lands. Use cut_short if the required outcome
+never becomes visible before the cut, unrelated for a new disconnected tangent. The direction
+is only context, not evidence. Never infer sound from pictures. Direction data:
+""" + json.dumps(story["arc"], ensure_ascii=False)
     for attempt in range(2):
         # A new local story always has a second text check before any visual generation.
         try:
@@ -2491,6 +2518,11 @@ bu bir öneridir. Bilgi kaynaksızsa veya yön yanlışsa engelle. Duyulacak cü
             else:
                 result = None
         review = reviewed_result(result, scene_numbers, categories, draft_lines)
+        if review is not None and check_ending:
+            closing = review.get("closing")
+            if (not matches_schema(closing, schema["properties"]["closing"])
+                    or not 0 < len(closing["observation"].strip()) <= 480):
+                review = None
         if review is not None:
             if preview and (audience or boundaries):
                 channel_notes = [f"Sahne {finding['scene']} · {finding['detail']}"

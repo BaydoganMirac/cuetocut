@@ -2,6 +2,7 @@
 import hashlib
 import json
 import re
+import unicodedata
 from pathlib import Path
 
 from . import reels
@@ -9,7 +10,7 @@ from . import reels
 
 # Keep the Cloud capability stable across changes to the local generation cache.
 EDITORIAL_PROTOCOL = "story-1"
-EDITION = "director-6"
+EDITION = "director-7"
 TURKISH = ("turkish-hooks",)
 WRITING = ("story", "speech")
 VISUALS = ("cuetocut-directing", "cuetocut-storyboard", "cuetocut-art-direction", "imagegen", "motion-design")
@@ -72,6 +73,67 @@ def guidance(names, root=None):
     return "\n\n" + "\n\n".join(parts)
 
 
+ENDINGS = ("resolve", "reflect", "impact", "loop", "open")
+
+ARC = """
+Plan the last image together with the opening BEFORE writing shots. In the requested locale,
+choose the structure that fits this topic. Carry one expectation through a concrete clue, a change
+and a consequence. These are functions, not fixed scene counts. In an explanation, show why the
+opening example now looks different. In a list, make the last required item useful in the opening
+situation. In a comparison or tutorial, show the actual difference or finished result. In fiction
+let the character's choice have a visible consequence. Connect successive actions by cause or
+contrast. Avoid interchangeable facts. If the answer arrives early, spend the remaining time on
+its consequence, not a new tangent. Let the audience see the result as they hear the key words.
+Finish the main action before the cut and keep its result legible. Leave room to hear the last
+syllable. No generic moral, recap or CTA. Honor requested lists, exact wording, loops and open
+endings. A deliberate open ending must complete a beat. Use the language's own rhythm and syntax.
+"""
+
+
+def plan_arc(schema):
+    from .providers import obj
+    line = {"type": "string", "minLength": 1, "maxLength": 280}
+    arc = obj(promise=line, turn=line, answer=line, last_image=line,
+              ending={"type": "string", "enum": list(ENDINGS)})
+    schema["properties"] = {"arc": arc, **schema["properties"]}
+    schema["required"].insert(0, "arc")
+    return """
+In arc, state the viewer's specific expectation (promise), the decisive change (turn), its
+answer and the visible last_image in a short phrase each. Use the narration language. They are
+private directions, never lines to read aloud or print. Choose ending resolve for a clear answer,
+reflect for a quieter emotional aftermath, impact for a purposeful sharp finish. Use loop for
+an intentional return into the opening, open only for a deliberately unresolved story. Make
+the final spoken line and the last action deliver this plan together within the time budget.
+"""
+
+
+def validate_arc(arc, spec):
+    from .providers import matches_schema
+    if not matches_schema(arc, spec) or any(not v.strip() or len(v) > 280 for v in arc.values()):
+        raise ValueError("Hikâye planında başlangıç, dönüm noktası, karşılık ve son görüntü gerekli.")
+
+
+def apply_arc(story, spec):
+    arc = story.get("arc")
+    validate_arc(arc, spec)
+    for shot in story["shots"]:
+        shot.pop("cadence", None)
+    story["shots"][-1]["cadence"] = arc["ending"]
+
+
+def check_ending(review, count):
+    """Route a missing final image to the shot editor, a new tangent to the writer."""
+    closing = review["closing"]
+    verdict = closing["verdict"]
+    if verdict in ("complete", "intentional"):
+        return
+    category = "visual" if verdict == "cut_short" else "story_arc"
+    if not any(i["scene"] == count and i["category"] == category for i in review["issues"]):
+        review["issues"].append(dict(scene=count, category=category, severity="blocking",
+                                     detail="Son sahnede açılışın sonucunu tamamla. " + closing["observation"]))
+    review["passed"] = False
+
+
 def directions(language, root=None):
     text = guidance(WRITING + VISUALS, root) + reels.writing(language)
     if reels.turkish(language):
@@ -79,7 +141,7 @@ def directions(language, root=None):
         text += ("\nDoğal Türkçe konuş. Aynı özneyi her cümlede yineleme. Terimi, dinleyici "
                  "ona ihtiyaç duyduğu anda adlandır. Art arda edilgen tanımlar sıralama. "
                  "Bağlantıyı 'sonra' diyerek değil, önceki olayın etkisini anlatarak kur.")
-    return text
+    return text + ARC
 
 
 def review(provider, project, shots, approved=None, *, judge=None, root=None):
@@ -89,6 +151,15 @@ def review(provider, project, shots, approved=None, *, judge=None, root=None):
     lines = [s["narration"] for s in shots]
     tr = reels.turkish(project["language"])
     standard = guidance(WRITING, root) + reels.REVIEW
+    if project.get("direct_story"):
+        standard += """
+Independently decide where the opening promise is fulfilled. In final_quote copy the entire
+last spoken line exactly. In final_role classify what that line does for the listener. If the
+answer was earlier, the ending must add a consequence, return to the example with new meaning,
+or complete a requested item. A new topic, empty recap or accidental cliffhanger is a detour.
+Respect a deliberately open ending or loop requested by the creator. An unresolved clause or
+unrelated final fact fails even if a prior sentence answers the opening. In reason explain the
+connection or what should replace the ending. Do not invent a need for a concluding slogan."""
     if tr:
         standard += guidance(TURKISH, root) + reels.TR_REVIEW
         standard += f"\nİlk sözün tahmini hece sayısı {reels.first_breath(lines[0])}."
@@ -112,6 +183,9 @@ def review(provider, project, shots, approved=None, *, judge=None, root=None):
     schema = obj(opening=STRING, change=STRING, payoff=STRING,
                  verdict={"type":"string", "enum":verdicts},
                  scene={"type":"integer", "minimum":1, "maximum":len(lines)}, reason=STRING)
+    if project.get("direct_story"):
+        schema = obj(**schema["properties"], final_quote=STRING, final_role={
+            "type": "string", "enum": ["answer", "consequence", "return", "required", "intentional_open", "detour"]})
     change_instruction = ("In change quote a meaningful verbatim excerpt from line 2." if tr
                           else "In change, summarize what changes our expectation.")
     prompt = f"""You are an independent listening editor. Judge ONLY what is said, in order.
@@ -141,8 +215,17 @@ Writing standard:""" + standard + "\nEvaluate this data. Return only the verdict
                                 ("payoff", len(lines), "Sonuç, açılışta kurulan beklentiyi karşılamıyor.")):
         if result[field].strip().casefold() == "absent":
             reject(scene, issue)
-    if not reels.evidence(result, lines, project["language"]):
+    answer = reels.evidence(result, lines, project["language"])
+    if not answer:
         if tr:
             reject(1, "Açılış, ikinci sahnedeki ipucu ve karşılık birlikte doğrulanamadı. İlk iki sözü aynı merak etrafında yeniden kur.", rewrite_hook=True)
         reject(1, "Reels kancası ve karşılığı. İlk cümle ile onu yanıtlayan sonraki cümle metinde doğrulanamadı.", rewrite_hook=True)
+    if project.get("direct_story"):
+        def normalized(line):
+            return unicodedata.normalize("NFC", " ".join(line.split()))
+        if normalized(result["final_quote"]) != normalized(lines[-1]):
+            raise IncompleteReply("Dinleme raporundaki son cümle senaryoyla eşleşmiyor.")
+        if result["final_role"] == "detour":
+            reject(len(lines), f"Karşılık {answer}. sahnede. Son cümleyi aynı olayın sonucuna bağla. "
+                   + result["reason"].strip())
     return stamp

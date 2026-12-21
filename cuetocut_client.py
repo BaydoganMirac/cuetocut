@@ -6256,7 +6256,9 @@ def run(*, sign_in=False):
             body.configure(state="normal")
             body.delete("1.0", "end")
             heading = "Diğer girişler ve devamları" if "next_line" in draft["hooks"][0] else "Diğer kanca seçenekleri"
-            body.insert("1.0", f"{script}\n\n{heading}\n{alternatives}")
+            arc = draft["arc"]
+            body.insert("1.0", f"{script}\n\nHikâyenin akışı\n{arc['promise']}\n{arc['turn']}\n{arc['answer']}"
+                               f"\n\nSon kare\n{arc['last_image']}\n\n{heading}\n{alternatives}")
             body.configure(state="disabled")
             def copy():
                 window.clipboard_clear()

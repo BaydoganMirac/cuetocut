@@ -8,6 +8,68 @@ from .render import FPS
 from .voice import caption_starts
 
 
+def speech_levels(path):
+    """Ten millisecond levels on the clean PCM, before music and effects."""
+    from .voice_review import energy
+    return [10*math.log10(1e-12 + power / 32768**2) for power in energy(path, 100)]
+
+
+def speech_end(path):
+    levels = speech_levels(path)
+    if not levels:
+        return None
+    threshold = max(-46, max(levels) - 32)
+    return next(((i+1)/100 for i in reversed(range(len(levels))) if levels[i] >= threshold), None)
+
+
+def release_frames(cadence, files, frames, room):
+    """Reserve only the missing part of the last breath, inside film and renderer budgets."""
+    tail = {"reflect": 1.05, "resolve": .83, "open": .90, "impact": .48}.get(cadence)
+    if not tail or not files or room <= 0:
+        return 0
+    last = max(files)
+    at = speech_end(files[last])
+    if at is None:
+        return 0
+    desired = last - min(files) + math.ceil((at + tail)*FPS)
+    return max(0, min(desired - frames, int(room), 240 - frames))
+
+
+def align_pauses(cards, files):
+    """Snap a shared boundary inside one utterance only to a nearby, clear pause."""
+    from .captions import character_count
+
+    result = list(cards)
+    pauses = {}
+    for i in range(1, len(result)):
+        left, cut, first = result[i-1]
+        start, right, second = result[i]
+        if cut != start or cut in files:
+            continue
+        origin = max((k for k in files if k <= left), default=None)
+        if origin is None or any(left < k < right for k in files):
+            continue
+        if origin not in pauses:
+            levels = speech_levels(files[origin])
+            gaps, begin = [], None
+            for j, db in enumerate(levels):
+                if db < -44:
+                    if begin is None:
+                        begin = j
+                elif begin is not None:
+                    if j - begin >= 7 and begin >= 20 and j <= len(levels)-15:
+                        gaps.append(origin + round((begin+j)*FPS/200))
+                    begin = None
+            pauses[origin] = gaps
+        boundary = min(pauses[origin], key=lambda x: abs(x-cut), default=cut)
+        if (2 <= abs(boundary-cut) <= .28*FPS and
+                boundary-left >= max(.66, character_count(first)/READING_SPEED)*FPS and
+                right-boundary >= max(.66, character_count(second)/READING_SPEED)*FPS):
+            result[i-1] = left, boundary, first
+            result[i] = boundary, right, second
+    return result
+
+
 def phrase_cues(spoken, files, pronunciations):
     """Fit two to four words to actual speech. Keep the original cards if timing is uncertain."""
     result = []

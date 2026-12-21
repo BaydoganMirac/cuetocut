@@ -65,7 +65,10 @@ def voice_fingerprints(files):
 
 def spoken_audio(voice, shot):
     options = {"delivery": shot.get("delivery", "neutral")} if getattr(voice, "speaker", None) else {}
-    for line in spoken_lines(shot["narration"], voice.pronunciations.keep_together):
+    lines = spoken_lines(shot["narration"], voice.pronunciations.keep_together)
+    for i, line in enumerate(lines):
+        if options and shot.get("cadence") and i == len(lines) - 1:
+            options["cadence"] = shot["cadence"]
         yield line, voice.speak(line, shot.get("pace", 1), **options)
 
 
@@ -249,6 +252,8 @@ def captioned_narration(voice, shot, cursor, min_frames, scene, check_speed, not
                 continue
         if speed != pace:
             shot["pace"] = speed
+        if getattr(voice, "speaker", None) and not shot.get("caption_phrases"):
+            captions = finishing.align_pauses(captions, files)
         return spoken, files, captions, frames
 
 
@@ -288,13 +293,13 @@ def reframe_video(source, destination, dx, dy, size=(720, 1280)):
     ff("-i", source, "-vf", filters, "-c:v", "libx264", "-pix_fmt", "yuv420p", destination)
 
 
-def settle_motion(durations, target):
+def settle_motion(durations, target, *, reserved=0):
     """Give each continuous shot at most a fifth of a second for the action to land."""
     if not durations:
         return durations
-    shortfall = target*FPS-sum(durations)
+    shortfall = target*FPS-sum(durations)-reserved
     # Keep the original timing if the voice needs a rewrite, or the target is met.
-    if shortfall<=0 or sum(durations)+len(durations)*(FPS//5)<DURATION_LIMITS[target][0]*FPS:
+    if shortfall<=0 or sum(durations)+reserved+len(durations)*(FPS//5)<DURATION_LIMITS[target][0]*FPS:
         return durations
     return [n+min(max(0,240-n),FPS//5,(shortfall+i)//len(durations)) for i,n in enumerate(durations)]
 
@@ -317,10 +322,14 @@ def check_story_timing(story, cache, project, animated, notify):
         directed = bool(story.get("finish"))
         if directed and voice.narrator == "ema" and shot.get("pace", 1) == 1:
             shot["pace"] = .92
-        _, _, _, frames = captioned_narration(
+        _, files, _, frames = captioned_narration(
             voice, shot, cursor, minimum, i + 1, story.get("check_caption_speed", False), notify, check_delivery=True,
             directed=directed,
         )
+        if i == len(story["shots"])-1 and shot.get("cadence"):
+            room = DURATION_LIMITS[target][1]*FPS - cursor - frames
+            frames += finishing.release_frames(shot["cadence"], files, frames, room)
+            shot["closing_frames"] = frames
         cursor += frames
         durations.append(frames)
         # Flag the full-take average. Do not constrain a deliberate slow-motion request.
@@ -335,7 +344,11 @@ def check_story_timing(story, cache, project, animated, notify):
     if (project.get("construct_scene") or (story.get("finish") and all(
             s.get("render_method") in ("web","three","constructed") for s in story["shots"]))
             ) and not project.get("recorded_narration"):
-        durations = settle_motion(durations,target)
+        if story.get("arc"):
+            # Keep the ending chosen above. Spend spare time on earlier motion.
+            durations = settle_motion(durations[:-1], target, reserved=durations[-1]) + durations[-1:]
+        else:
+            durations = settle_motion(durations,target)
         cursor = sum(durations)
     low, high = DURATION_LIMITS[target]
     if not low <= cursor / FPS <= high:
@@ -444,6 +457,8 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                 min_frames = take_floor(length, source.get("source_method")) if fit_short_clip else 0
                 if source.get("motion_frames"):
                     min_frames = max(min_frames,source["motion_frames"])
+                if i == len(media)-1 and shot.get("cadence"):
+                    min_frames = max(min_frames, shot.get("closing_frames", 0))
                 spoken_cues, files, captions, frames = captioned_narration(
                     voice, shot, cursor, min_frames, i + 1, check_caption_speed,
                     lambda stage: notify(stage, 56 + int(25 * i / len(media))),
@@ -697,6 +712,14 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
         )
         if directed and audios:
             finishing.check_sync(output / "video.mp4", audios, scene_map)
+        if story.get("arc") and audios:
+            final = scene_map[-1]
+            end = finishing.speech_end(audios[-1])
+            if end is None:
+                raise QualityFailure("Son sahnede konuşma algılanmadı.", category="sound")
+            final["voice_tail_ms"] = round((final["end"] - final["start"] - end)*1000)
+            if final["voice_tail_ms"] < 100:
+                raise QualityFailure("Son sözcüğün bitişi için yeterli süre kalmadı.", category="sound")
         shutil.copyfile(work / "captions.srt", output / "captions.srt")
         if caption_checks is not None and story.get("social_caption_layout"):
             caption_checks.append(caption_contrast(output / "video.mp4", work / "baslik-ve-altyazi.ass", subtitles))

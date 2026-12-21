@@ -24,6 +24,9 @@ def plan(project, story, *, reuse=False):
                 raise ValueError(f"{i+1}. sahnenin yöntemi zorunlu görüntü veya cihaz koşullarıyla çelişiyor.")
             route = "previous"
         beat.update(scene=i+1,route=route)
+        if story.get("arc") and i == len(story["shots"]) - 1:
+            arc = story["arc"]
+            beat["closing"] = {k: arc[k] for k in ("ending", "last_image")}
         if story.get("film_look"):
             beat.update(film_look.direction(story, i))
         if route == "mechanism" and shot.get("spatial_view"):

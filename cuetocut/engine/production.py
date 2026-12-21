@@ -941,12 +941,14 @@ def produce(job, local):
     motion_retries = set(prior_attempt.get("motion_retries", []))
     approved_plan = prior_attempt.get("approved_plan")
     spoken_review = job["kind"] == "produce" and p.get("device_draft") and not (audio or fixed_narration or previous)
+    p["direct_story"] = bool(spoken_review)
     approved_text = prior_attempt.get("approved_text") if spoken_review else None
 
     def listen():
         nonlocal approved_text
         if spoken_review:
-            approved_text = storytelling.review(job["provider"], p, candidate["shots"], approved_text)
+            approved_text = storytelling.review(job["provider"], {**p, "direct_story": bool(candidate.get("arc"))},
+                                                candidate["shots"], approved_text)
     # Resume a rejected original shot with a new camera instead of discarding a reviewed script.
     if p.get("construct_scene") and phase == "plan" and candidate and failures and approved_plan:
         from .construction import retry_scene
@@ -1065,7 +1067,7 @@ def produce(job, local):
                 voice_review.check_load(story["shots"], p["language"])
             if spoken_review:
                 if phase == "review_plan":
-                    notify("Kanca, anlatım akışı ve kancanın karşılığı denetleniyor", 18)
+                    notify("Açılış, neden sonuç ilişkisi ve kapanış dinleniyor", 18)
                 listen()
             factual = p["genre"] == "factual"
             evidence = []
@@ -1320,6 +1322,8 @@ def produce(job, local):
                 # A later full-scene review must not excuse a late reveal in the first two seconds.
                 if opening_check:
                     opening.apply(review, opening_check)
+                if review.get("closing"):
+                    storytelling.check_ending(review, len(scenes))
                 sequence_cut = None
                 if sequence_plan and review["passed"]:
                     notify("Kurgu, sahnelerde görülenlerle karşılaştırılıyor", 91)
@@ -1354,6 +1358,11 @@ def produce(job, local):
                 if approved_text:
                     checks.insert(0, {"name":"Anlatım akışı", "passed":True,
                                       "detail":"İlk cümledeki kanca ve sonraki karşılığı anlatım metninde doğrulandı. Akış ve tekrarlar incelendi."})
+                if review.get("closing"):
+                    detail = review["closing"]["observation"]
+                    if (tail := scenes[-1].get("voice_tail_ms")) is not None:
+                        detail += f" Son sözden sonra yaklaşık {tail} ms."
+                    checks.insert(0, {"name": "Kapanış", "passed": True, "detail": detail})
                 if opening_check:
                     checks.insert(0, {"name": "İlk iki saniye", "passed": True,
                                       "detail": "Sessiz ve altyazısız izlendi. " + opening_check["detail"]})
@@ -1414,6 +1423,8 @@ def produce(job, local):
                 }
                 if speech_check is not None:
                     manifest["speech_check"] = speech_check
+                if review.get("closing"):
+                    manifest["closing_review"] = review["closing"]
                 if sequence_cut:
                     manifest["sequence_review"] = {"plan":sequence_plan, "cut":sequence_cut}
                 if opening_check:

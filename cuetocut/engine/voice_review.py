@@ -29,13 +29,13 @@ def check_load(shots, language):
         raise QualityFailure(json.dumps(issues, ensure_ascii=False), category="spoken_load")
 
 
-def energy(wav):
-    """Mean square in 20 ms bins of the mono signed 16-bit narration track."""
+def energy(wav, bins_per_second=50):
+    """Mean square in uniform bins of the mono signed 16-bit narration track."""
     levels = []
     with wave.open(str(wav), "rb") as inp:
         if inp.getnchannels() != 1 or inp.getsampwidth() != 2:
             return []
-        step = max(1, round(inp.getframerate() / 50))
+        step = max(1, round(inp.getframerate() / bins_per_second))
         while buf := inp.readframes(step):
             samples = array.array("h", buf)
             levels.append(sum(s*s for s in samples) / len(samples))

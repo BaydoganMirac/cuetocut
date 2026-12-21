@@ -24,6 +24,12 @@ def verdict(**changes):
                      scene=4, reason="Açılışın yanıtı veriliyor."), **changes)
 
 
+def preview(draft):
+    lines = [s["narration"] for s in draft["shots"]]
+    return dict(draft, arc=dict(promise=lines[0], turn=lines[1], answer=lines[-1],
+                                last_image=draft["shots"][-1]["opening"], ending="resolve"))
+
+
 class ReelsTests(unittest.TestCase):
     def paired(self):
         hooks = [dict(angle="contrast", line="Bu kapı hep açık.", next_line="Yine de içeri kimse giremiyor."),
@@ -78,9 +84,10 @@ class ReelsTests(unittest.TestCase):
         self.assertEqual(reels.first_breath("Kâğıt suda."),4)
 
     def test_failed_pair_rewrites_both_scenes_in_preview(self):
-        bad = verdict(verdict="missing_link", scene=2, reason="İkinci söz ilkini unutuyor.")
-        ok = verdict(opening="kapı hep açık",change="kimse giremiyor",payoff="duvara çizilmiş")
-        responses = [dict(hooks=self.paired()["hooks"]),dict(shots=self.paired()["shots"])]
+        end = dict(final_quote="Kapı duvara çizilmiş.", final_role="answer")
+        bad = verdict(verdict="missing_link", scene=2, reason="İkinci söz ilkini unutuyor.", **end)
+        ok = verdict(opening="kapı hep açık",change="kimse giremiyor",payoff="duvara çizilmiş", **end)
+        responses = [dict(hooks=self.paired()["hooks"]),preview(dict(shots=self.paired()["shots"]))]
         with patch.object(director,"codex_json",side_effect=[*responses,bad,*responses,ok]) as ask:
             draft = director.reel_script(ROOT, "Kapı", 15, "fiction", "tr")
         self.assertIn(bad["reason"], ask.call_args_list[3].args[0])
@@ -175,9 +182,13 @@ class ReelsTests(unittest.TestCase):
             self.assertEqual(issue["category"],"story_arc")
 
     def test_preview_is_text_only_rechecks_and_recovers_without_sending_context(self):
-        rejects = verdict(verdict="weak_hook", reason="Açılışta buz yok.")
-        with patch.object(director,"codex_json",side_effect=[answer(),rejects,answer(),verdict()]) as ask:
+        end = dict(final_quote=LINES[-1], final_role="answer")
+        rejects = verdict(verdict="weak_hook", reason="Açılışta buz yok.", **end)
+        replies = [preview(answer()), rejects, preview(answer()), verdict(**end)]
+        with patch.object(director,"codex_json",side_effect=replies) as ask:
             result = director.reel_script(ROOT, "Ice", 15, "factual", "ja", model="gpt-6.3-astra")
+        self.assertEqual(result["arc"]["answer"], LINES[-1])
+        self.assertNotIn("last_image", ask.call_args_list[1].args[0])
         self.assertEqual(result["language"], "ja")
         self.assertEqual(result["hooks"][0]["line"], LINES[0])
         self.assertIn("Açılışta buz yok", ask.call_args_list[2].args[0])

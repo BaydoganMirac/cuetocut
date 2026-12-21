@@ -122,6 +122,10 @@ def take(provider, project, direction, sources, folder, notify, previous, host, 
     brief = brief_for(kind, project, beats, sources)
     images = []
     prompt = GUIDANCE + (SHADER if kind == "webgl" else THREE)
+    if beats[-1].get("closing"):
+        prompt += ("\nFor the beat with closing, let the viewer see the outcome before the shot ends. "
+                   "Ease the main action into its result, keeping subtle motion through the last frame. "
+                   "For an intentional loop match the opening. No automatic reset or fade to empty space.\n")
     shared = None
     lengths = [b.get("frames", 4 * FPS) for b in beats]
     if any(type(n) is not int or not 2 <= n <= 240 for n in lengths):

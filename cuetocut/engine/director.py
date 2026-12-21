@@ -79,7 +79,7 @@ def plan(root, topic, seconds, genre, language, style, *, provider="codex", key=
     return _draft(root, topic, seconds, genre, language, style, provider=provider, key=key, model=model)["shots"]
 
 
-def _draft(root, topic, seconds, genre, language, style, *, provider, key, model, correction=""):
+def _draft(root, topic, seconds, genre, language, style, *, provider, key, model, correction="", preview=False):
     from .scene_route import mixed_3d, needs_blender
     custom = provider == "codex" and genre == "factual" and style in ("auto", "technical") and needs_blender(topic)
     mixed = custom and mixed_3d(topic)
@@ -164,11 +164,18 @@ def _draft(root, topic, seconds, genre, language, style, *, provider, key, model
     else:
         prompt += reels.CHOICES
         reels.extend(spec, language)
+    if preview:
+        prompt += storytelling.plan_arc(spec)
     prompt += "\n\n" + json.dumps(brief, ensure_ascii=False)
     if custom and not mixed:
         spec["properties"]["shots"]["items"]["properties"]["method"]["enum"] = ["diagram"]
     for attempt in range(2):
         answer = ask(prompt, spec)
+        extra = {}
+        if preview:
+            answer = dict(answer)
+            extra["arc"] = answer.pop("arc", None)
+            storytelling.validate_arc(extra["arc"], spec["properties"]["arc"])
         try:
             hooks = reels.selected_pairs(pairs, answer) if pairs else reels.choices(answer, language)
         except ValueError:
@@ -179,7 +186,7 @@ def _draft(root, topic, seconds, genre, language, style, *, provider, key, model
                        "Copy hooks[0].line into shots[0].narration exactly.")
             continue
         shots = validate({"shots":answer["shots"]}, seconds)
-        return dict(language=language, hooks=hooks, shots=shots)
+        return dict(language=language, hooks=hooks, shots=shots, **extra)
 
 
 def reel_script(root, topic, seconds, genre, language, *, model=None):
@@ -187,7 +194,7 @@ def reel_script(root, topic, seconds, genre, language, *, model=None):
     from .quality import QualityFailure
     from .providers import IncompleteReply
     language = reels.locale(language)
-    project = dict(brief=topic, language=language, genre=genre)
+    project = dict(brief=topic, language=language, genre=genre, direct_story=True)
 
     def judge(provider, prompt, spec, **kwargs):
         return codex_json(prompt, spec, model=model)
@@ -195,7 +202,7 @@ def reel_script(root, topic, seconds, genre, language, *, model=None):
     correction = ""
     for attempt in range(2):
         draft = _draft(root, topic, seconds, genre, language, "auto", provider="codex", key=None,
-                       model=model, correction=correction)
+                       model=model, correction=correction, preview=True)
         try:
             storytelling.review("codex", project, draft["shots"], judge=judge, root=root)
         except QualityFailure as error:

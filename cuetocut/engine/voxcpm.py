@@ -28,6 +28,21 @@ TONES = {
     "joyful": "A smile in the voice, delighted recognition and genuine relief",
     "awed": "Quiet awe, a moment of disbelief and wonder",
 }
+CADENCES = {
+    "resolve": "Bring the thought to a clear natural finish in this language, gently stress the answer",
+    "reflect": "Let the last thought settle, with an unhurried soft release",
+    "impact": "Land the final word cleanly and decisively",
+    "open": "Leave the feeling unresolved but finish the spoken phrase clearly",
+    "loop": "Keep the rhythm flowing naturally into the opening",
+}
+
+
+def direction(tone, cadence=None):
+    if tone not in TONES or (cadence is not None and cadence not in CADENCES):
+        raise ValueError("Sahnenin ses tonu veya bitişi geçersiz.")
+    return TONES[tone] if cadence is None else f"{TONES[tone]}. {CADENCES[cadence]}"
+
+
 SEED = 747
 _current = ContextVar("voxcpm_session", default=None)
 
@@ -80,10 +95,8 @@ class Speaker:
         self.pin = hashlib.sha256(sample).hexdigest()
         self.net = None
 
-    def cache_key(self, tone):
-        if tone not in TONES:
-            raise ValueError("Sahnenin ses tonu geçersiz.")
-        return f"vox-v1-{pack.RUNTIME}-{pack.REV}-{SEED}|{self.pin}|{TONES[tone]}"
+    def cache_key(self, tone, cadence=None):
+        return f"vox-v1-{pack.RUNTIME}-{pack.REV}-{SEED}|{self.pin}|{direction(tone, cadence)}"
 
     def similarity(self, raw):
         import cv2
@@ -96,9 +109,8 @@ class Speaker:
         except (cv2.error, OSError, ValueError, subprocess.SubprocessError):
             raise ValueError("Ses tutarlılığı ölçülemedi. Ses örneğini ve VoxCPM2 paketini denetle.") from None
 
-    def synthesize(self, text, tone, raw):
-        if tone not in TONES:
-            raise ValueError("Sahnenin ses tonu geçersiz.")
+    def synthesize(self, text, tone, raw, cadence=None):
+        direction(tone, cadence)
         # Neither the writer nor the text can override the reference, language or CLI options.
         script = " ".join(text.translate(str.maketrans("()（）", ",,,,")).split()).strip(", ")
         if not script:
@@ -107,7 +119,7 @@ class Speaker:
             scratch = Path(tmp)
             (scratch / "speaker.wav").write_bytes(self.sample)
             for delivery in (tone, "neutral"):
-                (scratch / "line.txt").write_text(f"({TONES[delivery]}){script}", encoding="utf-8")
+                (scratch / "line.txt").write_text(f"({direction(delivery, cadence)}){script}", encoding="utf-8")
                 wav = scratch / "take.wav"
                 wav.unlink(missing_ok=True)
                 self._run(scratch)
@@ -116,7 +128,10 @@ class Speaker:
                         duration = audio.getnframes() / audio.getframerate()
                 except (wave.Error, EOFError, OSError):
                     continue
-                if not .25 <= duration <= min(45, max(5, len(script.split()) * 1.5)):
+                limit = max(5, len(script.split()) * 1.5)
+                if not any(c.isspace() for c in script):
+                    limit = max(limit, len(script) * .4)
+                if not .25 <= duration <= min(45, limit):
                     continue
                 # Screening, not identity authentication. Short utterances have noisier embeddings.
                 score = self.similarity(wav)

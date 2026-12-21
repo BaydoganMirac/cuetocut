@@ -250,13 +250,13 @@ class Voice:
         self.english_voice = None
         self.protected_scene = None
 
-    def speak(self, text, pace=1.0, *, delivery="neutral"):
+    def speak(self, text, pace=1.0, *, delivery="neutral", cadence=None):
         text = self.pronunciations.reading(text)
         voice_id = "ema-lightning-1.1.2-s0" if self.narrator == "ema" else "sakin-v2"
         if self.narrator in POCKET_SPEAKERS:
             voice_id = f"pocket-{POCKET_REVISION}-{POCKET_SPEAKERS[self.narrator]}-sakin-113"
         if self.speaker:
-            voice_id = self.speaker.cache_key(delivery)
+            voice_id = self.speaker.cache_key(delivery, cadence)
         elif self.narrator == "gemini":
             from .remote import SPEECH_MODEL
             voice_id = SPEECH_MODEL + "|Kore"
@@ -272,16 +272,18 @@ class Voice:
                                "Özgün ses önbelleğini geri yükle. Yeni ses oluşturulmadı.")
         with tempfile.TemporaryDirectory(dir=self.cache) as staging:
             options = {"delivery": delivery} if self.speaker else {}
+            if cadence and self.speaker:
+                options["cadence"] = cadence
             self._synthesize(text, pace, Path(staging), output, **options)
         return output
 
-    def _synthesize(self, text, pace, staging, output, delivery="neutral"):
+    def _synthesize(self, text, pace, staging, output, delivery="neutral", cadence=None):
         raw = staging / "raw.wav"
         marks = None
         if self.speaker:
             from .metrics import measure
             with measure("voxcpm2"):
-                self.speaker.synthesize(text, delivery, raw)
+                self.speaker.synthesize(text, delivery, raw, cadence=cadence)
         elif self.narrator == "gemini":
             from .remote import speak
             from .metrics import measure

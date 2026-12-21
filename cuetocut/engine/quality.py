@@ -303,6 +303,8 @@ def review_sheet(out, scenes, *, ignition=()):
                 min(span - 0.05, at + 0.12),
                 max(0.85 * span, min(at + 0.35, span - 0.04)),
             )
+        if "voice_tail_ms" in scene and index == len(scenes)-1:
+            moments = moments[0], moments[1], span - 1/FPS
         times.extend(scene["start"] + offset for offset in moments)
     extract_frames(out / "video.mp4", times, [out / f"check-{n + 1}.jpg" for n in range(len(times))], 288)
     sheet = out / "contact.jpg"

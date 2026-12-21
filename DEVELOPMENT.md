@@ -35,6 +35,21 @@ Windows 0.2.105 ve üzerinde **Yerel stüdyo → Yerel ▾ → Codex modeli** li
 
 **Codex varsayılanı** seçeneği, bilgisayardaki Codex komut satırının kişisel ayarları okumadan belirlediği modeli kullanır. Belirli bir model seçildiğinde 3B tasarım ve sahne düzeltmeleri yüksek düşünme düzeyinde çalışır. Bu işlem daha uzun sürebilir. Modeli değiştirmek başka bir uygulamanın ayarlarını etkilemez.
 
+### Konudan hikâyeye ve son kareye
+
+Windows 0.2.119 yerel önizlemesinde konu vererek Yerel veya Hybrid üretimi başlat. Yönetmen ilk sözün izleyicide uyandırdığı beklentiyi, akışı değiştiren olayı, karşılığını ve son görüntüyü birlikte planlar. Liste, öğretici video ve kurmaca için farklı sonuçlar seçebilir. Döngü veya açık son istiyorsan bunu konuya ekleyebilirsin.
+
+Senaryo önizlemesindeki **Hikâyenin akışı** ve **Son kare** alanları yönetmen notlarıdır. Kopyala düğmesi yalnızca seslendirilecek metni alır. Önizleme `tr`, `es-MX`, `ja`, `ar` ve `zh-Hant-TW` gibi dil kodlarını kabul eder. Metnin niteliği seçilen modelin dil becerisine bağlıdır. Cloud üzerinden uçtan uca üretimde cihazın bildirdiği Türkçe ve İngilizce seçenekleri geçerlidir.
+
+1. Metin denetçisi yalnızca söylenenleri ve konuyu okur. Son sözün tam metnini doğrular. Yanıt erken gelirse son cümlenin onun sonucunu göstermesini, örneğe dönmesini veya istenen maddeyi tamamlamasını bekler. Kullanıcının sağladığı metin, ses ve revizyonlar otomatik hikâye yazımından ayrı tutulur.
+2. VoxCPM2 sahne duygusunu ve sabit ses örneğini korur. Kapanış tonu son konuşma parçasına uygulanır. Motor temiz kaydın ses düzeyini 10 ms aralıklarla ölçer. Süre sınırları içinde net cevap için yaklaşık 0,83 sn, düşünceli bitiş için 1,05 sn, vurucu bitiş için 0,48 sn ve açık son için 0,90 sn görüntü payı hedefler. Döngüye ek bekleme koymaz. Bu süreler ayarlanabilir kurgu tercihlerini temsil eder.
+3. VoxCPM2 altyazılarında aynı cümlede bitişik iki kartın geçişi, okunma süresi elveriyorsa yakındaki belirgin duraklamaya taşınır. Bu, kelime düzeyinde zorunlu hizalama yapmaz. Elle belirtilmiş altyazı grupları korunur.
+4. Son kontrol, çıktıdaki açılışı ve son kareyi birlikte inceler. Görsel sonuç eksikse çekim, anlatım konudan saptıysa hikâye yeniden ele alınır. Üretim kaydındaki **Kapanış** satırında son görüntünün açıklamasıyla ölçülebilen son konuşma payı bulunur.
+
+Yerel kontroller için `python -B -m unittest tests.test_story_direction tests.test_reels tests.test_storytelling` çalıştırılabilir. Yeni ses modeli indirmek gerekmez. Mevcut model oturumuyla gerçek dil denemeleri için `tests/reel_pilot.py` hesap kotası kullanır.
+
+**0.2.119 denemesi** · “Suya batırılan bir kalem neden kırılmış gibi görünür?” konusuyla 15 sn hedefli dikey Hybrid işinde model dört WebGL sahnesi seçti. VoxCPM2, aynı sentetik Duru örneğiyle sırasıyla meraklı, meraklı, nötr ve sıcak tonlar kullandı. Üretimden sonra metin, ses, görüntü ve SRT değiştirilmedi. 360 karelik MP4'te son söz yaklaşık 14,19 sn'de bitti. Son kare 15,02 sn'ye kadar göründü. Altı kartın metni anlatımla eşleşti. Bunlar tek bir üretimin ölçümleridir. Aynı konu için `es-MX`, `ja` ve `ar` denemeleri yalnızca senaryo ve son görüntü planını kapsadı.
+
 ### Kendi sesim
 
 Windows 0.2.118 önizlemesinde **Yerel stüdyo → Üretim yöntemi → Yerel veya Hybrid → Kendi sesim** yolunu izle. Yöntem penceresini geçerli yöntemin yanındaki ▾ düğmesi açar.
