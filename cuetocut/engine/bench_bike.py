@@ -446,4 +446,7 @@ def bike(turbo):
                 6,
             )
 
+        return dict(rear_rad=rear.rotation_euler.y, roller_rad=roller.rotation_euler.y,
+                    front_rad=front.rotation_euler.y)
+
     return position

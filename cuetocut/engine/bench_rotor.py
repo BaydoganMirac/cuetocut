@@ -281,18 +281,31 @@ def rotor():
         # Rotate the entire assembly by a constant phase. Flow and speed are unchanged.
         phase = -(3.05 * seconds[0] / 2 + (16 + direction[1]) * pi / 180) if action == "shaft" else 0
         hub.rotation_euler.x = spin + phase
+        # Integrate a ramp in gas velocity so the tracer never jumps when the load changes.
+        # The exhaust pulse precedes spool-up. Compressor discharge builds afterwards.
+        flow_clock = {-1: 0.32 * spin, 1: 0.32 * spin}
+        pulse = {-1: 1, 1: 1}
+        if s == 4:
+            for side, start, span in ((-1, .02, .28), (1, .32, .44)):
+                x = max(0., min(1., (u - start) / span))
+                integral = span * (x**3 - .5*x**4) + max(0., u - start - span)
+                flow_clock[side] = seconds[0] * (.27*u + 1.07*integral)
+                pulse[side] = .48 + .62*ease(x)
         for o, fn, offset, side in particles:
-            rate = 0.32 * spin
+            rate = flow_clock[side]
             f = (offset + rate * 0.47) % 1
             o.location = fn(f)
             o.rotation_euler = (V(fn(f + 0.001)) - V(fn(f - 0.001))).to_track_quat("Z", "Y").to_euler()
             fac = min(ease(f / 0.07), ease((1 - f) / 0.09)) * (0.28 if s == 1 and side == 1 else 1)
             # A single larger point in each run makes its travel easier to follow.
-            size = 1.46 if 0.4 <= offset < 0.412 else 1
+            size = (1.65 if 0.4 <= offset < 0.412 else 1) * pulse[side]
             o.scale = (
                 0.009 * fac * size,
                 0.009 * fac * size,
                 (0.018 + 0.009 * ease((u - 0.5) / 0.35) if s == 4 else 0.019) * fac * size,
             )
+
+        return dict(shaft_rad=hub.rotation_euler.x, exhaust_cycles=.47 * flow_clock[-1],
+                    fresh_cycles=.47 * flow_clock[1])
 
     return position

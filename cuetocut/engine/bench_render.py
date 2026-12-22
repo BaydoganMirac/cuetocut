@@ -75,11 +75,17 @@ def main():
         frames = shot["frames"]
         bench_rotor.seconds[0] = frames / 24
         times = TIMES if preview else (j / (frames - 1) for j in range(frames))
+        measurements = {}
         for j, u in enumerate(times):
-            move(shot["view"], u)
+            reading = move(shot["view"], u)
+            if preview and reading:
+                for k, value in reading.items():
+                    measurements.setdefault(k, []).append(round(value, 4))
             index = i * len(TIMES) + j if preview else j
             scene.render.filepath = str(Path(f"{index + 1:04}.jpg").resolve())
             bpy.ops.render.render(write_still=True)
+        if preview:
+            Path(f"motion-{i}.json").write_text(json.dumps(measurements, allow_nan=False), encoding="utf-8")
 
 
 if __name__ == "__main__":

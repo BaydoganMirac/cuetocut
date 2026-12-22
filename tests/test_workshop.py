@@ -102,6 +102,20 @@ class WorkshopTests(TestCase):
         self.assertEqual((shot["yaw"], shot["frames"], shot["view"]), (-12, 138, "shaft"))
         self.assertIs(self.ask.call_args.args[1], workshop.construction.REVIEW)
 
+    def test_measurements_support_screening_but_cannot_approve_a_hidden_part(self):
+        def capture(cache, plan, path):
+            path.write_bytes(b"render")
+            return [{"shaft_rad": [0.0, .25, .5]}]
+
+        self.preview.side_effect = capture
+        blocked = dict(self.passed, approved=False, scenes=[1], repair="rig", reason="Covered shaft")
+        self.ask.side_effect = [self.reply, blocked, dict(use=False)]
+        self.assertIsNone(workshop.build(self.cache, self.job, self.beats, [], Mock(), ""))
+        self.assertIn('"shaft_rad": [0.0, 0.25, 0.5]', self.ask.call_args_list[1].args[0])
+        self.assertFalse(list(self.cache.glob("assembly-*.json")))
+        report, = self.cache.glob("assembly-*.review-1.txt")
+        self.assertIn("Covered shaft", report.read_text(encoding="utf8"))
+
     def test_full_3d_design_never_forces_fast_drafting(self):
         self.ask.return_value = {"parts": []}
         studio.validated("brief", studio.DESIGN, lambda x: x, Mock())

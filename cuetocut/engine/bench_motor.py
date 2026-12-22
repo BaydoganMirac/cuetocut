@@ -252,4 +252,6 @@ def motor():
             size = 0.015 * ease((u - 0.494) / 0.07) * (1 - ease((u - 0.725) / 0.215)) if s == 6 else 0
             o.scale = (size * (0.65 + burn), size, size * (0.51 + 1.9 * burn) * (0.71 + 0.37 * sin(i + u * 48)))
 
+        return dict(piston_z=piston.location.z, inlet_z=valve.location.z, flash=flash.data.energy)
+
     return pos
