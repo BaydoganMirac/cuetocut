@@ -38,7 +38,19 @@
     return checked+src.slice(cursor);
   }
 
-  function shader(canvas, {source, colors}) {
+  // Inverse-project a screen ray onto a plane in the reference camera's space.
+  // Inverse depth 0 = horizon, 1 = subject. The pivot stays put during an orbit.
+  const projection = [
+    'uniform vec4 ctcTravel;',
+    'vec2 viewPlane(vec2 pos,float invDepth){',
+    ' float d=clamp(invDepth,0.,1.6),c=cos(ctcTravel.w),s=sin(ctcTravel.w);',
+    ' vec2 origin=ctcTravel.xy+vec2(2.*s,0.);',
+    ' vec2 ray=vec2(c*pos.x-2.*s,pos.y)/max(.3,c+.5*s*pos.x);',
+    ' return origin*d+ray*(1.-d*(ctcTravel.z+1.-c));',
+    '}'
+  ].join('\n');
+
+  function shader(canvas, {source, colors, rig}) {
     const src = checkShader(source);
     const gl = canvas.getContext('webgl2',{alpha:false,antialias:false,preserveDrawingBuffer:true});
     if (!gl) fail('WebGL 2 unavailable');
@@ -48,7 +60,7 @@
       return 'const vec3 '+name+'=vec3('+rgb.join(',')+');';
     }).join('\n');
     const fragment = '#version 300 es\nprecision highp float;\nuniform float ctcTime,phase;uniform int beat;out vec4 ctcPixel;\n'
-      + palette + '\n' + helpers + '\n#line 1\n' + src +
+      + palette + '\n' + helpers + '\n' + (rig ? projection : '') + '\n#line 1\n' + src +
       '\nvoid main(){vec2 uv=(gl_FragCoord.xy-vec2(540.,960.))/960.;ctcPixel=vec4(clamp(paint(uv,ctcTime),0.,1.),1.);}';
     for (const [type,code] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]) {
       const s = gl.createShader(type);
@@ -61,8 +73,9 @@
     if (!gl.getProgramParameter(program,gl.LINK_STATUS)) fail('GLSL '+gl.getProgramInfoLog(program));
     gl.useProgram(program);
     const loc = name => gl.getUniformLocation(program,name);
-    return (t,beat,phase) => {
+    return (t,beat,phase,travel) => {
       gl.uniform1f(loc('ctcTime'),t);
+      if (rig) gl.uniform4fv(loc('ctcTravel'),travel);
       gl.uniform1f(loc('phase'),phase);
       gl.uniform1i(loc('beat'),beat);
       gl.drawArrays(gl.TRIANGLES,0,3);
@@ -71,14 +84,22 @@
   }
 
   globalThis.prepareProgram = spec => {
-    const {index,count,timing} = spec;
+    const {index,count,timing,rig} = spec;
+    if (rig && (!Array.isArray(rig) || rig.length!==count || !rig[index] ||
+        rig.some(row=>!Array.isArray(row)||row.length!==4||row.some(x=>!Number.isFinite(x)||Math.abs(x)>.2))))
+      fail('Bad camera path');
     const canvas = document.createElement('canvas');
     canvas.width=W;
     canvas.height=H;
     const draw = spec.kind === 'webgl' ? shader(canvas,spec) : threeProgram(canvas,spec);
     globalThis.paintProgram = phase => {
       const t = timing ? (timing.offset + phase*(timing.length-1))/(timing.total-1) : (index+phase)/count;
-      draw(t,index,phase);
+      const u = Math.min(1,Math.max(0,phase/.84));
+      const eased = u*u*u*(10+u*(-15+6*u));
+      const travel = [0,0,0,0];
+      if (rig) for(let i=0;i<=index;i++) for(let j=0;j<4;j++)
+        travel[j]+=rig[i][j]*(i===index?eased:1);
+      draw(t,index,phase,travel);
       return canvas.toDataURL('image/jpeg',.976).split(',')[1];
     };
   };
@@ -113,13 +134,13 @@
     OctahedronGeometry:[1,[6],2], DodecahedronGeometry:[1,[6],2], BufferGeometry:[0,[],0]
   };
 
-  function threeProgram(canvas,{ast,colors}) {
+  function threeProgram(canvas,{ast,colors,rig}) {
     const T=globalThis.THREE;
     const renderer=new T.WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true,alpha:false});
     renderer.setSize(W,H,false);
     const palette=Object.create(null);
     for (const key of Object.keys(colors)) palette[key]=parseInt(colors[key],16);
-    return (t,beat,phase) => {
+    return (t,beat,phase,travel) => {
       const scene=new T.Scene(), camera=new T.PerspectiveCamera(42,W/H,.05,250);
       scene.background=new T.Color(palette.ink);
       camera.position.z=9;
@@ -247,6 +268,20 @@
             return o;
           }
           if (k==='lookAt' && a instanceof T.Vector3) {o.lookAt(a);return o;}
+          if (k==='fitSegment') {
+            // Unlike lookAt (world space), both endpoints are in the mesh parent's
+            // coordinates. Map the local unit Y axis onto the segment before parenting.
+            require(o instanceof T.Mesh && args.length===6,'fitSegment needs a mesh and two xyz points');
+            numbers(args);
+            const [x,y,z,X,Y,Z]=args;
+            const axis=new T.Vector3(X-x,Y-y,Z-z);
+            const length=number(axis.length());
+            require(length>1e-7,'fitSegment endpoints must differ');
+            o.position.set((x+X)/2,(y+Y)/2,(z+Z)/2);
+            o.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),axis.divideScalar(length));
+            o.scale.y=length;
+            return o;
+          }
           if (k==='lookAt' || rotation.has(k) || translation.has(k)) {
             numbers(args);
             o[k](...args);
@@ -432,6 +467,15 @@
           }
         });
         require(meshes>0 && triangles<=300000,'empty scene or triangle limit');
+        if(rig){
+          const [x,y,z,yaw]=travel;
+          const distance=camera.position.length();
+          const halfHeight=distance*Math.tan(camera.fov*Math.PI/360);
+          camera.translateX(x*halfHeight+distance*Math.sin(yaw));
+          camera.translateY(y*halfHeight);
+          camera.translateZ(-distance*(z+1-Math.cos(yaw)));
+          camera.rotateY(yaw);
+        }
         renderer.render(scene,camera);
         if(renderer.getContext().isContextLost()) bad('WebGL context lost');
       } catch(error) {

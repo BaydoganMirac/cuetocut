@@ -8,6 +8,63 @@ from .render import FPS
 from .voice import caption_starts
 
 
+def edit_plan(story, index, frames, continuous, cue, accent_time, title, *, captions=()):
+    """Keep picture and speech clocks intact. Transitions consume only safe lead-in frames."""
+    shots = story["shots"]
+    shot = shots[index]
+    transition = "cut"
+    length = 0
+    if index and not continuous and shot.get("transition") in ("dissolve", "fade"):
+        beat = 8 if shot.get("delivery") in ("excited", "tense") else 11
+        length = min(beat, frames // 5)
+        if cue is not None:
+            length = min(length, max(0, int(cue*FPS)-2))
+        if length >= 5:
+            transition = "wipe" if shot.get("visual_need") in ("graphic","measurement") else "dissolve"
+        else:
+            length = 0
+    plan = dict(transition=transition, frames=length)
+    if cue is not None and .18 < cue < frames/FPS-.25:
+        plan["beat"] = round(cue, 4)
+    if not story.get("chapters") and shot.get("caption_position", "lower") == "lower":
+        label, start = "", 0
+        if index == 0 and title and len(title) <= 36:
+            label = " ".join(title.split())
+        elif accent_time is not None and not continuous:
+            label = shot.get("accent", "")
+            start = max(0, round(accent_time*FPS) - 4)
+        duration = min(frames-start, 3*FPS if not index else 2*FPS)
+        if label and duration >= max(20, math.ceil(len(label)*FPS/READING_SPEED)+7):
+            # Captions are relative to this shot. Keep the sound cue even when the same
+            # phrase would be printed twice. A title is a separate editorial decision.
+            def words(text):
+                return re.findall(r"\w+", text.casefold().replace("i\u0307", "i").replace("ı", "i"))
+            # A spoken accent can be inside a longer caption or span two adjacent cues.
+            active = [word for left, right, text in captions if left < start + duration and right > start
+                      for word in words(text)]
+            phrase = words(label)
+            repeated = bool(phrase) and any(active[i:i+len(phrase)] == phrase
+                                            for i in range(len(active)-len(phrase)+1))
+            if not index or not repeated:
+                plan.update(label=label, start=start, duration=duration)
+            if index and accent_time is not None and .18 < accent_time < frames/FPS-.25:
+                plan["beat"] = round(accent_time, 4)
+    return plan
+
+
+def transition_filter(plan):
+    """Short dissolve or eased diagonal wipe. N in FFmpeg blend starts at one."""
+    length = plan["frames"]
+    if plan["transition"] == "wipe":
+        t = f"min(1,(N-1)/{length-1})"
+        boundary = f"(-110+940*({t})*({t})*(3-2*({t})))/720"
+        blend = f"if(lt(X/W+0.1243*Y/H,{boundary}),A,B)"
+    else:
+        blend = f"A*min(1,N/{length})+B*(1-min(1,N/{length}))"
+    return (f"[1:v]format=yuv420p[old];[0:v][old]blend=all_expr='{blend}':"
+            f"enable='lt(n,{length})':shortest=1[v]")
+
+
 def speech_levels(path):
     """Ten millisecond levels on the clean PCM, before music and effects."""
     from .voice_review import energy
@@ -22,9 +79,11 @@ def speech_end(path):
     return next(((i+1)/100 for i in reversed(range(len(levels))) if levels[i] >= threshold), None)
 
 
-def release_frames(cadence, files, frames, room):
+def release_frames(cadence, files, frames, room, *, narrative=False):
     """Reserve only the missing part of the last breath, inside film and renderer budgets."""
     tail = {"reflect": 1.05, "resolve": .83, "open": .90, "impact": .48}.get(cadence)
+    if narrative and cadence in ("reflect", "resolve"):
+        tail = 1.42 if cadence == "reflect" else 1.15
     if not tail or not files or room <= 0:
         return 0
     last = max(files)
@@ -96,6 +155,9 @@ def phrase_cues(spoken, files, pronunciations):
                 if len(text) > 34 or duration < max(.66, len(text)/READING_SPEED):
                     continue
                 score = best[i][0] + (len(text)-19)**2/100 + (duration-1.24)**2
+                # Prefer a complete thought when the measured next onset gives enough reading time.
+                if any(w.rstrip('”"’»)').endswith((".", "!", "?", "…")) for w in words[i:j-1]):
+                    score += 9
                 if (j-i == 1 or words[j-1].lower() in ("ve","bir","ile","the","and","of","mavi","kızıl","kırmızı")
                         or (j<len(words) and words[j].lower() in ("için","gibi","de","da"))):
                     score += 4
@@ -107,13 +169,21 @@ def phrase_cues(spoken, files, pronunciations):
     return result
 
 
-def mix_graph(inputs, samples):
+def mix_graph(inputs, samples, *, duck=False, extra_headroom=False):
     # Process speech separately. Compensate limiter delay before the sample-accurate trim.
     combine = f"amix=inputs={len(inputs)}:duration=first:normalize=0"
+    bed = "[voice]" + "".join(inputs[1:])
+    if duck and len(inputs) == 3:
+        # Keep contact sounds in place. Only music tracks the dry narrator's envelope.
+        bed = ("[voice]asplit=2[spoken][key];" + inputs[2] +
+               "[key]sidechaincompress=threshold=0.037:ratio=2.2:attack=12:release=310[bed];"
+               "[spoken]" + inputs[1] + "[bed]")
+    # A sharp voice transient can overshoot the PCM ceiling in the AAC round trip.
+    guard = "alimiter=limit=0.66:attack=5:release=80:level=0:latency=1," if extra_headroom else ""
     return (inputs[0] + "highpass=f=80,equalizer=f=280:t=q:w=1:g=-1.3,"
             "equalizer=f=3200:t=q:w=1.1:g=1.2,acompressor=threshold=0.13:ratio=2:attack=10:release=110,"
-            "aformat=channel_layouts=stereo[voice];[voice]" + "".join(inputs[1:]) + combine +
-            ",loudnorm=I=-16:TP=-1.8:LRA=7,aresample=48000,apad,"
+            "aformat=channel_layouts=stereo[voice];" + bed + combine +
+            f",loudnorm=I=-16:TP=-1.8:LRA=7,{guard}aresample=48000,apad,"
             f"atrim=end_sample={samples},asetpts=N/SR/TB[mix]")
 
 

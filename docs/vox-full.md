@@ -14,7 +14,7 @@ Depo kökünden ayrı bir PowerShell oturumunda aşağıdaki komutu çalıştır
 
 Mevcut kurulumu indirme yapmadan denetlemek için aynı komuta `-CheckOnly` ekle. Kurucu resmî model anlık görüntülerini ve çıkarım bağımlılıklarını hazırlar. Eğitim, web arayüzü ve ek gürültü giderme modelleri kurulmaz.
 
-**Yerel stüdyo → Üretim yöntemi → Kendi sesim → Klasör seç** yolundan servis kökünü bağla. Bu dizinin içindeki Python ses örneğini okuyacağı için yalnızca güvendiğin kurulumu seç. Kendi sesini seçip izin verdikten sonra **Sesimi dene** ve **Sesimi kullan** adımlarını izle. **Servisi ayır** standart ses paketi seçimine döner ve model dosyalarını korur.
+**Yerel stüdyo → Üretim yöntemi → Kendi sesim → Motor seç…** yolundan servis kökünü bağla. Bu dizinin içindeki Python ses örneğini okuyacağı için yalnızca güvendiğin kurulumu seç. Kendi sesini seçip izin verdikten sonra **Sesimi dene** ve **Sesimi kullan** adımlarını izle. **Ayır** standart ses paketi seçimine döner ve model dosyalarını korur.
 
 Geliştirme ortamında `CUETOCUT_VOX_FULL` aynı mutlak klasörü işaret edebilir. Bu değişken kayıtlı terciğin önüne geçer. Dil, ses ve proje girdilerinden çalıştırılabilir dosya yolu alınmaz.
 

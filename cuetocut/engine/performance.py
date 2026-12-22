@@ -39,6 +39,22 @@ class Take:
     level: float
     peak: float
     seconds: float
+    span_st: float | None = None
+    colour: tuple = ()
+
+
+def voice_colour(frames):
+    """Broad-band speech envelope relative to the middle register, independent of gain."""
+    import numpy as np
+    if len(frames) < 48:
+        return ()
+    # Overlapping 50 ms, 16 kHz windows. Reduce the influence of isolated plosives.
+    spectrum = np.abs(np.fft.rfft(frames[::3] * np.hanning(800), axis=1))**2
+    bands = (5, 20, 45, 90, 180, 330)
+    power = np.stack([spectrum[:, a:b].sum(axis=1) for a, b in zip(bands, bands[1:])], axis=1)
+    power = np.minimum(power, np.percentile(power, 95, axis=0)).mean(axis=0)
+    db = 10*np.log10(np.maximum(power, 1e-12))
+    return tuple(float(x) for x in db-db[:4].mean())
 
 
 def measure(model, audio):
@@ -69,8 +85,10 @@ def analyze(samples, vector):
     def center(values):
         return float(np.median(values)) if len(values) >= 10 else None
     level = float(np.percentile(levels[active], 75)) if active.any() else float(levels.max())
+    span = interval(*np.percentile(pitches, [10, 90])) if len(pitches) >= 24 else None
     return Take(vector, center(pitches), center(pitches[:24]), center(pitches[-24:]),
-                level, 20*math.log10(max(1e-6, float(np.max(np.abs(x))))), len(x)/16000)
+                level, 20*math.log10(max(1e-6, float(np.max(np.abs(x))))), len(x)/16000, span,
+                voice_colour(frames[active]))
 
 
 def interval(a, b):
@@ -88,7 +106,7 @@ def gain(take, previous):
 def compare(take, reference, previous):
     evidence = dict(similarity=round(float(take.vector @ reference.vector), 4),
                     reference_st=interval(take.pitch, reference.pitch),
-                    pitch_hz=take.pitch, level_db=take.level)
+                    pitch_hz=take.pitch, level_db=take.level, span_st=take.span_st)
     if previous is not None:
         evidence.update(adjacent=round(float(take.vector @ previous.vector), 4),
                         step_st=interval(take.pitch, previous.pitch),

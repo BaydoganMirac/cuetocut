@@ -18,6 +18,22 @@ CREDIT = {
     "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
     "changes": "Anlatım izinli ses örneğinden bilgisayarda yapay zekâ ile üretildi.",
 }
+CHATTERBOX_CREDIT = dict(CREDIT, title="Chatterbox Multilingual V3 · Sentetik anlatım", artist="Resemble AI",
+                         source="https://huggingface.co/ResembleAI/chatterbox", license="MIT",
+                         license_url="https://opensource.org/license/mit")
+
+
+def credits(performances):
+    """Locked audio can come from another engine."""
+    engines = {row.get("engine") for row in performances}
+    if pack.CHATTERBOX in engines:
+        yield CHATTERBOX_CREDIT
+    if "voxcpm2-full" in engines:
+        yield dict(CREDIT, source="https://huggingface.co/openbmb/VoxCPM2")
+    if not engines or engines - {pack.CHATTERBOX, "voxcpm2-full"}:
+        yield CREDIT
+
+
 TONES = {
     "neutral": "Natural everyday conversation, relaxed and clear",
     "curious": "Curious, surprised by a small discovery, a gentle questioning lift",
@@ -53,6 +69,12 @@ def direct(prompt, shot_schema):
     shot_schema["required"].append("delivery")
     if os.environ.get(pack.FULL):
         prompt += """
+For Turkish narration read the entire text aloud mentally. Speak directly to one person.
+Prefer concrete verbs, short linked clauses and idiomatic word order. Land the key noun
+or verb close to the visible change. Leave a breath between the question and its answer.
+Avoid literal translations, presenter clichés, repeated questions and strings of suffixes.
+Never introduce a number that the evidence does not support."""
+        prompt += """
 Write the entire spoken script as a single conversation in the target language before
 assigning it to shots. Let each idea lead directly into the next one. Use idiomatic speech,
 short clauses and natural punctuation. Do not restart the topic or greet the viewer at a cut.
@@ -76,8 +98,8 @@ def session(settings, protect):
     data = json.loads(settings)
     if root := os.environ.get(pack.FULL):
         if not pack.service_ready(root, verify=True):
-            raise ValueError("Tam VoxCPM2 servisi eksik veya değişmiş. Kendi sesim bölümünde klasörü doğrula.")
-        files = {pack.MATCHER: Path(root) / pack.MATCHER}
+            raise ValueError(f"Tam {pack.engine_name(root)} servisi eksik veya değişmiş. Kendi sesim bölümünde klasörü doğrula.")
+        files = {pack.MATCHER: pack.runtime(root) / pack.MATCHER}
     else:
         files = pack.paths(Path(data["folder"]), Path(data["config"]))
         if not pack.ready(files, full=True):
@@ -132,7 +154,7 @@ class Speaker:
         except SilentSpeech:
             raise
         except (cv2.error, OSError, ValueError, subprocess.SubprocessError):
-            raise ValueError("Ses tutarlılığı ölçülemedi. Ses örneğini ve VoxCPM2 paketini denetle.") from None
+            raise ValueError("Ses tutarlılığı ölçülemedi. Ses örneğini ve ses paketini denetle.") from None
 
     def similarity(self, raw):
         take = self.inspect(raw.read_bytes())

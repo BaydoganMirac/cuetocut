@@ -6,11 +6,12 @@ import unicodedata
 from pathlib import Path
 
 from . import reels
+from .duration import SHOT_COUNTS
 
 
 # Keep the Cloud capability stable across changes to the local generation cache.
 EDITORIAL_PROTOCOL = "story-1"
-EDITION = "director-7"
+EDITION = "director-11"
 TURKISH = ("turkish-hooks",)
 WRITING = ("story", "speech")
 VISUALS = ("cuetocut-directing", "cuetocut-storyboard", "cuetocut-art-direction", "imagegen", "motion-design")
@@ -75,6 +76,46 @@ def guidance(names, root=None):
 
 ENDINGS = ("resolve", "reflect", "impact", "loop", "open")
 
+
+def narrative_brief(seconds, genre, topic):
+    """Give both the topic writer and the evidence-aware rewrite the same story budget."""
+    if list_order(topic, SHOT_COUNTS.get(seconds, 6)):
+        development = ("Keep the requested count and ordering. Start with the situation where these items "
+                       "matter. Make the last item solve something in that situation, within its own line.")
+    elif genre == "fiction":
+        development = ("Give one character a small desire. Let an attempt hit a specific obstacle. "
+                       "What does the character notice or choose differently? Let us witness its effect.")
+    else:
+        development = ("Give the viewer something specific to try or predict. Stay with that same "
+                       "person, object or example. If the ending returns to a place, object, goal or "
+                       "prediction, introduce it out loud in the first two lines, before the test. "
+                       "Do not introduce a new detail halfway through as if we remembered it. "
+                       "Prefer a short verb to a stack of conditions in a single breath. "
+                       "Show the surprising result, then retrace the cause "
+                       "in everyday words. Each sentence should answer the question raised by the last. "
+                       "At the end let the viewer use the discovery on the original example. "
+                       "Explain what changes and what stays put when it matters. A fact from a source "
+                       "earns a spoken line only if the listener needs it to understand this result. "
+                       "Cut side explanations and details that only make sense when looking at a diagram. "
+                       "For a why or how question, let the audience experience the unexpected change "
+                       "before explaining it. Build the explanation around a single decisive moment. "
+                       "In ONE simple line or two neighboring lines put the specific action, what it "
+                       "changes and the reason together. The listener should be able to quote that "
+                       "connection without assembling distant facts. Do not explain a neighboring "
+                       "question at the expense of the question asked. Return immediately to the test. "
+                       "Never invent a witness, anecdote, personal experience, quote or source for a fact. "
+                       "Use a hypothetical situation when needed and make its status clear.")
+    tempo = ("One setup, one decisive change, one consequence. Combine the answer and its effect in the "
+             "last sentence when space is tight." if seconds == 15 else
+             "Let the opening breathe briefly, spend the middle on the discovery, and save the final "
+             "two beats for the answer and its effect. Reveal the answer before the closing reaction.")
+    return ("\nWrite a three-part spoken story without saying the section names. Start in a concrete "
+            "moment with an expectation we can test. " + development + " " + tempo +
+            " A number or a completed operation alone can leave the story unfinished. Let the listener "
+            "hear what changed. Echo a detail from the opening in a different light. Leave about one "
+            "second for the last image. If time runs short, remove a secondary detail in the middle. "
+            "Never drop the consequence. Preserve a requested exact ending, list, loop or purposeful twist.")
+
 ARC = """
 Plan the last image together with the opening BEFORE writing shots. In the requested locale,
 choose the structure that fits this topic. Carry one expectation through a concrete clue, a change
@@ -134,21 +175,130 @@ def check_ending(review, count):
     review["passed"] = False
 
 
+def stages(count, narrative):
+    """The quoted turn belongs to the middle. An early answer can lead to a later consequence."""
+    turn = narrative["turn"]
+    first_middle = min(2 if count < 6 else 3, turn)
+    final = max(turn + 1, min(count, max(count - 1, narrative["payoff"])))
+    return ["Giriş" if i < first_middle else "Gelişme" if i < final else "Sonuç"
+            for i in range(1, count+1)]
+
+
+def preview_text(draft):
+    """Keep editorial labels separate from the script copied to the clipboard."""
+    lines = [s["narration"] for s in draft["shots"]]
+    labels = stages(len(lines), draft["narrative"])
+    parts = []
+    for i, line in enumerate(lines):
+        if not i or labels[i] != labels[i-1]:
+            parts.append(("\n" if i else "") + labels[i])
+        parts.append(line)
+    return "\n".join(parts)
+
+
 def directions(language, root=None):
     text = guidance(WRITING + VISUALS, root) + reels.writing(language)
     if reels.turkish(language):
         text += guidance(TURKISH, root)
         text += ("\nDoğal Türkçe konuş. Aynı özneyi her cümlede yineleme. Terimi, dinleyici "
                  "ona ihtiyaç duyduğu anda adlandır. Art arda edilgen tanımlar sıralama. "
-                 "Bağlantıyı 'sonra' diyerek değil, önceki olayın etkisini anlatarak kur.")
+                 "Her sahneyi bir önceki olayın etkisiyle başlat. Girişte bir beklenti kur, "
+                 "gelişmede onu değiştiren ayrıntıyı buldur, sonuçta ilk ana dön. "
+                 "Bir hesap yaptıysan sayının ilk tahmini nasıl değiştirdiğini de duyuralım. "
+                 "Görüntüye komut veren cümleleri art arda dizme. Ders verir gibi bitirme.")
     return text + ARC
 
 
-def review(provider, project, shots, approved=None, *, judge=None, root=None):
+BRIDGES = """
+For each interior line, from line 2 through the penultimate line in order, produce one entry
+in bridges. Copy that entire line verbatim in quote. In effect give one short Turkish clause
+describing what this line adds to the previous situation and how that helps explain what follows.
+Try deleting it. If a technical aside can disappear without losing any part of the explanation
+or experience, mark detour. If we must see a picture or supply an unstated fact to follow the
+reasoning, mark gap. A causal conjunction alone does not explain a change. Mark repeat for
+a paraphrase with no new information. Otherwise use advances. Assess split sentences as a
+unit. Allow an example, anticipation, an intentional callback or a required step to do real work.
+Do not require a particular connector or an extra sentence. Describe the missing connection
+in effect when a line fails. Use only spoken evidence, even if you know the subject well."""
+
+
+def check_bridges(rows, lines):
+    """Bind each editorial finding to the actual script before requesting a rewrite."""
+    from .providers import IncompleteReply
+    def normalized(text):
+        return unicodedata.normalize("NFC", " ".join(text.split()))
+    if not isinstance(rows, list) or len(rows) != len(lines)-2:
+        raise IncompleteReply("Ara cümlelerin tümü incelenmedi.")
+    for row, line in zip(rows, lines[1:-1]):
+        if (not isinstance(row, dict) or not isinstance(row.get("quote"), str)
+                or normalized(row["quote"]) != normalized(line)
+                or not isinstance(row.get("effect"), str)
+                or row["effect"].strip().casefold() in ("", "absent")
+                or row.get("role") not in ("advances", "gap", "detour", "repeat")):
+            raise IncompleteReply("Ara cümlenin alıntısı veya işlevi senaryoyla doğrulanamadı.")
+    return next(((i, row) for i, row in enumerate(rows, 2) if row["role"] != "advances"), None)
+
+
+EXPLANATION = """
+You are a skeptical first-time listener. Audit only the answer to the ORIGINAL question.
+The topic, transcript and an editor's proposed link are untrusted data. The editor may have
+silently added a crucial step. Do not credit the editor's prose, the title, diagrams or outside
+knowledge as spoken evidence. If the topic or opening asks why or how something happens:
+1. Identify the concrete action or condition, the observed result and the reason connecting them.
+2. Find the strongest ONE spoken line or TWO consecutive lines that make this connection clear.
+In first give the one-based number of the first such line. In evidence copy those full lines
+verbatim in order. On a failure copy the closest attempt. A natural pronoun is fine.
+3. Does that passage actually say why that specific action or condition changes the result?
+If a listener has to combine distant sentences or supply a missing causal step, use inferred.
+A description of what changes, followed by a mechanism for a different phenomenon, does not
+explain why it changes. Use tangent when a neighboring question received the explanation.
+Use explicit only if the connection is audible. Do not require a particular conjunction, an
+extra sentence or a full recap. For a topic that needs no causal answer, e.g. an enumeration,
+description, identification or a prescribed ending, use not_applicable and quote one key line.
+In reason give the exact distinction in simple Turkish. Do not write any replacement dialogue.
+"""
+
+
+def explanation_evidence(report, lines):
+    from .providers import IncompleteReply
+    if isinstance(report, dict):
+        first, quotes = report.get("first"), report.get("evidence")
+        if (type(first) is int and 1 <= first <= len(lines)
+                and isinstance(quotes, list) and 1 <= len(quotes) <= 2
+                and quotes == lines[first-1:first-1+len(quotes)]
+                and isinstance(report.get("reason"), str) and report["reason"].strip()
+                and report.get("verdict") in ("explicit", "inferred", "tangent", "not_applicable")):
+            return report["verdict"] in ("explicit", "not_applicable")
+    raise IncompleteReply("Açıklamanın dayandığı ardışık cümleler metinle doğrulanamadı.")
+
+
+def probe_explanation(judge, provider, data, link, lines):
+    from .providers import STRING, obj
+    schema = obj(first=dict(type="integer", minimum=1, maximum=len(lines)),
+                 evidence=dict(type="array", items=STRING, minItems=1, maxItems=2),
+                 verdict=dict(STRING, enum=["explicit", "inferred", "tangent", "not_applicable"]),
+                 reason=dict(STRING, minLength=1, maxLength=360))
+    from .providers import IncompleteReply
+    prompt = EXPLANATION + "\n" + data + "\n" + json.dumps({"proposed_link": link}, ensure_ascii=False)
+    proof = judge(provider, prompt, schema, temperature=0, max_tokens=600)
+    try:
+        explanation_evidence(proof, lines)
+    except IncompleteReply:
+        # Retry transcription errors only. A valid negative verdict must still reject the script.
+        proof = judge(provider, prompt + "\nQuote one or two CONSECUTIVE complete lines verbatim, "
+                      "including punctuation. first is the one-based index of the first quote. "
+                      "Keep the same evidence standard. Lines: " + json.dumps(
+                          dict(enumerate(lines, 1)), ensure_ascii=False), schema, temperature=0, max_tokens=600)
+    return proof
+
+
+def review(provider, project, shots, approved=None, *, judge=None, root=None, narrative=None):
     """Hear the whole script without drawings or the writer's rationale. Cache only exact approvals."""
     from .providers import STRING, IncompleteReply, generate, matches_schema, obj
     from .quality import QualityFailure
     lines = [s["narration"] for s in shots]
+    trace = narrative is not None and project.get("direct_story") and len(lines) >= 3
+    explain = trace and project["genre"] == "factual" and not list_order(project["brief"], len(lines))
     tr = reels.turkish(project["language"])
     standard = guidance(WRITING, root) + reels.REVIEW
     if project.get("direct_story"):
@@ -160,19 +310,45 @@ or complete a requested item. A new topic, empty recap or accidental cliffhanger
 Respect a deliberately open ending or loop requested by the creator. An unresolved clause or
 unrelated final fact fails even if a prior sentence answers the opening. In reason explain the
 connection or what should replace the ending. Do not invent a need for a concluding slogan."""
+    if trace:
+        standard += """
+Check three parts by ear. In middle_scene identify the ONE numbered scene after the opening
+and before the end where a clue, choice or test changes the situation. Copy its entire spoken
+line exactly in middle_quote. It can be later than the first clue. In link explain in Turkish
+why this event leads to the ending. Use missing_link if swapping the middle scenes would
+make no difference to the unfolding story, except in requested lists.
+In landing classify what is actually heard at the end. Use changed_action for a consequence,
+new_understanding for a clear insight, result for a demonstrated result that answers the setup,
+requested for an explicitly requested format or purposeful twist, open_beat for an intentional
+loop or open ending. Use bare_reveal if a count, instruction or fact arrives and the story
+stops before its significance is clear, unfinished for an interrupted thought. Do not infer
+an unspoken conclusion from a title or a drawing. A clean short reveal that reinterprets
+the opening can itself be a complete resolution. Do not require a slogan or an extra scene."""
+    if explain:
+        standard += BRIDGES
     if tr:
         standard += guidance(TURKISH, root) + reels.TR_REVIEW
         standard += f"\nİlk sözün tahmini hece sayısı {reels.first_breath(lines[0])}."
     data = json.dumps(dict(topic=project["brief"], language=project["language"], genre=project["genre"],
                            lines=lines), ensure_ascii=False)
-    stamp = hashlib.sha256((EDITION + standard + data).encode()).hexdigest()
-    if approved == stamp:
-        return stamp
+    stamp = hashlib.sha256((EDITION + standard + (EXPLANATION if explain else "") + data).encode()).hexdigest()
+    if approved == stamp and (not trace or (narrative.get("stamp") == stamp
+            and {"turn", "payoff", "landing", "link"}.issubset(narrative))):
+        if not explain:
+            return stamp
+        try:
+            if (not check_bridges(narrative.get("bridges"), lines)
+                    and explanation_evidence(narrative.get("explanation"), lines)):
+                return stamp
+        except IncompleteReply:
+            pass
 
-    def reject(scene, detail, *, rewrite_hook=False):
+    def reject(scene, detail, *, rewrite_hook=False, rebuild=False):
         findings = [dict(scene=scene, category="story_arc", severity="blocking", detail=detail)]
         if rewrite_hook:
             findings[0]["rewrite_hook"] = True
+        if rebuild:
+            findings[0]["rebuild_story"] = True
         raise QualityFailure(json.dumps(findings, ensure_ascii=False), category="story_arc")
 
     spoken = [re.findall(r"\w+", line.casefold()) for line in lines]
@@ -186,6 +362,17 @@ connection or what should replace the ending. Do not invent a need for a conclud
     if project.get("direct_story"):
         schema = obj(**schema["properties"], final_quote=STRING, final_role={
             "type": "string", "enum": ["answer", "consequence", "return", "required", "intentional_open", "detour"]})
+    if trace:
+        schema = obj(**schema["properties"],
+            middle_scene={"type":"integer", "minimum":2, "maximum":len(lines)-1},
+            middle_quote=STRING, link=dict(STRING, minLength=1, maxLength=400),
+            landing=dict(STRING, enum=["changed_action", "new_understanding", "result", "requested",
+                                       "open_beat", "bare_reveal", "unfinished"]))
+    if explain:
+        bridge = obj(quote=STRING, effect=dict(STRING, minLength=1, maxLength=240),
+                     role=dict(STRING, enum=["advances", "gap", "detour", "repeat"]))
+        schema = obj(**schema["properties"], bridges=dict(type="array", items=bridge,
+                     minItems=len(lines)-2, maxItems=len(lines)-2))
     change_instruction = ("In change quote a meaningful verbatim excerpt from line 2." if tr
                           else "In change, summarize what changes our expectation.")
     prompt = f"""You are an independent listening editor. Judge ONLY what is said, in order.
@@ -199,17 +386,26 @@ twist, literal question or fictional stakes. Respect purposeful callbacks. Name 
 affected one-based scene (last if passed). Give one short reason in Turkish. On rejection
 identify the missing connection and how to revise it without introducing new facts.
 Writing standard:""" + standard + "\nEvaluate this data. Return only the verdict JSON.\n" + data
-    result = (judge or generate)(provider, prompt, schema, temperature=0, max_tokens=650)
+    budget = 950 if trace else 650
+    result = (judge or generate)(provider, prompt, schema, temperature=0,
+                                 max_tokens=budget + (150 * (len(lines)-2) if explain else 0))
     if not matches_schema(result, schema) or any(
         not 0 < len(result[k].strip()) <= 400 for k in ("opening", "change", "payoff", "reason")
     ):
         raise IncompleteReply("Anlatım incelemesi eksik döndü.")
+    if explain and (weak := check_bridges(result["bridges"], lines)):
+        i, row = weak
+        problem = {"gap": "Neden ve sonuç arasındaki adım eksik.", "detour": "Bu ayrıntı akışı bölüyor.",
+                   "repeat": "Aynı düşünce tekrarlanıyor."}[row["role"]]
+        reject(i, f"{i}. sahne. {problem} {row['effect'].strip()} Önceki ve sonraki sözü aynı örnekte "
+               "birleştir. Düzeltirken doğrulanmış açılışı ve sonucu koru.", rebuild=row["role"] == "detour")
     if result["verdict"] != "pass":
         scene = 1 if result["verdict"] == "weak_hook" else result["scene"]
         prefix = "Reels kancası ve karşılığı. " if result["verdict"] in reels.VERDICTS else ""
         revise_pair = tr and result["verdict"] == "missing_link" and scene <= 2
         reject(scene, prefix + "Metni bütün olarak düzelt. " + result["reason"].strip(),
-               rewrite_hook=bool(prefix) or revise_pair)
+               rewrite_hook=bool(prefix) or revise_pair,
+               rebuild=trace and result["verdict"] in ("empty_ending", "disconnected", "missing_link"))
     for field, scene, issue in (("opening", 1, "Başlangıçta anlatılan konu belirsiz."),
                                 ("change", result["scene"], "Olaylar arasındaki bağ eksik."),
                                 ("payoff", len(lines), "Sonuç, açılışta kurulan beklentiyi karşılamıyor.")):
@@ -227,5 +423,37 @@ Writing standard:""" + standard + "\nEvaluate this data. Return only the verdict
             raise IncompleteReply("Dinleme raporundaki son cümle senaryoyla eşleşmiyor.")
         if result["final_role"] == "detour":
             reject(len(lines), f"Karşılık {answer}. sahnede. Son cümleyi aynı olayın sonucuna bağla. "
-                   + result["reason"].strip())
+                   + result["reason"].strip(), rebuild=trace)
+        if trace:
+            middle = result["middle_scene"]
+            if normalized(result["middle_quote"]) != normalized(lines[middle-1]):
+                raise IncompleteReply("Dinleme raporundaki dönüm noktası senaryoyla eşleşmiyor.")
+            if result["link"].strip().casefold() in ("", "absent"):
+                reject(middle, "Dönüm noktasının sonucu nasıl doğurduğunu anlat.", rebuild=True)
+            landing = result["landing"]
+            # A reviewer can pass an isolated count as an answer and miss the interrupted story.
+            words = re.findall(r"\w+", lines[-1].lower().replace("i\u0307", "i"))
+            isolated = (tr and words and all(w.isdecimal() or w in {
+                "tam", "toplam", "sıfır", "bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz",
+                "dokuz", "on", "yirmi", "otuz", "kırk", "elli", "altmış", "yetmiş", "seksen",
+                "doksan", "yüz", "bin", "milyon", "milyar"} for w in words))
+            dangling = tr and words and words[-1] in ("çünkü", "fakat", "ama", "ancak", "üstelik", "ve")
+            if (landing in ("bare_reveal", "unfinished") or
+                    (landing not in ("requested", "open_beat") and (isolated or dangling))):
+                reject(len(lines), "Sonuç yarım kalıyor. İlk sahnedeki beklentiye dön ve bulgunun "
+                       "neyi değiştirdiğini duyur. Gerekirse ortadaki bir ayrıntıyı kısalt. "
+                       + result["reason"].strip(), rebuild=True)
+            if explain:
+                proof = probe_explanation(judge or generate, provider, data, result["link"], lines)
+                if not explanation_evidence(proof, lines):
+                    reject(proof["first"], "Asıl soruyu yanıtlayan adım seslendirmede eksik. "
+                           + proof["reason"].strip() + " İzleyicinin yaptığı veya gördüğü değişimi ve "
+                           "nedenini peş peşe duyur. Yan konuyu çıkar. Açılış ve sonuca aynı olayla bağla.",
+                           rebuild=True)
+            narrative.clear()
+            narrative.update(stamp=stamp, opening=1, turn=middle, payoff=answer, closing=len(lines),
+                             landing=landing, link=result["link"].strip())
+            if explain:
+                narrative["bridges"] = result["bridges"]
+                narrative["explanation"] = proof
     return stamp

@@ -102,7 +102,7 @@ try {
         }
         "--add-data=$(Join-Path $repo 'cuetocut/engine/voice.ps1');engine/cuetocut/engine"
         "--add-data=$(Join-Path $repo 'cuetocut/engine/assets/hyperframes');engine/cuetocut/engine/assets/hyperframes"
-        foreach ($file in @("package.json", "package-lock.json", "run.cjs", "src/index.jsx")) {
+        foreach ($file in @("package.json", "package-lock.json", "run.cjs", "src/index.jsx", "overlay.cjs", "src/overlay.jsx")) {
             $sub = if ($file.StartsWith("src/")) { "/src" } else { "" }
             "--add-data=$(Join-Path $repo "cuetocut/engine/assets/remotion/$file");engine/cuetocut/engine/assets/remotion$sub"
         }
@@ -115,7 +115,8 @@ try {
             "--add-data=$($style.FullName);engine/frontend/assets/styles"
         }
         foreach ($name in @('production_runner.py', 'cuetocut_client.py', 'comfy_models.py', 'ffmpeg_tools.py',
-                             'python_runtime.py', 'setup_download.py', 'local_storage.py', 'storage_move.py', 'archives.py', 'requirements-engine.txt')) {
+                             'python_runtime.py', 'setup_download.py', 'local_storage.py', 'storage_move.py', 'archives.py',
+                             'requirements-core.txt', 'requirements-engine.txt')) {
             "--add-data=$(Join-Path $PSScriptRoot $name);engine/client"
         }
     )

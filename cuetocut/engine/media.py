@@ -7,6 +7,7 @@ from functools import cached_property
 from pathlib import Path
 
 from .. import config, storage
+from . import art_direction
 from .flux import DIFFUSION, ENCODER, VAE, SceneImages, image_graph as image_graph
 from .metrics import measure
 from .render import FPS as FPS, action_timing as action_timing, render_video as render_video
@@ -31,7 +32,8 @@ STYLE_PROMPTS = {
     "retro": "A vintage screen print. Flat ink shapes and coarse halftone dots build the subject and shadows in a small palette on warm uncoated stock",
     "noir": "black and white film, directional shadows and silver highlights",
 }
-MATERIAL_STYLES = {"clay", "collage", "pastel", "retro"}
+STYLE_PROMPTS.update({k: v.direction for k, v in art_direction.LOOKS.items()})
+MATERIAL_STYLES = {"clay", "collage", "pastel", "retro", *art_direction.LOOKS}
 
 
 def media_scratch(parent, *, reserve=45):
@@ -192,6 +194,8 @@ class Graphics:
         prompt = f"{shot['visual']}.{identity} {direction}"
         if material_first:
             prompt = f"{self.style}. {shot['visual']}.{identity} Full-bleed wordless scene, action in the central frame."
+        if shot.get("camera_plan"):
+            prompt += " " + shot["camera_plan"]["instruction"] + " Keep the character design and screen direction."
         if layout := full_exit_framing(shot):
             prompt += ' ' + layout
         return self.images.draw(

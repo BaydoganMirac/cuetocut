@@ -3,7 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from . import blender_scene, construction, director, film_look, scene_route, spatial, storytelling, timeline
+from . import art_direction, blender_scene, construction, director, film_look, scene_route, spatial, storytelling, timeline
 from .providers import INT, STRING, array, obj
 from .render import FPS
 
@@ -15,18 +15,34 @@ def plan(project, story, *, reuse=False):
         raise ValueError("Ses ve çekim planı uyuşmuyor.")
     if story.get("film_look"):
         film_look.validate(story)
+    narrative = story.get("narrative")
+    stages = storytelling.stages(len(story["shots"]), narrative) if narrative else ()
     for i,shot in enumerate(story["shots"]):
         beat = {k:shot[k] for k in ("visual","narration","motion","references","motion_take","drawing_take","drawing_review","sound",
-                "original_constraints","asset_number","required_media","orbit_take","action_cue","program_kind") if shot.get(k)}
+                "original_constraints","asset_number","required_media","orbit_take","action_cue","program_kind",
+                "visual_need","routing") if shot.get(k)}
+        if staging := art_direction.staging(shot):
+            beat["staging"] = staging
         route = "constructed" if project.get("construct_scene") else scene_route.choose(project,story,shot)
         if shot.get("render_method") and route != shot["render_method"]:
             if not reuse or route in ("catalog", "upload"):
                 raise ValueError(f"{i+1}. sahnenin yöntemi zorunlu görüntü veya cihaz koşullarıyla çelişiyor.")
             route = "previous"
         beat.update(scene=i+1,route=route)
+        if stages:
+            beat["story_stage"] = stages[i]
+            links = narrative.get("bridges")
+            if (links and len(links) == len(story["shots"])-2 and 0 < i < len(story["shots"])-1
+                    and links[i-1]["quote"] == shot["narration"]):
+                beat["effect"] = links[i-1]["effect"]
+            if i+1 == narrative["turn"]:
+                # The listener can hear a later discovery than the writer anticipated.
+                beat["turn"] = narrative.get("link") or story["arc"]["turn"]
         if story.get("arc") and i == len(story["shots"]) - 1:
             arc = story["arc"]
             beat["closing"] = {k: arc[k] for k in ("ending", "last_image")}
+            if stages and story["shots"][0].get("end_state"):
+                beat["closing"]["opening_state"] = story["shots"][0]["end_state"]
         if story.get("film_look"):
             beat.update(film_look.direction(story, i))
         if route == "mechanism" and shot.get("spatial_view"):
@@ -35,6 +51,11 @@ def plan(project, story, *, reuse=False):
             beat.update(start_frame=cursor,frames=timings[i],seconds=round(timings[i]/FPS,3))
             cursor += timings[i]
         beats.append(beat)
+    art_direction.plan(project, story, beats)
+    if beats and beats[-1].get("closing", {}).get("ending") == "resolve":
+        end = art_direction.opening_end(beats)
+        if end and beats[end].get("end_state"):
+            beats[-1]["closing"]["opening_state"] = beats[end]["end_state"]
     if any(b.get("orbit_take") for b in beats):
         from . import planetarium
         planetarium.camera_ranges(beats)
@@ -60,6 +81,61 @@ def constructed_group(score):
 def record_score(cache, score):
     if cache is not None and Path(cache).is_dir():
         construction.save(Path(cache)/"direction.json",dict(edition=storytelling.EDITION,fps=FPS,shots=score))
+
+
+def interrupted_retake(cache, draft, failures):
+    """Recover a recorded camera plan after a failed render caused a text rewrite on an older worker.
+
+    Only a generated, sourced sequence with one isolated visual retake is eligible. The caller
+    binds this to the job's existing listening approval, then runs all plan and film checks.
+    """
+    from copy import deepcopy
+    if (len(failures) < 2 or not failures[-1].startswith(("three_code · ", "webgl · "))
+            or not draft.get("arc") or draft.get("chapters")):
+        return None
+    try:
+        issues = json.loads(failures[-2])
+        if not isinstance(issues, list) or len(issues) != 1 or not isinstance(issues[0], dict):
+            return None
+        item = issues[0]
+        if item.get("category") != "visual" or not item.get("retake_motion"):
+            return None
+        path = Path(cache)/"direction.json"
+        if path.stat().st_size > 2_000_000:
+            return None
+        saved = json.loads(path.read_bytes())
+        score = saved["shots"]
+        if (saved["edition"] != storytelling.EDITION or saved["fps"] != FPS
+                or not isinstance(score, list) or len(score) != len(draft["shots"])
+                or type(item.get("scene")) is not int or not 1 <= item["scene"] <= len(score)
+                or not score[item["scene"]-1].get("motion_take")):
+            return None
+        story = deepcopy(draft)
+        for i, (shot, beat) in enumerate(zip(story["shots"], score, strict=True), 1):
+            if (beat["scene"] != i or beat["route"] not in ("web","three")
+                    or not beat.get("program_kind") or shot.get("program_kind") != beat["program_kind"]
+                    or shot.get("kind") != "diagram" or shot.get("references") != beat["references"]
+                    or not beat["references"] or any(shot.get(k) or beat.get(k) for k in
+                    ("asset_number", "required_media", "original_constraints", "orbit_take", "spatial_view"))):
+                return None
+            for k in ("narration","visual","motion","purpose","end_state","join"):
+                shot[k] = beat[k]
+            for k in ("sound","visual_need","action_cue","motion_take","drawing_review","routing","staging"):
+                shot.pop(k, None)
+                if k in beat:
+                    shot[k] = beat[k]
+            shot["caption_phrases"] = []
+            if shot.get("accent") and shot["accent"] not in shot["narration"]:
+                shot["accent"] = ""
+        look = score[0]["look"]
+        story["film_look"] = {k:look[k] for k in ("palette","identity","screen_direction")}
+        ending = score[-1]["closing"]
+        story["arc"].update(ending=ending["ending"],last_image=ending["last_image"])
+        story["shots"][-1]["cadence"] = ending["ending"]
+        film_look.validate(story)
+        return story, score
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+        return None
 
 
 DESIGN = obj(parts=array(construction.PART),setting=array(construction.PART),studio=obj(

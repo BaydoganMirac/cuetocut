@@ -33,6 +33,7 @@ else:
     from ffmpeg_tools import DOWNLOAD_BYTES as VIDEO_DOWNLOAD_BYTES
     from local_storage import DeviceBusy, device_slot, file_digest, file_identity, memory_status, physical_memory, protect
 
+from cuetocut.engine.duration import SHOT_COUNTS
 from cuetocut.engine.ema_assets import EMA_FILES, EMA_REPO, cached_ema_files, installed_ema_files, valid_ema_file
 
 
@@ -199,9 +200,9 @@ def check_setup():
 
     modules = ("websockets", "ema_lightning", "huggingface_hub", "pocket_tts_turkish", "cv2")
     missing = {module for module in modules if importlib.util.find_spec(module) is None}
-    core_ready = not missing.difference({"ema_lightning", "pocket_tts_turkish"})
+    core_ready = not missing.intersection({"websockets", "cv2"})
     check("engine", core_ready, "Üretim bileşenleri kurulu." if core_ready else
-          "Video ve ses için gereken üretim bileşenlerini kur.", "engine")
+          "Tam kurulum yerleşik Türkçe ses paketlerini de içerir. Kendi kaydın veya hazır VoxCPM için temel kurulum yeterli.", "engine")
     video_tools = [name for name in ("ffmpeg", "ffprobe") if not shutil.which(name)]
     install_tools = (f"Video araçlarını kur ile yaklaşık {VIDEO_DOWNLOAD_BYTES / 10**6:.0f} MB indirilir. "
                      "Hazır bir klasörü de seçebilirsin." if os.name == "nt" else
@@ -258,7 +259,7 @@ def check_setup():
     edit_ready = all(item["ready"] for key, item in checks.items() if key != "graphics")
     common_ready = edit_ready and checks["graphics"]["ready"]
     if {"ema_lightning", "huggingface_hub", "pocket_tts_turkish"}.intersection(missing):
-        check("voice", False, "Önce üretim bileşenlerini kur.", "engine")
+        check("voice", False, "Yerleşik Türkçe ses için Bileşenleri kur ile tam kurulumu tamamla.", "engine")
     elif voice_cached():
         check("voice", True, "Türkçe anlatım modeli diskte hazır.")
     else:
@@ -321,7 +322,7 @@ def script_passages(script, seconds):
     sentences = re.split(r"(?<=[.!?…]) +", text)
     if 3 <= len(sentences) <= 8 and all(len(sentence) <= 270 for sentence in sentences):
         return sentences
-    count = min(len(words), 6 if seconds == 30 else 4)
+    count = min(len(words), SHOT_COUNTS[seconds])
     passages = []
     for number in range(count):
         passage = " ".join(words[number * len(words) // count:(number + 1) * len(words) // count])
@@ -434,13 +435,16 @@ def style_sample(job, manifest, summary, timing):
     seconds = options.get("target_seconds")
     elapsed = (timing or {}).get("elapsed_seconds")
     checks = summary.get("release_checks")
-    if (job.get("kind") != "produce" or not style or style == "auto" or seconds not in (15,30)
+    if (job.get("kind") != "produce" or not style or style == "auto" or seconds not in SHOT_COUNTS
             or options.get("genre") not in ("fiction","factual") or not checks or any(checks.values())
             or summary.get("speech_check",{}).get("pending")
             or any(item["status"] in ("unknown","review") for item in summary.get("caption_focus",{}).values())
             or not summary.get("quality_passed") or type(elapsed) is not int or not 1 <= elapsed <= 4500):
         return None
     methods = {"generated_video", "layers", "water_impact"}
+    from cuetocut.engine.art_direction import LOOKS
+    if style in LOOKS:
+        methods.update({"web", "three"})
     if style == "technical":
         methods.update({"schematic","diagram","library","blender","web","three"})
     if style == "documentary":
@@ -721,7 +725,7 @@ class LocalProduction:
             project.pop(key, None)
         if getattr(self, "sources_only", False):
             project["sources_only"] = True
-            if project["style"] == "auto":
+            if project["style"] == "auto" and self.job.get("mode") not in ("hybrid", "cloud"):
                 project["style"] = "technical"
         if self.existing_only:
             if self.job["kind"] == "produce":

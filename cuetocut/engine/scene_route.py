@@ -1,6 +1,9 @@
 """Choose a visual source before committing work to the image or video model."""
 import re
 
+from . import art_direction
+from .duration import SHOT_COUNTS
+
 
 def wants_3d(topic):
     return bool(re.search(r"\b(?:3\s*[db]|(?:3|üç)\s*boyutlu|three[ -]dimensional)\b"
@@ -45,7 +48,7 @@ def mixed_3d(topic):
 def configure(project, provider, graphics, *, three=False, webgl=False, blender=None):
     """Only called for new, sourced factual jobs. Never upgrade provider permissions."""
     topic = project["brief"]
-    if project.get("style") not in ("auto", "technical"):
+    if project.get("style") not in art_direction.DIRECTED_STYLES:
         return
     if needs_blender(topic) and provider in ("claude", "gemini") and mixed_3d(topic):
         raise ValueError("Özgün 3B ve karma çekim için Hybrid menüsünden Codex’i seç.")
@@ -120,13 +123,87 @@ def hybrid_topic(job):
     options = job.get("options", {})
     return (job.get("kind") == "produce" and not job.get("base") and not job.get("media")
             and not options.get("script") and options.get("genre") == "factual"
-            and options.get("target_seconds") in (15, 30)
+            and options.get("target_seconds") in SHOT_COUNTS
             and supports_sources(job))
 
 def supports_sources(job):
     options = job.get("options", {})
     return (job.get("kind") == "produce" and options.get("genre") == "factual"
-            and options.get("style", "auto") in ("auto", "technical", "documentary"))
+            and options.get("style", "auto") in art_direction.SOURCE_STYLES)
+
+
+def direct_shots(project, shots):
+    """Reconcile intent with local capabilities before ordering a single frame."""
+    from . import film_look, measured_diagram
+    explicit = any(test(project["brief"]) for test in (wants_three, wants_web, wants_webgl, needs_blender))
+    for index, shot in enumerate(shots):
+        fit_timing(project, shot)
+        need = shot.get("visual_need", "other")
+        if need not in film_look.NEEDS:
+            raise ValueError(f"{index+1}. sahnenin görsel amacı geçersiz.")
+        text = shot.get("accent", "")
+        if text:
+            text = " ".join(text.split()) if isinstance(text, str) else ""
+            # Only repeat existing words. Never use a generated caption as a new factual claim.
+            if (not index or len(text) > 26 or len(text.split()) > 3 or
+                    not re.fullmatch(r"[\w ’'-]+", text) or
+                    len(re.findall(r"(?<!\w)" + re.escape(text) + r"(?!\w)", shot["narration"])) != 1):
+                text = ""
+            shot["accent"] = text
+        protected = (not project.get("auto_direct") or project.get("genre") != "factual"
+                     or shot.get("kind") != "diagram" or not shot.get("references")
+                     or not shot.get("motion_value") or shot.get("render_method") == "constructed"
+                     or any(shot.get(k) for k in ("asset_number", "spatial_view", "piston_view",
+                                                  "original_constraints", "required_media", "orbit_take")))
+        if protected or explicit:
+            continue
+        # Quantitative evidence wins over a decorative medium, even when the planner chose code.
+        choice = None
+        if measured_diagram.mode(shot):
+            choice = ("measured", None, None)
+        elif need in ("evidence", "measurement") or not project.get("web_scenes"):
+            continue
+        elif project.get("style") in art_direction.LOOKS:
+            # The material determines which surfaces the author can actually draw.
+            # The explicit renderer, evidence and exact measurement guards above still win.
+            if project["style"] == "isometric" and project.get("three_scenes"):
+                choice = ("material", "three", "three_code" if project.get("webgl_scenes") else None)
+            elif project.get("webgl_scenes"):
+                choice = ("material", "web", "webgl")
+            elif project["style"] != "isometric":
+                choice = ("material", "web", None)
+            if need == "return":
+                shot["join"] = "match"
+            elif need == "continuity" and index:
+                shot["join"] = "continue"
+        elif index and (need in ("continuity", "return") or (
+                shot.get("join") == "continue" and shot.get("program_kind")
+                and shot["program_kind"] == shots[index-1].get("routing", {}).get("requested"))):
+            before = shots[0] if need == "return" else shots[index-1]
+            method = before.get("render_method")
+            if (method in ("web", "three") and not before.get("orbit_take")
+                    and (method != "three" or project.get("three_scenes"))
+                    and (not before.get("program_kind") or project.get("webgl_scenes"))):
+                # A routed opening can change technique. Carry an uninterrupted pair together.
+                choice = ("return" if need == "return" else "continuity", method, before.get("program_kind"))
+                shot["join"] = "match" if need == "return" else "continue"
+        elif shot.get("join") != "continue" or not index:
+            if need == "flow" and project.get("webgl_scenes"):
+                choice = ("flow", "web", "webgl")
+            elif need == "spatial" and project.get("three_scenes"):
+                choice = ("spatial", "three", "three_code" if project.get("webgl_scenes") else None)
+            elif need == "graphic" and not shot.get("render_method"):
+                choice = ("graphic", "web", None)
+        if choice:
+            reason, method, program = choice
+            prior = shot.get("program_kind") or shot.get("render_method") or "diagram"
+            shot.pop("render_method", None)
+            shot.pop("program_kind", None)
+            if method:
+                shot["render_method"] = method
+            if program:
+                shot["program_kind"] = program
+            shot["routing"] = dict(requested=prior, selected=program or method or "measured", reason=reason)
 
 
 def fit_timing(project, shot):

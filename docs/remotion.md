@@ -14,7 +14,17 @@ Yönetmen her sahnenin görsel yöntemini belirler. Hareketli teknik çizim ve �
 
 Kliplerin kare sayısı, süresi, çözünürlüğü ve görünür hareketi doğrulanır. Başarılı sahnenin üretim kaydında `source_method=schematic` ile `renderer=remotion` yer alır. Remotion çalışmazsa etkin HyperFrames veya standart çizim yolu devreye girer. Başarısız denemeler Remotion önbelleğine yazılmaz. Sabit çizimler, özel HTML, WebGL, Three.js, Blender ve gerçek görüntüler kendi üretim yollarını korur. Modelden JSX ya da çalıştırılabilir dosya alınmaz.
 
+## Başlık, vurgu ve geçiş
+
+0.2.124 ile yeni otomatik yönetilen bilgi videoları `rhythm-1` kurgusunu kullanır. Yönetmen kısa bir başlıkla açabilir veya konuşmanın içinden en fazla üç kelimelik bir vurguyu işaretleyebilir. Kurgu vurguyu yalnızca sözü kayıtta zamanlayabildiğinde, altta altyazı için yer kaldığında ve okuma süresi yeterliyse ekler. Bölüm başlıklarının üstüne ikinci bir başlık koymaz.
+
+Grafik geçişinde FFmpeg önceki son kareyle yeni çekimi birleştirir. Remotion açıksa `CueToCutOverlay` bileşeni geçişe hareketli bir çizgi ekleyebilir. Kesintisiz çekimlerde veya önemli hareket ilk karelerde başlıyorsa kurgu geçişi atlar. Katmanların çıkışı, saydamlığı ve kare sayısı gerektiğinde yeniden denetlenir.
+
+Sahne kaydındaki `edit.overlay` alanının `remotion` değeri katmanın işlendiğini, `fallback` değeri temel kurguya dönüldüğünü gösterir. Remotion kapalıysa katman oluşturulmaz. Standart başlık, altyazı ve ses zamanlaması çalışmaya devam eder. Mevcut uyumlu proje yeniden kullanılabilir. Ek bir npm kurulumu gerekmez.
+
 ## Geliştirme ve deneme
+
+Katmanın kaynakları `assets/remotion/overlay.cjs` ve `assets/remotion/src/overlay.jsx` altındadır. Windows paketi bu dosyaları taşır. Katman önbelleğinin anahtarı iki dosyanın içeriğini, sürümü ve kare ayarlarını kapsar. `CUETOCUT_TEST_REMOTION` ayarlıyken `python -B -m unittest tests.test_rhythm` gerçek bir katmanı üretir, saydamlığı doğrular ve aynı dosyanın tekrar kullanıldığını sınar.
 
 Kurulu proje dizininde `npm run studio` ile piston örneğini aç. `npm run render` aynı örneği `out/diagram.mp4` dosyasına yazar. Remotion CLI tarayıcı indirebilir. Mevcut Chrome’u seçmek için Windows PowerShell’de şu komutu kullanabilirsin.
 

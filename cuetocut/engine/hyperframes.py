@@ -30,6 +30,23 @@ def installed(root):
         return False
 
 
+def compatible(root, bundled):
+    """Check a user-selected installation, never run npm in a linked folder."""
+    if not installed(root):
+        return False
+    try:
+        for name in ("package.json", "package-lock.json"):
+            if (root / name).read_bytes().replace(b"\r\n", b"\n") != (bundled / name).read_bytes().replace(b"\r\n", b"\n"):
+                return False
+        packages = json.loads((bundled / "package-lock.json").read_bytes())["packages"]
+        for name in ("node_modules/acorn", "node_modules/puppeteer-core"):
+            if json.loads((root / name / "package.json").read_bytes())["version"] != packages[name]["version"]:
+                return False
+        return True
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def environment():
     # Only pass runtime essentials. The device also carries API keys for the source catalogue.
     allowed = ("PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "USERPROFILE", "LOCALAPPDATA", "APPDATA",

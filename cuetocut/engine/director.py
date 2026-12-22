@@ -8,7 +8,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import reels, storytelling
+from . import art_direction, reels, storytelling
+from .duration import SHOT_COUNTS, spoken_budget
 
 
 METHODS = ("footage", "diagram", "illustration", "layers", "video")
@@ -59,7 +60,7 @@ def validate(plan, seconds):
     invalid = ValueError("Çekim planı doğrulanamadı. Yeniden dene veya yerel planlamayı kullan.")
     if not isinstance(plan, dict) or set(plan) != {"shots"} or not isinstance(plan["shots"], list):
         raise invalid
-    if seconds not in (15, 30) or len(plan["shots"]) != (4 if seconds == 15 else 6):
+    if seconds not in SHOT_COUNTS or len(plan["shots"]) != (SHOT_COUNTS[seconds]):
         raise invalid
     for shot in plan["shots"]:
         if (not isinstance(shot, dict) or shot.keys() - {"alternate", "result"} != FIELDS.keys()
@@ -86,7 +87,7 @@ def _draft(root, topic, seconds, genre, language, style, *, provider, key, model
     if custom and not mixed:
         style = "technical"
     language = reels.locale(language)
-    if not topic.strip() or len(topic) > 2500 or seconds not in (15, 30):
+    if not topic.strip() or len(topic) > 2500 or seconds not in SHOT_COUNTS:
         raise ValueError("Konu, süre ve anlatım dilini kontrol et.")
     brief = dict(topic=topic, seconds=seconds, genre=genre, language=language, style=style)
     takes = technical_takes() if genre == "factual" and style == "technical" else {}
@@ -97,6 +98,12 @@ def _draft(root, topic, seconds, genre, language, style, *, provider, key, model
         if not spatial.executable():
             takes = {k: v for k, v in takes.items() if k not in spatial.ACTIONS}
     prompt = (root / SKILL).read_text(encoding="utf-8") + storytelling.directions(language, root)
+    prompt += storytelling.narrative_brief(seconds, genre, topic)
+    if seconds > 30:
+        prompt += (f"\nPlan {SHOT_COUNTS[seconds]} shots for {seconds} seconds, {spoken_budget(seconds)}. "
+                   "Give the middle beats a second visible cause or consequence. Keep the opening short. "
+                   "Do not pad the ending or repeat a previous point.")
+    prompt += art_direction.GUIDANCE + art_direction.style_note(style)
     if mixed:
         prompt += ("\nDirect a mixed film. Mark custom 3D shots as diagram, other motion graphics as layers, "
                    "licensed sources as footage. Include both 3D and other shots. In the opening describe "
@@ -110,8 +117,8 @@ def _draft(root, topic, seconds, genre, language, style, *, provider, key, model
                    "Never invent safety guidance. For high-risk subjects keep narration "
                    "educational and qualified, no risky exercises, speed targets or stunts. "
                    "Use short natural spoken language, no technical drawing instructions in narration.")
-    if genre == "factual" and style in ("auto", "technical") and not custom:
-        order = storytelling.list_order(topic, 4 if seconds == 15 else 6)
+    if genre == "factual" and style in art_direction.DIRECTED_STYLES and not custom:
+        order = storytelling.list_order(topic, SHOT_COUNTS[seconds])
         prompt += storytelling.MEASUREMENTS + storytelling.list_guidance(order)
         prompt += ("\nChoose a medium for each beat according to its purpose. Use footage for evidence, "
                    "diagram for spatial relations and accurate measurements, layers for motion graphics. "
@@ -154,11 +161,22 @@ def _draft(root, topic, seconds, genre, language, style, *, provider, key, model
         from .remote import structured
         return structured(provider, instructions, output, key=key)
 
-    spec = schema(4 if seconds == 15 else 6, takes, story=genre == "fiction")
+    spec = schema(SHOT_COUNTS[seconds], takes, story=genre == "fiction")
     pairs = None
     if reels.turkish(language):
         standard = storytelling.guidance(storytelling.TURKISH, root)
-        standard += storytelling.list_guidance(storytelling.list_order(topic, 4 if seconds == 15 else 6))
+        order = storytelling.list_order(topic, SHOT_COUNTS[seconds])
+        standard += storytelling.list_guidance(order)
+        if genre == "factual" and not order:
+            # The first two spoken lines are chosen verbatim from a separate call.
+            standard += ("\nHer adayda önce sonucun hangi beklentiyi değiştireceğini düşün. "
+                         "Bir hedefe, nesneye veya tahmine döneceksen onu ilk iki cümlede duyur. "
+                         "En az bir adayda izleyicinin sınayabileceği somut bir beklentiyle başla. "
+                         "İkinci söz beklenmedik değişimi duyursun. Çözümü hemen tüketme. "
+                         "İstenen özel açılış ve anlatım biçimini koru.\n")
+            prompt += ("\nAdayları dinlerken her biri için olası son anı düşün. Aynı derecede doğru ve "
+                       "anlaşılır iki girişten, sonucun ilk iki sözdeki somut beklentiyi değiştirdiği "
+                       "girişi seç. İlk kez ortada duyduğumuz bir ayrıntıyı hatırlamamızı bekleme.\n")
         pairs = reels.propose_pairs(ask, brief, standard)
         prompt += reels.pair_prompt(pairs)
     else:
@@ -204,7 +222,9 @@ def reel_script(root, topic, seconds, genre, language, *, model=None):
         draft = _draft(root, topic, seconds, genre, language, "auto", provider="codex", key=None,
                        model=model, correction=correction, preview=True)
         try:
-            storytelling.review("codex", project, draft["shots"], judge=judge, root=root)
+            draft["narrative"] = {}
+            storytelling.review("codex", project, draft["shots"], judge=judge, root=root,
+                                narrative=draft["narrative"])
         except QualityFailure as error:
             correction = json.loads(str(error))[0]["detail"]
             if attempt:
@@ -221,6 +241,8 @@ class DirectorTimeout(ValueError):
 
 def codex_json(prompt, spec, images=(), *, timeout=None, drafting=False, model=None):
     """One isolated call. Only studio-selected frames are attached, never the workspace."""
+    review_retry = (timeout is None and bool(images) and not drafting
+                    and set(spec.get("properties", {})) not in ({"source"}, {"html", "css", "js"}))
     if timeout is None:
         # Authoring executable scenes is slower than reviewing text or a contact sheet.
         fields = set(spec.get("properties", {}))
@@ -253,12 +275,17 @@ def codex_json(prompt, spec, images=(), *, timeout=None, drafting=False, model=N
                    "--disable", "shell_tool", "--disable", "unified_exec", "--disable", "apps",
                    "--disable", "hooks", "--disable", "plugins", "--disable", "multi_agent",
                    *attachments, "--output-schema", "schema.json", "--output-last-message", "plan.json", "-"]
-        try:
-            result = subprocess.run(command, cwd=folder, env=env, input=prompt.encode("utf-8"),
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=timeout,
-                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        except subprocess.TimeoutExpired as error:
-            raise DirectorTimeout("Codex zamanında yanıt vermedi. Taslağın korundu.") from error
+        for attempt in range(2 if review_retry else 1):
+            try:
+                result = subprocess.run(command, cwd=folder, env=env, input=prompt.encode("utf-8"),
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=timeout,
+                                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                break
+            except subprocess.TimeoutExpired as error:
+                if not review_retry or attempt:
+                    raise DirectorTimeout("Codex zamanında yanıt vermedi. Taslağın korundu.") from error
+                # Only replay read-only visual reviews. Never accept a partial response from the first CLI.
+                output.unlink(missing_ok=True)
         # Only retain the CLI header. Its remaining diagnostics can include the entire brief.
         header = (getattr(result, "stderr", None) or b"")[:2048].decode("utf8", "replace")
         actual = re.search(r"(?m)^model: ([a-zA-Z0-9_.-]{1,64})\r?$", header)

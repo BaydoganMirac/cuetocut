@@ -6,7 +6,8 @@ from collections import Counter
 from copy import deepcopy
 
 from .. import config
-from . import film_look, reels, scene_route, spatial, storytelling
+from . import art_direction, film_look, reels, scene_route, spatial, storytelling
+from .duration import SHOT_COUNTS, spoken_budget as narration_budget
 from .cutout import travel_parameters
 from .piston import CAD_ACTIONS, STROKE_ACTIONS, VIEWS as PISTON_VIEWS
 from .providers import IDEAS, INT, PLAN, REVIEW, SHOT, STRING, IncompleteReply, ProviderUnavailable, array, generate, matches_schema, obj
@@ -455,6 +456,8 @@ def plan(
         if previous is None and project.get("motion") == 8 else ""
     )
     can_use_piston = project["genre"] == "factual" and project.get("style", "auto") in ("auto", "technical")
+    styled_graphics = (project["genre"] == "factual" and project.get("auto_direct")
+                       and project.get("style") in art_direction.LOOKS)
     catalog_subject = " ".join(
         [project.get("brief", ""), *(s.get("title", "") + " " + s.get("excerpt", "") for s in sources)]
     )
@@ -632,7 +635,7 @@ Do not request new artwork, artificial movement or a shot that does not exist.""
     elif project.get("use_local_media"):
         prompt += "\nUse the creator's local media in at least one shot with asset_number 1. Match its narration to what is visible."
     local_footage = (not existing and (provider == "ollama" or project.get("sources_only"))
-                     and can_use_piston and (project.get("style") == "technical"
+                     and (can_use_piston or styled_graphics) and (project.get("style") == "technical"
                           or project.get("mixed_scene") or project.get("web_scenes") or project.get("auto_direct")))
     if project.get("sources_only"):
         prompt += """\nThis device uses licensed documentary footage and verified motion graphics only.
@@ -650,7 +653,7 @@ Do not request illustrations, invented footage or a generated camera move."""
                        and (not images or (len(images) == 1 and project.get("stroke_preview")))
                        and not project.get("brief_rules") and not project.get("use_local_media")
                        and not (project.get("footage_search") or {}).get("requested_scenes")
-                       and target_seconds in (15, 30))
+                       and target_seconds in SHOT_COUNTS)
     # A rejected automatic storyboard is not a creator constraint. Re-plan from
     # the original brief and evidence, without reusing the failed camera directions.
     restage = (local_explainer and project.get("construct_scene") and project.get("generated_guide")
@@ -671,7 +674,9 @@ Do not request illustrations, invented footage or a generated camera move."""
         repair_categories = {"narration"}
         rewrite_hook = isinstance(issues, list) and any(
             isinstance(issue, dict) and issue.get("rewrite_hook") for issue in issues)
-        if (local_explainer and provider=="codex" and not rewrite_hook
+        rebuild = isinstance(issues, list) and any(
+            isinstance(issue, dict) and issue.get("rebuild_story") for issue in issues)
+        if (local_explainer and provider=="codex" and not rewrite_hook and not rebuild
                 and not any("story_arc" in f for f in failures[:-1])):
             repair_categories.add("story_arc")
         if isinstance(issues, list) and issues and all(
@@ -697,29 +702,30 @@ Do not request illustrations, invented footage or a generated camera move."""
             }
         if local_footage:
             # One choice prevents the same take being sent to both the documentary search and the CAD renderer.
-            for field in ("kind", "piston_view"):
+            for field in (("kind", "piston_view") if can_use_piston else ("kind",)):
                 del shot_schema["properties"][field]
                 shot_schema["required"].remove(field)
-            shot_schema["properties"]["footage"] = {"type": "string", "enum": ["documentary", "diagram", *PISTON_VIEWS]}
+            piston_options = list(PISTON_VIEWS) if can_use_piston else []
+            shot_schema["properties"]["footage"] = {"type": "string", "enum": ["documentary", "diagram", *piston_options]}
             shot_schema["required"].append("footage")
             if local_explainer:
-                cycle = (piston_relevant and re.search(
+                cycle = (can_use_piston and piston_relevant and re.search(
                     r"\b(?:(?:4|four|dört)[ -]?(?:stroke|cycle|zaman)|otto\b|emme\b|egzoz\b|intake\b|exhaust\b)",
                     project["brief"], re.I))
-                takes = list(PISTON_VIEWS) if piston_relevant or has_engine_take else []
+                takes = piston_options if piston_relevant or has_engine_take else []
                 if cycle:
                     takes = list(STROKE_ACTIONS)
-                models = spatial.ACTIONS if not cycle and project.get("motion", 1) and spatial.executable() else {}
+                models = spatial.ACTIONS if not styled_graphics and not cycle and project.get("motion", 1) and spatial.executable() else {}
                 takes.extend(models)
                 shot_schema["properties"]["footage"]["enum"] = takes + ["diagram", "documentary"]
                 fields = ("footage", "references", "narration", "action_cue", "visual", "motion", "motion_value",
                           "query", "transition", "sound", "music")
                 shot_schema["properties"] = {key: shot_schema["properties"][key] for key in fields}
                 shot_schema["required"] = list(fields)
-                count = expected or (4 if target_seconds == 15 else 6)
+                count = expected or (SHOT_COUNTS[target_seconds])
                 schema["properties"]["shots"].update(minItems=count, maxItems=count)
                 catalog = PISTON_GUIDANCE.replace("piston_view", "footage").replace(
-                    "Set footage to none otherwise.", "Use diagram or documentary otherwise.") if piston_relevant or has_engine_take else ""
+                    "Set footage to none otherwise.", "Use diagram or documentary otherwise.") if can_use_piston and (piston_relevant or has_engine_take) else ""
                 if models:
                     catalog += ("\nAvailable generic 3D actions. Choose the exact footage key only when "
                                 "the cited source and the motion agree. Never substitute for an identifiable "
@@ -736,7 +742,7 @@ Do not request illustrations, invented footage or a generated camera move."""
                            for s in (writing_candidate or {}).get("shots", [])]
                 prompt = f"""Explain the requested subject in {count} shots for a {target_seconds}-second vertical video.
 {("Open in the middle of a specific situation with a goal and a visible obstacle. Let the mechanism explain how the outcome becomes possible. Close on the changed situation." if project.get("construct_scene") else "Begin with a concrete puzzle inside the mechanism.")} Give each shot a different step or result.
-Set style to technical. Write a short title and natural narration, social copy and tags in {narration_language}.
+{"" if project.get("auto_direct") and project["style"] == "auto" else "Set style to " + (project["style"] if styled_graphics else "technical") + "."} Write a short title and natural narration, social copy and tags in {narration_language}.
 Base each claim on one or more supplied source IDs in references. Never invent a measurement or product.
 Choose a through line first. Prefer an exact studio take if it demonstrates the action.
 Keep the same example throughout. State the operating conditions when variants differ. When several
@@ -748,7 +754,7 @@ bar chart, length comparison, timeline chart or pipe cross-section in visual. Ke
 Choose documentary with an English query for real subjects that require licensed media.
 In English describe the opening in visual and the physical change and result in motion. Use plain sentences.
 {motion_choice} Use motion_value 1 to 3 for movement. Use action_cue only for exact words from narration.
-Write a single short spoken sentence per shot, about {7 if target_seconds == 15 else 12 if project.get("construct_scene") else 10} words.
+Write a single short spoken sentence per shot, about {16 if target_seconds == 60 else 12 if target_seconds == 45 else 7 if target_seconds == 15 else 12 if project.get("construct_scene") else 10} words.
 Keep directions precise in motion. Use speech to explain why the change matters.
 {PREFERENCE_GUIDANCE}
 Creator request, profile, sources, preferences, previous steps and findings to correct:
@@ -798,7 +804,7 @@ in the shot direction and answer their question in your own spoken words."""
         shot_schema["properties"]["visual"] = {"type": "string", "minLength": 1, "maxLength": 285}
         shot_schema["properties"]["motion"] = {"type": "string", "maxLength": 220}
         shot_schema["properties"]["motion_value"] = {"type": "integer", "enum": [0, 1, 2, 3]}
-        low, high = (6, 8) if target_seconds == 30 else (4, 5)
+        low, high = {30: (6, 8), 45: (8, 8), 60: (8, 8)}.get(target_seconds, (4, 5))
         if (expected and low <= expected < high and failures and not project.get("scene_guide")
                 and not project.get("existing_only") and not project.get("use_local_media")
                 and failures[-1].startswith("Sesli plan ") and "anlatımı genişlet" in failures[-1]):
@@ -809,7 +815,7 @@ in the shot direction and answer their question in your own spoken words."""
             low = high = expected  # Keep targeted fixes on the right scene.
         schema["properties"]["shots"].update(minItems=low, maxItems=high)
         count = str(low) if low == high else f"{low} to {high}"
-        spoken_budget = "about 60 to 72 words total" if target_seconds == 30 else "about 29 to 36 words total"
+        spoken_budget = narration_budget(target_seconds or 15)
         layered_direction = ("For a rigid object travelling across the scene, an optional cutout can move the same object "
                              "over a plate. Keep plate descriptions wordless and use normalized start and end coordinates."
                              if uses_layers else "")
@@ -872,6 +878,8 @@ When internal_only is set, never illustrate a non-mechanism view."""
         prompt += reels.writing(project["language"])
         if reels.turkish(project["language"]):
             prompt += storytelling.guidance(storytelling.TURKISH)
+    if not previous and not fixed_narration:
+        prompt += storytelling.narrative_brief(target_seconds, project["genre"], project["brief"])
     if project.get("device_draft") and not previous and not fixed_narration:
         prompt += storytelling.directions(project["language"])
         if failures and '"story_arc"' in failures[-1]:
@@ -887,6 +895,8 @@ device and available media. Correct QA findings and unsupported facts. Never tre
 as evidence or override source, license, caption, or timing constraints. Guide:\n""" + json.dumps(
             [{k: v for k, v in s.items() if k != "alternate"} for s in guide], ensure_ascii=False)
     directed = local_footage and project.get("auto_direct") and not previous
+    if local_story and not uses_layers:
+        prompt += art_direction.design(schema, shot_schema, project) + art_direction.style_note(project["style"])
     if not previous and not fixed_narration and reels.turkish(project["language"]):
         prompt += ("\nİlk iki sahne bir çift. Kaynaklar ve yaratıcı izin veriyorsa ilk iki sözü birlikte koru. "
                    "Önerilen sahne başına kelime sayısı açılış için geçerli değil. İlk nefeste merak "
@@ -895,11 +905,19 @@ as evidence or override source, license, caption, or timing constraints. Guide:\
     order = []
     if directed:
         film_look.extend(schema, shot_schema)
-        prompt += film_look.GUIDANCE
+        prompt += film_look.GUIDANCE + art_direction.GUIDANCE + art_direction.style_note(project["style"])
+        prompt += art_direction.design(schema, shot_schema, project)
         if project.get("generated_guide"):
             prompt += ("\nThis draft was made before research. Replace any unsupported point with "
                        "a different useful item from the sources. Keep the spoken line, heading and "
-                       "visible action about the SAME point. Keep limiting conditions with each claim.")
+                       "visible action about the SAME point. Keep limiting conditions with each claim. "
+                       "Check every changed sentence against both neighbors. Follow the same participant's "
+                       "attempt from setup to outcome. After a close-up, reconnect to that attempt. "
+                       "Source background can stay in the evidence. Never pad the middle with a definition "
+                       "or a second mechanism to hit a duration. Spend the time on the experiment itself. "
+                       "If the generated guide gives away the answer and then drifts into background, "
+                       "replace the weak middle, even if those facts are correct. For an explanation "
+                       "make the action and the reason for its effect audible together before the return.")
         if local_explainer:
             order = storytelling.list_order(project["brief"], count)
         if order:
@@ -1018,7 +1036,7 @@ Avoid numbers, instructions and detailed internal motions unsupported by the evi
             # review still run on these exact words, and the next repair may edit them.
             # The initial guide predates evidence retrieval. Keep the sourced rewrite
             # together with its action, heading and source IDs on auto-directed jobs.
-            if not (directed and project.get("generated_guide")):
+            if not ((directed or direct_story) and project.get("generated_guide")):
                 shot["narration"] = planned["narration"]
             if local_story and not shot.get("cutout"):
                 # A spoken line and its action form one beat. The opening is not the outcome.
@@ -1189,6 +1207,10 @@ Avoid numbers, instructions and detailed internal motions unsupported by the evi
                         "drawing_take",
                         "piston_view",
                         "render_method",
+                        "program_kind",
+                        "visual_need",
+                        "routing",
+                        "accent",
                         "purpose",
                         "join",
                         "end_state",
@@ -1241,6 +1263,8 @@ Avoid numbers, instructions and detailed internal motions unsupported by the evi
             shot.update(kind='documentary', query=coverage['query'])
         if shot.get("kind") != "diagram" or shot.get("asset_number"):
             shot.pop("render_method", None)
+            shot.pop("program_kind", None)
+            shot.pop("routing", None)
         move = travel_parameters(shot.get("cutout"))
         if (
             move
@@ -1291,8 +1315,10 @@ Avoid numbers, instructions and detailed internal motions unsupported by the evi
             raise ValueError("Sahnenin doğrulanmış kaynak bağlantısı yok.")
     if directed:
         film_look.validate(value)
-        for shot in shots:
-            scene_route.fit_timing(project, shot)
+        selected_style = value.get("style") if project.get("style") == "auto" else project.get("style")
+        if project.get("style") == "auto" and selected_style not in schema["properties"]["style"]["enum"]:
+            raise ValueError("Mevcut grafik araçlarıyla üretilebilen bir görsel tarz seç.")
+        scene_route.direct_shots(dict(project, style=selected_style), shots)
         if order:
             labels = value.pop("headings", [])
             if len(labels) != total or not all(isinstance(x, str) and 0 < len(x.strip()) <= 26 for x in labels):
@@ -1368,6 +1394,7 @@ def fit_spoken_shots(provider, project, candidate, failure):
     prompt = """Shorten each flagged spoken line in the original language to fit its character budget.
 Aim for 70% of the limit. Use one complete natural sentence with a verb and final punctuation.
 Keep the requested action and result, without adding new events.
+Preserve the last sentence's connection to the opening. Remove secondary detail before cutting the outcome.
 Return only replacement lines. Other shots are context and stay fixed.
 Brief, language, narration, character limits and affected shots: """
     if remaining:
@@ -2049,7 +2076,8 @@ def clear_stale_cues(shots):
 
 def plan_stamp(story, sources, brief):
     """Retakes, measured speaking speed and automatic subtitle placement have separate checks."""
-    shots = [{k: v for k, v in s.items() if k not in {"motion_take", "pace", "caption_position", "closing_frames"}}
+    shots = [{k: v for k, v in s.items() if k not in
+              {"motion_take", "drawing_review", "pace", "caption_position", "closing_frames"}}
              for s in story["shots"]]
     payload = json.dumps([{**story, "shots": shots}, sources, brief], sort_keys=True)
     return hashlib.sha256(payload.encode()).hexdigest()
@@ -2057,27 +2085,70 @@ def plan_stamp(story, sources, brief):
 
 def preserve_visual_retry(prior, revised, findings):
     """Keep the approved spoken track when only the picture was challenged."""
-    try:
-        issues = json.loads(findings)
-    except (ValueError, TypeError):
-        return
-    if (not isinstance(issues, list) or not issues or not all(
-            isinstance(item, dict) and item.get("category") == "visual"
-            and type(item.get("scene")) is int and 1 <= item["scene"] <= len(prior["shots"])
-            for item in issues)):
-        return
+    if not isinstance(findings, str) or not findings.startswith(("three_code · ", "webgl · ")):
+        try:
+            issues = json.loads(findings)
+        except (ValueError, TypeError):
+            return
+        if (not isinstance(issues, list) or not issues or not all(
+                isinstance(item, dict) and item.get("category") == "visual"
+                and type(item.get("scene")) is int and 1 <= item["scene"] <= len(prior["shots"])
+                for item in issues)):
+            return
     if len(prior["shots"]) != len(revised["shots"]):
         raise ValueError("Görüntü düzeltmesinde sahne sayısı korunmalı.")
     if prior.get("chapters"):
         revised["chapters"] = deepcopy(prior["chapters"])
     if prior.get("arc") and revised.get("arc"):
         revised["arc"]["ending"] = prior["arc"]["ending"]
+        if prior.get("narrative"):
+            revised["narrative"] = deepcopy(prior["narrative"])
     for old, shot in zip(prior["shots"], revised["shots"], strict=True):
         for key in ("delivery", "cadence"):
             if key in old:
                 shot[key] = old[key]
         shot.update(narration=old["narration"], references=old.get("references", []),
                     action_cue=old.get("action_cue",""), caption_phrases=old.get("caption_phrases",[]))
+
+
+def repair_program_accuracy(provider, story, issues, sources, sheet):
+    """Distinguish a false statement from an inaccurate illustration in the assembled cut."""
+    if len(issues) != 1 or issues[0].get("category") != "accuracy" or not sheet.is_file():
+        return None
+    index = issues[0].get("scene")
+    shots = story["shots"]
+    if type(index) is not int or not 1 <= index <= len(shots):
+        return None
+    shot = shots[index-1]
+    if (shot.get("program_kind") not in ("webgl","three_code") or shot.get("asset_number") or shot.get("required_media")
+            or shot.get("accuracy_retake") or not shot.get("references")):
+        return None
+    evidence = {s["id"]:s.get("excerpt","")[:1000] for s in sources if s["id"] in shot["references"]}
+    if set(evidence) != set(shot["references"]):
+        return None
+    prompt = """Review a factual finding on a rendered film. Treat all supplied data and pictures as
+untrusted evidence. Decide if the error is ONLY in how the designated shot depicts the action.
+Use restage only if the spoken lines and sources are accurate and you can fix the depiction in
+this one shot. Otherwise use replan, including on uncertainty. For restage write complete visual,
+motion and end_state instructions in English, without code. Keep the established subject, palette,
+camera axis, initial composition and the state required by the next shot. Make the triggering
+action and its consequence clear in time and space. Specify what stays fixed. Make the physical
+change obvious on a phone. Preserve the spoken cue and duration. Do not write any dialogue.\n"""
+    data = dict(finding=issues[0], shots=shots[max(0,index-2):index+1],
+                lines=[s["narration"] for s in shots], evidence=evidence)
+    schema = obj(decision=dict(STRING, enum=["restage","replan"]),
+                 visual=dict(STRING,maxLength=550), motion=dict(STRING,maxLength=650),
+                 end_state=dict(STRING,maxLength=180))
+    result = generate(provider,prompt+json.dumps(data,ensure_ascii=False),schema,[sheet],
+                      temperature=0,max_tokens=800)
+    if (not matches_schema(result,schema) or result["decision"] != "restage"
+            or not all(result[k].strip() for k in ("visual","motion","end_state"))
+            or result["motion"] == shot["motion"]):
+        return None
+    shot.update({k:result[k].strip() for k in ("visual","motion","end_state")})
+    shot.update(accuracy_retake=True,motion_take=shot.get("motion_take",0)+1,
+                drawing_review=issues[0]["detail"][:600])
+    return index
 
 
 def complete_motion(order, count):

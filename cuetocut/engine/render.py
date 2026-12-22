@@ -112,10 +112,35 @@ def spoken_lines(narration: str, keep_together=None) -> list[str]:
     return [line.replace("\u00a0", " ") for line in re.split(r"(?<=[.!?…]) +(?=[A-ZÇĞİÖŞÜ])", text)]
 
 
+def balance_caption(text, columns):
+    """Keep the same two-line footprint without stranding one word on the lower line."""
+    if text.count("\n") != 1:
+        return text
+    first, second = text.split("\n")
+    if len(second.split()) > 1 and len(second)*2 >= len(first):
+        return text
+    words = text.split()
+    candidates = []
+    for cut in range(1, len(words)-1):
+        top, bottom = " ".join(words[:cut]), " ".join(words[cut:])
+        if cut == 1 and len(top) < 7:
+            continue
+        if max(len(top), len(bottom)) <= columns:
+            cost = abs(len(top)-len(bottom))
+            if top.endswith((",", ".", "?", "!")):
+                cost -= 12
+            if (words[cut-1].casefold() in ("ve", "bir", "ile", "and", "of", "the", "a",
+                    "on", "yirmi", "otuz", "kırk", "elli", "altmış", "yetmiş", "seksen", "doksan", "yüz", "bin")
+                    or words[cut].casefold() in ("de", "da", "mi", "mı", "mu", "mü")):
+                cost += columns
+            candidates.append((cost, top + "\n" + bottom))
+    return min(candidates)[1] if candidates else text
+
+
 def write_captions(work: Path, cues: list[tuple[int, int, str]], title: str, size: tuple[int, int],
                    columns: int | None = None, *, styles: list[tuple[int, str]] | None = None,
                    margins: tuple[int, int, int] | None = None, social: bool | str = False, colors=None,
-                   bands=()) -> None:
+                   bands=(), balanced=False) -> None:
     def ass_time(frame: int) -> str:
         base, fraction = format_time(frame).split(",")
         return f"{base}.{fraction[:2]}"
@@ -148,8 +173,10 @@ def write_captions(work: Path, cues: list[tuple[int, int, str]], title: str, siz
             rgb = colors[key]
             return rgb[4:] + rgb[2:4] + rgb[:2]
         top, bottom = band["top"], band["bottom"]
-        if colors:
-            # A short feather on each side avoids a hard cut across the live picture.
+        # Social captions have an opaque box on each line. Leave the rest of the frame
+        # unobscured, especially when the last cue has cleared and the scene is still playing.
+        if colors and not (social and band.get("compact") and not band.get("chapter")):
+            # Older edits and numbered chapters use a full-width panel.
             rect(0,top,width,bottom-top+6,ink("ink"),36)
             for j in range(12):
                 rect(0,top-5*(j+1),width,5,ink("ink"),45+18*j)
@@ -166,6 +193,8 @@ def write_captions(work: Path, cues: list[tuple[int, int, str]], title: str, siz
                   + count + r"   {\1c&HFFFFFF&}" + label, 1)
     for index, (start, end, text) in enumerate(cues, 1):
         text = textwrap.fill(text, width=columns, break_long_words=False, break_on_hyphens=False)
+        if balanced:
+            text = balance_caption(text, columns)
         srt.append(f"{index}\n{format_time(start)} --> {format_time(end)}\n{text}\n")
         override = ""
         if styles is not None:

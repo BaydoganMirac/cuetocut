@@ -37,12 +37,20 @@ Windows 0.2.105 ve üzerinde **Yerel stüdyo → Yerel ▾ → Codex modeli** li
 
 ### Konudan hikâyeye ve son kareye
 
-Windows 0.2.119 yerel önizlemesinde konu vererek Yerel veya Hybrid üretimi başlat. Yönetmen ilk sözün izleyicide uyandırdığı beklentiyi, akışı değiştiren olayı, karşılığını ve son görüntüyü birlikte planlar. Liste, öğretici video ve kurmaca için farklı sonuçlar seçebilir. Döngü veya açık son istiyorsan bunu konuya ekleyebilirsin.
+Yeni otomatik kurgularda `rhythm-2` altyazıyı satır genişliğinde bir zeminle gösterir. Söz bittiğinde zemin de kalkar. Numaralı bölüm başlıkları ve eski kurgular kendi bant düzenini korur.
 
-Senaryo önizlemesindeki **Hikâyenin akışı** ve **Son kare** alanları yönetmen notlarıdır. Kopyala düğmesi yalnızca seslendirilecek metni alır. Önizleme `tr`, `es-MX`, `ja`, `ar` ve `zh-Hant-TW` gibi dil kodlarını kabul eder. Metnin niteliği seçilen modelin dil becerisine bağlıdır. Cloud üzerinden uçtan uca üretimde cihazın bildirdiği Türkçe ve İngilizce seçenekleri geçerlidir.
+Tek çekim düzeltmesinde bağımsız bir sonraki planın aynı kodu, kaynakları ve çekim talimatları doğrulanırsa motor o çekimi tekrar kullanabilir. Kesintisiz devam çekiminde önceki görüntü yine birebir eşleşmelidir. Son film yeniden değerlendirilir. Three.js sahnelerinde `mesh.fitSegment(x1,y1,z1,x2,y2,z2)` birim yükseklikteki parçayı üst grubun koordinatlarında iki uç arasına yerleştirir.
 
-1. Metin denetçisi yalnızca söylenenleri ve konuyu okur. Son sözün tam metnini doğrular. Yanıt erken gelirse son cümlenin onun sonucunu göstermesini, örneğe dönmesini veya istenen maddeyi tamamlamasını bekler. Kullanıcının sağladığı metin, ses ve revizyonlar otomatik hikâye yazımından ayrı tutulur.
-2. VoxCPM2 sahne duygusunu ve sabit ses örneğini korur. Kapanış tonu son konuşma parçasına uygulanır. Motor temiz kaydın ses düzeyini 10 ms aralıklarla ölçer. Süre sınırları içinde net cevap için yaklaşık 0,83 sn, düşünceli bitiş için 1,05 sn, vurucu bitiş için 0,48 sn ve açık son için 0,90 sn görüntü payı hedefler. Döngüye ek bekleme koymaz. Bu süreler ayarlanabilir kurgu tercihlerini temsil eder.
+Neden ve nasıl sorularında ikinci okuma, denetçinin yorumuna eklediği gerekçeyi seyircinin gerçekten duyup duymadığını sınar. Yanıt için bir cümle ya da art arda iki cümle alıntılanır. Alıntılar metinde birebir bulunmalıdır. Dinleyicinin aradaki adımı kendisinin eklemesi gerekiyorsa plan ses kaydı öncesinde yeniden yazıma döner.
+
+Windows 0.2.126 yerel önizlemesinde konu vererek Yerel veya Hybrid üretimi başlat. Yönetmen ilk sözün izleyicide uyandırdığı beklentiyi, akışı değiştiren olayı, karşılığını ve son görüntüyü birlikte planlar. Liste, öğretici video ve kurmaca için farklı sonuçlar seçebilir. Döngü veya açık son istiyorsan bunu konuya ekleyebilirsin.
+
+Otomatik bilgi videolarında metin denetçisi ara cümleleri sırayla alıntılar ve her birinin anlatıya katkısını kaydeder. Kopukluk veya tekrar bulursa önce ilgili söz düzeltilebilir. Konudan uzaklaşan bir ayrıntıda plan yeniden ele alınır. Bu denetim sırayla bağımsız maddeler sunan liste isteklerini kapsamıyor. Çekim planı, dinleyicinin saptadığı dönüm noktasına onun gerekçesini taşır. Web ve Three.js ile hazırlanan kapanışlarda yönetmen, uygun olduğunda hemen önceki görüntüyle birlikte aynı üretimin ilk grafik çekiminden bir kare de alır. Konuşma akışı ve görsel devamlılık konusunda son karar modelin değerlendirmesine bağlıdır.
+
+**Yerel stüdyo → Reels senaryosu** ekranında yeni taslaklar **Giriş**, **Gelişme** ve **Sonuç** halinde görünür. **Dönüm noktası** notu, hangi sahnenin gidişatı nasıl değiştirdiğini açıklar. **Senaryoyu kopyala** düğmesi yalnızca seslendirilecek metni alır. Önizleme `tr`, `es-MX`, `ja`, `ar` ve `zh-Hant-TW` gibi dil kodlarını kabul eder. Metnin niteliği seçilen modelin dil becerisine bağlıdır. Cloud üzerinden uçtan uca üretimde cihazın bildirdiği Türkçe ve İngilizce seçenekleri geçerlidir.
+
+1. Metin denetçisi yalnızca söylenenleri ve konuyu okur. Gelişmedeki kritik cümleyi ve son sözü metinle karşılaştırır. Bir sayı açıklanıp anlamı havada kaldıysa veya olayın sonucu duyulmuyorsa senaryo yeniden ele alınır. Kısa videoda yanıt ve etkisi aynı cümlede verilebilir. Kullanıcının sağladığı metin, ses ve revizyonlar otomatik hikâye yazımından ayrı tutulur.
+2. VoxCPM2 sahne duygusunu ve sabit ses örneğini korur. Kapanış tonu son konuşma parçasına uygulanır. Motor temiz kaydın ses düzeyini 10 ms aralıklarla ölçer. Yeni hikâyelerde süre sınırları içinde net cevap için yaklaşık 1,15 sn, düşünceli bitiş için 1,42 sn, vurucu bitiş için 0,48 sn ve açık son için 0,90 sn görüntü payı hedefler. Döngüye ek bekleme koymaz. İlk iki türde son sözden sonra 0,55 sn bile yer kalmazsa plan yeniden süre kontrolüne girer.
 3. VoxCPM2 altyazılarında aynı cümlede bitişik iki kartın geçişi, okunma süresi elveriyorsa yakındaki belirgin duraklamaya taşınır. Bu, kelime düzeyinde zorunlu hizalama yapmaz. Elle belirtilmiş altyazı grupları korunur.
 4. Son kontrol, çıktıdaki açılışı ve son kareyi birlikte inceler. Görsel sonuç eksikse çekim, anlatım konudan saptıysa hikâye yeniden ele alınır. Üretim kaydındaki **Kapanış** satırında son görüntünün açıklamasıyla ölçülebilen son konuşma payı bulunur.
 
@@ -50,11 +58,41 @@ Yerel kontroller için `python -B -m unittest tests.test_story_direction tests.t
 
 **0.2.119 denemesi** · “Suya batırılan bir kalem neden kırılmış gibi görünür?” konusuyla 15 sn hedefli dikey Hybrid işinde model dört WebGL sahnesi seçti. VoxCPM2, aynı sentetik Duru örneğiyle sırasıyla meraklı, meraklı, nötr ve sıcak tonlar kullandı. Üretimden sonra metin, ses, görüntü ve SRT değiştirilmedi. 360 karelik MP4'te son söz yaklaşık 14,19 sn'de bitti. Son kare 15,02 sn'ye kadar göründü. Altı kartın metni anlatımla eşleşti. Bunlar tek bir üretimin ölçümleridir. Aynı konu için `es-MX`, `ja` ve `ar` denemeleri yalnızca senaryo ve son görüntü planını kapsadı.
 
+### Görsel tarz ve çekim planı
+
+Stüdyoda 18 tarz ve otomatik seçim bulunur. İzometrik maket, Teknik ozalit, Piksel sanatı,
+Çizgi roman, Suluboya, Kâğıt diorama, Neon kontur ve Karakalem de aynı deniz feneri
+üzerinden karşılaştırılabilir. Kapaklar çizim
+örneğidir. Üretilen filmin görüntüsü konuya, donanıma ve seçilen motora göre değişir.
+
+Hybrid ve Cloud'da bu sekiz tarzı bilgilendirici türünde, yalnızca konu vererek seçebilirsin.
+Hareketli özel çizimler için Grafikler'i etkinleştir. İzometrik maket Three.js'i, diğer
+yedi tarz WebGL'i destekleyen cihazları tercih eder. Kaynak görüntüler, sayısal
+karşılaştırmalar ve zorunlu mekanizma çekimleri kendi yöntemlerini korur.
+
+Otomatik yönetmen, kesintisiz eylemleri bir arada tutar. Yeni bilgiye geçince genel
+görünüm, ayrıntı ya da farklı bir bakış açısı seçer. Sonuçta açılıştaki nesneye döner.
+Konuya “tek plan” veya “sabit kamera” yazmak otomatik açı değişikliklerini kapatır.
+Çekim kararı direction.json içinde ve ilgili sahnenin camera_plan alanında kayıtlıdır.
+
+Cloud önizlemesi uygun tarzları önerir. Konuya özel Blender çekimi dışında “Stüdyo seçsin”
+tercihi işçiye otomatik olarak ulaşır. Hareketli Hybrid anlatımında model, mevcut motorların
+desteklediği tarzlar arasından seçer ve gerekçesini story.style_reason içinde tutar.
+Her özgün çekimin staging alanında mekân, görsel amaç, yardımcı öğe ve kamera hareketi yer alır.
+Bir iç yapı için kesit, bir benzetme için görsel benzerlik, bir sonuç için başlangıca dönüş
+planlanabilir. Model konuya uygun olanları kullanır. Kesintisiz bir çekimde kamera hareketi
+aynı kurulum içinde devam edebilir. Bir görsel inceleme zaman aşımında bir kez yeniden
+denenir. Sabit süre verilmiş çağrılar ve sahne kodu üretimi bu denemenin dışındadır.
+
 ### Kendi sesim
 
 Windows önizlemesinde **Yerel stüdyo → Üretim yöntemi → Yerel veya Hybrid → Kendi sesim** yolunu izle. Yöntem penceresini geçerli yöntemin yanındaki ▾ düğmesi açar.
 
-0.2.121 ile gelen [tam VoxCPM2 servisi ve bütünsel okuma](docs/vox-full.md) için **Klasör seç** düğmesini kullan. Tam servis kendi modelini ve eşleştiricisini içerir. Aşağıdaki ilk adım standart Vulkan paketi içindir.
+**Motor seç…** düğmesiyle önceden kurduğun **chatterbox-v3** veya [vox-full](docs/vox-full.md) klasörünü bağla. **Ayır** standart Vulkan paketine döner. Aşağıdaki ilk adım standart paket içindir.
+
+**Chatterbox Multilingual V3** yerel CUDA ortamında çalışır. Aynı üst dizinde iki güvenilir klasör gerekir. `chatterbox-v3` içindeki `packages` (chatterbox-tts 0.1.7), `weights` (V3), `tmp` ve `hf` dizinleri mevcut olmalı. `vox-full` Python ortamını, faster-whisper-small modelini ve ses eşleştiricisini sağlar. Chatterbox seçiliyken VoxCPM2 ağırlıkları yüklenmez. Bu klasörlerdeki kod çalıştırıldığı için yalnızca güvendiğin kurulumları seç. Kurulum dosyası modelleri içermez.
+
+Yönetmen kısa bölümler için aynı ses örneğiyle üç okuma üretir. Metin eşleşmesine öncelik verir. Soru, vurgu, anlatıcının tınısı, perde değişimi ve kapanışa göre seçim yapar. Yalnız sessiz aralıklarda ek durak bırakır. Eşleşmeyen ikiliyi ayrı ayrı dener ve doğrulama yine başarısızsa üretimi durdurur. Önizleme ve kurgu doğrulanmış dosyaları paylaşır. [Chatterbox](https://huggingface.co/ResembleAI/chatterbox) filigranı açık kalır.
 
 1. Üretim bileşenlerini ve FFmpeg’i hazırla. **Paketi indir** yaklaşık 3,63 GB indirir. Dosyalar üretim diskinde tutulur. **Doğrula** görünüyorsa paket zaten bulundu. Windows x64 ve Vulkan destekli bir ekran kartı gerekir. Test sistemi 8 GB RTX 3070 kullandı.
 2. Kendine ait 5–30 saniyelik temiz, müziksiz bir kayıt seç. Tek kişi konuşsun. WAV, MP3, M4A, OGG, FLAC ve WebM kabul edilir. Kayıt iznini onayla ve **Ses dosyası seç** düğmesine bas.
@@ -64,6 +102,8 @@ Windows önizlemesinde **Yerel stüdyo → Üretim yöntemi → Yerel veya Hybri
 Referans, eşleşen kitaplık için Windows DPAPI ile saklanır. Üretim sırasında geçici bir WAV oluşturulur. İşlem sonunda temizlenir. Kişisel ses örneği senaryo modeline, Cloud’a veya arşive eklenmez. Videoda üretilen konuşma duyulur. Cloud’dan gelen işlerde ve Cloud AI yönteminde kişisel ses kullanılmaz. Projeye anlatım dosyası eklersen o dosya kullanılır. Ses örneğini proje medyası olarak ekleme.
 
 Mevcut senaryo modeli her sahne için bir söyleyiş seçer. Etiketler konuşma metnine eklenmez. [VoxCPM2](https://huggingface.co/ggml-org/VoxCPM2-GGUF) (Apache 2.0) ve [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/docs/multimodal/tts.md#voxcpm2) yerelde çalışır. Seslendirme için API ücreti yoktur. Hybrid sağlayıcısının kendi ücretleri ve kullanım limitleri geçerlidir. Yalnızca yerel modeller için Yerel’i ve Ollama’yı seç.
+
+Chatterbox, her işte tek bir orijinal ses referansını kullanır. Yönetmen cümleleri tek tek ve art arda dinleyerek ses eşleşmesini denetler. Beş geniş frekans bandında ölçtüğü farkı azaltmak için yeterince uzun kayıtlara en fazla 2 dB dengeleme uygular. Konuşmanın hızını ve perdesini değiştirmez. Sahne kaydındaki `performance[].direction` alanında düzeltme öncesi ve sonrası frekans dağılımı farkı, uygulanan kazanç ve varsa durak süresi bulunur. Bu fark algısal bir kalite puanı değildir.
 
 ### Ses tutarlılığını sınama
 
@@ -91,9 +131,9 @@ Konu, kaynak alıntıları, anlatım ve inceleme kareleri doğrudan seçilen sa�
 
 Kütüphanede birbirine geçen iki dişli, basit sarkaç, krank ve biyel ile dört zamanlı benzinli motorun kesiti var. Bunlar öğretici genel modellerdir. Belirli bir ürünün gerçek görüntüsünü istediğinde lisanslı medya araması kullanılır. Blender çekimleri ComfyUI kullanmaz. Başka sahneler, seçilen yönteme göre ek modeller gerektirebilir.
 
-İstemci Blender’ı sistem yolunda veya Windows’un standart Blender Foundation klasöründe arar. Taşınabilir kurulumda `CUETOCUT_BLENDER` ortam değişkenine `blender.exe` dosyasının tam yolunu ver. Blender yalnızca paket içindeki sahne kodunu çalıştırır.
+İstemci Blender’ı sistem yolunda veya Windows’un standart Blender Foundation klasöründe arar. Taşınabilir kurulumda **Üretim hazırlığı → Grafikler → Blender seç…** ile güvendiğin `blender.exe` dosyasını göster. Sürüm denetimi başarılı olunca seçim hem hazırlık hem üretim için kaydedilir. **Otomatik ara** bu seçimi kaldırır. Elle seçim yoksa `CUETOCUT_BLENDER` ortam değişkeni otomatik aramadan önce gelir. Blender yalnızca paket içindeki sahne kodunu çalıştırır.
 
-**Cloud işleri için Codex Hybrid** masaüstünde ayrı bir izin gerektirir. 15 ve 30 saniyelik bilgilendirici konularda Stüdyo seçsin, Teknik şema ve Belgesel ile kullanılabilir. Ses dili, Codex CLI ve Blender desteği ayrıca bildirilir. Güncel sunucu bu kuyruğu destekliyorsa istemci sadece uyumlu işleri alır. Dosya, hazır metin veya revizyon içeren projeler bu izni kullanmaz. Konu, yayın sınırları, kaynak alıntıları, senaryo ve denetim kareleri Codex’e iletilir. Hesap kullanım limitleri geçerlidir.
+**Cloud işleri için Codex Hybrid** masaüstünde ayrı bir izin gerektirir. 15, 30, 45 veya 60 saniyelik bilgilendirici konularda Stüdyo seçsin, Teknik şema ve Belgesel ile kullanılabilir. Ses dili, Codex CLI ve Blender desteği ayrıca bildirilir. Güncel sunucu bu kuyruğu destekliyorsa istemci sadece uyumlu işleri alır. Dosya, hazır metin veya revizyon içeren projeler bu izni kullanmaz. Konu, yayın sınırları, kaynak alıntıları, senaryo ve denetim kareleri Codex’e iletilir. Hesap kullanım limitleri geçerlidir.
 
 **Konuya özel 3B** için Stüdyo seçsin veya Teknik şema ile konuna “3B” ekle. İstemci önce ortak modelin eklemlerini ve sayısal sınırlarını kontrol eder. Her çekim için hareketli bir yüzey ve gerekirse bir karşılaştırma noktası belirlenir. Blender görüş açılarını ölçer ve beş kare hazırlar. Görsel denetimden geçmiş model, sesle eşleşen tam çekimler için kullanılır. Denetim başarısız olduğunda 2B çekime geçilmez. [Yöntem, araştırma ve testler](docs/3d-direction.md).
 
@@ -105,21 +145,31 @@ Aşağıdaki tek çağrı seçeneği, yerel üretimde sadece ilk planı Codex’
 
 **Üretim hazırlığı → Grafikler** isteğe bağlı HyperFrames 0.10.42 desteğini açar. Node.js 22.19+ ile npm ve Chrome veya Edge gerekir. Kurulum sürümleri ve dosya bütünlükleri sabitlenmiştir. Teknik çizim için yalnızca doğrulanmış geometriler ve yazılar yerel şablona verilir. Her iki grafik paketi de kapalıyken standart çizim motoru kullanılır. HyperFrames açıkken süre, boyut veya hareket kontrolü başarısız olursa ilgili sahne bildirilir. Hazırlık ekranından kapatmak kurulu paketi silmez.
 
+**Windows 0.2.123 yerel önizlemesi** · **Üretim hazırlığı → Grafikler** içinde **Kur veya aç** ile standart kurulumu etkinleştir. Önceden kurulu bir CueToCut HyperFrames klasörü varsa **Klasörü bağla…** ile `package.json`, `package-lock.json` ve `node_modules` içeren kök klasörü seç. Yalnızca güvendiğin bir kurulumu seç. İstemci paket tanımlarını ve temel bağımlılıkların sürümlerini karşılaştırır. Bağlanan klasöre paket eklemez. Mevcut `three-r180` dosyaları doğrulanırsa Three.js de kullanılabilir. **Kapat** bağlantıyı kaldırır ve dosyaları korur.
+
+**Deneme çekimi yap** etkin araçları bilgisayarda sırayla sınar. HyperFrames ve Remotion ayrı hareketli ölçü grafikleri üretir. HTML, WebGL 2 ve Three.js için kısa hareketler, Blender için üç karelik bir sarkaç çekimi işlenir. Biri başarısız olduğunda diğerinin sonucunu kullanmaz. Python, FFmpeg ve FFprobe gerekir. Bulut hesabı kotası veya ses modeli kullanılmaz. Bu işlem yeni proje oluşturmaz ve başlangıçta kendiliğinden çalışmaz. **Denemeyi durdur** ile iptal edebilirsin. Üretim bileşenleri ve ses hazırlığı ayrıca denetlenir.
+
 **Otomatik yönetmen.** Hybrid ile yeni bir Bilgilendirici proje aç. Stüdyo seçsin veya Teknik şema ile örneğin “Bir yığında neden son giren ilk çıkar? İki renkli halkayla göster ve yazılımla ilişkisini anlat.” yaz. Stüdyo kaynakları ve cihazdaki araçları değerlendirir. Teknik adını yazman gerekmez. Yönetmen bir sahne için gerçek görüntü, şema, web animasyonu veya uygun 3B tekniği seçebilir. Birden fazla yöntem kullanmak zorunlu değildir.
 
 **Numaralı anlatımlar.** Beş maddelik bir video için 30 saniye ve Stüdyo seçsin ile “Motosikletle grup sürüşünde dikkat edilmesi gereken 5 şey” yazman yeterli. Yönetmen kısa bir açılış ve her madde için bir çekim planlar. Desteklenen Türkçe ve İngilizce liste ifadelerinde madde sayısı çekim sayısına sığdığında numaralar, kısa başlıklar ve ilerleme çizgisi videoya eklenir. Ayrı SRT dosyası yalnızca konuşmayı içerir. [Otomatik denetim ve yerel inceleme](docs/video-direction.md#konudan-yayına)
 
-**Three.js.** Grafikler’i açmak Three.js 0.180.0 desteğini de ekler. Grafikler zaten açıksa aynı menüde ekleme sorusuna Evet de. Resmî npm arşivinden yaklaşık 8 MB indirilir. Üretim diskinde kütüphane ve lisans yaklaşık 2 MB tutar. Varsayılan masaüstü paketinde kütüphane yoktur. Üretim öncesi tarayıcıda WebGL 2 denemesi başarısız olursa yönetmen kalan teknikleri kullanır. Açıkça Three.js istediğinde destek yoksa sebebi gösterilir. [Görüntü ve hareket sınırları](docs/video-direction.md#karma-çekimler-ve-web-animasyonu)
+**Three.js.** Standart kurulumu açmak Three.js 0.180.0 desteğini de ekler. Önceki standart kurulumda eksikse aynı menüde **Three.js ekle** düğmesini kullan. Resmî npm arşivinden yaklaşık 8 MB indirilir. Üretim diskinde kütüphane ve lisans yaklaşık 2 MB tutar. Varsayılan masaüstü paketinde kütüphane yoktur. Üretim öncesi tarayıcıda WebGL 2 denemesi başarısız olursa yönetmen kalan teknikleri kullanır. Açıkça Three.js istediğinde destek yoksa sebebi gösterilir. [Görüntü ve hareket sınırları](docs/video-direction.md#karma-çekimler-ve-web-animasyonu)
 
 **Sahne kodu** · Yerel stüdyoda Hybrid ile yeni bir bilgilendirici video başlat ve **Stüdyo seçsin** seçeneğini kullan. Grafikler ve WebGL 2 hazırsa Codex, Claude veya Gemini sahne için GLSL yazabilir. Three.js etkinse özel 3B geometri ve kamera hareketi için sınırlı JavaScript de yazabilir. Mevcut Node, Acorn ve tarayıcı kullanılır. Ek bir model gerekmez.
 
-**Sahneye özel animasyonlar.** Grafikler açıkken yeni, dosyasız bir Bilgilendirici proje başlat. Stüdyo seçsin veya Teknik şema ile 15 ya da 30 saniye seç. Konuda “HTML animasyonu” yazarsan en az bir sahne bu yöntemle hazırlanır. Bağlı sağlayıcı sahnenin HTML, CSS ve sınırlı JavaScript kodunu üretir. Geçerli sağlayıcılar Codex, Claude ve Gemini’dir. Chrome veya Edge bilgisayarında kareleri oluşturur. İstemci bu iş için FLUX, Wan veya yeni bir tarayıcı indirmez.
+**Sahneye özel animasyonlar.** Grafikler açıkken yeni, dosyasız bir Bilgilendirici proje başlat. Stüdyo seçsin veya Teknik şema ile 15, 30, 45 veya 60 saniye seç. Konuda “HTML animasyonu” yazarsan en az bir sahne bu yöntemle hazırlanır. Bağlı sağlayıcı sahnenin HTML, CSS ve sınırlı JavaScript kodunu üretir. Geçerli sağlayıcılar Codex, Claude ve Gemini’dir. Chrome veya Edge bilgisayarında kareleri oluşturur. İstemci bu iş için FLUX, Wan veya yeni bir tarayıcı indirmez.
 
 **Karma 3B çekimler.** Blender kuruluysa Hybrid → Codex ile “İki dişlinin hareketini 3B göster, sonra dönüşlerini HTML animasyonuyla karşılaştır” yaz. Uygun Cloud Codex Hybrid işlerinde seçimi işi alan bilgisayarda yap. Yalnızca “3B” dediğinde tüm çekimlerde özgün 3B koşulu korunur. Animasyon gerekli gerçek görüntünün yerine geçemez. [Çalışma biçimi ve sınırlamalar](docs/video-direction.md#karma-çekimler-ve-web-animasyonu)
 
 Gerçek grafik entegrasyon testi için `CUETOCUT_TEST_HYPERFRAMES` değerini kurulu çalışma dizinine ayarla ve `python -B -m unittest tests.test_hyperframes tests.test_web_scene` çalıştır. Three.js kuruluysa ayrıca `CUETOCUT_TEST_THREE=1` ayarla ve `python -B -m unittest tests.test_auto_direction tests.test_code_scene` ile gerçek WebGL 2 denemesini çalıştır. Bu testler geçici bir ölçü grafiği, kısa bir SVG animasyonu ve özel GLSL ile Three.js programları işler. Model çağrısı yapmaz.
 
 Kurulum dosyası masaüstü istemcisini ve üretim motoru kaynaklarını taşır. Windows’ta **Üretim hazırlığı** ekranını aç. **Bileşenleri kur**, `requirements-engine.txt` paketleri için ayrı bir Python ortamı hazırlar. Bu ekranda video araçlarını ve depolamayı denetleyebilir, gereken modelleri indirebilirsin. Yerel dosyalar ve iş durumları cihazda saklanır. PostgreSQL Cloud’da çalışır.
+
+0.2.124 ile **Üretim bileşenleri** satırındaki **Temel kurulum (ses paketleri hariç)** seçeneği yalnızca `requirements-core.txt` listesini kurar. Kayıtlı anlatım, desteklenen Windows İngilizce sesi veya zaten yapılandırılmış ayrı VoxCPM2 servisi için kullanabilirsin. Her seçenek kendi ses kaynağını ve ilgili işin diğer hazırlıklarını gerektirir. Varsayılan Türkçe EMA için **Bileşenleri kur** ile aynı ortamı tamamla, ardından Türkçe ses modelini hazırla. Temel kurulum mevcut paketleri kaldırmaz.
+
+Yeni otomatik yönetilen bilgi videolarında sahnenin görsel amacı, cihaz desteği ve zorunlu kaynaklar birlikte değerlendirilir. `direction.json` çekim listesinde `visual_need` amacı, `route` tekniği, varsa `routing` değişiklik gerekçesini gösterir. Türkçe VoxCPM2 tam servisinde konuşma denemeleri sözcükler, sayılar, ses benzerliği, vurgu, duraklama ve tempoya göre karşılaştırılır. Bu ölçümler insan dinleme testinin yerini tutmaz.
+
+Yeni kurgunun sahne kaydındaki `edit` alanı geçişin kare sayısını, varsa müzik vurgusunu ve [Remotion katmanını](docs/remotion.md) gösterir. Konuşma sırasında müzik seviyesi azalır. Altyazı bölümleri okuma hızının izin verdiği yerlerde cümle sınırlarını izler. Mevcut kurguların düzenleme sürümü revizyonlarda korunur.
 
 1. **Üretim hazırlığı → Python’u kur**, Python 3.14 x64’ü yaklaşık 24 MB indirir ve doğrulayıp CueToCut profiline açar. Uygun Python zaten kuruluysa **Yeniden denetle** onu bulur. Python hazır olunca **Bileşenleri kur** seçeneğiyle devam et. **Video araçları → Video araçlarını kur** ile FFmpeg ve FFprobe’u CueToCut içinden indir. CueToCut, Gyan’ın Windows paketini kayıtlı SHA-256 değeriyle doğrular ve kendi klasöründe kullanır. İlk indirme yaklaşık 105 MB. Kurulum için yaklaşık 351 MB boş alan gerekir. İndirme kesilirse aynı üretim diskinde **Video araçlarını kur** ile devam edebilirsin. Mevcut bir kurulumun varsa **Video araçlarının klasörünü seç** ile paketi ya da `bin` klasörünü göster. [Astral Python paketi](https://github.com/astral-sh/python-build-standalone/releases/tag/20261201) · [FFmpeg Windows paketi](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) · [FFmpeg kaynak kodu](https://github.com/FFmpeg/FFmpeg/tree/74e4393595)
 2. Ollama’yı aç. **Konu ve senaryo → Yazım modelini indir** varsayılan `qwen3.5:4b` modelini Ollama üzerinden indirir. **İndirmeyi durdur** ile CueToCut’un isteğini kapatabilir ve daha sonra aynı adımdan yeniden başlatabilirsin. Tamamlanınca CueToCut, modelin Ollama’nın listesinde göründüğünü kontrol eder. [Ollama Windows kurulumu](https://docs.ollama.com/windows) · [Qwen 3.5 4B](https://ollama.com/library/qwen3.5:4b)
@@ -152,7 +202,7 @@ Cloud’daki **Üretim sırası** ekranından çalışan işi duraklatabilirsin.
 
 ## Yerel stüdyo
 
-Windows’ta **Yerel stüdyo** ekranından 15 veya 30 saniyelik bir hikâye başlatabilirsin. İlk eşlemeden sonra Windows açıkken Cloud’daki kanallar bilgisayara kaydedilir. Bir kanal, konu ve süre seç. İstersen bilgisayarındaki bir JPG, PNG, WebP veya MP4’ü projeye ekle. Seçilen dosya işin yeniden başlatılabilmesi için proje klasörüne kopyalanır.
+Windows’ta **Yerel stüdyo** ekranından 15, 30, 45 veya 60 saniyelik bir hikâye başlatabilirsin. İlk eşlemeden sonra Windows açıkken Cloud’daki kanallar bilgisayara kaydedilir. Bir kanal, konu ve süre seç. İstersen bilgisayarındaki bir JPG, PNG, WebP veya MP4’ü projeye ekle. Seçilen dosya işin yeniden başlatılabilmesi için proje klasörüne kopyalanır.
 
 Model hazırlığı tamamlandığında iş bilgisayarda çalışır. **Yerel işler** listesindeki hazır klibi cihazda açabilirsin. Bağlantı dönünce proje, ilerleme ve sürüm bilgileri aynı kimlikle Cloud’a geçer. Medya cihazda kalır ve Cloud’da yalnızca oynatma sırasında istenir. İnternet üzerinden kaynak doğrulayan teknik anlatımları Cloud panelinden başlatabilirsin.
 

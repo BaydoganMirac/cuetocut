@@ -1,4 +1,4 @@
-"""Job-scoped VoxCPM2 service. Only the optional Python environment imports ML packages.
+"""Job-scoped speech service. Only the optional Python environment imports ML packages.
 
 One speaker, one private working directory, one request at a time. The parent's
 pipe is the only transport. No listener, download, prompt logging or idle GPU.
@@ -54,7 +54,24 @@ def load_synth(folder):
     return model.to("cuda").eval()
 
 
+def chatterbox_take(synth, req):
+    import random
+    import numpy as np
+    from scipy.signal import resample_poly
+
+    random.seed(req["seed"])
+    np.random.seed(req["seed"])
+    wave = synth.generate(req["text"], language_id=req["language"],
+                          exaggeration=req["exaggeration"], cfg_weight=req["cfg_weight"],
+                          temperature=req["temperature"])
+    # Resample the standard watermarked output for the timeline.
+    return resample_poly(wave.squeeze(0).cpu().numpy(), 48000, synth.sr)
+
+
 def serve(root, reply):
+    chatter = Path(sys.argv[2]) if len(sys.argv) == 3 else None
+    if chatter:
+        sys.path.insert(0, str(chatter / "packages"))
     import torch
     import soundfile
     from faster_whisper import WhisperModel
@@ -62,16 +79,34 @@ def serve(root, reply):
     if not torch.cuda.is_available():
         return reply({"error": "cuda"})
     torch.set_num_threads(4)
-    synth = load_synth(root / "VoxCPM2")
+    if chatter:
+        from chatterbox.mtl_tts import ChatterboxMultilingualTTS
+        synth = ChatterboxMultilingualTTS.from_local(chatter / "weights", device="cuda", t3_model="v3")
+    else:
+        synth = load_synth(root / "VoxCPM2")
     asr = WhisperModel(str(root / "faster-whisper-small"), device="cpu",
                        compute_type="int8", cpu_threads=4, local_files_only=True)
     work = Path(sys.argv[1])
     ref = str(work / "speaker.wav")
     take = str(work / "take.wav")
+    if chatter:
+        # Freeze the original voice embedding and reference tokens for this job.
+        # generate() still applies the actor's exaggeration for each reading.
+        torch.manual_seed(747)
+        synth.prepare_conditionals(ref)
     prompt = None
     for line in sys.stdin:
         req = json.loads(line)
         language = req["language"]
+        torch.manual_seed(req["seed"])
+        if chatter:
+            if language not in synth.get_supported_languages():
+                return reply({"error": "language"})
+            samples = chatterbox_take(synth, req)
+            soundfile.write(take, trim_edges(samples, 48000), 48000, subtype="PCM_16")
+            torch.cuda.empty_cache()
+            reply({"words": transcribe(asr, take, language), "rate": 48000})
+            continue
         mode = req["mode"]
         options = {"reference_wav_path": ref}
         if mode == "combined":
@@ -82,7 +117,6 @@ def serve(root, reply):
                 reply({"error": "transcript"})
                 continue
             options.update(prompt_wav_path=ref, prompt_text=prompt + " ")
-        torch.manual_seed(req["seed"])
         cache = synth.build_prompt_cache(**options)
         wave, _, _ = synth.generate_with_prompt_cache(
             target_text=req["text"], prompt_cache=cache, cfg_value=2.0,

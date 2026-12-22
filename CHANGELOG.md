@@ -5,11 +5,21 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
 | macOS | Apple Silicon için 0.2.96 önizlemesi indirilebilir. | [Mac sürüm notları](#12-aralık-2026--macos-0296-önizlemesi) |
-| Windows | 0.2.114 önizlemesi indirilebilir. | [Son Windows sürüm notları](#20-aralık-2026--windows-02114-önizlemesi) |
+| Windows | 0.2.115 önizlemesi indirilebilir. | [Son Windows sürüm notları](#22-aralık-2026--windows-02115-önizlemesi) |
 | Cloud | Konuya göre sahne önerileri, Codex Hybrid kuyruğu ve anlatım denetimi yayında. | [Cloud güncellemesi](#18-aralık-2026--cloud-güncellemesi) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.114 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.114-preview/CueToCut-Setup-0.2.114-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.115 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.115-preview/CueToCut-Setup-0.2.115-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
+
+## 22 Aralık 2026 · Windows 0.2.115 önizlemesi
+
+[Kurulum, taşınabilir sürüm ve dosya doğrulama bilgileri](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.115-preview)
+
+- **Kanallar → Düzenle → Kanal tercihleri** bölümünde kanalın varsayılan süresini 15, 30, 45 veya 60 saniye olarak seçebilirsin. Yeni bir videoda süreyi ayrıca değiştirebilirsin.
+- **Tam 3D** ile her sahneyi Blender’da oluşturabilirsin. Windows’ta Cloud işleri için Codex Hybrid’i aç ve Blender’ı hazırla. Yeni bir **Bilgilendirici** videoda yalnızca konuyu yaz. Hazır senaryo veya dosya eklediğinde Tam 3D çekimi başlamaz.
+- Yeni görsel tarzlar arasında izometrik maket, teknik ozalit, piksel sanatı, çizgi roman, suluboya, kâğıt diorama, neon kontur ve karakalem var.
+- Yerel seslendirme, sahne geçişleri ve altyazı zamanlaması için yeni denetimler eklendi. [VoxCPM2 ses kurulumu](docs/vox-full.md) ve [Remotion grafikleri](docs/remotion.md) isteğe bağlı.
+- Her iki Windows paketi de imzasız önizlemedir. İndirilen dosyayı aynı adlı `.sha256` dosyasıyla kontrol edebilirsin.
 
 ## 20 Aralık 2026 · Windows 0.2.114 önizlemesi
 

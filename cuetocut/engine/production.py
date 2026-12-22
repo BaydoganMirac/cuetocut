@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .. import config
 from . import brief as requirements
-from . import remotion, scene_route, spatial, storytelling, web_scene
+from . import art_direction, remotion, scene_route, spatial, storytelling, web_scene
 from . import action, audible, caption_focus, claims, cutout, editorial, footage, measured_diagram, opening, paint, piston, preservation, research, retouch, schematic, sequence, surface, voice_review
 from .captions import CaptionTimingError
 from .cut import assemble, check_story_timing, narration_order_options, opening_duration
@@ -269,6 +269,66 @@ def visual_progress(media, count):
     return label
 
 
+def restage_target(cache, score, findings):
+    """A retake can also survive a restart or a subsequent continuity note on that shot."""
+    from .render import FPS
+    try:
+        issues = json.loads(findings)
+        if not isinstance(issues,list) or len(issues) != 1 or not isinstance(issues[0],dict):
+            return None
+        category = issues[0].get("category")
+        if (category not in ("accuracy", "continuity")
+                and not (category=="visual" and issues[0].get("retake_motion") is True)):
+            return None
+        number = issues[0]["scene"]
+        if type(number) is not int or not 1 <= number <= len(score):
+            return None
+        path = cache/"direction.json"
+        if path.is_symlink() or path.stat().st_size > 2_000_000:
+            return None
+        previous = json.loads(path.read_bytes())
+        if previous["edition"] != storytelling.EDITION or previous["fps"] != FPS:
+            return None
+        # A changed incoming pose must flow into a continuous take, but hints about
+        # the next angle and listener notes alone don't change the current action.
+        ignore = {"next_opening","effect","story_stage","turn","program_beats","program_index"}
+        def identity(beat):
+            return {k:v for k,v in beat.items() if k not in ignore and (k!="incoming" or beat["join"]=="continue")}
+        for index,(old,new) in enumerate(zip(previous["shots"],score,strict=True),1):
+            if (old["scene"] != index or new["scene"] != index
+                    or old["narration"] != new["narration"] or old.get("look") != new.get("look")
+                    or old["references"] != new["references"] or old.get("frames") != new.get("frames")
+                    or (index != number and identity(old) != identity(new))):
+                return None
+        return number
+    except (AttributeError,KeyError,OSError,ValueError,TypeError):
+        return None
+
+
+def inspected_program(cache, provider, beat):
+    """Reuse only an unambiguous, independently inspected take for an unchanged shot."""
+    from .code_scene import source_text
+    if beat.get("program_kind") not in ("webgl","three_code") or not beat.get("frames") or not beat.get("action_cue"):
+        return None
+    matches = []
+    for path in sorted((cache/"graphics").glob(beat["program_kind"]+"-*.mp4"))[:48]:
+        record = path.with_suffix(".json")
+        if path.is_symlink() or record.is_symlink() or not record.is_file() or record.stat().st_size>100000:
+            continue
+        try:
+            check = action.inspect_action(provider,path,beat["action_cue"],beat["narration"],cache,
+                    motion=beat["motion"],check_artifacts=True,procedural=True,cached_only=True)
+            if not check or check.get("state") != "visible":
+                continue
+            source_text(json.loads(record.read_bytes()))
+            video = next(s for s in probe(path)["streams"] if s["codec_type"]=="video")
+            if int(video.get("nb_frames",0)) == beat["frames"]:
+                matches.append(path)
+        except (KeyError,ValueError,OSError,TypeError,StopIteration):
+            continue
+    return matches[0] if len(matches) == 1 else None
+
+
 def make_media(job, project_info, story, base, cache, assets, previous, visual_notes=(), sources=(), *, notify, evidence=(), findings=""):
     send = notify
     existing_only = project_info.get("existing_only", False)
@@ -276,8 +336,21 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
     visuals = [a for a in assets if a["kind"] in ("image", "video")]
     refs = [a for a in assets if a["kind"] == "reference"]
     from . import studio
+    if not previous and job.get("kind") == "produce" and findings:
+        try:
+            issues = json.loads(findings)
+        except (TypeError, ValueError):
+            issues = None
+        if (isinstance(issues,list) and len(issues)==1 and isinstance(issues[0],dict)
+                and issues[0].get("retake_motion") and issues[0].get("category")=="visual"):
+            project_info = dict(project_info, isolated_retake=True)
     score = studio.plan(project_info, story, reuse=bool(previous))
+    settled_index = art_direction.opening_end(score)
     routes = [beat["route"] for beat in score]
+    single = None
+    if (not previous and not assets and job.get("kind") == "produce" and project_info.get("auto_direct")
+            and project_info.get("direct_story") and project_info.get("genre")=="factual" and findings):
+        single = restage_target(cache,score,findings)
     if project_info.get("device_draft"):
         studio.record_score(cache, score)
     group, take_indices = studio.constructed_group(score)
@@ -458,8 +531,24 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                 s.get("program_kind"), "Three.js ile 3B çekim" if source_method == "three" else "Özel web animasyonu")
             notify(f"Sahne {i + 1} · {label}", 32 + int(24*i/len(story["shots"])))
             try:
-                path = web_scene.take(job["provider"], project_info, score[i], sources, cache, notify,
-                                      previous=media[-1] if media else None)
+                stable = (single and i+1 != single
+                          and all(b["scene"] != single for b in score[i].get("program_beats", ()))
+                          and not (i == single and score[i].get("join") == "continue")
+                          and not (single <= settled_index+1 and score[i].get("closing")))
+                prior_take = inspected_program(cache, job["provider"],score[i]) if stable else None
+                take_info = project_info
+                if (single == i+1 and project_info.get("isolated_retake") and score[i].get("drawing_review")):
+                    rejected = inspected_program(cache,job["provider"],score[i])
+                    if rejected:
+                        frame = reference_frame({"path":rejected,"video":True},"end",cache)
+                        take_info = dict(project_info,retake_evidence=frame)
+                intro = media[0] if media and story.get("narrative") else None
+                if (intro and 0 < settled_index < len(media) and
+                        art_direction.can_reference(media[settled_index])):
+                    intro = dict(intro, settled=media[settled_index])
+                path = prior_take or web_scene.take(job["provider"], take_info, score[i], sources, cache, notify,
+                                      previous=media[-1] if media else None,
+                                      opening=intro)
             except ValueError as error:
                 if job["kind"] != "produce" or s.get("motion_take"):
                     raise
@@ -537,7 +626,8 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                     raise QualityFailure(json.dumps([dict(scene=i + 1, category="visual", severity="blocking",detail=detail)],
                         ensure_ascii=False))
                 if not path:
-                    path = gfx.draw(i + 1, s, ref)
+                    path = gfx.draw(i + 1, dict(s, camera_plan=score[i]["camera_plan"])
+                                    if score[i].get("camera_plan") else s, ref)
         is_video = path.suffix.lower() in {".mov", ".mp4", ".webm", ".mkv", ".ogv"}
         generated_motion = (i in animated and not is_video and not prior and
                             routes[i] in ("illustration", "upload", "layers") and not project_info.get("sources_only"))
@@ -563,7 +653,8 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                 path = water_take[0]
                 source_method = "water_impact"
             else:
-                path = gfx.animate(i + 1, path, s["motion"], s.get("motion_take", 0))
+                motion = art_direction.animation_motion(s["motion"], score[i])
+                path = gfx.animate(i + 1, path, motion, s.get("motion_take", 0))
                 source_method = "animated_upload" if s.get("asset_number") else "generated_video"
             is_video = True
         elif layers and not prior:
@@ -571,6 +662,9 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
         source = {"path": path, "video": is_video, "documentary": routes[i] == "catalog",
                   "source_method": source_method, "reused_source": bool(prior),
                   "can_retake_motion": generated_motion and not water_take}
+        framing = previous["scenes"][i].get("camera_plan") if prior else score[i].get("camera_plan")
+        if framing:
+            source["camera_plan"] = framing
         if source_method == "schematic" and is_video:
             if path.stem.endswith(remotion.CACHE_TAG) or (prior and previous["scenes"][i].get("renderer") == "remotion"):
                 source["renderer"] = "remotion"
@@ -632,6 +726,19 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                 later_beat = {key: next_shot.get(key) for key in ("narration", "motion")} if brief and next_shot else None
                 authored = (source_method in ("web", "three") and not prior and job["kind"] == "produce"
                             and not path.name.startswith("orbit-"))
+                direction_checks = {}
+                if authored and job["provider"] != "ollama" and score[i].get("camera_plan"):
+                    camera = score[i]["camera_plan"]
+                    if any(camera.get("travel", [])):
+                        direction_checks["camera_move"] = camera["move"]
+                    if art_direction.directional(score[i]):
+                        direction_checks["directional"] = True
+                    if (camera.get("role") == "insert" and not camera.get("hold") and media
+                            and art_direction.can_reference(media[-1])):
+                        direction_checks["insert_frame"] = reference_frame(media[-1], "end", cache)
+                    if (score[i].get("closing", {}).get("ending") == "resolve" and camera.get("role") == "resolve"
+                            and settled_index < len(media) and art_direction.can_reference(media[settled_index])):
+                        direction_checks["return_frame"] = reference_frame(media[settled_index], "end", cache)
                 observation = action.inspect_action(
                     job["provider"],
                     path,
@@ -649,6 +756,7 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                     # Retain the reviewer only between CPU drawings. Cycles needs the GPU for the next take.
                     follow_up=(source_method != "blender" and routes[i:i + 2] == ["mechanism", "mechanism"]
                                and not spatial.direct(project_info, story, next_shot, i+1)),
+                    **direction_checks,
                 )
                 if (authored and source_method == "web" and not s.get("program_kind")
                         and observation.get("generated_artifact") and not s.get("motion_take")):
@@ -740,7 +848,7 @@ def produce(job, local):
     if not previous and p.get("sources_only") and p.get("genre") == "factual":
         graphics = web_scene.available()
         probe_three = (graphics and job["provider"] in ("codex", "claude", "gemini")
-                       and p.get("style") in ("auto", "technical") and p.get("motion", 1)
+                       and p.get("style") in art_direction.DIRECTED_STYLES and p.get("motion", 1)
                        and (not scene_route.needs_blender(p["brief"]) or scene_route.mixed_3d(p["brief"])))
         three = bool(probe_three and web_scene.three_available())
         scene_route.configure(p, job["provider"], graphics, three=three,
@@ -950,11 +1058,26 @@ def produce(job, local):
     p["direct_story"] = bool(spoken_review)
     approved_text = prior_attempt.get("approved_text") if spoken_review else None
 
+    if (phase == "review_plan" and approved_text and approved_plan and candidate
+            and p.get("auto_direct") and p["genre"] == "factual" and not assets):
+        from . import studio
+        interrupted = studio.interrupted_retake(cache, candidate, failures)
+        if interrupted:
+            recovered, recorded_score = interrupted
+            proof = {}
+            stamp = storytelling.review(job["provider"], p, recovered["shots"], narrative=proof)
+            if stamp == approved_text:
+                recovered["narrative"] = proof
+                candidate = recovered
+                p["recorded_score"] = recorded_score
+                notify("Onaylı seslendirme ve bağımsız çekimler geri yükleniyor", 17)
+
     def listen():
         nonlocal approved_text
         if spoken_review:
+            narrative = candidate.setdefault("narrative", {}) if candidate.get("arc") else None
             approved_text = storytelling.review(job["provider"], {**p, "direct_story": bool(candidate.get("arc"))},
-                                                candidate["shots"], approved_text)
+                                                candidate["shots"], approved_text, narrative=narrative)
     # Resume a rejected original shot with a new camera instead of discarding a reviewed script.
     if p.get("construct_scene") and phase == "plan" and candidate and failures and approved_plan:
         from .construction import retry_scene
@@ -998,6 +1121,16 @@ def produce(job, local):
         visual_notes = ()
         progress_detail = ""
         try:
+            if (phase == "plan" and candidate and spoken_review and p.get("auto_direct") and not assets
+                    and approved_text and approved_plan and p["genre"] == "factual"
+                    and failures and last_rejected_cut.get("issues")
+                    and failures[-1] == json.dumps(last_rejected_cut["issues"],ensure_ascii=False)):
+                number = editorial.repair_program_accuracy(job["provider"],candidate,
+                                 last_rejected_cut["issues"],sources,rejected_sheet)
+                if number:
+                    phase = "review_plan"
+                    notify(f"Sahne {number} · Görüntüdeki neden ve sonuç yeniden planlandı", 17)
+                    save_candidate()
             if not candidate or phase not in ("review_plan", "film"):
                 notify(f"Senaryo ve çekim planı · {attempt}", 12)
                 planning_frames = list(input_frames)
@@ -1034,10 +1167,13 @@ def produce(job, local):
             story = candidate
             if not original_story and p.get("auto_direct") and story.get("film_look"):
                 story["finish"] = "studio-v1"
+                story["edit_version"] = "rhythm-2"
                 if not caption_focus.requested_position(p["brief"]):
                     story["adaptive_captions"] = True
             elif original_story and original_story.get("finish"):
                 story["finish"] = original_story["finish"]
+                if original_story.get("edit_version"):
+                    story["edit_version"] = original_story["edit_version"]
                 if original_story.get("adaptive_captions"):
                     story["adaptive_captions"] = True
                 if (original_story.get("chapters") and len(story["shots"]) == len(original_story["shots"])
@@ -1073,7 +1209,7 @@ def produce(job, local):
                 voice_review.check_load(story["shots"], p["language"])
             if spoken_review:
                 if phase == "review_plan":
-                    notify("Açılış, neden sonuç ilişkisi ve kapanış dinleniyor", 18)
+                    notify("Giriş, gelişme ve sonuç birlikte dinleniyor", 18)
                 listen()
             factual = p["genre"] == "factual"
             evidence = []
@@ -1370,8 +1506,12 @@ def produce(job, local):
                         detail += f" Ardışık kayıtlarda ortanca perde farkı en çok {max(steps):.1f} yarım ses."
                     checks.insert(0, {"name":"Ses tutarlılığı", "passed":True, "detail":detail})
                 if approved_text:
+                    flow = "İlk cümledeki kanca ve sonraki karşılığı anlatım metninde doğrulandı. Akış ve tekrarlar incelendi."
+                    if links := story.get("narrative", {}).get("bridges"):
+                        flow = (f"Açılış ile sonuç arasındaki {len(links)} sahne sırayla incelendi. "
+                                + story["narrative"]["link"])
                     checks.insert(0, {"name":"Anlatım akışı", "passed":True,
-                                      "detail":"İlk cümledeki kanca ve sonraki karşılığı anlatım metninde doğrulandı. Akış ve tekrarlar incelendi."})
+                                      "detail":flow})
                 if review.get("closing"):
                     detail = review["closing"]["observation"]
                     if (tail := scenes[-1].get("voice_tail_ms")) is not None:
@@ -1417,10 +1557,9 @@ def produce(job, local):
                                               rules or (previous or {}).get("brief_rules", {}), notify, cloud_voice=cloud_voice)
                 notify("Yayın paketi hazırlanıyor", 95)
                 if narrator:
-                    credit = CLOUD_VOICE_CREDIT if cloud_voice else voxcpm.CREDIT if use_vox else TURKISH_VOICES[narrator]
-                    if use_vox and any(t.get("engine") == "voxcpm2-full" for s in scenes for t in s.get("performance", [])):
-                        credit = dict(credit, source="https://huggingface.co/openbmb/VoxCPM2")
-                    credits.append({**credit, "role": "narrator"})
+                    narrator_credits = voxcpm.credits(performances) if use_vox else [
+                        CLOUD_VOICE_CREDIT if cloud_voice else TURKISH_VOICES[narrator]]
+                    credits.extend({**credit, "role": "narrator"} for credit in narrator_credits)
                 if any(shot.get("sound") == "shore" for shot in story["shots"]):
                     credits.append({**SHORE_CREDIT, "role": "sound"})
                 credits.extend(music_credits(story))

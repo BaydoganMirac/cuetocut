@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from cuetocut.engine import hyperframes as hf, measured_diagram, schematic
@@ -34,6 +35,7 @@ class HyperFramesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp, patch.object(hf, "installed", return_value=True):
             worker = client.JobAgent.__new__(client.JobAgent)
             worker.root = worker.tools_root = Path(temp)
+            worker.local = SimpleNamespace(path=Path(temp) / "settings")
             worker.storage_problem = lambda: None
             worker.graphics_runtime().mkdir()
             worker.graphics_switch(True)

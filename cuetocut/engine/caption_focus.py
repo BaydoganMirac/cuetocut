@@ -97,6 +97,16 @@ def compose(shot, cues, observation, chapter, *, title=False, locked=False):
         overlaps = [max(0, min(y+14, b*1.28) - max(top-14, a*1.28)) for a,b in focus.values()]
         return (sum(overlaps), abs(y-preferred))
     candidates = [preferred] if locked else [lower, upper, *range(upper, lower, 12)]
+    if "title" in focus and not locked:
+        # The baked title is a known text layer. Estimated regions must not push
+        # a second line of text on top of it when the frame is crowded.
+        below = [y for y in candidates if y-height-extra-14 >= focus["title"][1]*1.28]
+        candidates = below or candidates
+    # An explanatory curve, trail or moving marker can extend well beyond the
+    # detected subject. Prefer a clear safe edge to hugging its bounding box.
+    if not locked and shot.get("visual_need") in {"flow", "graphic", "spatial"}:
+        edges = [y for y in (lower, upper) if y in candidates and not penalty(y)[0]]
+        candidates = edges or candidates
     y = min(candidates, key=penalty)
     actual = "upper" if y < 570 else "lower"
     # Cloud's position enum distinguishes only the two bands. A small displacement

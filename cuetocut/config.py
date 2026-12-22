@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+from .engine.art_direction import LOOKS
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("CUETOCUT_PRODUCTION_DATA", ROOT / ".studio-data")).resolve()
@@ -28,6 +29,7 @@ STYLES = {
     "pastel": "Yumuşak pastel",
     "retro": "Retro baskı",
     "noir": "Siyah beyaz",
+    **{key: look.title for key, look in LOOKS.items()},
 }
 
 

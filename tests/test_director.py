@@ -24,6 +24,26 @@ def example():
 
 
 class DirectorTests(unittest.TestCase):
+    def test_extended_durations_keep_full_blender_and_eight_reviewable_shots(self):
+        from cuetocut.engine import duration, scene_route
+        for seconds, bounds in ((45, (39, 51)), (60, (54, 66))):
+            with self.subTest(seconds=seconds):
+                options = dict(target_seconds=seconds, genre="factual", style="technical")
+                self.assertTrue(scene_route.hybrid_topic(dict(kind="produce", options=options)))
+                project = dict(**options, brief="How a turbo works. Fully 3D Blender.")
+                scene_route.configure(project, "codex", False, blender=True)
+                self.assertTrue(project["construct_scene"])
+                self.assertEqual(duration.DURATION_LIMITS[seconds], bounds)
+                self.assertEqual(duration.DURATION_CHOICES[duration.duration_index(seconds)], seconds)
+                self.assertEqual(len(director.validate({"shots": example()["shots"] * 2}, seconds)), 8)
+                self.assertEqual(len(production_runner.script_passages("motor " * 110, seconds)), 8)
+                with self.assertRaises(ValueError):
+                    director.validate(example(), seconds)
+        self.assertIn("45 saniye", client.local_script_error("motor " * 156, 30))
+        self.assertIn("60 saniye", client.local_script_error("motorcycle " * 106, 45))
+        self.assertIsNone(client.local_script_error("motorcycle " * 106, 60))
+        self.assertEqual(client.JOB_HEADERS["X-CueToCut-Extended-Studio"], "1")
+
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.worker = client.JobAgent(client.LocalPlayback(client.Client("http://127.0.0.1:8765"),
@@ -47,6 +67,18 @@ class DirectorTests(unittest.TestCase):
                 self.create(codex=True, script="Üç kelimelik hazır anlatım")
             with self.assertRaises(client.CloudError):
                 self.create(codex=True, confirmed_language="en")
+
+    def test_local_channel_full_3d_never_defaults_to_ordinary_local_render(self):
+        self.channel.update(default_style="full3d", language="en")
+        self.assertEqual(client.channel_style(self.channel), "technical")
+        with patch.object(director, "plan", side_effect=AssertionError):
+            with self.assertRaisesRegex(client.CloudError, "Tam 3D"):
+                self.worker.create_local_job(self.channel["id"], "V-twin engines", 45, genre="factual")
+        with patch.object(director, "plan", return_value=example()["shots"] * 2) as plan:
+            job = self.worker.create_local_job(self.channel["id"], "V-twin engines", 45, genre="factual",
+                                               mode="hybrid", provider="codex", confirmed_language="en")
+        self.assertEqual(plan.call_args.args[1], "V-twin engines\nFully 3D Blender.")
+        self.assertEqual(job["options"]["style"], "technical")
 
     def test_explicit_cli_call_is_text_only_and_persisted_before_retry(self):
         def capture(command, **kwargs):
@@ -145,6 +177,35 @@ class DirectorTests(unittest.TestCase):
             guide[0]["alternate"] = "Dişli 9 tur döner."
             self.assertFalse(repair())
             self.assertEqual(shot["narration"], guide[0]["narration"])
+
+    def test_interrupted_frame_review_retries_once_without_accepting_stale_output(self):
+        with tempfile.TemporaryDirectory() as work:
+            image = Path(work) / "shot.jpg"
+            image.write_bytes(b"review")
+            attempts = []
+            def invoke(command, **kwargs):
+                folder = kwargs["cwd"]
+                attempts.append(kwargs["timeout"])
+                self.assertEqual((folder/"frame-0.jpg").read_bytes(), b"review")
+                output = folder / "plan.json"
+                self.assertFalse(output.exists())
+                if len(attempts) == 1:
+                    output.write_text('{"ok":false}')
+                    raise subprocess.TimeoutExpired(command, 150)
+                output.write_text('{"ok":true}')
+                return subprocess.CompletedProcess(command, 0, stderr=b"")
+            with (patch.object(director.shutil, "which", return_value="codex"),
+                  patch.object(director.subprocess, "run", side_effect=invoke)):
+                answer = director.codex_json("review", {"properties":{"ok":{}}}, [image])
+            self.assertEqual(answer, {"ok":True})
+            self.assertEqual(attempts, [150,150])
+            with (patch.object(director.shutil, "which", return_value="codex"),
+                  patch.object(director.subprocess, "run", side_effect=subprocess.TimeoutExpired("codex", 1)) as run):
+                for spec,kwargs,n in (({}, {}, 2), ({"properties":{"source":{}}}, {}, 1), ({},{"timeout":2},1)):
+                    with self.assertRaises(director.DirectorTimeout):
+                        director.codex_json("review", spec, [image], **kwargs)
+                    self.assertEqual(run.call_count, n)
+                    run.reset_mock()
 
     def test_provider_failure_does_not_queue_or_downgrade(self):
         with (patch.object(director.shutil, "which", return_value="codex"),

@@ -4,14 +4,16 @@ import hashlib
 import json
 import logging
 import math
+import os
 import re
 import shutil
 import subprocess
 import textwrap
 import wave
 
-from . import caption_focus, film_look, finishing, piston, preservation, source_detail, voice_review, whole_voice
+from . import caption_focus, film_look, finishing, piston, preservation, remotion, source_detail, voice_review, whole_voice
 from .action import spoken_anchor, spoken_time
+from .vox_assets import CHATTERBOX
 from .captions import CaptionTimingError, caption_contrast, fit_caption_cues
 from .media import (
     media_scratch,
@@ -147,7 +149,7 @@ def opening_duration(story, cache, language, recorded=None, shot_count=1):
         return frames / FPS
     voice = Voice(language, cache, story.get("narrator"), story.get("pronunciations", ()))
     voice.continuity = bool(getattr(voice, "speaker", None))
-    whole_voice.prepare(voice, story["shots"])
+    whole_voice.prepare(voice, story["shots"], turn=(story.get("narrative") or {}).get("turn"))
     for number, shot in enumerate(story["shots"][:shot_count], 1):
         if clip := getattr(voice, "passages", {}).get(number):
             frames += whole_voice.frames(clip, number == len(story["shots"]))
@@ -237,7 +239,9 @@ def captioned_narration(voice, shot, cursor, min_frames, scene, check_speed, not
             frames = max(frames, min_frames)
         spoken = [(cursor, cursor + round(seconds_wav(clip)*FPS), shot["narration"])]
         files = {cursor: clip}
-        captions = readable_cues(spoken, shot.get("caption_phrases", []), files, voice.pronunciations)
+        cards = (finishing.phrase_cues(spoken, files, voice.pronunciations)
+                 if directed and not shot.get("caption_phrases") else None)
+        captions = cards or readable_cues(spoken, shot.get("caption_phrases", []), files, voice.pronunciations)
         if check_speed:
             captions = fit_caption_cues(captions, cursor + frames, scene, FPS)
         voice.previous = clip
@@ -333,7 +337,7 @@ def check_story_timing(story, cache, project, animated, notify):
         return
     voice = Voice(project["language"], cache, story.get("narrator"), story.get("pronunciations", ()))
     voice.continuity = bool(getattr(voice, "speaker", None))
-    whole_voice.prepare(voice, story["shots"])
+    whole_voice.prepare(voice, story["shots"], turn=(story.get("narrative") or {}).get("turn"))
     cursor, issues, durations = 0, [], []
     for i, shot in enumerate(story["shots"]):
         moving = i in animated and shot.get("kind") == "illustration" and not shot.get("cutout")
@@ -351,7 +355,13 @@ def check_story_timing(story, cache, project, animated, notify):
         )
         if i == len(story["shots"])-1 and shot.get("cadence"):
             room = DURATION_LIMITS[target][1]*FPS - cursor - frames
-            frames += finishing.release_frames(shot["cadence"], files, frames, room)
+            narrative = bool(story.get("narrative"))
+            frames += finishing.release_frames(shot["cadence"], files, frames, room, narrative=narrative)
+            if narrative and shot["cadence"] in ("resolve", "reflect") and files:
+                end = finishing.speech_end(files[max(files)])
+                if end is not None and frames - (max(files)-min(files)) < (end + .55)*FPS:
+                    raise QualityFailure("Son cümleden sonra sonuç için yer kalmadı. Gelişmedeki bir "
+                                         "ayrıntıyı kısalt ve kapanış cümlesini koru.", category="plan_duration")
             shot["closing_frames"] = frames
         cursor += frames
         durations.append(frames)
@@ -375,7 +385,8 @@ def check_story_timing(story, cache, project, animated, notify):
         cursor = sum(durations)
     low, high = DURATION_LIMITS[target]
     if not low <= cursor / FPS <= high:
-        remedy = "Sonucu ayrı bir detay çekiminde göster veya anlatımı genişlet." if cursor / FPS < low else "Anlatımı kısalt."
+        remedy = ("Sonucu ayrı bir detay çekiminde göster veya anlatımı genişlet." if cursor / FPS < low
+                  else "Anlatımı kısalt. Gelişmedeki tekrarları çıkar ve kapanışın anlamını koru.")
         raise QualityFailure(f"Sesli plan {cursor / FPS:.2f} sn, hedef {target} sn. {remedy}", category="plan_duration")
     return durations
 
@@ -401,15 +412,20 @@ def caption_positions(story, scene_map, scene_cues, title_on_screen, observation
     caption_styles = []
     for i, (shot, scene, cues) in enumerate(zip(story["shots"], scene_map, scene_cues, strict=True)):
         position = shot.get("caption_position","lower")
+        edit = scene.get("edit", {})
+        reserved = bool((title_on_screen and scene["start"] < 3)
+                        or (edit.get("label") and edit.get("overlay") == "remotion"))
         if story.get("adaptive_captions") and social and shot.get("kind") != "documentary":
             chapter = story["chapters"][i] if story.get("chapters") else None
             decision, band = caption_focus.compose(shot, cues, (observations or {}).get(str(i+1)), chapter,
-                    title=bool(title_on_screen and scene["start"] < 3), locked=placement_locked)
+                    title=reserved, locked=placement_locked)
+            if not chapter and story.get("edit_version") == "rhythm-2":
+                band["compact"] = True
             scene.update(caption_focus=decision, caption_band=band)
             position = shot["caption_position"] = decision["position"]
         elif observations:
             decision = caption_focus.layout(shot, cues, observations.get(str(i+1)),
-                locked=placement_locked, title=bool(title_on_screen and scene["start"] < 3))
+                locked=placement_locked, title=reserved)
             scene["caption_focus"] = decision
             if decision["status"] == "moved":
                 position = shot["caption_position"] = decision["position"]
@@ -428,6 +444,39 @@ def caption_positions(story, scene_map, scene_cues, title_on_screen, observation
     return caption_styles
 
 
+def motion_layer(plan, index, count, colors, cache, work, vid, size, frames):
+    """Animate only the pre-approved text or transition. Never alter the speech timeline."""
+    from pathlib import Path
+    root = os.environ.get(remotion.ENV)
+    if not root or not colors:
+        return vid
+    sweep = plan["frames"] if plan["transition"] == "wipe" else 0
+    label = plan.get("label", "")
+    if not sweep and not label:
+        return vid
+    start = plan.get("start", 0)
+    # A late callout has its own clock. A wipe starts on the cut itself.
+    settings = dict(label=label, palette=colors, frames=plan.get("duration", sweep),
+                    type=("accent" if index else "title") if label else "sweep",
+                    count=count, index=index+1, sweep=sweep if not start else 0)
+    output = work / f"graphic{index}.mp4"
+    try:
+        layer = remotion.overlay(Path(root), settings, cache)
+        ff("-i", vid, "-i", layer, "-filter_complex",
+           f"[1:v]scale={size[0]}:{size[1]},format=rgba,setpts=PTS-STARTPTS+{start}/{FPS}/TB[fg];"
+           "[0:v][fg]overlay=eof_action=pass:repeatlast=0[v]",
+           "-map", "[v]", "-an", "-frames:v", str(frames), "-c:v", "libx264", "-preset", "fast",
+           "-crf", "15", "-pix_fmt", "yuv420p", output)
+        if int(probe(output)["streams"][0]["nb_frames"]) != frames:
+            raise ValueError("Hareketli yazı çekim süresini değiştirdi.")
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError, KeyError, IndexError) as error:
+        logging.getLogger(__name__).warning("Remotion katmanı hazırlanamadı (%s).", type(error).__name__)
+        plan["overlay"] = "fallback"
+        return vid
+    plan["overlay"] = "remotion"
+    return output
+
+
 @speech_batch()
 def assemble(story, media, output, cache, language, narration_audio, notify, recorded=None, *,
              platform_exports=False, inspect_motion=None, caption_checks=None, observation=None,
@@ -440,6 +489,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
     cursor = 0
     opening = story["shots"][0]
     directed = story.get("finish") == "studio-v1"
+    rhythm = directed and story.get("edit_version") in ("rhythm-1", "rhythm-2")
     colors = film_look.PALETTES.get(story.get("film_look", {}).get("palette")) if directed else None
     hd = directed and any(s.get("source_method") in ("web","three") for s in media)
     size = (1080, 1920) if hd else (720, 1280)
@@ -450,7 +500,8 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
     if narration_audio and (not recorded or len(recorded["groups"]) != len(story["shots"])):
         raise ValueError("Ses kaydı için zamanlanmış konuşma dökümü gerekli.")
     if not narration_audio:
-        whole_voice.prepare(voice, story["shots"], locks, previous_scenes)
+        whole_voice.prepare(voice, story["shots"], locks, previous_scenes,
+                            turn=(story.get("narrative") or {}).get("turn"))
     with media_scratch(output) as temp:
         from pathlib import Path
 
@@ -585,9 +636,19 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             transition_from = None
             continuous = directed and (shot.get("join") == "continue" or (
                 i and shot.get("orbit_take") and story["shots"][i-1].get("orbit_take")))
-            if videos and not continuous and shot.get("transition") in ("dissolve", "fade"):
+            edit = {}
+            if rhythm:
+                if preservation.includes(locks or {}, i+1, "visual"):
+                    edit = dict(previous_scenes[i].get("edit", {}))
+                else:
+                    accent = spoken_time(shot.get("accent") or "", spoken_cues, cursor, speech_files, voice.pronunciations)
+                    edit = finishing.edit_plan(story, i, frames, continuous, synced_at if synced_at is not None else cue,
+                                               accent, title_on_screen,
+                                               captions=[(a-cursor, b-cursor, line) for a,b,line in captions])
+            transition = edit.get("transition", shot.get("transition"))
+            if videos and not continuous and transition in ("dissolve", "fade", "wipe"):
                 edited = work / f"transition{i}.mp4"
-                if shot["transition"] == "fade":
+                if transition == "fade":
                     ff(
                         "-i",
                         vid,
@@ -602,7 +663,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                     )
                 else:
                     previous = work / f"last{i}.png"
-                    ff("-sseof", "-0.09", "-i", videos[-1], "-frames:v", "1", previous)
+                    ff("-sseof", "-0.06" if edit else "-0.09", "-i", videos[-1], "-frames:v", "1", previous)
                     transition_from = digest(previous)
                     ff(
                         "-i",
@@ -614,6 +675,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                         "-i",
                         previous,
                         "-filter_complex",
+                        finishing.transition_filter(edit) if edit else
                         "[1:v]format=yuva420p,fade=t=out:d=0.36:alpha=1[old];[0:v][old]overlay=shortest=1[v]",
                         "-map",
                         "[v]",
@@ -627,6 +689,15 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                         edited,
                     )
                 vid = edited
+            if edit and edit.get("overlay", "auto") != "fallback":
+                locked = preservation.includes(locks or {}, i+1, "visual")
+                if not locked or edit.get("overlay") == "remotion":
+                    edit.pop("overlay", None)
+                    vid = motion_layer(edit, i, len(media), colors, cache, work, vid, size, frames)
+                if edit.get("overlay") == "remotion" and i == 0:
+                    title_on_screen = ""
+                elif edit.get("overlay") == "fallback":
+                    notify(f"Sahne {i+1} · Remotion katmanı kullanılamadı, temel kurgu korundu.", 80)
             videos.append(vid)
             cover = output / f"scene-{i + 1}.jpg"
             extract_frame(vid, cover, min(0.3, frames / FPS / 2), 320)
@@ -636,6 +707,9 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             scene_map.append(
                 {
                     "number": i + 1,
+                    **({"edit":edit} if edit else {}),
+                    **({"routing":shot["routing"]} if shot.get("routing") else {}),
+                    **({"camera_plan":source["camera_plan"]} if source.get("camera_plan") else {}),
                     "source_detail": source_detail.measure(metadata, source, shot, dx, dy, output_width=size[0]),
                     **({"speech_review": speech_review} if speech_review else {}),
                     "voice_files": {} if narration_audio else voice_fingerprints(files),
@@ -692,7 +766,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
         write_captions(
             work, subtitles, title_on_screen, (720, 1280), columns=24,
             styles=caption_styles, margins=(65, 108, 220), social=story.get("social_caption_layout", False), colors=colors,
-            bands=bands,
+            bands=bands, balanced=rhythm,
         )
         args = ["-f", "concat", "-safe", "1", "-i", join_list(work, "video.txt", videos)]
         if narration_audio:
@@ -714,7 +788,8 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
         preservation.stamp_audio(scene_map, audios, narration_audio, work / "effects.wav",
                                  work / "music.wav" if music_tracks else None)
         preservation.verify(locks, previous_scenes, scene_map)
-        mix = (finishing.mix_graph(mix_inputs, samples) if directed else
+        chatter = any(t.get("engine") == CHATTERBOX for s in scene_map for t in s.get("performance", ()))
+        mix = (finishing.mix_graph(mix_inputs, samples, duck=rhythm, extra_headroom=chatter) if directed else
                f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:duration=first:normalize=0,"
                f"{master_audio(samples)}[mix]")
         ff(
@@ -765,7 +840,7 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             try:
                 ff("-f", "concat", "-safe", "1", "-i", "video.txt", "-an", "-c:v", "copy", variants / "picture.mp4", cwd=work)
                 write_captions(work, subtitles, title_on_screen, (720, 1280), columns=24, styles=caption_styles,
-                               social="tiktok", colors=colors, bands=bands)
+                               social="tiktok", colors=colors, bands=bands, balanced=rhythm)
                 shutil.copyfile(work / "baslik-ve-altyazi.ass", variants / "tiktok.ass")
             except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
                 for name in ("picture.mp4", "tiktok.ass"):

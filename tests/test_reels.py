@@ -39,6 +39,15 @@ class ReelsTests(unittest.TestCase):
         return dict(hooks=hooks, shots=[dict(narration=line,opening="Door",action="A hand moves.",
                                             method="diagram") for line in lines])
 
+    def test_spoken_setup_guides_both_turkish_hook_calls_except_lists_and_fiction(self):
+        for topic,genre,expected in (("Kapı nasıl açılır?", "factual", True),
+                                     ("Üç ipucu", "factual", False), ("Kapı", "fiction", False)):
+            with patch.object(director,"codex_json",side_effect=[dict(hooks=self.paired()["hooks"]),
+                                                                 dict(shots=self.paired()["shots"])]) as ask:
+                director.plan(ROOT,topic,15,genre,"tr","auto")
+            self.assertEqual("ilk iki cümlede duyur" in ask.call_args_list[0].args[0],expected)
+            self.assertEqual("olası son anı" in ask.call_args_list[1].args[0],expected)
+
     def test_turkish_skill_and_schema_are_scoped_to_the_language(self):
         for lang in ("tr", "tr-TR", "TR-cy"):
             payloads = [dict(hooks=self.paired()["hooks"]), dict(shots=self.paired()["shots"])]
@@ -84,7 +93,8 @@ class ReelsTests(unittest.TestCase):
         self.assertEqual(reels.first_breath("Kâğıt suda."),4)
 
     def test_failed_pair_rewrites_both_scenes_in_preview(self):
-        end = dict(final_quote="Kapı duvara çizilmiş.", final_role="answer")
+        end = dict(final_quote="Kapı duvara çizilmiş.", final_role="answer", middle_scene=3,
+                   middle_quote="Yerdeki gölgeye bak.", link="Gölge çizimi ele veriyor.", landing="new_understanding")
         bad = verdict(verdict="missing_link", scene=2, reason="İkinci söz ilkini unutuyor.", **end)
         ok = verdict(opening="kapı hep açık",change="kimse giremiyor",payoff="duvara çizilmiş", **end)
         responses = [dict(hooks=self.paired()["hooks"]),preview(dict(shots=self.paired()["shots"]))]
@@ -182,9 +192,13 @@ class ReelsTests(unittest.TestCase):
             self.assertEqual(issue["category"],"story_arc")
 
     def test_preview_is_text_only_rechecks_and_recovers_without_sending_context(self):
-        end = dict(final_quote=LINES[-1], final_role="answer")
+        end = dict(final_quote=LINES[-1], final_role="answer", middle_scene=3, middle_quote=LINES[2],
+                   link="Boşluklar yoğunluğu düşürüyor.", landing="result",
+                   bridges=[dict(quote=line, effect="Boşluklar yoğunluğu düşürüyor.", role="advances")
+                            for line in LINES[1:-1]])
         rejects = verdict(verdict="weak_hook", reason="Açılışta buz yok.", **end)
-        replies = [preview(answer()), rejects, preview(answer()), verdict(**end)]
+        proof = dict(first=3, evidence=LINES[2:], verdict="explicit", reason=end["link"])
+        replies = [preview(answer()), rejects, preview(answer()), verdict(**end), proof]
         with patch.object(director,"codex_json",side_effect=replies) as ask:
             result = director.reel_script(ROOT, "Ice", 15, "factual", "ja", model="gpt-6.3-astra")
         self.assertEqual(result["arc"]["answer"], LINES[-1])

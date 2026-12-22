@@ -116,7 +116,8 @@ def ambient_score(path, scenes):
             for channel, detune in enumerate((.9983,1.0017)):
                 phase = w*detune + .05*np.sin(2.9*t+key)
                 layer[:,channel] += fade*(np.sin(phase)+.14*np.sin(2*phase+.8))/(j+1)
-        for offset, note in ((.08,(74,77,76,69)[i%4]), (.62*(end-start)/rate,74 if i==len(scenes)-1 else 69)):
+        beat = scene.get("edit", {}).get("beat", .62*(end-start)/rate)
+        for offset, note in ((.08,(74,77,76,69)[i%4]), (beat,74 if i==len(scenes)-1 else 69)):
             p = np.maximum(0,t-offset)
             phase = math.tau*440*2**((note-69)/12)*p
             bell = (.56*np.sin(phase)+.12*np.sin(phase*2.001))*np.minimum(1,p/.02)*np.exp(-p/1.12)

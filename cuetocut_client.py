@@ -27,7 +27,8 @@ from websockets.sync.client import connect
 # The development launcher can run this script directly from the client directory.
 if not __package__ and not getattr(sys, "frozen", False) and Path(__file__).resolve().parent.name == "client":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cuetocut.engine import director, hyperframes, remote, remotion, source_api, storytelling, vox_assets
+from cuetocut.engine import art_direction, director, hyperframes, remote, remotion, source_api, storytelling, vox_assets
+from cuetocut.engine.duration import DURATION_CHOICES, DURATION_LIMITS, duration_index
 from cuetocut.engine.scene_route import supports_sources, hybrid_topic, wants_3d, mixed_3d, needs_blender, wants_three
 from cuetocut.engine.ema_assets import EMA_FILES, EMA_MODELS_ENV, EMA_REPO, EMA_REVISION, HYBRID_VOICES, managed_ema_file
 
@@ -91,7 +92,7 @@ PAIRING_CODE = re.compile(r"[A-HJ-NP-Z2-9]{12}")
 WINDOWS_VERSION = r"[0-9]{1,4}(?:\.[0-9]{1,4}){2}"
 RELEASES_PAGE = "https://github.com/BaydoganMirac/cuetocut/releases"
 CHANGELOG_PAGE = "https://github.com/BaydoganMirac/cuetocut/blob/main/CHANGELOG.md"
-JOB_HEADERS = {"X-CueToCut-Idea-Availability": "1",
+JOB_HEADERS = {"X-CueToCut-Idea-Availability": "1", "X-CueToCut-Extended-Studio": "1",
                "X-CueToCut-Related-Ideas": "1", "X-CueToCut-Script-Input": "1", "X-CueToCut-Draft-Media": "1",
                "X-CueToCut-Continue-Job": "1", "X-CueToCut-Idea-Performance": "1", "X-CueToCut-Idea-TikTok": "1",
                "X-CueToCut-Scene-Locks": "1",
@@ -124,7 +125,8 @@ def suggested_genre(topic):
 
 LOCAL_STYLES = {"auto": "Stüdyo seçsin", "gouache": "Guaj illüstrasyon", "cinema": "Sinematik gerçekçilik",
                 "documentary": "Belgesel", "ink": "Mürekkep çizim", "clay": "Kil animasyonu", "technical": "Teknik şema",
-                "collage": "Editoryal kolaj", "pastel": "Yumuşak pastel", "retro": "Retro baskı", "noir": "Siyah beyaz"}
+                "collage": "Editoryal kolaj", "pastel": "Yumuşak pastel", "retro": "Retro baskı", "noir": "Siyah beyaz",
+                **{k: v.title for k, v in art_direction.LOOKS.items()}}
 SETUP_NAMES = {"engine": "Üretim bileşenleri", "ffmpeg": "Video araçları", "disk": "Depolama", "memory": "Boş bellek",
                "writer": "Konu ve senaryo", "graphics": "Görsel ve hareket", "voice": "Türkçe anlatım", "voice_en": "İngilizce anlatım"}
 SETUP_GUIDANCE = {
@@ -217,6 +219,8 @@ def setup_route(report, existing, choice="auto"):
 
 def channel_style(channel):
     value = channel.get("default_style")
+    if value == "full3d":
+        return "technical"
     return value if isinstance(value, str) and value in LOCAL_STYLES else "auto"
 
 
@@ -1099,7 +1103,15 @@ def read_json(path):
         return None
 
 
+STYLE_GROUPS = {
+    "Sinema": ("cinema", "documentary", "noir"),
+    "Çizim": ("gouache", "ink", "pastel", "watercolor", "comic", "graphite", "pixel"),
+    "Teknik": ("technical", "blueprint", "neon"),
+    "Hacim": ("clay", "isometric", "papercut"),
+    "Baskı": ("collage", "retro"),
+}
 STYLE_USES = {
+    **{k: v.use for k, v in art_direction.LOOKS.items()},
     "cinema":"Karakter ve mekân odaklı öyküler", "documentary":"Ürün, yer ve olay anlatıları",
     "technical":"Mekanizmalar ve ölçüler", "gouache":"Masallar ve doğa öyküleri",
     "ink":"Portreler ve tarih", "clay":"El yapımı hissi taşıyan öyküler", "collage":"Arşiv ve belge anlatıları",
@@ -1305,13 +1317,13 @@ def local_script_error(script, target):
         return "Hazır senaryodaki çok uzun kelimeyi veya boşluksuz bölümü düzenle."
     # The Cloud preflight uses the same subtitle speed and duration limits.
     caption_rate = 20
-    duration_limits = {15: 20, 30: 36}
     characters = sum(len(normalize("NFC", word)) for word in words)
     minimum = (characters + caption_rate - 1) // caption_rate
-    if minimum > duration_limits[target]:
+    if minimum > DURATION_LIMITS[target][1]:
         message = f"Altyazı için en az {minimum} saniye gerekiyor."
-        if target == 15 and minimum <= duration_limits[30]:
-            return message + " Süreyi 30 saniyeye çıkar veya metni kısalt."
+        for seconds, (_, limit) in DURATION_LIMITS.items():
+            if seconds > target and minimum <= limit:
+                return message + f" Süreyi {seconds} saniyeye çıkar veya metni kısalt."
         return message + " Metni kısalt."
     return None
 
@@ -1589,6 +1601,8 @@ class JobAgent:
 
     def engine_environment(self, **options):
         environment = {**os.environ, "CUETOCUT_PRODUCTION_DATA": str(self.data), EMA_MODELS_ENV: str(self.ema_models_folder()), **options}
+        if blender := self.linked_tool("blender"):
+            environment["CUETOCUT_BLENDER"] = str(blender)
         for name, variable in remote.KEYS.items():
             environment.pop(variable, None)
             environment.pop("CUETOCUT_KEY_" + name.upper(), None)
@@ -1650,12 +1664,18 @@ class JobAgent:
             raise CloudError("Kaynağa ulaşılamadı. İnternet bağlantını kontrol edip tekrar dene.") from None
         write_local(path, protect(key.encode("ascii"), True))
 
-    def production_environment(self, **options):
+    def graphics_environment(self, **options):
         environment = self.engine_environment(**options)
         if self.graphics_enabled():
             environment[hyperframes.ENV] = str(self.graphics_runtime())
+        elif self.linked_tool("graphics"):
+            environment.pop(hyperframes.ENV, None)
         if runtime := self.remotion_runtime():
             environment[remotion.ENV] = str(runtime)
+        return environment
+
+    def production_environment(self, **options):
+        environment = self.graphics_environment(**options)
         for provider, variable in source_api.KEY_ENV.items():
             try:
                 environment[variable] = self.source_key(provider)
@@ -1664,22 +1684,48 @@ class JobAgent:
         return environment
 
     def graphics_runtime(self):
-        return self.tools_root / ("graphics-" + hyperframes.VERSION)
+        return self.linked_tool("graphics") or self.tools_root / ("graphics-" + hyperframes.VERSION)
 
-    @property
-    def remotion_file(self):
-        return self.local.path.parent / "remotion.dpapi"
-
-    def remotion_runtime(self):
+    def linked_tool(self, name):
         try:
-            if self.remotion_file.is_file():
-                return Path(protect(self.remotion_file.read_bytes(), False).decode())
+            path = self.local.path.parent / (name + ".dpapi")
+            if path.is_file():
+                root = Path(protect(path.read_bytes(), False).decode())
+                if root.is_absolute():
+                    return root
         except (OSError, ValueError):
             return None
 
+    def set_tool_link(self, name, root):
+        path = self.local.path.parent / (name + ".dpapi")
+        if root is None:
+            path.unlink(missing_ok=True)
+        else:
+            write_local(path, protect(str(root).encode(), True))
+
+    def select_blender(self, executable):
+        if executable is None:
+            self.set_tool_link("blender", None)
+            return
+        path = Path(executable).resolve()
+        if path.name.lower() != "blender.exe" or not path.is_file():
+            raise CloudError("Blender klasöründeki blender.exe dosyasını seç.")
+        try:
+            version = subprocess.run([str(path), "--version"], capture_output=True, check=True, timeout=12,
+                                     env=hyperframes.environment(), stdin=subprocess.DEVNULL,
+                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+        except (OSError, subprocess.SubprocessError):
+            raise CloudError("Blender başlatılamadı. Seçtiğin kurulumu kontrol et.") from None
+        if not re.match(rb"Blender \d+\.\d+", version):
+            raise CloudError("Seçilen dosya Blender sürümünü bildirmedi.")
+        self.set_tool_link("blender", path)
+
+    def remotion_runtime(self):
+        return self.linked_tool("remotion")
+
     def remotion_switch(self, enable, existing=None):
         if not enable:
-            self.remotion_file.unlink(missing_ok=True)
+            self.set_tool_link("remotion", None)
             return
         assets = self.root / "cuetocut/engine/assets/remotion"
         if existing:
@@ -1692,27 +1738,67 @@ class JobAgent:
                 remotion.install(root, assets)
             except subprocess.TimeoutExpired as error:
                 raise CloudError("Remotion kurulumu zaman aşımına uğradı.") from error
-        write_local(self.remotion_file, protect(str(root).encode(), True))
+        self.set_tool_link("remotion", root)
 
     def graphics_enabled(self):
-        return (self.graphics_runtime() / ".enabled").is_file() and hyperframes.installed(self.graphics_runtime())
-
-    def graphics_switch(self, enable, *, three=False):
-        self.tool_install_root()
+        if root := self.linked_tool("graphics"):
+            return hyperframes.compatible(root, self.root / "cuetocut/engine/assets/hyperframes")
         root = self.graphics_runtime()
+        return (root / ".enabled").is_file() and hyperframes.installed(root)
+
+    def graphics_switch(self, enable, *, three=False, existing=None):
+        assets = self.root / "cuetocut/engine/assets/hyperframes"
+        if enable and existing:
+            root = Path(existing).resolve()
+            if not hyperframes.compatible(root, assets):
+                raise CloudError("Bu klasörde uyumlu bir CueToCut HyperFrames kurulumu bulunamadı.")
+            self.set_tool_link("graphics", root)
+            return
+        root = self.tool_install_root() / ("graphics-" + hyperframes.VERSION)
         marker = root / ".enabled"
         if not enable:
             marker.unlink(missing_ok=True)
+            self.set_tool_link("graphics", None)
             return
         try:
-            hyperframes.install(root, self.root / "cuetocut/engine/assets/hyperframes")
+            hyperframes.install(root, assets)
+            if three:
+                hyperframes.install_three(root)
         except subprocess.TimeoutExpired as error:
             raise CloudError("Grafik kurulumu zaman aşımına uğradı. Bağlantını denetleyip tekrar dene.") from error
+        except ValueError as error:
+            raise CloudError(str(error)) from error
         marker.touch()
-        if three:
-            hyperframes.install_three(root)
+        self.set_tool_link("graphics", None)
 
-    def prepare_dependencies(self, stopped=None):
+    def check_graphics(self, stopped):
+        if not (python := self.python()):
+            raise CloudError("Deneme çekimi için önce Python’u kur.")
+        if problem := self.check_work_resources():
+            raise CloudError(problem)
+        self.data.mkdir(parents=True, exist_ok=True)
+        env = self.graphics_environment()
+        for variable in source_api.KEY_ENV.values():
+            env.pop(variable, None)
+        try:
+            with (device_slot(self.data, compute=True), tempfile.TemporaryFile() as report,
+                  tempfile.TemporaryDirectory(prefix="ctc-check-") as folder):
+                run_preparation_process([python, "-B", "-S", "-m", "cuetocut.engine.graphics_check", folder], stopped,
+                                        timeout=600, cwd=self.root, env=env, stdout=report, stderr=subprocess.DEVNULL)
+                report.seek(0)
+                results = json.load(report)
+                if not isinstance(results, dict) or not results or not all(isinstance(v, str) for v in results.values()):
+                    raise ValueError("Invalid graphics report")
+        except DeviceBusy:
+            raise CloudError("Devam eden üretim bittikten sonra yeniden dene.") from None
+        except (OSError, ValueError, subprocess.SubprocessError):
+            raise CloudError("Deneme çekimi tamamlanamadı. Python bileşenlerini ve geçici diski kontrol et.") from None
+        if self.linked_tool("graphics") and not env.get(hyperframes.ENV):
+            for name in ("HyperFrames", "HTML", "WebGL 2", "Three.js"):
+                results[name] = "Bağlı klasör doğrulanamadı."
+        return results
+
+    def prepare_dependencies(self, stopped=None, *, core=False):
         stopped = self.stop.is_set if stopped is None else stopped
         self.tool_install_root()
         if stopped():
@@ -1720,7 +1806,8 @@ class JobAgent:
         bootstrap = self.base_python()
         if not bootstrap:
             raise CloudError(PROBE_PROBLEMS["python_missing"])
-        if not self.requirements.is_file():
+        requirements = self.requirements.with_name("requirements-core.txt") if core else self.requirements
+        if not requirements.is_file():
             raise CloudError("Bu kurulum paketinde üretim bileşenleri eksik. CueToCut’u yeniden kur.")
         log = self.python_env.parent / "setup.log"
         log.parent.mkdir(parents=True, exist_ok=True)
@@ -1734,13 +1821,15 @@ class JobAgent:
                 output = {"stdout": diagnostics, "stderr": subprocess.STDOUT, "env": environment}
                 run_preparation_process([bootstrap, "-I", "-m", "venv", str(self.python_env)], stopped, timeout=180, **output)
                 pip = [str(virtual), "-I", "-m", "pip", "--disable-pip-version-check"]
-                run_preparation_process([*pip, "install", "--no-cache-dir", "-r", str(self.requirements)], stopped,
+                run_preparation_process([*pip, "install", "--no-cache-dir", "-r", str(requirements)], stopped,
                                         timeout=1800, **output)
                 run_preparation_process([*pip, "check"], stopped, timeout=60, **output)
         except (OSError, subprocess.SubprocessError) as error:
             raise CloudError("Bileşen kurulumu tamamlanamadı. Disk alanını ve interneti kontrol edip yeniden dene.") from error
         write_local(finished, b"ok")
         self.recheck.set()
+        if core:
+            return "Temel kurulum tamamlandı. Yerleşik Türkçe ses paketlerini daha sonra ekleyebilirsin."
 
     def ema_models_folder(self):
         return self.data / "models" / "ema-lightning"
@@ -2057,7 +2146,7 @@ class JobAgent:
     def set_full_voice(self, root):
         if root:
             if not vox_assets.service_ready(root, verify=True):
-                raise CloudError("Tam VoxCPM2 paketi doğrulanamadı. Kurulum klasörünü denetle.")
+                raise CloudError(f"{vox_assets.engine_name(root)} doğrulanamadı. Kurulum klasörünü ve paylaşılan çalışma ortamını denetle.")
             write_local(self.full_voice_file, protect(str(root).encode(), True))
         else:
             self.full_voice_file.unlink(missing_ok=True)
@@ -2075,7 +2164,7 @@ class JobAgent:
         self.tool_install_root()
         if root := self.full_voice_root():
             if not vox_assets.service_ready(root, verify=True):
-                raise CloudError("Tam VoxCPM2 paketi doğrulanamadı.")
+                raise CloudError(f"{vox_assets.engine_name(root)} paketi doğrulanamadı.")
             return
         if self.vox_config.is_file() and self.vox_ready():
             if not vox_assets.ready(vox_assets.paths(self.vox_folder, self.vox_config), full=True):
@@ -2665,7 +2754,7 @@ class JobAgent:
             return None
         if (not isinstance(draft, dict) or not isinstance(draft.get("id"), str) or
                 not isinstance(draft.get("topic"), str) or not isinstance(draft.get("script"), str) or
-                draft.get("seconds") not in (15, 30) or draft.get("genre", "fiction") not in tuple(LOCAL_GENRES) or
+                draft.get("seconds") not in DURATION_LIMITS or draft.get("genre", "fiction") not in tuple(LOCAL_GENRES) or
                 (draft.get("style") is not None and
                  (not isinstance(draft["style"], str) or draft["style"] not in LOCAL_STYLES))):
             raise ValueError("Invalid studio draft")
@@ -2697,11 +2786,11 @@ class JobAgent:
             raise CloudError("Video türünü seç.")
         if visual_style is not None and (not isinstance(visual_style, str) or visual_style not in LOCAL_STYLES):
             raise CloudError("Galeriden bir görsel tarz seç.")
-        if seconds in (15, 30) and (problem := local_script_error(script, seconds)):
+        if seconds in DURATION_LIMITS and (problem := local_script_error(script, seconds)):
             raise CloudError(problem)
         if script and not topic:
             topic = " ".join(script.split())[:100].strip()
-        if not 3 <= len(topic) <= 2500 or seconds not in (15, 30):
+        if not 3 <= len(topic) <= 2500 or seconds not in DURATION_LIMITS:
             raise CloudError("Konuyu 3–2500 karakterle yaz ve bir süre seç.")
         if self.local.online.is_set():
             try:
@@ -2711,6 +2800,13 @@ class JobAgent:
         profile = next((item for item in self.channels if item["id"] == channel), None)
         if not profile:
             raise CloudError("Cloud’a bağlanıp bir kanal oluştur veya mevcut kanalını yeniden seç.")
+        if profile.get("default_style") == "full3d" and visual_style is None:
+            if mode != "hybrid" or provider != "codex" or genre != "factual" or script or source:
+                raise CloudError("Tam 3D için yalnızca konu yaz. Bilgilendirici ve Hybrid → Codex seç. Blender gerekli.")
+            direction = "\nFully 3D Blender."
+            if len(topic) + len(direction) > 2500:
+                raise CloudError("Tam 3D için konuyu 2482 karaktere kısalt.")
+            topic += direction
         job = {"id": jid, "project": jid, "kind": "produce", "title": " ".join(topic.split())[:100].strip(),
                "topic": topic, "channel": channel, "channel_name": profile["name"], "concept": profile["concept"],
                "language": profile["language"], "base": None, "comments": [], "local_created": time.time(),
@@ -2727,7 +2823,8 @@ class JobAgent:
             if mode not in ("hybrid","cloud") or provider not in remote.LABELS or codex:
                 raise CloudError("Üretim modu veya sağlayıcı desteklenmiyor.")
             if script or source or not supports_sources(job):
-                raise CloudError("Bilgilendirici türünü ve Stüdyo seçsin, Teknik şema veya Belgesel tarzını seç. Yalnızca konu gir.")
+                raise CloudError("Yalnızca konu gir. Bilgilendirici türünü ve uyumlu bir tarzı seç. " +
+                                 ", ".join(LOCAL_STYLES[k] for k in art_direction.SOURCE_STYLES))
             if confirmed_language != profile["language"]:
                 raise CloudError("Kanal dilini kontrol edip tekrar başlat.")
             keys = {name:self.ai_key(name) for name in remote.required_keys(mode, provider)}
@@ -3367,7 +3464,7 @@ class JobAgent:
     def language_wait(self, job):
         if job.get("mode") in ("hybrid", "cloud"):
             if (job.get("provider") == "codex" and needs_blender(job.get("topic",""))
-                    and job.get("options",{}).get("style","auto") in ("auto","technical")
+                    and job.get("options",{}).get("style","auto") in art_direction.DIRECTED_STYLES
                     and (self.readiness or {}).get("blender_ready") is False):
                 return "Bu çekim için Blender kur ve Üretim hazırlığı ekranında Yeniden denetle’yi seç."
             checks = (self.readiness or {}).get("checks", {})
@@ -4247,7 +4344,7 @@ def run(*, sign_in=False):
         if picking:
             inspector.grid(row=0, column=0, sticky="ew", padx=0, pady=0)
             card.grid(row=1, column=0, pady=(18, 0))
-            cover.configure(height=240 if compact else 298)
+            cover.configure(height=196 if compact else 264)
             cover.pack(fill="x")
             style_action.configure(text="Bu tarzla devam et", image=cached_icon("studio", "#09251e"),
                                    style="Hero.Action.TButton")
@@ -4263,7 +4360,7 @@ def run(*, sign_in=False):
         elif dock:
             inspector.grid(row=0, column=1, sticky="ne", padx=(22, 0), pady=0)
             style_title.pack(fill="x", pady=(8, 8))
-            cover.configure(width=306, height=195)
+            cover.configure(width=306, height=160)
             cover.pack(fill="x")
             cover_caption.pack(fill="x", pady=(8, 8))
             choices.pack(fill="x")
@@ -4271,7 +4368,7 @@ def run(*, sign_in=False):
                                    style="Secondary.Action.TButton")
             style_action.pack(fill="x", pady=(10, 0))
         if picking or dock:
-            columns = 5 if dock or compact else 10
+            columns = 5 if dock else 6 if compact else 9
             for i in range(10):
                 choices.columnconfigure(i, weight=int(i < columns), uniform="looks" if i < columns else "")
             for i, tile in enumerate(style_tiles):
@@ -4712,7 +4809,7 @@ def run(*, sign_in=False):
     studio_duration_box = tk.Frame(studio_top_grid, bg=surface)
     studio_duration_box.grid(row=0, column=2, sticky="ew")
     label(studio_duration_box, "Hedef süre", weight="bold").pack(fill="x")
-    studio_duration = ttk.Combobox(studio_duration_box, values=("30 saniye", "15 saniye"), state="readonly", width=12)
+    studio_duration = ttk.Combobox(studio_duration_box, values=tuple(f"{s} saniye" for s in DURATION_CHOICES), state="readonly", width=12)
     studio_duration.current(0)
     studio_duration.pack(fill="x", pady=(3, 0))
 
@@ -6216,7 +6313,7 @@ def run(*, sign_in=False):
             studio_channel_media = (draft["channel"], tuple(map(device_path, draft["channel_media"])))
         studio_media = tuple(map(device_path, draft["media"]))
         studio_style_override = draft["style"]
-        studio_duration.current(int(draft["seconds"] == 15))
+        studio_duration.current(duration_index(draft["seconds"]))
         set_studio_genre(draft.get("genre", "fiction"))
         set_studio_script(draft["script"])
         studio_topic.insert("1.0", draft["topic"])
@@ -6311,6 +6408,7 @@ def run(*, sign_in=False):
         def ready(draft):
             if not dialog.winfo_exists():
                 return
+            from cuetocut.engine import storytelling
             script = "\n".join(s["narration"] for s in draft["shots"])
             alternatives = "\n\n".join(" ".join(filter(None, (h["line"], h.get("next_line"))))
                                         for h in draft["hooks"][1:])
@@ -6318,7 +6416,8 @@ def run(*, sign_in=False):
             body.delete("1.0", "end")
             heading = "Diğer girişler ve devamları" if "next_line" in draft["hooks"][0] else "Diğer kanca seçenekleri"
             arc = draft["arc"]
-            body.insert("1.0", f"{script}\n\nHikâyenin akışı\n{arc['promise']}\n{arc['turn']}\n{arc['answer']}"
+            body.insert("1.0", f"{storytelling.preview_text(draft)}\n\nDönüm noktası · {draft['narrative']['turn']}. sahne"
+                               f"\n{draft['narrative']['link']}"
                                f"\n\nSon kare\n{arc['last_image']}\n\n{heading}\n{alternatives}")
             body.configure(state="disabled")
             def copy():
@@ -6679,8 +6778,10 @@ def run(*, sign_in=False):
             except tk.TclError:
                 pass
 
-    style_order = ("cinema", "gouache", "clay", "noir", "documentary", "technical", "ink", "retro", "pastel", "collage")
-    style_titles = ("Sinema", "Guaj", "Kil", "Noir", "Belgesel", "Teknik", "Çizim", "Retro", "Pastel", "Kolaj")
+    style_order = ("cinema", "gouache", "clay", "noir", "documentary", "technical", "ink", "retro", "pastel", "collage",
+                   *art_direction.LOOKS)
+    style_titles = ("Sinema", "Guaj", "Kil", "Noir", "Belgesel", "Teknik", "Çizim", "Retro", "Pastel", "Kolaj",
+                    *(v.short for v in art_direction.LOOKS.values()))
     style_tile_images = {key: (image.zoom(2).subsample(3), image.subsample(3)) for key, image in style_images.items()}
     style_tiles = []
     look_key = "cinema"
@@ -6757,9 +6858,12 @@ def run(*, sign_in=False):
         channel = studio_channels[index]
         if reset_duration:
             studio_style_override = None
-            studio_duration.current(int(channel.get("default_seconds") == 15))
+            studio_duration.current(duration_index(channel.get("default_seconds")))
         selected_style = studio_style_override or channel_style(channel)
-        studio_style.configure(text=f"Görsel tarz · {LOCAL_STYLES[selected_style]}")
+        full_scene = channel.get("default_style") == "full3d" and studio_style_override is None
+        studio_style.configure(text="Görsel tarz · Tam 3D" if full_scene else f"Görsel tarz · {LOCAL_STYLES[selected_style]}")
+        if full_scene and studio_genre_auto:
+            studio_genre.set(LOCAL_GENRES["factual"])
         if current_view == "studio":
             display_style(selected_style)
 
@@ -6778,6 +6882,10 @@ def run(*, sign_in=False):
         body.pack(fill="both", expand=True)
         heading = label(body, "Görsel tarzlar", size=14, weight="bold")
         heading.pack(fill="x", pady=(0, 6))
+        filters = tk.Frame(body, bg=surface)
+        filters.pack(fill="x", pady=(0, 6))
+        group = "Tümü"
+        filter_buttons = {}
         gallery = tk.Frame(body, bg=surface)
         gallery.pack(fill="x")
 
@@ -6794,7 +6902,9 @@ def run(*, sign_in=False):
                 remember_studio_draft()
             dismiss()
 
-        columns = 4 if window.winfo_screenwidth() >= 720 else 3
+        screen = window.winfo_screenwidth()
+        columns = 6 if screen >= 1140 else 5 if screen >= 960 else 4 if screen >= 720 else 3
+        compact_previews = window.winfo_screenheight() < 154*((len(LOCAL_STYLES)-2)//columns+1)+258
         selected_card = None
         samples = {}
         cards = {}
@@ -6808,11 +6918,13 @@ def run(*, sign_in=False):
             tile.bind("<FocusIn>", lambda event, key=key: describe(key))
             tile.configure(style="Preview." + tile.cget("style"))
             try:
-                tile.preview = style_images[key]
+                tile.preview = style_images[key].subsample(2) if compact_previews else style_images[key]
             except KeyError:
                 pass
             else:
                 tile.configure(image=tile.preview, compound="top")
+                if compact_previews:
+                    tile.configure(width=17)
             row, column = divmod(position, columns)
             gallery.grid_columnconfigure(column, weight=1, uniform="preview")
             tile.grid(row=row, column=column, sticky="nsew", padx=3, pady=3)
@@ -6848,17 +6960,31 @@ def run(*, sign_in=False):
             summary.configure(text=LOCAL_STYLES[key] + " · " + STYLE_USES[key] + "\n" + timing)
 
         def layout_samples():
-            visible = [key for key in cards if not samples or expanded or key in samples or key == current]
+            limited = samples and not expanded
+            visible = [key for key in cards if ((key in samples or key == current) if limited
+                       else (group == "Tümü" or key in STYLE_GROUPS[group]))]
+            if limited:
+                filters.pack_forget()
+            elif not filters.winfo_manager():
+                filters.pack(fill="x", pady=(0,6), before=gallery)
             for card in cards.values():
                 card.grid_remove()
             for i, key in enumerate(visible):
                 row, column = divmod(i,columns)
                 cards[key].grid(row=row,column=column)
-            heading.configure(text="Bu bilgisayardan örnekler" if samples and not expanded else "Görsel tarzlar")
+            heading.configure(text="Bu bilgisayardan örnekler" if limited else f"Görsel tarzlar · {len(visible)}")
             more.configure(text="Örnekli tarzlar" if expanded else "Tüm tarzlar")
             if samples and len(samples)<len(cards):
                 more.pack(side="right",padx=(6,0))
-            describe(active if active in visible and (not samples or active in samples or expanded) else next(iter(samples or cards)))
+            describe(active if active in visible and (not limited or active in samples)
+                     else next(iter(samples)) if limited else visible[0])
+
+        def filter_group(name):
+            nonlocal group
+            group = name
+            for caption, control in filter_buttons.items():
+                control.configure(style=("Primary" if caption == name else "Secondary") + ".Action.TButton")
+            layout_samples()
 
         def toggle_samples():
             nonlocal expanded
@@ -6866,10 +6992,16 @@ def run(*, sign_in=False):
             layout_samples()
 
         more = button(sample_info,"Tüm tarzlar",toggle_samples)
-        describe(active)
+        for idx, name in enumerate(("Tümü", *STYLE_GROUPS)):
+            control = button(filters, name, lambda name=name: filter_group(name), primary=name == group)
+            filter_buttons[name] = control
+            control.grid(row=idx // (6 if screen >= 720 else 3), column=idx % (6 if screen >= 720 else 3),
+                         sticky="ew", padx=3, pady=1)
+            filters.columnconfigure(idx % (6 if screen >= 720 else 3), weight=1)
+        layout_samples()
         results = Queue()
         genre = list(LOCAL_GENRES)[studio_genre.current()]
-        seconds = 15 if studio_duration.current() == 1 else 30
+        seconds = int(studio_duration.get().split()[0])
         def load_samples():
             try:
                 results.put(style_history(agent.workspace,channel["id"],genre,seconds))
@@ -7021,7 +7153,7 @@ def run(*, sign_in=False):
     def personal_voice_settings(parent, refresh):
         worker = agent
         box = tk.Toplevel(parent, bg=surface, padx=20, pady=16)
-        box.title("Kendi sesim · VoxCPM2")
+        box.title("Kendi sesim · Seslendirme yönetmeni")
         box.transient(parent)
         apply_windows_chrome(box, dark_titlebar=not light)
         label(box, "Kendi sesim", weight="bold", size=15).pack(fill="x")
@@ -7034,7 +7166,9 @@ def run(*, sign_in=False):
         pack_state.pack(side="left")
         service_row = tk.Frame(box, bg=surface)
         service_row.pack(fill="x", pady=(6,0))
-        label(service_row, "Bütünsel okuma · Yerel CUDA servisi", color=muted).pack(side="left")
+        label(service_row, "Yerel ses motoru", color=muted).pack(side="left")
+        engine_hint = label(box, "", color=muted, wraplength=445)
+        engine_hint.pack(fill="x", pady=(5,0))
         label(box, "Ses örneği", weight="bold").pack(fill="x", pady=(14,2))
         label(box, "5–30 saniyelik temiz bir kayıt seç. Tek başına, müziksiz ve doğal konuş. "
               "Kayıt Windows hesabında şifreli saklanır. Üretilen ses videoda duyulur.",
@@ -7060,12 +7194,17 @@ def run(*, sign_in=False):
             ready = worker.vox_ready()
             saved = worker.voice_profile.is_file()
             full = worker.full_voice_root()
-            state = ("Tam servis hazır" if ready else "Tam servis eksik") if full else (
+            state = (vox_assets.engine_name(full) + (" · Hazır" if ready else " · Eksik")) if full else (
                 "Ses paketi hazır" if ready else "İsteğe bağlı paket · 3,63 GB")
             pack_state.configure(text=state)
             install.configure(text="Doğrula" if ready or full else "Paketi indir")
-            service_button.configure(text="Servisi ayır" if full else "Klasör seç")
-            enabled(service_button, not running and not os.environ.get(vox_assets.FULL))
+            allow = not running and not os.environ.get(vox_assets.FULL)
+            enabled(service_button, allow)
+            enabled(detach, bool(full) and allow)
+            engine_hint.configure(text=(
+                "Yönetmen her bölüm için üç okuma dener. Metni, ses benzerliğini, vurguyu ve durakları karşılaştırır."
+                if vox_assets.is_chatterbox(full) else
+                "Yerel CUDA için chatterbox-v3 veya vox-full klasörünü seç."))
             load.configure(text="Örneği değiştir" if saved else "Ses dosyası seç")
             toggle.configure(text="Kullanmayı bırak" if worker.personal_voice else "Sesimi kullan")
             for control, available in ((install,True), (load,True), (remove,saved), (preview,ready and saved),
@@ -7155,19 +7294,30 @@ def run(*, sign_in=False):
             except (OSError, CloudError, ValueError) as exc:
                 show(str(exc) if not isinstance(exc,OSError) else "Ses tercihi kaydedilemedi.", error_color)
 
-        def service_folder():
-            if worker.full_voice_root():
-                perform(lambda: worker.set_full_voice(""), "Servis ayrılıyor…", "Standart ses paketi seçildi.")
-                return
-            folder = filedialog.askdirectory(parent=box, title="VoxCPM2 servis klasörünü seç", mustexist=True)
-            if not folder or not messagebox.askyesno("Yerel ses servisi",
-                    f"Bu klasördeki Python çalışacak ve ses örneğini okuyacak. Yalnızca kendi kurduğun, "
-                    f"güvendiğin servisi seç.\n\n{folder}\n\nBağlansın mı?", parent=box, default="no"):
-                return
-            perform(lambda: worker.set_full_voice(folder), "Yerel modeller doğrulanıyor…", "Tam servis bağlandı.")
+        def disconnect():
+            perform(lambda: worker.set_full_voice(""), "Servis ayrılıyor…", "Standart ses paketi seçildi.")
 
-        service_button = button(service_row, "Klasör seç", service_folder)
+        def service_folder():
+            current = worker.full_voice_root()
+            folder = filedialog.askdirectory(parent=box, title="chatterbox-v3 veya vox-full klasörünü seç",
+                                             initialdir=str(Path(current).parent) if current else "", mustexist=True)
+            if not folder:
+                return
+            name = vox_assets.engine_name(folder)
+            paths = str(Path(folder))
+            if vox_assets.is_chatterbox(folder):
+                paths += f"\n{vox_assets.runtime(folder)}"
+            if not messagebox.askyesno("Yerel ses servisi",
+                    f"{name} ses örneğini okuyacak. Yalnızca güvendiğin klasörleri kullan. "
+                    f"Python ve model kodu şu konumlardan çalışacak.\n\n{paths}\n\nBağlansın mı?",
+                    parent=box, default="no"):
+                return
+            perform(lambda: worker.set_full_voice(folder), "Yerel modeller doğrulanıyor…", f"{name} bağlandı.")
+
+        service_button = button(service_row, "Motor seç…", service_folder)
         service_button.pack(side="right")
+        detach = button(service_row, "Ayır", disconnect)
+        detach.pack(side="right", padx=6)
         install = button(pack_row, "Paketi indir", prepare)
         install.pack(side="right")
         load = button(row, "Ses dosyası seç", choose_sample)
@@ -7299,7 +7449,7 @@ def run(*, sign_in=False):
                     voice_row.pack_forget()
                 hint.configure(text=("Codex hesabında erişimin olan bir model seç. " if provider=="codex" else "")
                                + ("API kullanımı ücretli olabilir. " if needed else "")
-                               + ("VoxCPM2 kendi sesini ve sahneye uygun duyguyu kullanır." if personal and method.get()=="hybrid"
+                               + (f"{vox_assets.engine_name(agent.full_voice_root())} kendi sesini ve sahneye uygun duyguyu kullanır." if personal and method.get()=="hybrid"
                                   else "Pocket ilk kullanımda yaklaşık 440 MB indirir. Ses yerelde üretilir. "
                                   "İngilizce için Windows sesi kullanılır." if method.get()=="hybrid"
                                   else "Görüntü işleme ve kurgu bilgisayarında kalır."))
@@ -7356,11 +7506,19 @@ def run(*, sign_in=False):
         visual_style = studio_style_override
         genre = suggested_genre(topic) if studio_genre_auto else tuple(LOCAL_GENRES)[studio_genre.current()]
         mode, provider = studio_mode, studio_provider
+        full_scene = studio_channels[channel_index].get("default_style") == "full3d" and visual_style is None
+        if full_scene:
+            if studio_genre_auto:
+                genre = "factual"
+            if mode != "hybrid" or provider != "codex" or genre != "factual" or script or media:
+                message("Tam 3D için yalnızca konu yaz. Bilgilendirici ve Hybrid → Codex seç. Blender gerekli.", error_color)
+                return
         if mode != "local":
             profile = studio_channels[channel_index]
             visual_style = visual_style or channel_style(profile)
-            if script or media or genre != "factual" or visual_style not in ("auto","technical","documentary"):
-                message("Yalnızca konu yaz. Bilgilendirici türünü ve Stüdyo seçsin, Teknik şema veya Belgesel tarzını seç.",error_color)
+            if script or media or genre != "factual" or visual_style not in art_direction.SOURCE_STYLES:
+                message("Yalnızca konu yaz. Bilgilendirici türünü ve uyumlu bir tarzı seç. " +
+                        ", ".join(LOCAL_STYLES[k] for k in art_direction.SOURCE_STYLES), error_color)
                 return
             if not 3 <= len(topic.strip()) <= 2500:
                 message("Önce video konusunu 3–2500 karakterle yaz.", error_color)
@@ -7373,7 +7531,8 @@ def run(*, sign_in=False):
                      if mode == "cloud" else "Seslendirme bilgisayarında yapılır.")
             billing = ("API çağrıları, otomatik düzeltmeler dahil, ücretli olabilir."
                        if remote.required_keys(mode,provider) else "Codex kullanım limitlerin geçerli.")
-            description = (f"{topic}\n\n{seconds} sn · {profile['language'].upper()} · {LOCAL_STYLES[visual_style]}\n\n"
+            style_name = "Tam 3D · Blender" if full_scene else LOCAL_STYLES[visual_style]
+            description = (f"{topic}\n\n{seconds} sn · {profile['language'].upper()} · {style_name}\n\n"
                            f"{name} üretim ve otomatik düzeltmeler sırasında konuyu, kaynak alıntılarını, "
                            f"senaryoyu ve inceleme karelerini alır. {voice}\n\n{billing} Üretim başlasın mı?")
             if not messagebox.askyesno(f"{title} · {name}", description, parent=window, default="no"):
@@ -7428,7 +7587,7 @@ def run(*, sign_in=False):
 
         saving_studio_job = True
         start(lambda: worker.create_local_job(channel, topic, seconds, media, script=script,
-                                               visual_style=visual_style, genre=genre, draft_id=identifier, codex=codex,
+                                               visual_style=None if full_scene else visual_style, genre=genre, draft_id=identifier, codex=codex,
                                                mode=mode, provider=provider,
                                                confirmed_language=profile["language"] if codex or provider else None),
               complete, "Çekim planı hazırlanıyor…" if codex or provider else "Yerel proje kaydediliyor…", finished=finished)
@@ -7639,7 +7798,9 @@ def run(*, sign_in=False):
             if prep_progress.winfo_manager():
                 prep_progress.pack_forget()
             prep_progress.set_fraction(0)
-            if setup_download == "pull-writer":
+            if setup_download == "graphics-check":
+                summary = "Deneme çekimleri hazırlanıyor… Bu işlem birkaç dakika sürebilir."
+            elif setup_download == "pull-writer":
                 summary = "Yazım modeli hazırlanıyor…"
             elif setup_download in ("engine", "pull-voice"):
                 summary = setup_work[setup_download][1]
@@ -7647,6 +7808,8 @@ def run(*, sign_in=False):
             summary, summary_color = media_close_notice, accent
         elif setup_download and stop_download.is_set():
             summary = "Kurulum durduruluyor…" if setup_download == "engine" else "İndirme durduruluyor…"
+            if setup_download == "graphics-check":
+                summary = "Deneme çekimleri durduruluyor…"
         elif not setup_download and preparation_feedback[0]:
             summary, summary_color = preparation_feedback
         readiness_summary.configure(text=summary, fg=summary_color)
@@ -7665,6 +7828,8 @@ def run(*, sign_in=False):
             if not preparation_primary.winfo_manager():
                 preparation_primary.pack(fill="x", pady=(0, 5), before=preparation_options)
             stop_caption = "Kurulumu durdur" if setup_download == "engine" else "İndirmeyi durdur"
+            if setup_download == "graphics-check":
+                stop_caption = "Denemeyi durdur"
             setup_action.configure(text=stop_caption if setup_download else caption)
         else:
             if window.focus_get() is setup_action:
@@ -7678,6 +7843,12 @@ def run(*, sign_in=False):
             enabled(video_tools_button, not busy and agent.current is None)
         else:
             video_tools_button.pack_forget()
+        if action == "engine" and readiness_list.selection() == ("engine",) and not setup_download:
+            if not core_button.winfo_manager():
+                core_button.pack(side="left")
+            enabled(core_button, can_start)
+        else:
+            core_button.pack_forget()
         if action == "comfy-models" and item.get("directories") and not setup_download:
             if not model_folder_button.winfo_manager():
                 model_folder_button.pack(side="left")
@@ -7707,6 +7878,8 @@ def run(*, sign_in=False):
             try:
                 if work:
                     result = work()
+                    if download == "graphics-check":
+                        return result
                     if download == "pull-writer" and result is False:
                         return "Yazım modeli indirmesi durduruldu. Yeniden başlatabilirsin."
                 _, current.message = current.check_runtime()
@@ -7721,6 +7894,8 @@ def run(*, sign_in=False):
                                          "ComfyUI’ı yeniden aç ve tekrar denetle.")
                 if download == "pull-writer" and not current.ideas_ready:
                     raise CloudError("Yazım modeli hazır görünmüyor. Ollama’yı açık tutup Yeniden denetle’yi seç.")
+                if work and isinstance(result, str):
+                    return result
             finally:
                 if download:
                     current.setup_progress = None
@@ -7733,8 +7908,17 @@ def run(*, sign_in=False):
                 "engine": "Üretim bileşenleri kuruldu.", "pull-voice": "Türkçe ses modeli hazır.",
                 "pull-writer": "Yazım modeli hazır.",
                 "python": "Python hazır. Üretim bileşenleri adımından devam edebilirsin."}.get(download, "")
-        thread = start(work_and_check, lambda result: show_setup_feedback(result or done), pending,
-                       notify=show_setup_feedback)
+        def completed(result):
+            if download == "graphics-check":
+                show_setup_feedback("Deneme çekimleri tamamlandı.")
+                lines = [f"{name}   ·   {detail}" for name, detail in result.items()]
+                if not (current.readiness or {}).get("checks", {}).get("engine", {}).get("ready"):
+                    lines.append("Video üretimi için Üretim hazırlığı’nda Python bileşenlerini kontrol et.")
+                messagebox.showinfo("Deneme çekimleri", "\n\n".join(lines), parent=window)
+            else:
+                show_setup_feedback(result or done)
+
+        thread = start(work_and_check, completed, pending, notify=show_setup_feedback)
         if download:
             download_thread = thread
 
@@ -7838,6 +8022,14 @@ def run(*, sign_in=False):
             run_setup(lambda: prepare(lambda: stop_download.is_set() or stop_worker.is_set()),
                       setup_work[action][1], download=action)
 
+    def prepare_core():
+        if not agent or busy:
+            return
+        current = agent
+        run_setup(lambda: current.prepare_dependencies(
+            lambda: stop_download.is_set() or current.stop.is_set(), core=True),
+            "Temel bileşenler kuruluyor…", download="engine")
+
     def choose_remotion():
         worker = agent
         if busy or not worker or worker.current is not None:
@@ -7866,32 +8058,100 @@ def run(*, sign_in=False):
         run_setup(switch, "Remotion kapatılıyor…" if root else "Remotion hazırlanıyor…")
 
     def choose_graphics():
-        if busy or not agent or agent.current is not None:
-            return
-        active = agent.graphics_enabled()
-        if active and not hyperframes.three_ready(agent.graphics_runtime()):
-            answer = messagebox.askyesnocancel("Hareketli grafikler",
-                "Grafikler açık. Three.js desteğini eklemek ister misin? Yaklaşık 8 MB indirilir, "
-                "2 MB saklanır. WebGL 2 gerekir.\n\nEvet ile ekle, Hayır ile grafikleri kapat. "
-                "İptal mevcut ayarları korur.", parent=window)
-            if answer is None:
-                return
-            enable = answer
-        else:
-            prompt = ("Grafikler açık. Web animasyonlarını ve Three.js’i kapatmak ister misin? "
-                      "İndirilen dosyaları tekrar kullanabilirsin." if active else
-                      "Bilgi videolarında stüdyo sahneye göre web animasyonu veya Three.js seçebilir. "
-                      "Kurulum için internet, Node.js 22.19 veya üstü, Chrome ya da Edge gerekir. "
-                      "Three.js için WebGL 2 gerekir. Grafikler açılsın mı?")
-            if not messagebox.askyesno("Hareketli grafikler", prompt, parent=window):
-                return
-            enable = not active
         worker = agent
-        def switch():
-            worker.graphics_switch(enable, three=enable)
-            return ("Grafikler hazır. Stüdyo uygun sahnelerde HTML ve WebGL 2 destekleniyorsa Three.js kullanabilir."
-                    if enable else "Standart grafikler etkin.")
-        run_setup(switch, "Grafikler hazırlanıyor…" if enable else "Standart çizime geçiliyor…")
+        if busy or not worker or worker.current is not None:
+            return
+        dialog = tk.Toplevel(window, bg=surface, padx=20, pady=16)
+        dialog.title("Grafikler")
+        dialog.transient(window)
+        apply_windows_chrome(dialog, dark_titlebar=not light)
+        label(dialog, "Görsel üretim araçları", size=15, weight="bold").pack(fill="x")
+        label(dialog, "Yalnızca güvendiğin kurulumları bağla. Bağlantıyı kaldırmak dosyaları silmez.",
+              wraplength=470, color=muted).pack(fill="x", pady=(4, 12))
+
+        def section(title, detail):
+            label(dialog, title, weight="bold", size=11).pack(fill="x")
+            label(dialog, detail, color=muted, wraplength=470).pack(fill="x", pady=(2, 6))
+            row = tk.Frame(dialog, bg=surface)
+            row.pack(fill="x", pady=(0, 14))
+            return row
+
+        def apply(change, pending):
+            dialog.destroy()
+            if agent is worker:
+                run_setup(change, pending)
+
+        def connect():
+            path = filedialog.askdirectory(parent=dialog, title="CueToCut HyperFrames klasörünü seç", mustexist=True)
+            if path:
+                def link():
+                    worker.graphics_switch(True, existing=path)
+                    return "Grafik klasörü bağlandı. Grafikler’den deneme çekimi yapabilirsin."
+                apply(link, "Grafik klasörü doğrulanıyor…")
+
+        def switch(enable):
+            if enable and not messagebox.askokcancel("Web animasyonu",
+                    "HyperFrames ve Three.js için eksik dosyalar indirilecek. Node.js 22.19 veya üstü, "
+                    "npm ve Chrome ya da Edge gerekir. Three.js için WebGL 2 desteği gerekir.", parent=dialog):
+                return
+            def change():
+                worker.graphics_switch(enable, three=enable)
+                return "Grafikler açıldı. Deneme çekimi yapabilirsin." if enable else "Web animasyonu kapatıldı."
+            apply(change, "Grafikler hazırlanıyor…" if enable else "Web animasyonu kapatılıyor…")
+
+        linked = worker.linked_tool("graphics")
+        active = worker.graphics_enabled()
+        has_three = active and hyperframes.three_ready(worker.graphics_runtime())
+        if active:
+            three = "Three.js kurulu" if has_three else "Three.js eksik"
+            detail = ("Bağlı klasör" if linked else "Kurulu") + " · " + three
+            if linked:
+                detail += "\n" + str(linked)
+        elif linked:
+            detail = "Klasör doğrulanamadı. Yeniden bağla.\n" + str(linked)
+        else:
+            detail = "Kapalı. Kurabilir veya mevcut CueToCut HyperFrames klasörünü bağlayabilirsin."
+        row = section("Web animasyonu  ·  HyperFrames", detail)
+        if not linked and not has_three:
+            button(row, "Three.js ekle" if active else "Kur veya aç", lambda: switch(True)).pack(side="left", padx=(0, 8))
+        button(row, "Klasörü bağla…", connect).pack(side="left")
+        if linked or active:
+            button(row, "Kapat", lambda: switch(False)).pack(side="left", padx=(8, 0))
+
+        def blender():
+            path = filedialog.askopenfilename(parent=dialog, title="Güvendiğin blender.exe dosyasını seç",
+                                              filetypes=[("Blender", "blender.exe")])
+            if path and messagebox.askokcancel("Blender", f"Sürümü doğrulamak için bu dosya çalıştırılacak.\n\n{path}",
+                                               parent=dialog, default="cancel"):
+                apply(lambda: worker.select_blender(path), "Blender sürümü doğrulanıyor…")
+
+        custom = worker.linked_tool("blender")
+        detected = (worker.readiness or {}).get("blender_ready")
+        detail = ("Otomatik olarak bulundu." if detected else "Otomatik arama · Taşınabilir bir kurulum seçebilirsin.")
+        if custom:
+            detail = ("Seçilen dosya" if custom.is_file() else "Dosya bulunamadı") + "\n" + str(custom)
+        row = section("Blender", detail)
+        button(row, "Blender seç…", blender).pack(side="left")
+        if custom:
+            button(row, "Otomatik ara", lambda: apply(lambda: worker.select_blender(None),
+                                                    "Blender aranıyor…")).pack(side="left", padx=(8, 0))
+
+        def test():
+            dialog.destroy()
+            if agent is worker:
+                run_setup(lambda: worker.check_graphics(lambda: stop_download.is_set() or worker.stop.is_set()),
+                          "Deneme çekimleri hazırlanıyor…", download="graphics-check")
+
+        ttk.Separator(dialog).pack(fill="x", pady=(0, 10))
+        label(dialog, "Açık araçları ve Remotion’ı kısa çekimlerle sına. Görüntüler geçici olarak "
+              "oluşturulur. Yapay zekâ çağrısı yapılmaz.", color=muted, wraplength=470).pack(fill="x")
+        actions = tk.Frame(dialog, bg=surface)
+        actions.pack(fill="x", pady=(12, 0))
+        button(actions, "Geri", dialog.destroy).pack(side="left")
+        button(actions, "Deneme çekimi yap", test, primary=True).pack(side="right")
+        dialog.bind("<Escape>", lambda _: dialog.destroy())
+        dialog.grab_set()
+        dialog.focus_set()
 
 
     def prepare_work(existing=False):
@@ -8133,6 +8393,7 @@ def run(*, sign_in=False):
     watch_value(source_secret, update_controls)
     source_entry.bind("<Return>", lambda _: source_connect.invoke())
     video_tools_button = button(preparation_options, "Video araçlarının klasörünü seç", choose_video_tools)
+    core_button = button(preparation_options, "Temel kurulum (ses paketleri hariç)", prepare_core)
     model_folder_button = button(preparation_options, "Model klasörünü değiştir",
                                  lambda: prepare_models(selected_check(), choose_folder=True))
     hardware_button = button(preparation_options, "Bilgisayar bilgileri", show_computer_information)
@@ -8340,8 +8601,11 @@ if __name__ == "__main__":
             if app_version() == "unknown" or not all((engine / name).is_file() for name in (
                 "client/production_runner.py", "client/comfy_models.py", "client/ffmpeg_tools.py", "client/local_storage.py",
                 "client/python_runtime.py", "client/setup_download.py", "client/archives.py",
-                "client/requirements-engine.txt", "cuetocut/archive_stream.py", "cuetocut/readiness.py",
-                "cuetocut/engine/production.py", "cuetocut/engine/voice.ps1", "cuetocut/engine/voxcpm.py",
+                "client/requirements-engine.txt", "client/requirements-core.txt",
+                "cuetocut/engine/assets/remotion/overlay.cjs", "cuetocut/engine/assets/remotion/src/overlay.jsx",
+                "cuetocut/archive_stream.py", "cuetocut/readiness.py",
+                "cuetocut/engine/production.py", "cuetocut/engine/graphics_check.py",
+                "cuetocut/engine/voice.ps1", "cuetocut/engine/voxcpm.py",
                 "cuetocut/engine/vox_assets.py", "cuetocut/engine/voice_match.py",
                 "cuetocut/engine/whole_voice.py", "cuetocut/engine/vox_service.py",
                 "cuetocut/engine/flux.py", "cuetocut/engine/render.py", "cuetocut/engine/wan.py",

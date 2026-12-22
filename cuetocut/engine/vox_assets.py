@@ -35,24 +35,55 @@ EXE = "llama-tts.exe"
 EXE_HASH = "8a5591766445ea7dc3386ebe58cf9eb2cee4b317ec48a3104d7d0a78502e5e92"
 
 
+CHATTERBOX = "chatterbox-v3"
+CHATTERBOX_FILES = (
+    ("weights/t3_mtl23ls_v3.safetensors", 2143989928, "5abca8321ede76f8e61f1cc0d19aea6c946b28871017ce8726f8a69203f05953"),
+    ("weights/s3gen.pt", 1057165844, "9b9ff07e60b20c136e2b1b3d7563a24604e8d2c4c267888d1ee929dd0151d2a3"),
+    ("weights/ve.pt", 5698626, "4b16d836bc598509860f6fa068165a8bb5e9ac84f05582dfcf278a5a372879f1"),
+    ("weights/grapheme_mtl_merged_expanded_v1.json", 69989, "69632f47220a788a52ce2661d096453c5655e9bf25289d89a8d832c46ee07dbf"),
+    ("weights/Cangjie5_TC.json", 1920163, "7073fd9de919443ae88e0bd2449917a65fe54898a4413ed1edcc4b67f28bce8c"),
+    ("packages/chatterbox/mtl_tts.py", 11721, "936759044e54cffe8c68b91b32e01da0bc032a1e084f769f0403080d86ad153c"),
+)
+
+
+def is_chatterbox(root):
+    return bool(root) and Path(root).name.casefold() == CHATTERBOX
+
+
+def engine_name(root):
+    return "Chatterbox V3" if is_chatterbox(root) else "VoxCPM2"
+
+
+def runtime(root):
+    return Path(root).parent / "vox-full" if is_chatterbox(root) else Path(root)
+
+
 def service_ready(root, *, verify=False):
     """The optional service lives outside the desktop bundle and the GGUF pack."""
     root = Path(root)
-    python = root / ("env/Scripts/python.exe" if os.name == "nt" else "env/bin/python")
+    shared = runtime(root)
+    python = shared / ("env/Scripts/python.exe" if os.name == "nt" else "env/bin/python")
     try:
         if not (root.is_absolute() and python.is_file() and (root / "tmp").is_dir()):
             return False
-        for name, size, expected in [
+        models = CHATTERBOX_FILES if is_chatterbox(root) else (
             ("VoxCPM2/model.safetensors", 4580080592, "f7f964cfa9da23653baec6e6f7750719977ad944ed9f95fe52fe3a620506891d"),
             ("VoxCPM2/audiovae.pth", 376951122, "94b5d51e107e0507d4acc976cfdadb64edd6fd06d1f751dadbf2fd1594274bf1"),
+        )
+        checks = (
             ("faster-whisper-small/model.bin", 483546902, "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671"),
             (MATCHER, *FILES[MATCHER][1:]),
-        ]:
-            item = root / name
-            if item.stat().st_size != size or (verify and digest(item) != expected):
-                return False
-        return all((root / model / name).is_file() for name in ("tokenizer.json", "config.json")
-                   for model in ("VoxCPM2", "faster-whisper-small"))
+        )
+        for directory, files in ((root, models), (shared, checks)):
+            for name, size, expected in files:
+                item = directory / name
+                if item.stat().st_size != size or (verify and digest(item) != expected):
+                    return False
+        tokenizers = [shared / "faster-whisper-small"]
+        if not is_chatterbox(root):
+            tokenizers.append(root / "VoxCPM2")
+        return all((folder / name).is_file() for name in ("tokenizer.json", "config.json")
+                   for folder in tokenizers)
     except OSError:
         return False
 

@@ -13,10 +13,8 @@ from pathlib import Path
 from .. import storage
 from .captions import caption_contrast, fast_caption_starts
 from .media import FPS, digest, extract_frame, extract_frames, ff, probe
+from .duration import DURATION_LIMITS
 from .metrics import measure
-
-
-DURATION_LIMITS = {15: (12, 20), 30: (24, 36)}
 
 
 class QualityFailure(ValueError):

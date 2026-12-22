@@ -3624,6 +3624,13 @@ class LocalPlaybackTests(unittest.TestCase):
             self.assertTrue(all(widget.winfo_reqwidth() >= 136 for widget in thumbnails.values()))
             self.assertLessEqual(gallery.winfo_reqheight(), window.winfo_screenheight())
             self.assertLessEqual(gallery.winfo_reqwidth(), window.winfo_screenwidth())
+            buttons["Teknik"].invoke()
+            gallery.update_idletasks()
+            self.assertEqual({caption for caption, widget in thumbnails.items() if widget.winfo_ismapped()},
+                             {"Teknik şema", "Teknik ozalit", "Neon kontur"})
+            buttons["Tümü"].invoke()
+            gallery.update_idletasks()
+            self.assertTrue(all(widget.winfo_ismapped() for widget in thumbnails.values()))
             return buttons
 
         def submit(label, expected, topic):
