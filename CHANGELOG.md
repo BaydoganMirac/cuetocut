@@ -13,6 +13,7 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Dağıtım bekleyen değişiklikler
 
+- **Codex Hybrid → Tam 3D** çekimlerinde yönetmen, hareketin okunacağı açıyı, vurgulu sözcükle hareketin zamanlamasını ve kesmeler arasındaki devamlılığı birlikte değerlendirir. [Blender çalışma yöntemlerinden](https://github.com/remi-kailli/blender-procedural-animation-skill) uyarlanan yönergeler, tekerlek ve kanat dönüşüyle el ve ayak temaslarına özel kontroller de içerir.
 - **Codex Hybrid → Tam 3D** üretiminde sahne tasarımı ve denetimi için yüksek düşünme düzeyi istenir. Bu işlemler daha uzun sürebilir ve daha fazla Codex kullanım hakkı tüketebilir.
 - **Yeni video → Bilgilendirici → Codex Hybrid → Tam 3D** akışında motosiklet, turbo, tek silindir ve V motor konularını kesitler ve hareketli parçalarla anlatabilirsin. Blender önce deneme kareleri çıkarır. Bir parça görünmüyorsa aynı hareket için beş kamera açısını karşılaştırabilir. Uygun çekimler 1080 × 1920 hazırlanır.
 - Özgün 3B sahnelerde borular, yaylar ve kıvrımlı kanatlar kullanılabilir. [Yerel kanal ayarları](docs/3d-direction.md) ile bir kanala kendi şeffaf logonu, İngilizce sesini ve esprili anlatım tercihini ekleyebilirsin. Bu ayarlar yalnızca yapılandırdığın bilgisayarda çalışır.

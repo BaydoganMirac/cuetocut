@@ -37,3 +37,10 @@ For an angular comparison, provide a non-spinning orientation frame, an
 independent reference and a joint on a visible outer edge as a shared origin.
 Leave room beyond it for two short contrasting direction lines. These are
 drawn from evaluated axes at shot time. Do not build duplicate direction lines.
+
+Validate silhouette, clearances and the extreme positions before adding
+finish. Keep linked surfaces aligned throughout the arc, including between
+extremes. Read the material at a constant camera and light angle. Shape a
+highlight with curvature, bevel and roughness before increasing brightness.
+Preserve the thin edge and dark separation that distinguish a polished
+part from its housing. Avoid identical glossy surfaces across the whole set.

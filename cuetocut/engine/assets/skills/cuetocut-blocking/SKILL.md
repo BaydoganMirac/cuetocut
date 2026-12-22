@@ -47,3 +47,14 @@ opening question and its answer. Let one lead-in establish a baseline,
 one close view show the change and the rest show its consequences.
 Avoid lines that require simultaneous close-ups of distant details.
 When two bodies meet, put them in the same view with a fixed edge nearby.
+
+Give the audience a precise expectation, then let a visible event change it.
+Choose a pose for anticipation, a decisive change and the moment it registers.
+A dry reaction can have a short hold after the cause becomes legible. Match
+the change to the stressed word. Preserve the first image's useful landmark
+for a callback. Prefer silence over explaining the joke twice.
+
+For each camera move identify what becomes legible that a static frame would
+hide. Keep the eye on the same side of the frame across a detail cut. If a
+crossing is essential, show it before the cut. Keep the cause and the first
+visible response together when separating them would reverse the meaning.

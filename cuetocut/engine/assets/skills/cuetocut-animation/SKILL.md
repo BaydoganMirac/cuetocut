@@ -23,3 +23,17 @@ For a repair, identify whether the silhouette, pivot, path or framing hides
 the evidence. Reuse working poses and modify the cause. If a detail is
 still hidden after a different view, change the staging. Do not invent
 facts, alter the narration, omit a shot or propose executable system code.
+
+For rotating assemblies choose a master angle. Drive every keyed blade and
+shaft from it, retaining the phase offset of each part. Keep a contrasting
+feature on the rotating piece and a stationary reference on its housing.
+Check that a repeated spoke or vane pattern will not appear stationary or
+reverse between consecutive frames. On a rolling surface derive rotation
+from actual travel and rolling radius. At a no-slip roller contact the two
+rims have equal tangential speeds and opposite angular directions. Do not
+infer wheel speed from camera travel or make unsupported traction claims.
+
+For a moving character, test the pose just before contact, at load and at
+release. Keep a planted foot or grip fixed relative to the support during
+load. Move the body weight before releasing support. Let loose parts settle
+after the driving motion. Never imply a human action through an empty prop.
