@@ -13,6 +13,9 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Dağıtım bekleyen değişiklikler
 
+- **Codex Hybrid** artık kanala bağlanan özgün logoyu senaryo aşamasında dosyadan doğrular. Videoyu oluşturduktan sonra logoyu sahne sınırlarında ve yarım saniye aralıklarla denetler. Diğer kanal kuralları senaryo denetiminde kalır.
+- **Tam 3D** mekanik çekimlerde motor sesi, ateşleme ve parça adları seçilen çekimin zamanına uyar. İngilizce kanal sesinde konuşma durakları ve esprinin ardından gelen tepki için süre ayrılır. Ölçülen konuşma hedef süreye sığmazsa motor metnin düzeltilmesini ister.
+
 - Turbo kesitinde milin işareti, kamera mekanizmayı yandan gösterirken görünür kalır. Çarkların dönüş hızı ve hava akışı korunur.
 - **Codex Hybrid → Tam 3D** çekimlerinde yönetmen, hareketin okunacağı açıyı, vurgulu sözcükle hareketin zamanlamasını ve kesmeler arasındaki devamlılığı birlikte değerlendirir. [Blender çalışma yöntemlerinden](https://github.com/remi-kailli/blender-procedural-animation-skill) uyarlanan yönergeler, tekerlek ve kanat dönüşüyle el ve ayak temaslarına özel kontroller de içerir.
 - **Codex Hybrid → Tam 3D** üretiminde sahne tasarımı ve denetimi için yüksek düşünme düzeyi istenir. Bu işlemler daha uzun sürebilir ve daha fazla Codex kullanım hakkı tüketebilir.

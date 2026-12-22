@@ -29,6 +29,14 @@ For a spatial explanation, include **3D** in the topic and choose the automatic 
 
 For a new explainer, select **Stüdyo seçsin** and describe your topic. The director chooses the medium for each shot and carries the subject and palette across cuts. Enable **Üretim hazırlığı → Grafikler** for HTML animation and custom WebGL shaders. With Three.js installed, the director can also write 3D scenes for your topic. [Setup and limits][tools]
 
+### Local Codex Hybrid channel profiles on Windows
+
+The paired production PC reads `%LOCALAPPDATA%\CueToCut\channel-studio\<channel UUID>\profile.json` at the start of each Codex Hybrid job. Keep channel assets and preferences on that device. The optional `english_voice` value `af_conversational` uses the local Kokoro v1.0 model and voices. Set `playful` to `true` for a conversational setup and payoff.
+
+For a channel that always requires the same wordmark, put the original RGBA PNG in that folder as `wordmark.png`. Set `wordmark_sha256` to its lowercase SHA-256 digest. Bind only a standalone artwork requirement by setting `wordmark_rule_sha256` to the digest of its exact rule text, with whitespace collapsed. For example, Python computes it with `hashlib.sha256(" ".join(text.split()).encode("utf-8")).hexdigest()`. Keep unrelated restrictions in separate rules.
+
+The engine verifies the pinned asset before filming, checks decoded frames after encoding and includes the original in the final visual review. Editing the rule text restores ordinary script review until the local binding is updated. Each production PC needs its own verified copy.
+
 ## Türkçe
 
 **[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac için indir][mac] · [Windows için indir][exe] · [Taşınabilir ZIP][zip]**

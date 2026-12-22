@@ -288,7 +288,8 @@ class Voice:
             from .remote import SPEECH_MODEL
             voice_id = SPEECH_MODEL + "|Kore"
         elif self.channel_voice:
-            voice_id = f"kokoro-v1.0-directed-2|{self.channel_voice}"
+            from .channel_studio import VOICE_EDITION
+            voice_id = f"{VOICE_EDITION}|{self.channel_voice}"
         elif self.language == "en" and os.name == "nt":
             self.english_voice = windows_english_voice()
             voice_id = f"windows-english-v1|{self.english_voice}"

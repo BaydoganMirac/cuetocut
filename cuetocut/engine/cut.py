@@ -68,6 +68,9 @@ def voice_fingerprints(files):
 def spoken_audio(voice, shot):
     options = {"delivery": shot.get("delivery", "neutral")} if getattr(voice, "speaker", None) else {}
     lines = spoken_lines(shot["narration"], voice.pronunciations.keep_together)
+    if getattr(voice, "channel_voice", None) == "af_conversational":
+        # Give a written comic pause its own recording and a measurable reaction gap.
+        lines = [part for line in lines for part in re.split(r"(?<=…)\s+|(?<=\.\.\.)\s+", line) if part]
     for i, line in enumerate(lines):
         if options and shot.get("cadence") and i == len(lines) - 1:
             options["cadence"] = shot["cadence"]
@@ -277,7 +280,7 @@ def captioned_narration(voice, shot, cursor, min_frames, scene, check_speed, not
                 continue
         if speed != pace:
             shot["pace"] = speed
-        if getattr(voice, "speaker", None) and not shot.get("caption_phrases"):
+        if (getattr(voice, "speaker", None) or getattr(voice, "channel_voice", None)) and not shot.get("caption_phrases"):
             captions = finishing.align_pauses(captions, files)
         return spoken, files, captions, frames
 
@@ -329,6 +332,29 @@ def settle_motion(durations, target, *, reserved=0):
     return [n+min(max(0,240-n),FPS//5,(shortfall+i)//len(durations)) for i,n in enumerate(durations)]
 
 
+def time_assembly(durations, target):
+    """Use extra time for moving shots, never cut a word or freeze a finished take."""
+    remaining = target * FPS - sum(durations)
+    if remaining < 0 or max(durations) > 240 or remaining > len(durations) * FPS:
+        reason = "kısalt" if remaining < 0 or max(durations) > 240 else "genişlet"
+        raise QualityFailure(
+            f"Sesli plan {sum(durations)/FPS:.2f} sn, hedef {target} sn. Anlatımı {reason}. "
+            f"Sahne süreleri (sn): {[round(d/FPS, 2) for d in durations]}. Her çekim en fazla 10 sn.",
+            category="plan_duration",
+        )
+    result = list(durations)
+    while remaining:
+        available = [i for i, n in enumerate(result) if n < 240]
+        if not available:
+            raise QualityFailure("3B çekim süresi hedefi karşılamıyor.", category="plan_duration")
+        for i in reversed(available):
+            result[i] += 1
+            remaining -= 1
+            if not remaining:
+                break
+    return result
+
+
 @speech_batch()
 def check_story_timing(story, cache, project, animated, notify):
     """Use the same cached speech and caption timings as the edit, before drawing any pictures."""
@@ -377,7 +403,10 @@ def check_story_timing(story, cache, project, animated, notify):
     if (project.get("construct_scene") or (story.get("finish") and all(
             s.get("render_method") in ("web","three","constructed") for s in story["shots"]))
             ) and not project.get("recorded_narration") and not getattr(voice, "passages", None):
-        if story.get("arc"):
+        if (project.get("construct_scene") and getattr(voice, "channel_voice", None)
+                and not project.get("current_version")):
+            durations = time_assembly(durations, target)
+        elif story.get("arc"):
             # Keep the ending chosen above. Spend spare time on earlier motion.
             durations = settle_motion(durations[:-1], target, reserved=durations[-1]) + durations[-1:]
         else:
@@ -494,6 +523,10 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
     hd = (directed and any(s.get("source_method") in ("web","three") for s in media)
           or any((s.get("camera") or {}).get("assembly") for s in media))
     size = (1080, 1920) if hd else (720, 1280)
+    from . import channel_studio
+    views = [(item.get("camera") or {}).get("assembly") for item in media]
+    mechanical = channel_studio.FULL_3D.get() and any(views) and not locks
+    mix_scenes = []
     check_caption_speed = story.get("check_caption_speed", False)
     title_on_screen = story["title"]
     if opening.get("piston_view") in STROKES and opening.get("kind") == "diagram" and not opening.get("asset_number"):
@@ -745,6 +778,15 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                 }
             )
             cursor += frames
+            timing = dict(scene_map[-1])
+            if mechanical and views[i] and not source.get("reused_source"):
+                timing["assembly"] = views[i]
+                if (views[i] == "return" and i == len(media)-1 and channel_studio.playful()
+                        and getattr(voice, "channel_voice", None) == "af_conversational" and not narration_audio
+                        and len(spoken_cues)>1 and re.search(r"\b(sorry|apologi[sz]e)\b", spoken_cues[0][2], re.I)
+                        and re.search(r"\b(tire|tyre|wheel)s?\b", opening["narration"], re.I)):
+                    timing["comeback"] = (spoken_cues[-1][0] - spoken_cues[0][0])/FPS - .31
+            mix_scenes.append(timing)
         finish_speech()
         if observation is not None:
             from .quality import observation_sheets, opening_strip
@@ -764,10 +806,11 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                  for scene in scene_map if scene.get("caption_band")]
         if bands and bands[0].get("chapter") and bands[0]["start"] == 0:
             title_on_screen = ""
+        diagrams = mix_scenes if mechanical and language == "en" else ()
         write_captions(
             work, subtitles, title_on_screen, (720, 1280), columns=24,
             styles=caption_styles, margins=(65, 108, 220), social=story.get("social_caption_layout", False), colors=colors,
-            bands=bands, balanced=rhythm,
+            bands=bands, balanced=rhythm or mechanical, diagrams=diagrams,
         )
         args = ["-f", "concat", "-safe", "1", "-i", join_list(work, "video.txt", videos)]
         if narration_audio:
@@ -775,12 +818,12 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
         else:
             args += ["-f", "concat", "-safe", "1", "-i", join_list(work, "audio.txt", audios)]
         samples = round(cursor / FPS * 48000)
-        for scene, effect in zip(scene_map, write_effects(work / "effects.wav", story, scene_map), strict=True):
+        for scene, effect in zip(scene_map, write_effects(work / "effects.wav", story, mix_scenes), strict=True):
             if effect is not None:
                 scene["tracks"].append(effect)
         args += ["-i", work / "effects.wav"]
         mix_inputs = ["[1:a]", "[2:a]"]
-        music_tracks = write_music(work / "music.wav", story, scene_map)
+        music_tracks = write_music(work / "music.wav", story, mix_scenes)
         if music_tracks:
             args += ["-i", work / "music.wav"]
             mix_inputs.append("[3:a]")
@@ -790,10 +833,10 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                                  work / "music.wav" if music_tracks else None)
         preservation.verify(locks, previous_scenes, scene_map)
         chatter = any(t.get("engine") == CHATTERBOX for s in scene_map for t in s.get("performance", ()))
-        mix = (finishing.mix_graph(mix_inputs, samples, duck=rhythm, extra_headroom=chatter) if directed else
+        mix = (finishing.mix_graph(mix_inputs, samples, duck=rhythm or mechanical, extra_headroom=chatter)
+               if directed or mechanical else
                f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:duration=first:normalize=0,"
                f"{master_audio(samples)}[mix]")
-        from . import channel_studio
         branded = channel_studio.stage_logo(work)
         video_map = ["-map", "0:v:0", "-vf", "ass=baslik-ve-altyazi.ass"]
         if branded:
@@ -813,13 +856,13 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             "-preset",
             "fast",
             "-crf",
-            "15" if directed else "19",
+            "15" if directed or mechanical else "19",
             "-pix_fmt",
             "yuv420p",
             "-c:a",
             "aac",
             "-b:a",
-            "224k" if directed else "128k" if platform_exports else "112k",
+            "224k" if directed or mechanical else "128k" if platform_exports else "112k",
             "-movflags",
             "+faststart",
             # Without edit lists, B-frame reordering moves the first picture two frames past audio.
@@ -827,7 +870,10 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             output / "video.mp4",
             cwd=work,
         )
-        if directed and audios:
+        if branded:
+            from .branding import verify_overlay
+            verify_overlay(output / "video.mp4", scene_map)
+        if (directed or mechanical) and audios:
             finishing.check_sync(output / "video.mp4", audios, scene_map)
         if story.get("arc") and audios:
             final = scene_map[-1]
@@ -848,8 +894,11 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                             "-map", "[branded]", "-c:v", "libx264", "-crf", "15", "-pix_fmt", "yuv420p"]
                            if branded else ["-c:v", "copy"])
                 ff("-f", "concat", "-safe", "1", "-i", "video.txt", *picture, "-an", variants / "picture.mp4", cwd=work)
+                if branded:
+                    verify_overlay(variants / "picture.mp4", scene_map)
                 write_captions(work, subtitles, title_on_screen, (720, 1280), columns=24, styles=caption_styles,
-                               social="tiktok", colors=colors, bands=bands, balanced=rhythm)
+                               social="tiktok", colors=colors, bands=bands, balanced=rhythm or mechanical,
+                               diagrams=diagrams)
                 shutil.copyfile(work / "baslik-ve-altyazi.ass", variants / "tiktok.ass")
             except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
                 for name in ("picture.mp4", "tiktok.ass"):

@@ -141,6 +141,9 @@ def write_music(path, story, scenes):
     rate = 32000
     tracks = {cue: read_mono(f"music-{cue}.ogg", rate) if cue in RECORDED else score(cue,rate)
               for cue in set(cues) if cue != "none"}
+    if "pulse" in tracks and any(scene.get("assembly") for scene in scenes):
+        from .mechanical_audio import groove
+        tracks["pulse"] = groove(round(scenes[-1]["end"] * rate), rate)
     music = array("h")
     extents = []
     track_start = 0
@@ -238,6 +241,12 @@ def write_effects(path, story, scenes):
         if cue == "none":
             sound.extend(array("h", [0]) * count)
             continue
+        if timing.get("assembly") and not timing.get("reused_source"):
+            from .mechanical_audio import effect
+            stem = effect(timing["assembly"], cue, count / rate, rate, comeback=timing.get("comeback"))
+            if stem is not None:
+                sound.extend(stem)
+                continue
         if cue == "shore":
             start = len(sound)
             fade_in = i == 0 or cues[i - 1] != cue

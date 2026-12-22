@@ -1738,6 +1738,11 @@ Write the evidence in Turkish. Check the actual narration in the input directly.
 """
     if preview:
         prompt += "İlk görselde her satır bir sahneye ait kareleri gösterir. Görüntülere ve verilen anlatıma bak.\n"
+        from . import channel_studio
+        if any(channel_studio.artwork_rule(rule) for rule in rules):
+            prompt += ("The separate footer is the channel's original PNG, verified locally by SHA-256. "
+                       "Compare the mark in the actual scene rows with that reference. The footer is not "
+                       "part of the video and cannot by itself establish that the mark is on screen.\n")
     prompt += json.dumps({"rules": [{"number": i, "text": rule["note"]} for i, rule in enumerate(rules, 1)],
                           "scenes": [{"number": number, **scene} for number, scene in scenes.items()]}, ensure_ascii=False)
     outcomes = {"VIOLATION": "different", "COMPLIANT": "matches", "UNKNOWN": "not_observed"}
@@ -2231,8 +2236,18 @@ def critique(
             and approved_plan == plan_stamp(story, sources, brief)
             and complete_motion(verified_order or {}, len(story["shots"]))):
         return inspect_matched_cut(provider, preview[0], len(story["shots"]))
-    boundaries = [rule for rule in preferences if rule.get("is_boundary") is True]
-    boundary_checks = review_boundaries(provider, story, boundaries, preview) if boundaries else []
+    from . import channel_studio
+    if not preview and any(channel_studio.artwork_rule(rule) for rule in preferences):
+        from .branding import artwork
+        artwork()
+    boundaries = [rule for rule in preferences if rule.get("is_boundary") is True
+                  and (preview or not channel_studio.artwork_rule(rule))]
+    if preview and any(channel_studio.artwork_rule(rule) for rule in boundaries):
+        from .branding import reference_sheet
+        with reference_sheet(preview[0]) as evidence:
+            boundary_checks = review_boundaries(provider, story, boundaries, [evidence])
+    else:
+        boundary_checks = review_boundaries(provider, story, boundaries, preview) if boundaries else []
     rejected = [{"scene": check["scene"], "category": "audience", "severity": "blocking",
                  "detail": f"Yayın sınırı karşılanmadı. {check['note'][:260]} · {check['evidence']}"}
                 for check in boundary_checks if check["outcome"] == "different"]

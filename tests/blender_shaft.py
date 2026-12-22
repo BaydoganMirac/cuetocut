@@ -26,12 +26,14 @@ move = b.rotor()
 scene.render.resolution_x = 1080
 scene.render.resolution_y = 1920
 checks = 0
+broadside = tuple(t for t in TIMES if .47 <= t <= .53)
+assert broadside == (.47, .50, .53)
 for frames in (64, 96, 128, 180, 240):
     b.seconds[0] = frames / 24
     for yaw, pitch, scale in ((-12, -6, 0.93), (0, 0, 1), (12, 8, 1.23), (0, 2, 1.04)):
         stage.direction[:] = yaw, pitch, scale
         angles = []
-        for t in TIMES[2:5]:
+        for t in broadside:
             move("shaft", t)
             bpy.context.view_layer.update()
             lens = stage.cam.matrix_world.translation
@@ -45,6 +47,6 @@ for frames in (64, 96, 128, 180, 240):
             checks += 1
         for i in (0, 1):
             assert (
-                abs((angles[i + 1] - angles[i]) / (b.seconds[0] * (TIMES[i + 3] - TIMES[i + 2])) - 3.05) < 1e-4
+                abs((angles[i + 1] - angles[i]) / (b.seconds[0] * (broadside[i + 1] - broadside[i])) - 3.05) < 1e-4
             )
 print("PASS", checks, "shaft marker visibility rays, speed verified")

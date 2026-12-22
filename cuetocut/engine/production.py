@@ -1630,6 +1630,8 @@ def produce(job, local):
                 except OSError as exc:
                     logging.getLogger(__name__).warning("Eski inceleme kopyası kaldırılamadı: %s", exc)
                 return {"version": vid}
+        except channel_studio.VoiceSetupError:
+            raise
         except (QualityFailure, ValueError) as exc:
             if isinstance(exc, CaptionTimingError) and (audio or fixed_narration or job["kind"] == "revise"):
                 if audio:

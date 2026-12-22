@@ -150,7 +150,8 @@ def rotor():
             a = i * tw / 7
 
             def flow(f, a=a, side=side):
-                if side == 1:
+                # The cold impeller draws in air axially, the turbine discharges axially.
+                if side == -1:
                     f = 1 - f
                 t = f % 1
                 if t < 0.48:
@@ -260,35 +261,38 @@ def rotor():
                 -4 * v,
             )
         if s == 4:
+            sweep = ease((u - 0.64) / 0.36)
             view(
-                pan((0, -0.03, 1.119), (0.383, -0.021, 1.094), ease((u - 0.45) / 0.55)),
-                mix(1.827, 0.621, ease((u - 0.45) / 0.55)),
-                -12 + 76 * ease((u - 0.1) / 0.9),
-                15 - 10 * v,
+                pan((0, -0.03, 1.119), (0.383, -0.021, 1.094), sweep),
+                mix(1.54, 0.645, sweep),
+                14 + 50 * sweep,
+                12 - 7 * sweep,
                 62,
                 5.6,
-                -3 + 9 * v,
+                5 * sweep,
             )
         # cap apparent angular velocity below the strobing limit
         spin = t * 3.05
         if s == 1:
             spin = t * 1.3 + 1.75 * t * u
         if s == 4:
-            spin = seconds[0] * (0.72 * u + 4.5 * max(0, u - 0.39) ** 2)
+            spin = seconds[0] * (0.28 * u + 2.65 * u * u) - 1.42
         # At the broadside reveal, align the shaft index with the camera's elevation.
         # Rotate the entire assembly by a constant phase. Flow and speed are unchanged.
         phase = -(3.05 * seconds[0] / 2 + (16 + direction[1]) * pi / 180) if action == "shaft" else 0
         hub.rotation_euler.x = spin + phase
         for o, fn, offset, side in particles:
-            rate = 0.49 * spin
+            rate = 0.32 * spin
             f = (offset + rate * 0.47) % 1
             o.location = fn(f)
             o.rotation_euler = (V(fn(f + 0.001)) - V(fn(f - 0.001))).to_track_quat("Z", "Y").to_euler()
             fac = min(ease(f / 0.07), ease((1 - f) / 0.09)) * (0.28 if s == 1 and side == 1 else 1)
+            # A single larger point in each run makes its travel easier to follow.
+            size = 1.46 if 0.4 <= offset < 0.412 else 1
             o.scale = (
-                0.009 * fac,
-                0.009 * fac,
-                (0.018 + 0.009 * ease((u - 0.5) / 0.35) if s == 4 else 0.019) * fac,
+                0.009 * fac * size,
+                0.009 * fac * size,
+                (0.018 + 0.009 * ease((u - 0.5) / 0.35) if s == 4 else 0.019) * fac * size,
             )
 
     return position

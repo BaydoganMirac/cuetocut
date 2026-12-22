@@ -6,6 +6,8 @@ from functools import lru_cache
 import hashlib
 import json
 import os
+import re
+import sys
 from pathlib import Path
 from uuid import UUID
 import wave
@@ -16,7 +18,8 @@ MODELS = {
     "kokoro-v1.0.onnx": "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5",
     "voices-v1.0.bin": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
 }
-SPEAKERS = ("am_puck", "am_fenrir", "af_heart", "bf_emma")
+SPEAKERS = ("am_puck", "am_fenrir", "af_heart", "bf_emma", "af_conversational")
+VOICE_EDITION = "kokoro-v1.0-directed-3"
 COMEDY = """
 Write for a rider telling one true story to a friend, in the requested language. Start in a specific
 recognizable predicament: the listener should care what happens before hearing a technical term.
@@ -28,6 +31,11 @@ directions, fake dialogue tags, emojis, or lists of definitions. Alternate short
 longer causal sentences. Write contractions, questions, and intentional sentence breaks for the
 voice. A safety-critical point must stay precise and sober. Never joke at the expense of a victim
 or turn a stunt into advice. The logo is added in post. Never include it in speech or draw it.
+For playful explainers, let the narrator rationalize a small mistake. Keep the first setup and
+the confession conversational. Give the object a comeback through a visible action or a short
+sound, and let the final words answer it. Vary the device. Do not recycle the same plot.
+Keep English around 2.25 spoken words per second including the ending. Include a natural breath
+before the payoff. Use compact English titles, no more than five words when possible.
 """
 SCREEN = """
 The channel requested humor and an emotional turn. Check the words the viewer actually hears.
@@ -54,11 +62,16 @@ def profile(channel, root):
     data = json.loads(path.read_text(encoding="utf-8-sig"))
     if (
         not isinstance(data, dict)
-        or set(data) - {"english_voice", "playful", "wordmark_sha256"}
+        or set(data) - {"english_voice", "playful", "wordmark_sha256", "wordmark_rule_sha256"}
         or type(data.get("playful", False)) is not bool
         or data.get("english_voice") not in (None, *SPEAKERS)
     ):
         raise ValueError("Bu kanalın yerel stüdyo tercihlerini denetle.")
+    if "wordmark_rule_sha256" in data and (
+        "wordmark_sha256" not in data or not isinstance(data["wordmark_rule_sha256"], str)
+        or not re.fullmatch("[0-9a-f]{64}", data["wordmark_rule_sha256"])
+    ):
+        raise ValueError("Kanalın logo kuralı doğrulanamadı. Yerel logo profilini denetle.")
     if "wordmark_sha256" in data:
         mark = folder / "wordmark.png"
         if not mark.is_file() or not 32 <= mark.stat().st_size <= 4 * 1024**2:
@@ -107,8 +120,19 @@ def revision():
     if not data:
         return None
     return hashlib.sha256(
-        json.dumps([COMEDY if playful() else "", speaker(), data.get("wordmark_sha256")]).encode()
+        json.dumps([COMEDY if playful() else "", speaker(), VOICE_EDITION, data.get("wordmark_sha256"),
+                    data.get("wordmark_rule_sha256")]).encode()
     ).hexdigest()
+
+
+def artwork_rule(rule):
+    """Only the locally bound, unchanged artwork requirement is a finishing check."""
+    data = CURRENT.get() or {}
+    note = rule.get("note")
+    return bool(
+        data.get("logo") and rule.get("is_boundary") is True and isinstance(note, str)
+        and hashlib.sha256(" ".join(note.split()).encode()).hexdigest() == data.get("wordmark_rule_sha256")
+    )
 
 
 def stage_logo(work):
@@ -119,31 +143,62 @@ def stage_logo(work):
     return True
 
 
-def overlay(width):
+def placement(width):
     # Center artwork around 6.7% frame height, above the title and caption safe areas.
     w = round(width * 7 / 60) * 2
     x = round(width * 0.0574)
     y = round(width * 0.12)
+    return w, round(width * 0.086), x, y
+
+
+def overlay(width):
+    w, h, x, y = placement(width)
     return (
-        f"[logo]scale={w}:{round(width * 0.086)}:force_original_aspect_ratio=decrease:"
+        f"[logo]scale={w}:{h}:force_original_aspect_ratio=decrease:"
         "force_divisible_by=2:flags=lanczos:out_color_matrix=bt709,format=yuva420p[art];"
         f"[0:v][art]overlay=x={x}:y={y}-h/2:format=yuv420:repeatlast=1[branded]"
     )
 
 
+class VoiceSetupError(ValueError):
+    """Changing a script cannot repair a local voice installation."""
+
+
+def runtime_import_path(entry):
+    # The Windows launcher can give Python an extended drive path. language_tags
+    # opens 'json/index.json' with a forward slash, invalid after the extended prefix.
+    if isinstance(entry, str) and re.match(r"^\\\\\?\\[A-Za-z]:\\", entry):
+        normal = entry[4:]
+        if os.path.basename(normal).lower() == "site-packages":
+            try:
+                if os.path.samefile(normal, entry):
+                    return normal
+            except OSError:
+                pass
+    return entry
+
+
 @lru_cache(maxsize=1)
 def synthesizer():
     try:
-        from kokoro_onnx import Kokoro
+        original = sys.path
+        try:
+            if os.name == "nt":
+                sys.path = [runtime_import_path(entry) for entry in original]
+            from kokoro_onnx import Kokoro
+        finally:
+            sys.path = original
 
         folder = local_root() / "models" / "kokoro-v1.0"
         for name, expected in MODELS.items():
             with (folder / name).open("rb") as stream:
                 if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
-                    raise ValueError("Kanal anlatıcısının model dosyası doğrulanamadı.")
+                    raise VoiceSetupError("Kanal anlatıcısının model dosyası doğrulanamadı.")
         return Kokoro(*(str(folder / name) for name in MODELS))
-    except (ImportError, OSError) as error:
-        raise ValueError("Kanalın yerel İngilizce anlatıcısı kurulmamış. Kokoro kurulumu gerekli.") from error
+    except ImportError as error:
+        raise VoiceSetupError("Kanalın İngilizce ses modülü yüklenemedi. Kokoro kurulumunu denetle.") from error
+    except OSError as error:
+        raise VoiceSetupError(f"Kanalın ses modeli veya telaffuz sözlüğü okunamadı (dosya hatası {error.errno}).") from error
 
 
 def performance(text):
@@ -166,8 +221,15 @@ def narrate(text, raw):
     speed, rest, semitones = performance(text)
     pitch = 2 ** (semitones / 12)
     actor = speaker()
-    samples, rate = synthesizer().create(
-        text, voice=actor, speed=speed / pitch, lang="en-gb" if actor.startswith("b") else "en-us"
+    synth = synthesizer()
+    if actor == "af_conversational":
+        # Preserve the native pitch and intra-sentence pauses of this local voice blend.
+        actor = .79 * synth.get_voice_style("af_heart") + .21 * synth.get_voice_style("af_bella")
+        speed = .94 if len(text.split()) <= 5 else .97 if "…" in text or "..." in text else .997
+        pitch = 1.0
+        rest = .40 if text.rstrip().endswith(("…", "...")) else .31 if len(text.split()) <= 5 else .18
+    samples, rate = synth.create(
+        text, voice=actor, speed=speed / pitch, lang="en-gb" if speaker().startswith("b") else "en-us"
     )
     if not np.isfinite(samples).all():
         raise ValueError("İngilizce anlatımda geçersiz örnek.")

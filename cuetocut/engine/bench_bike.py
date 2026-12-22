@@ -80,6 +80,10 @@ def wheel(x, rear):
                 w,
             )
     sleeve(Z, 0.25, 0.216, y * 1.7, graph, w, rx, 96)
+    if rear:
+        # One short cream rim-tape segment against the stationary swingarm.
+        for r in (0.225,0.231,0.237):
+            pipe([(r * sin(-2.20 + j * 0.025), -0.09, r * cos(-2.20 + j * 0.025)) for j in range(11)],0.0037,wht,w)
     for j in [-1, 1]:
         for R, h, m in [(0.248, 0.005, steel), (0.237, 0.003, red), (0.217, 0.004, black)]:
             ring((0, y * 0.85 * j, 0), R, h, m, w, rx, 96)
@@ -400,9 +404,14 @@ def bike(turbo):
 
     def position(s, u):
         front.rotation_euler.y = 8 * u - 4 * u * u if s == "brakes" else 0
-        rear.rotation_euler.y = 5 * u if s == "reveal" else 3 * u + 16 * u * u
+        if s in ("reveal", "wheel_reveal"):
+            rear.rotation_euler.y = 5 * u
+        elif s == "drive":
+            rear.rotation_euler.y = 0.89 + 2.18 * u
+        else:
+            rear.rotation_euler.y = 1.6 * u + 15.4 * u * u
         roller.rotation_euler.x = pi / 2
-        roller.rotation_euler.y = -rear.rotation_euler.y * 2.4
+        roller.rotation_euler.y = -rear.rotation_euler.y * (0.335 / 0.14)
         if turbo:
             fan.rotation_euler.z = -u * 20
         if s == "bike":
@@ -411,7 +420,11 @@ def bike(turbo):
             view((0.685, -0.098, 0.385), 0.811 - 0.273 * ease(u), -21 + 32 * u, 10 + 4 * u, 65, 6)
         elif s == "drive":
             view((-0.627, -0.116, 0.377), 0.818 - 0.179 * ease(u), -21 + 29 * u, 8 + 6 * u, 57, 7)
-        elif s == "reveal":
+        elif s == "wheel_reveal" and .18 <= u < .62:
+            # Cut the camera only. The wheel and roller stay on the same clock.
+            local = (u - .18) / .44
+            view((-0.658, -0.116, 0.387), 0.88 - 0.15 * ease(local), -26 + 29 * local, 8 + 6 * local, 57, 7)
+        elif s in ("reveal", "wheel_reveal"):
             v = ease((u - 0.56) / 0.44)
             view(
                 pan((0.116, 0, 0.603), (0.232, -0.2, 0.35), v),
@@ -423,12 +436,12 @@ def bike(turbo):
                 3 * (1 - u),
             )
         else:
-            v = ease((u - 0.22) / 0.72)
+            v = ease((u - 0.42) / 0.53)
             view(
-                pan((-0.646, -0.123, 0.363), (-0.055, 0, 0.577), v),
-                mix(0.693, 2.036, v),
-                -16 - 17 * u,
-                7 + 13 * u,
+                pan((-0.699, -0.103, 0.413), (-0.055, 0, 0.577), v),
+                mix(0.766, 2.036, v),
+                -18 - 15 * v,
+                8 + 12 * v,
                 58,
                 6,
             )

@@ -6,6 +6,11 @@ VIEWS = {
         "Red or requested-color road motorcycle on a roller. Rear wheel turns. Tracking hero shot.",
     ),
     "reveal": ("bike", "Move from the whole bike into the spinning turbo. Only for a turbocharged example."),
+    "wheel_reveal": (
+        "bike",
+        "Open on the whole turbo bike, cut to the rear tire with a cream rim stripe, return to the bike "
+        "and push into the spinning turbo. Use when the hook mentions the rear wheel or tire and the turbo.",
+    ),
     "drive": (
         "bike",
         "Tight crop on rotating rear wheel and roller; no wheel slip or visible chain articulation.",
@@ -37,7 +42,7 @@ PAINTS = {
     "silver": "BDC4CD",
     "black": "222837",
 }
-TIMES = (0.0, 0.20, 0.47, 0.50, 0.53, 0.80, 1.0)
+TIMES = (0.0, 0.10, 0.20, 0.30, 0.40, 0.47, 0.50, 0.53, 0.60, 0.80, 1.0)
 
 
 def validate(plan, count):
@@ -66,6 +71,6 @@ def validate(plan, count):
         ):
             if type(take[k]) is not int or not lo <= take[k] <= hi:
                 raise ValueError("Out of bounds " + k)
-        if (take["view"] == "reveal" or VIEWS[take["view"]][0] == "rotor") and not plan["turbo"]:
+        if (take["view"] in ("reveal", "wheel_reveal") or VIEWS[take["view"]][0] == "rotor") and not plan["turbo"]:
             raise ValueError("Turbo hardware missing")
     return plan

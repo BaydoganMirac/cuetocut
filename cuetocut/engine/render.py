@@ -140,7 +140,7 @@ def balance_caption(text, columns):
 def write_captions(work: Path, cues: list[tuple[int, int, str]], title: str, size: tuple[int, int],
                    columns: int | None = None, *, styles: list[tuple[int, str]] | None = None,
                    margins: tuple[int, int, int] | None = None, social: bool | str = False, colors=None,
-                   bands=(), balanced=False) -> None:
+                   bands=(), balanced=False, diagrams=()) -> None:
     def ass_time(frame: int) -> str:
         base, fraction = format_time(frame).split(",")
         return f"{base}.{fraction[:2]}"
@@ -209,12 +209,27 @@ def write_captions(work: Path, cues: list[tuple[int, int, str]], title: str, siz
                 placement = rf"\an2\pos({center},{box['bottom']})"
             override = r"{\fs" + str(font) + placement + "}"
         shown = ass_text(text)
-        if colors:
+        if diagrams:
+            from .finishing import mechanical_emphasis
+            shown = r"\N".join(mechanical_emphasis(line) for line in shown.split(r"\N"))
+        elif colors:
             from .finishing import emphasis
             shown = r"\N".join(emphasis(line, colors) for line in shown.split(r"\N"))
         layer = 2 if bands else 0
         events.append(f"Dialogue: {layer},{ass_time(start)},{ass_time(end)},Altyazı,,0,0,0,,{override}{shown}")
     (work / "captions.srt").write_text("\n".join(srt), encoding="utf-8")
+
+    if diagrams and width < height and not bands and not any(band != "lower" for _, band in styles or ()):
+        labels = {"turbine": "TURBINE", "shaft": "SHARED SHAFT", "compressor": "COMPRESSOR",
+                  "intake": "INTAKE", "compression": "COMPRESSION", "power": "POWER STROKE",
+                  "lag": "TURBO LAG", "combustion": "COMBUSTION"}
+        for shot in diagrams:
+            label = labels.get(shot.get("assembly"))
+            start = max(round(shot["start"] * FPS) + 5, 3 * FPS if title else 0)
+            end = min(round(shot["end"] * FPS) - 5, start + 2 * FPS)
+            if label and end - start >= FPS:
+                pos = rf"{{\an8\pos({(left+width-right)//2},{round(.16*height)})\fs29\bord5\1c&H99DCFF&\fad(100,180)}}"
+                events.append(f"Dialogue: 1,{ass_time(start)},{ass_time(end)},Altyazı,,0,0,0,,{pos}{label}")
 
     if title:
         title_lines = textwrap.wrap(" ".join(title.split()), width=columns - 3)
@@ -240,7 +255,7 @@ Style: Başlık,Georgia,{font_size+13},&H00DEEEFF,&H00FFFFFF,&H1030231A,&H703023
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
-    if colors:
+    if colors or diagrams:
         header = header.replace("Altyazı,Arial,", "Altyazı,Segoe UI,").replace("Başlık,Georgia,", "Başlık,Segoe UI,")
     if bands:
         header = header.replace("[Events]", "Style: Bant,Segoe UI,28,&H00FFFFFF,&H00FFFFFF,&H00121212,"

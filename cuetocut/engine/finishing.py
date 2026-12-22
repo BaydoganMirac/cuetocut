@@ -235,6 +235,15 @@ def check_sync(video, speech, scenes):
             raise RuntimeError(f"{scene['number']}. sahnenin anlatımı son ses kanalında doğrulanamadı.")
 
 
+def mechanical_emphasis(line):
+    """One meaningful accent per line. Keep the transcript and line breaks intact."""
+    def accent(match):
+        color = "FFE382" if match[1] else "77BBFF"
+        return r"{\1c&H" + color + "&}" + match[0] + r"{\1c&HF7FCFF&}"
+    return re.sub(r"\b(?:(air|compressor|intake|cool|boost)|turbine|exhaust|hot|spark|turbo|lag|power|fuel|tire|tyre)\b",
+                  accent, line, count=1, flags=re.I)
+
+
 def emphasis(line, colors):
     """Accent a color word or a long term. Text has already been ASS-escaped."""
     def accent(match):
