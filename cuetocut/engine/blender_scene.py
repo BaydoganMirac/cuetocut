@@ -118,9 +118,28 @@ def studio_design(studio,parts):
                 paints[name] = (rgb,metal,rough,light)
                 continue
             if (name in forms or name not in parts or parts[name][1] in ("joint","rod") or
-                    kind not in ("turn","extrude","side","loft") or not 6<=len(values)<=64):
+                    kind not in ("turn","extrude","side","loft","coil","impeller","sweep") or
+                    not (3 if kind in ("coil","impeller") else 6)<=len(values)<=64):
                 raise ValueError("invalid profile "+name)
+            if kind in ("coil", "impeller"):
+                count, thickness, twist = numbers(values, 3, 24)
+                if (not count.is_integer() or not 2<=count<=20 or not .02<=thickness<=.18 or
+                        (kind=="coil" and (abs(twist)!=1 or thickness*count>=.94)) or
+                        (kind=="impeller" and (not .08<=abs(twist)<=.92 or thickness*count>2.6))):
+                    raise ValueError("invalid coil or impeller "+name)
+                forms[name]=(kind,(int(count),thickness,twist))
+                continue
             coords = numbers(values,len(values),1)
+            if kind=="sweep":
+                radius=coords[0]
+                path=list(zip(coords[1::3],coords[2::3],coords[3::3]))
+                if (len(coords)%3!=1 or not .01<=radius<=.45 or len(path)<2 or
+                        max(map(abs,coords[1:]))+radius>1.00001 or
+                        any(sum((a-b)**2 for a,b in zip(u,v))<1e-6
+                            for step in (1,2) for u,v in zip(path,path[step:]))):
+                    raise ValueError("invalid sweep "+name)
+                forms[name]=(kind,(radius,path))
+                continue
             if kind=="loft":
                 # Each slice is a full ellipse inside the local bounding box.
                 slices = [coords[i:i+5] for i in range(0,len(coords),5)]
@@ -143,10 +162,67 @@ def studio_design(studio,parts):
     return forms,paints
 
 
+def swept_mesh(points, radius, size):
+    """Transport a circular section along the path without flipping the side vector."""
+    def unit(v):
+        d=sqrt(sum(n*n for n in v))
+        if d<1e-8:
+            raise ValueError("reverse or zero-length path")
+        return tuple(n/d for n in v)
+    def cross(a,b):
+        return (a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0])
+    side=None
+    vertices,faces=[],[]
+    for i,center in enumerate(points):
+        tangent=unit(tuple(b-a for a,b in zip(points[max(0,i-1)],points[min(i+1,len(points)-1)])))
+        if side is None or abs(sum(a*b for a,b in zip(side,tangent)))>.999:
+            side=(1,0,0) if abs(tangent[0])<.85 else (0,1,0)
+        up=unit(cross(tangent,side))
+        side=cross(up,tangent)
+        for j in range(12):
+            t=tau*j/12
+            vertices.append(tuple((p+radius*(cos(t)*s+sin(t)*u))*d/2
+                                  for p,s,u,d in zip(center,side,up,size)))
+            if i:
+                n=(i-1)*12
+                a=n+j
+                b=n+(j+1)%12
+                faces.append((a,b,b+12,a+12))
+    faces.extend((tuple(reversed(range(12))),tuple(range(len(vertices)-12,len(vertices)))))
+    return vertices,faces
+
+
 def profile_mesh(form,size):
     """Local solids from outlines or a stack of elliptical cross-sections."""
     kind,points = form
     x,y,z = (d*.5 for d in size)
+    if kind=="sweep":
+        return swept_mesh(points[1],points[0],size)
+    if kind=="coil":
+        turns,radius,sign=points
+        n=turns*28
+        line=[((1-radius)*cos(tau*i/28),(1-radius)*sign*sin(tau*i/28),
+               (1-radius)*(2*i/n-1)) for i in range(n+1)]
+        return swept_mesh(line,radius,size)
+    if kind=="impeller":
+        count,thick,twist=points
+        vertices,faces=[],[]
+        for k in range(count):
+            start=len(vertices)
+            for j in range(17):
+                u=j/16
+                angle=tau*k/count+twist*u*u
+                for delta,h in ((-thick/2,-1),(thick/2,-1),(thick/2,1),(-thick/2,1)):
+                    a=angle+delta+.25*twist*h*u
+                    r=.18+.82*u
+                    vertices.append((x*r*cos(a),y*r*sin(a),z*(h if h<0 else 1-1.31*u)))
+                if j:
+                    for a in range(4):
+                        p=start+(j-1)*4
+                        b=p+(a+1)%4
+                        faces.append((p+a,b,b+4,p+a+4))
+            faces.extend((tuple(reversed(range(start,start+4))),tuple(range(start+64,start+68))))
+        return vertices,faces
     if kind=="side":
         vertices,faces = profile_mesh(("extrude",points),(2*y,2*x,2*z))
         return [(-v,u,w) for u,v,w in vertices],faces
@@ -294,7 +370,7 @@ def construct(graph):
             mesh.update()
             obj = bpy.data.objects.new(name,mesh)
             bpy.context.collection.objects.link(obj)
-            turned = forms[name][0] in ("turn","loft")
+            turned = forms[name][0] in ("turn","loft","coil","sweep","impeller")
             if not turned:
                 obj["profile_cap"] = True
             if turned:

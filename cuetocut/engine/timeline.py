@@ -94,8 +94,8 @@ def compile_film(design, rows, count):
     parts = blender_scene.parse_parts(design["parts"])
     if not isinstance(rows,list) or not 1<=count<=8 or len(rows)!=count:
         raise ValueError("one take per spoken beat required")
-    if len(design["parts"])>80:
-        raise ValueError("maximum 80 parts")
+    if len(design["parts"])>120:
+        raise ValueError("maximum 120 parts")
     result = dict(parts=design["parts"],studio=design["studio"],takes=[])
     blender_scene.studio_design(result["studio"],parts)
     pose = {}

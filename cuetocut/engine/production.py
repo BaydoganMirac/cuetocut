@@ -561,8 +561,13 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
             take_index = take_indices[i]
             camera = {"action":"constructed","scene_id":model_id,"index":take_index,"view":graph["takes"][take_index]["camera"]}
             notify(f"Sahne {i + 1} · Blender ile özgün 3B çekim", 32 + int(24*i/len(story["shots"])))
-            path = spatial.render(cache, {"action":"constructed","graph":graph,"index":take_index},
-                                  frames=score[i].get("frames"))
+            if "assembly" in graph:
+                from . import workshop
+                camera["assembly"] = graph["assembly"]["takes"][take_index]["view"]
+                path = workshop.render(cache, graph["assembly"], take_index, score[i].get("frames"))
+            else:
+                path = spatial.render(cache, {"action":"constructed","graph":graph,"index":take_index},
+                                      frames=score[i].get("frames"))
         elif routes[i] == "mechanism":
             camera = spatial.direct(project_info, story, s, i) if i in animated else None
             if camera:
@@ -899,7 +904,8 @@ def produce(job, local):
         p["direct_voice"] = True
     narrator = ("gemini" if cloud_voice else VOX if use_vox else
                 turkish_narrator(original_story) if p["language"] == "tr" and not audio else None)
-    if not narrator and p["language"] == "en" and not audio and os.name == "nt":
+    from . import channel_studio
+    if not narrator and p["language"] == "en" and not audio and os.name == "nt" and not channel_studio.speaker():
         windows_english_voice()
     p["word_timed_narration"] = narrator == "ema" or bool(use_vox and os.environ.get(FULL))
     recorded = None
@@ -999,6 +1005,8 @@ def produce(job, local):
         {key: p.get(key) for key in ("title", "brief", "language", "genre", "style", "motion", "current_version")},
         profile, preferences, sources, notes, [(a["id"], a["fingerprint"]) for a in assets],
     ]
+    if studio_revision := channel_studio.revision():
+        plan_inputs.append({"channel_studio": studio_revision})
     capabilities = ("mixed_scene", "web_scenes", "auto_direct", "three_scenes", "webgl_scenes", "blender_scenes")
     if any(p.get(k) for k in capabilities):
         plan_inputs.append({k: True for k in capabilities if p.get(k)})
@@ -1560,6 +1568,10 @@ def produce(job, local):
                     narrator_credits = voxcpm.credits(performances) if use_vox else [
                         CLOUD_VOICE_CREDIT if cloud_voice else TURKISH_VOICES[narrator]]
                     credits.extend({**credit, "role": "narrator"} for credit in narrator_credits)
+                if channel_studio.speaker() and p["language"]=="en" and not audio and not narrator:
+                    credits.append({"role":"narrator","title":"Kokoro v1.0 · "+channel_studio.speaker(),
+                                    "artist":"hexgrad", "license":"Apache-2.0",
+                                    "source":"https://huggingface.co/hexgrad/Kokoro-82M"})
                 if any(shot.get("sound") == "shore" for shot in story["shots"]):
                     credits.append({**SHORE_CREDIT, "role": "sound"})
                 credits.extend(music_credits(story))

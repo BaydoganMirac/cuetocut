@@ -1,0 +1,290 @@
+"""Exhaust and intake impellers on the same rotating shaft."""
+
+from bench_stage import (
+    S,
+    V,
+    Z,
+    ball,
+    bevel,
+    black,
+    blue,
+    box,
+    brass,
+    chrome,
+    copper,
+    cos,
+    cyl,
+    ease,
+    graph,
+    group,
+    hot,
+    lathe,
+    light,
+    loft,
+    mat,
+    mesh,
+    mix,
+    pan,
+    pi,
+    pipe,
+    ring,
+    rod,
+    ry,
+    sin,
+    steel,
+    studio,
+    ticks,
+    tin,
+    tw,
+    view,
+)
+
+seconds = [5]
+
+
+def rotor():
+    studio()
+    S.view_settings.exposure = -0.55
+    gas = mat("Tangerine", "FF5508", 0.11, 0.26, 2.8)
+    fresh = mat("Charge", "009BFF", 0.15, 0.2, 3.4)
+    impeller = mat("Spun", "64768F", 0.78, 0.28)
+    lava = mat("Spun hot", "A55334", 0.82, 0.27)
+    witness = mat("Rotor index", "FFDB58", 0.36, 0.29, 1.15)
+    a0 = group((0, 0, 1.06))
+    hub = group(Z, a0)
+    particles = []
+
+    def blades(side, parent):
+        for k in range(11):
+            ang = tw * k / 11
+            vs = []
+            faces = []
+            # Independent cambered blades on a solid tapered hub
+            for j in range(19):
+                t = j / 18
+                for b in (0, 0.25, 0.5, 0.75, 1):
+                    x = side * (0.329 + 0.196 * t - 0.019 * sin(pi * b) * sin(t * pi))
+                    r = 0.044 + 0.119 * (1 - t) ** 2 + b * (0.092 - 0.031 * t)
+                    a = ang + side * (t * 0.73 + 0.225 * b + 0.175 * sin(pi * t) + 0.14 * b * sin(pi * t))
+                    vs.append((x, r * cos(a), r * sin(a)))
+            for j in range(18):
+                for h in range(4):
+                    n = j * 5 + h
+                    faces.append((n, n + 1, n + 6, n + 5))
+            # One contrasting blade per wheel makes rotation legible against the fixed housing.
+            finish = witness if k == 0 else impeller if side == 1 else lava
+            blade = mesh("Curved blade", vs, faces, finish, Z, parent)
+            blade.modifiers.new("Sheet", "SOLIDIFY").thickness = 0.008
+            bevel(blade, 0.002)
+
+    def scroll(side):
+        # cutaway annular volute with a tangential neck at the top
+        col = hot if side == -1 else blue
+        base = copper if side == -1 else tin
+        cc = 0.37 * side
+
+        def vol(t, q, d=0):
+            r = 0.058 + 0.076 * t + d
+            a = pi / 2 + tw * t
+            R = 0.258 + r * (0.83 + cos(q))
+            return (cc + r * sin(q), R * cos(a), R * sin(a))
+
+        cells = [[vol(i / 120, k * tw / 28) for k in range(28)] for i in range(121)]
+        rows = cells[42:]
+        # closed ends, back and underside left in place; accent the cut edges
+        loft("Scroll", rows, base, Z, a0, caps=True)
+        for i in [42, 120]:
+            p = cells[i]
+            pipe(p + [p[0]], 0.007, graph, a0, False)
+        for s in (1, -1):
+            pipe([vol(i / 120, pi / 2 * s, 0.0025) for i in range(42, 121)], 0.004, steel, a0, False)
+            for j in [1, 2]:
+                pipe(
+                    [vol(i / 120, s * (pi / 2 - j * 0.09), 0.001) for i in range(42, 121)],
+                    0.002,
+                    graph,
+                    a0,
+                    False,
+                )
+        pipe([vol(i / 120, pi, 0.001) for i in range(42, 121)], 0.007, col, a0, False)
+        pipe(
+            [(cc, 0, 0.369), (cc, -0.26, 0.369), (cc, -0.43, 0.42), (cc, -0.5, 0.63), (cc, -0.5, 0.88)],
+            0.105,
+            base,
+            a0,
+        )
+        for z, w, h, m in [
+            (0.615, 0.109, 0.036, steel),
+            (0.678, 0.121, 0.043, graph),
+            (0.722, 0.11, 0.016, col),
+            (0.744, 0.117, 0.021, tin),
+            (0.816, 0.108, 0.024, steel),
+            (0.872, 0.126, 0.036, graph),
+        ]:
+            cyl((cc, -0.5, z), w, h, m, a0)
+        # bearing wall, compressor backplate and open inducer
+        cyl((side * 0.277, 0, 0), 0.281, 0.052, graph, a0, ry)
+        cyl((side * 0.308, 0, 0), 0.255, 0.022, steel, a0, ry)
+        for r, w, m in [(0.274, 0.008, tin), (0.247, 0.004, col), (0.175, 0.003, black)]:
+            ring((side * 0.322, 0, 0), r, w, m, a0, ry)
+        for k in range(12):
+            a = k * tw / 12
+            cyl((side * 0.313, 0.264 * cos(a), 0.264 * sin(a)), 0.013, 0.026, tin, a0, ry, 0.002, 6)
+        cyl((side * 0.325, 0, 0), 0.252, 0.013, base, hub, ry)
+        lathe(
+            (side * 0.329, 0, 0),
+            [(0.172, 0), (0.13, 0.03), (0.079, 0.107), (0.05, 0.168), (0.044, 0.202)],
+            base,
+            hub,
+            (0, pi / 2 * side, 0),
+        )
+        blades(side, hub)
+        cyl((side * 0.535, 0, 0), 0.038, 0.039, chrome, hub, ry, 0.004, 8)
+        cyl((side * 0.562, 0, 0), 0.021, 0.018, graph, hub, ry, 0.002, 6)
+        ring((side * 0.324, 0, 0), 0.256, 0.007, col, a0, ry)
+        # fine guide marks on rotor
+        for k in range(5):
+            ring((side * 0.315, 0, 0), 0.234 - 0.006 * k, 0.0015, graph, a0, ry)
+        for i in range(7):
+            a = i * tw / 7
+
+            def flow(f, a=a, side=side):
+                if side == 1:
+                    f = 1 - f
+                t = f % 1
+                if t < 0.48:
+                    b = t / 0.48
+                    x = 0.98 - 0.458 * b
+                    r = 0.065 + 0.017 * b
+                    th = a + 0.4 * b
+                elif t < 0.73:
+                    b = (t - 0.48) / 0.25
+                    x = 0.522 - 0.151 * b
+                    r = 0.082 + 0.2 * b
+                    th = a + 0.4 + 1.2 * b
+                else:
+                    b = (t - 0.73) / 0.27
+                    x = 0.371 + 0.012 * cos(a)
+                    th = a + 1.6
+                    return (
+                        side * x,
+                        mix(0.282 * cos(th), -0.44 + 0.024 * cos(a), b),
+                        mix(0.282 * sin(th), 0.31 + 0.022 * sin(a), b),
+                    )
+                return (side * x, r * cos(th), r * sin(th))
+
+            for k in range(5):
+                ob = ball(Z, (0.009, 0.009, 0.02), fresh if side == 1 else gas, a0)
+                particles.append((ob, flow, k / 5 + i * 0.024, side))
+        # particles through the curved top neck
+        for i in range(3):
+            for j in range(10):
+                o = ball(Z, (0.012, 0.012, 0.022), fresh if side == 1 else gas, a0)
+
+                def path(f, side=side, i=i):
+                    if side == 1:
+                        f = 1 - f
+                    t = f % 1
+                    return (
+                        side * 0.369 + (i - 1) * 0.033,
+                        -0.5 - 0.116 * sin(t * pi / 2) + 0.023 * cos(i * 2),
+                        0.89 - 0.585 * t,
+                    )
+
+                particles.append((o, path, j / 10 + i * 0.037, side))
+
+    scroll(-1)
+    scroll(1)
+    cyl(Z, 0.049, 0.86, chrome, hub, ry)
+    for j in [-1, 1]:
+        for x, r, h, m in [
+            (0.253, 0.156, 0.063, black),
+            (0.207, 0.13, 0.028, brass),
+            (0.194, 0.105, 0.019, tin),
+            (0.165, 0.093, 0.036, graph),
+            (0.118, 0.066, 0.019, brass),
+            (0.08, 0.057, 0.009, steel),
+        ]:
+            cyl((x * j, 0, 0), r, h, m, a0, ry)
+        for i in range(6):
+            a = tw * i / 6
+            rod(
+                (j * 0.144, 0.067 * sin(a), 0.067 * cos(a)),
+                (j * 0.224, 0.067 * sin(a), 0.067 * cos(a)),
+                0.012,
+                tin,
+                a0,
+            )
+    rod((-0.108, -0.049, 0), (0.108, -0.049, 0), 0.013, witness, hub)
+    # polished plinth behind the mechanism
+    for j in [-1, 1]:
+        box((0.228 * j, 0.077, -0.535), (0.077, 0.12, 0.98), graph, 0.012, a0)
+        box((0.228 * j, 0.01, -0.634), (0.022, 0.006, 0.667), ticks, 0.002, a0)
+    box((0, 0.069, -1.03), (0.92, 0.61, 0.058), black, 0.018, a0)
+    light((-0.85, -0.44, 1.12), (-0.4, 0, 1.05), 0.36, 3, (1, 0.12, 0.011))
+    light((0.96, -0.47, 1.15), (0.4, 0, 1.06), 0.32, 4, (0.06, 0.46, 1))
+
+    def position(action, u):
+        s = {"turbine": 1, "shaft": 2, "compressor": 3, "lag": 4}[action]
+        t = u * seconds[0]
+        v = ease(u)
+        if s == 1:
+            view(
+                pan((-0.406, -0.044, 1.195), (-0.342, -0.067, 1.062), v),
+                mix(0.958, 0.716, v),
+                -66 + 37 * u,
+                18 - 12 * u,
+                64,
+                5.6,
+                -5 + 6 * u,
+            )
+        if s == 2:
+            view(
+                pan((-0.294, -0.056, 1.06), (0.252, -0.071, 1.095), v),
+                1.24 + 0.51 * sin(pi * u),
+                -23 + 47 * u,
+                7 + 9 * sin(pi * u),
+                62,
+                6,
+                4 - 8 * u,
+            )
+        if s == 3:
+            view(
+                pan((0.473, 0, 1.075), (0.034, -0.075, 1.13), ease((u - 0.39) / 0.61)),
+                mix(0.827, 1.89, ease((u - 0.35) / 0.65)),
+                72 - 56 * v,
+                9 + 13 * v,
+                61,
+                6,
+                -4 * v,
+            )
+        if s == 4:
+            view(
+                pan((0, -0.03, 1.119), (0.383, -0.021, 1.094), ease((u - 0.45) / 0.55)),
+                mix(1.827, 0.621, ease((u - 0.45) / 0.55)),
+                -12 + 76 * ease((u - 0.1) / 0.9),
+                15 - 10 * v,
+                62,
+                5.6,
+                -3 + 9 * v,
+            )
+        # cap apparent angular velocity below the strobing limit
+        spin = t * 3.05
+        if s == 1:
+            spin = t * 1.3 + 1.75 * t * u
+        if s == 4:
+            spin = seconds[0] * (0.72 * u + 4.5 * max(0, u - 0.39) ** 2)
+        hub.rotation_euler.x = spin
+        for o, fn, offset, side in particles:
+            rate = 0.49 * spin
+            f = (offset + rate * 0.47) % 1
+            o.location = fn(f)
+            o.rotation_euler = (V(fn(f + 0.001)) - V(fn(f - 0.001))).to_track_quat("Z", "Y").to_euler()
+            fac = min(ease(f / 0.07), ease((1 - f) / 0.09)) * (0.28 if s == 1 and side == 1 else 1)
+            o.scale = (
+                0.009 * fac,
+                0.009 * fac,
+                (0.018 + 0.009 * ease((u - 0.5) / 0.35) if s == 4 else 0.019) * fac,
+            )
+
+    return position

@@ -11,6 +11,12 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 [CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.115 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.115-preview/CueToCut-Setup-0.2.115-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
 
+## Windows · Dağıtım bekleyen değişiklikler
+
+- **Codex Hybrid → Tam 3D** üretiminde sahne tasarımı ve denetimi için yüksek düşünme düzeyi istenir. Bu işlemler daha uzun sürebilir ve daha fazla Codex kullanım hakkı tüketebilir.
+- **Yeni video → Bilgilendirici → Codex Hybrid → Tam 3D** akışında motosiklet, turbo, tek silindir ve V motor konularını kesitler ve hareketli parçalarla anlatabilirsin. Blender önce deneme kareleri çıkarır. Bir parça görünmüyorsa aynı hareket için beş kamera açısını karşılaştırabilir. Uygun çekimler 1080 × 1920 hazırlanır.
+- Özgün 3B sahnelerde borular, yaylar ve kıvrımlı kanatlar kullanılabilir. [Yerel kanal ayarları](docs/3d-direction.md) ile bir kanala kendi şeffaf logonu, İngilizce sesini ve esprili anlatım tercihini ekleyebilirsin. Bu ayarlar yalnızca yapılandırdığın bilgisayarda çalışır.
+
 ## 22 Aralık 2026 · Windows 0.2.115 önizlemesi
 
 [Kurulum, taşınabilir sürüm ve dosya doğrulama bilgileri](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.115-preview)

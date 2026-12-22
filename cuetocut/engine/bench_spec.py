@@ -1,0 +1,71 @@
+"""Bounded, non-executable camera and assembly instructions shared with Blender."""
+
+VIEWS = {
+    "bike": (
+        "bike",
+        "Red or requested-color road motorcycle on a roller. Rear wheel turns. Tracking hero shot.",
+    ),
+    "reveal": ("bike", "Move from the whole bike into the spinning turbo. Only for a turbocharged example."),
+    "drive": (
+        "bike",
+        "Tight crop on rotating rear wheel and roller; no wheel slip or visible chain articulation.",
+    ),
+    "brakes": (
+        "bike",
+        "Front wheel braking to rest with a fixed caliper and rotating disc. No ABS demonstration.",
+    ),
+    "return": ("bike", "Track back from rear wheel to full bike on dyno as wheel accelerates."),
+    "turbine": ("rotor", "Spinning turbine, orange exhaust outwards, cutaway hot side."),
+    "shaft": ("rotor", "Move across shared marked shaft linking both wheels, no mixing of gases."),
+    "compressor": ("rotor", "Macro of cold impeller pulling in blue fresh air, reveal separate hot stream."),
+    "lag": ("rotor", "Both rotors slow at first then spool up together. Throttle itself is off screen."),
+    "intake": ("motor", "Intake valve opens as piston descends. Blue air fills a cylinder."),
+    "compression": ("motor", "Closed valves, piston rises and traps the charge. No ignition yet."),
+    "combustion": ("motor", "Compression, spark, expansion, piston drives a crank on the power stroke."),
+    "power": ("motor", "Spark near top dead center, expansion drives piston down."),
+    "twin": (
+        "twin",
+        "Two angled cylinders at 90 degrees with moving pistons and shared crankpin. No combustion.",
+    ),
+    "crank": ("twin", "Move into a shared crankpin on a 90 degree V twin, both rods in motion."),
+}
+PAINTS = {
+    "red": "E81825",
+    "orange": "F45815",
+    "blue": "1B59DB",
+    "green": "72BA22",
+    "silver": "BDC4CD",
+    "black": "222837",
+}
+TIMES = (0.0, 0.20, 0.47, 0.50, 0.53, 0.80, 1.0)
+
+
+def validate(plan, count):
+    if not isinstance(plan, dict) or set(plan) != {"paint", "turbo", "takes"}:
+        raise ValueError("Invalid assembly plan")
+    if (
+        type(plan["turbo"]) is not bool
+        or type(plan["paint"]) is not str
+        or plan["paint"] not in PAINTS
+        or not isinstance(plan["takes"], list)
+        or not 1 <= count <= 8
+        or len(plan["takes"]) != count
+    ):
+        raise ValueError("Invalid assembly, paint or take count")
+    for i, take in enumerate(plan["takes"], 1):
+        if not isinstance(take, dict) or set(take) != {"scene", "view", "yaw", "pitch", "scale", "frames"}:
+            raise ValueError("Unknown shot fields")
+        if not isinstance(take["view"], str) or take["view"] not in VIEWS:
+            raise ValueError("Unknown assembly")
+        for k, lo, hi in (
+            ("scene", i, i),
+            ("yaw", -12, 12),
+            ("pitch", -6, 8),
+            ("scale", 93, 123),
+            ("frames", 2, 240),
+        ):
+            if type(take[k]) is not int or not lo <= take[k] <= hi:
+                raise ValueError("Out of bounds " + k)
+        if (take["view"] == "reveal" or VIEWS[take["view"]][0] == "rotor") and not plan["turbo"]:
+            raise ValueError("Turbo hardware missing")
+    return plan

@@ -1074,7 +1074,7 @@ def run(path):
                     raise ValueError("Codex modeli bu işin kaydıyla eşleşmiyor.")
                 director.model_receipt = path.with_name("codex-calls.jsonl")
             if not job.get("scene_guide"):
-                from cuetocut.engine import scene_route, storytelling
+                from cuetocut.engine import channel_studio, scene_route, storytelling
                 if not (external == "codex" and job["mode"] == "hybrid" and scene_route.hybrid_topic(job)
                         and job["id"] != job["project"]):
                     raise ValueError("Bu iş için geçerli bir çekim planı gerekli.")
@@ -1082,7 +1082,9 @@ def run(path):
                 save(status, {"state":"running", "stage":"Codex Hybrid · Anlatım ve sahneler planlanıyor", "progress":3})
                 args = [job["topic"], options["target_seconds"], options["genre"], job["language"], options["style"]]
                 guide = path.with_name("guide.json")
-                key = hashlib.sha256(json.dumps([storytelling.EDITION, job["id"], director.codex_model(), *args]).encode()).hexdigest()
+                with channel_studio.session(job):
+                    direction = channel_studio.COMEDY if channel_studio.playful() else ""
+                key = hashlib.sha256(json.dumps([storytelling.EDITION, job["id"], director.codex_model(), direction, *args]).encode()).hexdigest()
                 try:
                     saved = json.loads(guide.read_text(encoding="utf-8"))
                     if not isinstance(saved, dict) or saved.get("key") != key:
@@ -1090,7 +1092,8 @@ def run(path):
                     job["scene_guide"] = director.validate({"shots": saved.get("shots")}, args[1])
                 except (OSError, ValueError):
                     # The installed runner lives in engine/client, beside the cuetocut package.
-                    job["scene_guide"] = director.plan(Path(director.__file__).resolve().parents[2], *args)
+                    with channel_studio.session(job):
+                        job["scene_guide"] = director.plan(Path(director.__file__).resolve().parents[2], *args)
                     save(guide, {"key": key, "shots": job["scene_guide"]})
                 job["generated_guide"] = True
             remote.check_worker_keys(job["mode"],external)
@@ -1133,9 +1136,11 @@ def run(path):
             "elapsed": max(0, elapsed()),
         }
         from cuetocut.engine.metrics import Measurements
+        from cuetocut.engine import channel_studio
         if external and job["mode"] == "cloud":
             engine_job["cloud_voice"] = True
         with (device_slot(config.DATA, compute=True), voxcpm.session(voice_session, protect),
+              channel_studio.session(job if external == "codex" else {}),
               (nullcontext() if external else writer_service())):
             local.metrics = Measurements(path.parent, physical_memory, save)
             if existing_only or sources_only:

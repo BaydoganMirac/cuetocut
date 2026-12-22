@@ -109,6 +109,9 @@ def _draft(root, topic, seconds, genre, language, style, *, provider, key, model
                    "licensed sources as footage. Include both 3D and other shots. In the opening describe "
                    "the intended medium. Carry the subject, palette and visual outcome across cuts.")
     elif custom:
+        from . import workshop
+        if workshop.MECHANICAL.search(topic):
+            prompt += "\n" + workshop.GUIDE + "\n"
         prompt += storytelling.guidance(["cuetocut-blocking"], root)
         prompt += ("\nDirect one short 3D film in a shared location. Use diagram for every method. "
                    "Use one shared time axis. Do not restart the action at a cut. Choose a consistent reference frame. "
@@ -152,6 +155,9 @@ def _draft(root, topic, seconds, genre, language, style, *, provider, key, model
                    "moving parts must remain in view. Vary between overall "
                    "mechanism, joint detail and travel as the explanation changes. Never request text "
                    "inside the drawing. These are available actions, not factual sources.\n" + json.dumps(takes))
+    from . import channel_studio
+    if channel_studio.playful():
+        prompt += channel_studio.COMEDY
     if correction:
         brief["editor_feedback"] = correction
 
@@ -267,11 +273,14 @@ def codex_json(prompt, spec, images=(), *, timeout=None, drafting=False, model=N
             attachments.append("--image=" + target.name)
         (folder / "schema.json").write_text(json.dumps(spec), encoding="utf-8")
         output = folder / "plan.json"
-        effort = "low"
+        from . import channel_studio
+        effort = "high" if channel_studio.FULL_3D.get() else "low" if drafting else None
+        if effort == "high":
+            timeout = max(timeout, 240)
         command = [binary, "exec", "--sandbox", "read-only", "--ephemeral", "--ignore-user-config",
                    *(["--model", model] if model else []),
                    "--skip-git-repo-check", "-c", 'web_search="disabled"',
-                   *(["-c", f'model_reasoning_effort="{effort}"'] if drafting else []),
+                   *(["-c", f'model_reasoning_effort="{effort}"'] if effort else []),
                    "--disable", "shell_tool", "--disable", "unified_exec", "--disable", "apps",
                    "--disable", "hooks", "--disable", "plugins", "--disable", "multi_agent",
                    *attachments, "--output-schema", "schema.json", "--output-last-message", "plan.json", "-"]

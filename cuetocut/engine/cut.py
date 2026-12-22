@@ -491,7 +491,8 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
     directed = story.get("finish") == "studio-v1"
     rhythm = directed and story.get("edit_version") in ("rhythm-1", "rhythm-2")
     colors = film_look.PALETTES.get(story.get("film_look", {}).get("palette")) if directed else None
-    hd = directed and any(s.get("source_method") in ("web","three") for s in media)
+    hd = (directed and any(s.get("source_method") in ("web","three") for s in media)
+          or any((s.get("camera") or {}).get("assembly") for s in media))
     size = (1080, 1920) if hd else (720, 1280)
     check_caption_speed = story.get("check_caption_speed", False)
     title_on_screen = story["title"]
@@ -792,16 +793,21 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
         mix = (finishing.mix_graph(mix_inputs, samples, duck=rhythm, extra_headroom=chatter) if directed else
                f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:duration=first:normalize=0,"
                f"{master_audio(samples)}[mix]")
+        from . import channel_studio
+        branded = channel_studio.stage_logo(work)
+        video_map = ["-map", "0:v:0", "-vf", "ass=baslik-ve-altyazi.ass"]
+        if branded:
+            args += ["-i", "wordmark.png"]
+            branding = channel_studio.overlay(size[0])
+            mix += ";" + branding.replace("[logo]", f"[{len(mix_inputs)+1}:v]") + ";[branded]ass=baslik-ve-altyazi.ass[final]"
+            video_map = ["-map", "[final]"]
         ff(
             *args,
             "-filter_complex",
             mix,
-            "-map",
-            "0:v:0",
+            *video_map,
             "-map",
             "[mix]",
-            "-vf",
-            "ass=baslik-ve-altyazi.ass",
             "-c:v",
             "libx264",
             "-preset",
@@ -838,7 +844,10 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             variants = output / "platform-render"
             variants.mkdir()
             try:
-                ff("-f", "concat", "-safe", "1", "-i", "video.txt", "-an", "-c:v", "copy", variants / "picture.mp4", cwd=work)
+                picture = (["-i", "wordmark.png", "-filter_complex", branding.replace("[logo]", "[1:v]"),
+                            "-map", "[branded]", "-c:v", "libx264", "-crf", "15", "-pix_fmt", "yuv420p"]
+                           if branded else ["-c:v", "copy"])
+                ff("-f", "concat", "-safe", "1", "-i", "video.txt", *picture, "-an", variants / "picture.mp4", cwd=work)
                 write_captions(work, subtitles, title_on_screen, (720, 1280), columns=24, styles=caption_styles,
                                social="tiktok", colors=colors, bands=bands, balanced=rhythm)
                 shutil.copyfile(work / "baslik-ve-altyazi.ass", variants / "tiktok.ass")

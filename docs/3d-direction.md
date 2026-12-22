@@ -1,5 +1,31 @@
 # 3B çekimlerde hareketi görünür kılmak
 
+## Codex Hybrid ile mekanik çekimler
+
+Blender isteyen Codex Hybrid işlerinde modelden yüksek düşünme düzeyi istenir. Bu seçim ilk metin ve görsel denetim dahil üretim süresini ve Codex kullanımını artırabilir.
+
+Windows'ta Blender'ı seçip Codex Hybrid'i etkinleştir. Cloud'da **Yeni video → Bilgilendirici → Tam 3D** seç. Konu alanına örneğin “How does a turbo use exhaust to compress fresh air?” yaz. Teknik kaynaklar doğrulandıktan sonra yönetmen, motosiklet, turbo, tek silindir ve V motor için hazırlanmış 15 çekim arasından konuya uyanları seçebilir. Model, planı ve kamera değerlerini verir. Blender yalnızca uygulamanın yerleşik kodunu çalıştırır.
+
+Her çekimden yedi deneme karesi alınır. Tek bir kamera sorunu saptandığında beş açı karşılaştırılabilir. Seçimden sonra tüm sahneler tekrar incelenir. Hazır mekanizmalar anlatıma uymuyorsa yönetmen özgün geometri tasarlar. Bu yolda 100 parçaya ve 20 sabit dekor öğesine kadar kullanılabilir. Denetimden geçen hazır mekanik çekimler 1080 × 1920 ve saniyede 24 kare olarak hazırlanır. Görüntü denetimi sosyal paylaşım izni vermez.
+
+## İsteğe bağlı yerel kanal ayarları
+
+Windows'ta yalnızca bu bilgisayardaki Codex Hybrid işleri için `%LOCALAPPDATA%\CueToCut\channel-studio\<kanal UUID>\profile.json` dosyası oluşturabilirsin. Dosya UTF-8 olmalı. Her alan isteğe bağlıdır.
+
+```json
+{
+  "playful": true,
+  "english_voice": "am_puck",
+  "wordmark_sha256": "<wordmark.png dosyasının küçük harflerle SHA-256 değeri>"
+}
+```
+
+- `playful` açıldığında yeni metinlerde kişisel bir an, duygu değişimi ve konuyla bağlantılı bir espri aranır. Güvenlik konularında ciddi bir anlatım kullanılabilir.
+- Logoyu aynı klasöre `wordmark.png` olarak koy. Saydam RGBA PNG en çok 4 MiB olmalı ve her kenarı 4096 pikseli geçmemeli. Dosya eksik ya da özeti farklıysa üretim durur. PowerShell'de logo klasöründe `(Get-FileHash .\wordmark.png -Algorithm SHA256).Hash.ToLowerInvariant()` ile özeti alabilirsin. Logo istemiyorsan ilgili alanı kaldır.
+- İngilizce ses için mevcut motorun Python ortamına `kokoro-onnx==0.4.7` kur. [Model dosyalarını](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) `kokoro-v1.0.onnx` ve `voices-v1.0.bin` adlarıyla `%LOCALAPPDATA%\CueToCut\models\kokoro-v1.0` dizinine yerleştir. Motor iki dosyanın özetini doğrular. `am_puck`, `am_fenrir`, `af_heart` veya `bf_emma` seçilebilir. Ses tercihini kaldırırsan normal ses ayarları geçerli olur. Kurulum paketi bu modelleri ve kanal dosyalarını içermez.
+
+Profil dosyasını kaldırmak yerel tercihleri devre dışı bırakır. Önceki videolar değişmez.
+
 ## Neyi değiştirdik?
 
 Aynı anlatımdaki farklı çekimler ortak bir 3B model kullanır. Denetçinin tekrarlayan itirazları üç noktada toplanıyordu. Hareket başka bir parçanın arkasında kalabiliyor, bakış açısı yönü belirsizleştirebiliyor ve bir işaret gösterdiği parçadan ayrılabiliyordu. Tek seferde model, hareket ve kamerayı yazdırmak küçük bir hatada doğru kısımları da riske atıyordu.

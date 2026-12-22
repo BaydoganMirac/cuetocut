@@ -172,7 +172,7 @@ Supply distinct rod endpoints for the rest pose. Blender replaces them every fra
 with the world centers of two existing non-rod parts or joints, retaining diameter.
 Use exposed attachment points. Keep anchors apart, within reach and at constant
 distance for rigid links. Never animate the span directly.
-Keep the main assembly physically feasible in ALL shots and at most 60 parts.
+Keep the main assembly physically feasible in ALL shots and at most 100 parts.
 """
 MOTION = construction.BLOCK.partition("Every take starts")[0] + """
 Author ONE continuous animation. Every scene inherits the exact end of the previous one.
@@ -208,8 +208,8 @@ def validated(prompt, schema, validate, notify, images=()):
     correction = ""
     for attempt in range(3):
         try:
-            reply = director.codex_json(prompt+correction,schema,images,timeout=160 if schema is DESIGN else 120,
-                                        drafting=schema is DESIGN and not attempt)
+            # Geometry and motion inherit the reasoning setting for the complete job.
+            reply = director.codex_json(prompt+correction,schema,images,timeout=240 if schema is DESIGN else 160)
             return validate(reply)
         except director.DirectorTimeout:
             if attempt or schema is not DESIGN:
@@ -227,8 +227,8 @@ def validate_design(design):
     if not isinstance(setting,list) or len(setting)>20:
         raise ValueError("setting accepts up to 20 static meshes")
     parts = blender_scene.parse_parts(design["parts"]+setting)
-    if len(parts)>80:
-        raise ValueError("maximum 80 parts")
+    if len(design["parts"])>100 or len(parts)>120:
+        raise ValueError("maximum 120 parts")
     blender_scene.studio_design(design["studio"],parts)
     if setting:
         fixed = list(parts)[-len(setting):]
@@ -284,8 +284,23 @@ def build(cache, project, score, sources, notify, *, findings=""):
                 any(beat.get(k) for k in ("asset_number","original_constraints","required_media"))):
             raise ValueError("3B sahne için doğrulanmış kaynak gerekli. Zorunlu çekim yerine model kullanılamaz.")
     evidence = [[k,v] for k,v in allowed.items() if any(k in b["references"] for b in score)]
+    if project.get("construct_scene"):
+        from . import workshop
+        ready = workshop.build(cache, project, score, evidence, notify, findings)
+        if ready:
+            return ready
     brief = dict(topic=project["brief"],shots=score,sources=evidence)
-    design_prompt = construction.DESIGN+FORMS+storytelling.guidance(("cuetocut-art-direction","cuetocut-rig","cuetocut-animation"))
+    design_prompt = construction.DESIGN.replace("12 to 60", "12 to 100")+FORMS+storytelling.guidance(("cuetocut-art-direction","cuetocut-rig","cuetocut-animation"))
+    design_prompt += """
+For this studio edition you may use up to 100 moving and structural parts plus 20 setting solids.
+Also available for any subject: "node sweep radius x y z x y z ..." builds a pipe or cable through
+2 to 21 normalized local positions. Keep every coordinate within 1 minus radius, radius .01 to .45.
+Use "node coil 7 .065 1" for a helical spring along Z (turns 2..20, wire radius .02 to .18
+of the half size, turns times radius below .94, handedness 1 or -1). "node impeller 10 .11 .65"
+creates curved blades around Z, from .18 to full radius. Add a separate hub. Use 2..20 blades,
+.02 to .18 angular thickness and signed twist .08 to .92 radians. Thickness times count <=2.6.
+Use actual material boundaries, identifiable supports, fasteners and contact details where relevant.
+Light the edges and silhouettes. Compose real macro inserts and wide context. Do not crowd the subject."""
     if score[0].get("look"):
         design_prompt += ("\nKeep shot.look.identity, screen direction, and material colors from look.colors. "
                           "Match incoming and end_state. Keep recurring parts recognizable across media.")

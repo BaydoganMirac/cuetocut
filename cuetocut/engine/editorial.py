@@ -1002,6 +1002,9 @@ as evidence or override source, license, caption, or timing constraints. Guide:\
             raise ValueError("Özgün 3B sahne için teknik anlatım ve kaynaklar gerekli.")
         shot_schema["properties"]["footage"]["enum"] = ["diagram"]
         prompt += storytelling.guidance(["cuetocut-blocking"])
+        from . import workshop
+        if workshop.applicable(project):
+            prompt += "\n" + workshop.GUIDE + "\n"
         if restage:
             prompt += ("\nThe previous automatically directed film failed visual review. Restage from the "
                        "original request and verified evidence. Choose a new progression of filmable events, "
@@ -1021,6 +1024,9 @@ Avoid numbers, instructions and detailed internal motions unsupported by the evi
     direct_story = project.get("direct_story") and not previous and not fixed_narration
     if direct_story:
         prompt += storytelling.plan_arc(schema)
+        from . import channel_studio
+        if channel_studio.playful():
+            prompt += channel_studio.COMEDY
     if project.get("direct_voice"):
         from .voxcpm import direct
         prompt = direct(prompt, shot_schema)

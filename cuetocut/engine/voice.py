@@ -256,6 +256,8 @@ def caption_starts(wav, groups, pronunciations=None):
 
 class Voice:
     def __init__(self, language, cache, narrator=None, pronunciations=()):
+        from . import channel_studio
+        self.channel_voice = channel_studio.speaker() if language == "en" and narrator not in ("gemini", VOX) else None
         self.language = language
         self.pronunciations = Pronunciations(pronunciations, language)
         self.narrator = (narrator or turkish_narrator()) if language == "tr" or narrator in ("gemini", VOX) else None
@@ -285,6 +287,8 @@ class Voice:
         elif self.narrator == "gemini":
             from .remote import SPEECH_MODEL
             voice_id = SPEECH_MODEL + "|Kore"
+        elif self.channel_voice:
+            voice_id = f"kokoro-v1.0-directed-2|{self.channel_voice}"
         elif self.language == "en" and os.name == "nt":
             self.english_voice = windows_english_voice()
             voice_id = f"windows-english-v1|{self.english_voice}"
@@ -306,6 +310,7 @@ class Voice:
 
     def _synthesize(self, text, pace, staging, output, delivery="neutral", cadence=None):
         raw = staging / "raw.wav"
+        rest = .12
         marks = None
         gain = ""
         if self.speaker:
@@ -345,6 +350,9 @@ class Voice:
                 self.tts = TurkishTTS.from_pretrained()
             audio = self.tts.generate(text, voice="female_2", emotion="sakin")
             save_wav(str(raw), audio, self.tts.sample_rate)
+        elif self.channel_voice:
+            from . import channel_studio
+            rest = channel_studio.narrate(text, raw)
         elif os.name == "nt":
             windows_speech({"text": text, "path": str(raw.resolve()), "voice": self.english_voice}, timeout=60)
         else:
@@ -362,7 +370,7 @@ class Voice:
             "-i",
             raw,
             "-af",
-            f"{gain}atempo={pace:.2f},apad=pad_dur=0.12",
+            f"{gain}atempo={pace:.2f},apad=pad_dur={rest:.2f}",
             "-ar",
             "48000",
             "-ac",
