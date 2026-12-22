@@ -392,7 +392,7 @@ def bike(turbo):
             (0.014 * sin(a), 0.014 * cos(a), 0.016),
             (0.056 * sin(a + 0.516), 0.056 * cos(a + 0.516), 0),
             0.006,
-            tin,
+            brass if k == 0 else tin,
             fan,
         )
     cyl((0, 0, 0.04), 0.016, 0.014, brass, tr, r=Z, n=8)
@@ -405,7 +405,7 @@ def bike(turbo):
     def position(s, u):
         front.rotation_euler.y = 8 * u - 4 * u * u if s == "brakes" else 0
         if s in ("reveal", "wheel_reveal"):
-            rear.rotation_euler.y = 5 * u
+            rear.rotation_euler.y = 5 * u + (1.22 if s == "wheel_reveal" else 0)
         elif s == "drive":
             rear.rotation_euler.y = 0.89 + 2.18 * u
         else:
@@ -420,10 +420,14 @@ def bike(turbo):
             view((0.685, -0.098, 0.385), 0.811 - 0.273 * ease(u), -21 + 32 * u, 10 + 4 * u, 65, 6)
         elif s == "drive":
             view((-0.627, -0.116, 0.377), 0.818 - 0.179 * ease(u), -21 + 29 * u, 8 + 6 * u, 57, 7)
-        elif s == "wheel_reveal" and .18 <= u < .62:
-            # Cut the camera only. The wheel and roller stay on the same clock.
-            local = (u - .18) / .44
-            view((-0.658, -0.116, 0.387), 0.88 - 0.15 * ease(local), -26 + 29 * local, 8 + 6 * local, 57, 7)
+        elif s == "wheel_reveal" and u < .135:
+            # Match cut from the rim to the turbo impeller inside the silent opening.
+            local = u / .135
+            view((-0.685, -0.116, 0.39), 0.84 - 0.09 * ease(local), -19 + 16 * local, 10, 57, 7)
+        elif s == "wheel_reveal" and u < .52:
+            pull = ease((u - .245) / .275)
+            view(pan((0.232, -0.2, 0.35), (0.116, 0, 0.603), pull),
+                 mix(.407, 2.013, pull), 6 + 15 * pull, 7 + 12 * pull, 56, 5.6, 1.5 * pull)
         elif s in ("reveal", "wheel_reveal"):
             v = ease((u - 0.56) / 0.44)
             view(

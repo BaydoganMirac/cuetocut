@@ -177,7 +177,7 @@ def rotor():
 
             for k in range(5):
                 ob = ball(Z, (0.009, 0.009, 0.02), fresh if side == 1 else gas, a0)
-                particles.append((ob, flow, k / 5 + i * 0.024, side))
+                particles.append((ob, flow, k / 5 + i * 0.024, side, False))
         # particles through the curved top neck
         for i in range(3):
             for j in range(10):
@@ -193,7 +193,7 @@ def rotor():
                         0.89 - 0.585 * t,
                     )
 
-                particles.append((o, path, j / 10 + i * 0.037, side))
+                particles.append((o, path, j / 10 + i * 0.037, side, True))
 
     scroll(-1)
     scroll(1)
@@ -251,11 +251,14 @@ def rotor():
                 4 - 8 * u,
             )
         if s == 3:
+            # Keep the entire intake path in profile until fresh air reaches the hub.
+            approach = ease((u - .22) / .23)
+            widen = ease((u - .48) / .52)
             view(
-                pan((0.473, 0, 1.075), (0.034, -0.075, 1.13), ease((u - 0.39) / 0.61)),
-                mix(0.827, 1.89, ease((u - 0.35) / 0.65)),
-                72 - 56 * v,
-                9 + 13 * v,
+                pan((.602 - .13 * approach, 0, 1.075), (.034, -.075, 1.13), widen),
+                mix(1.16 - .32 * approach, 1.89, widen),
+                35 + 34 * approach - 53 * widen,
+                8 + 14 * widen,
                 61,
                 6,
                 -4 * v,
@@ -291,12 +294,16 @@ def rotor():
                 integral = span * (x**3 - .5*x**4) + max(0., u - start - span)
                 flow_clock[side] = seconds[0] * (.27*u + 1.07*integral)
                 pulse[side] = .48 + .62*ease(x)
-        for o, fn, offset, side in particles:
+        for o, fn, offset, side, neck in particles:
             rate = flow_clock[side]
             f = (offset + rate * 0.47) % 1
             o.location = fn(f)
             o.rotation_euler = (V(fn(f + 0.001)) - V(fn(f - 0.001))).to_track_quat("Z", "Y").to_euler()
             fac = min(ease(f / 0.07), ease((1 - f) / 0.09)) * (0.28 if s == 1 and side == 1 else 1)
+            if s == 3 and side == 1:
+                # Introduce a front of fresh tracers at the open inlet. Let it reach
+                # the impeller before any tracer appears in the discharge passage.
+                fac *= ease((rate * .47 + .04 - f - int(neck)) / .036)
             # A single larger point in each run makes its travel easier to follow.
             size = (1.65 if 0.4 <= offset < 0.412 else 1) * pulse[side]
             o.scale = (

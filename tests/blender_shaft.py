@@ -50,3 +50,18 @@ for frames in (64, 96, 128, 180, 240):
                 abs((angles[i + 1] - angles[i]) / (b.seconds[0] * (broadside[i + 1] - broadside[i])) - 3.05) < 1e-4
             )
 print("PASS", checks, "shaft marker visibility rays, speed verified")
+
+# With the older loop the inlet and discharge both contained air on frame zero.
+tracers = [o for o in scene.objects if o.type == "MESH" and o.active_material
+           and o.active_material.name == "Charge"]
+assert len(tracers) >= 35
+for frames in (64, 121, 180, 240):
+    b.seconds[0] = frames / 24
+    front = []
+    for moment in (0., .45, .95, 1.45):
+        move("compressor", moment / b.seconds[0])
+        air = [o.location.x for o in tracers if o.scale.x > .002]
+        front.append(min(air) if air else 1.)
+    assert front[0] > .9 and front[0] > front[1] > front[2] > front[3], front
+    assert front[3] < .5
+print("PASS compressor tracer enters from outside the impeller")
