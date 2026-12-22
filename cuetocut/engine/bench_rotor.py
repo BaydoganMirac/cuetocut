@@ -14,6 +14,7 @@ from bench_stage import (
     copper,
     cos,
     cyl,
+    direction,
     ease,
     graph,
     group,
@@ -215,7 +216,7 @@ def rotor():
                 tin,
                 a0,
             )
-    rod((-0.108, -0.049, 0), (0.108, -0.049, 0), 0.013, witness, hub)
+    rod((-0.108, -0.049, 0), (0.108, -0.049, 0), 0.015, witness, hub)
     # polished plinth behind the mechanism
     for j in [-1, 1]:
         box((0.228 * j, 0.077, -0.535), (0.077, 0.12, 0.98), graph, 0.012, a0)
@@ -274,7 +275,10 @@ def rotor():
             spin = t * 1.3 + 1.75 * t * u
         if s == 4:
             spin = seconds[0] * (0.72 * u + 4.5 * max(0, u - 0.39) ** 2)
-        hub.rotation_euler.x = spin
+        # At the broadside reveal, align the shaft index with the camera's elevation.
+        # Rotate the entire assembly by a constant phase. Flow and speed are unchanged.
+        phase = -(3.05 * seconds[0] / 2 + (16 + direction[1]) * pi / 180) if action == "shaft" else 0
+        hub.rotation_euler.x = spin + phase
         for o, fn, offset, side in particles:
             rate = 0.49 * spin
             f = (offset + rate * 0.47) % 1
