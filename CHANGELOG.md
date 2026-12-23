@@ -5,11 +5,17 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
 | macOS | Apple Silicon için 0.2.96 önizlemesi indirilebilir. | [Mac sürüm notları](#12-aralık-2026--macos-0296-önizlemesi) |
-| Windows | 0.2.121 önizlemesi indirilebilir. | [Son Windows sürüm notları](#23-aralık-2026--windows-02121-önizlemesi) |
+| Windows | 0.2.122 önizlemesi indirilebilir. | [Son Windows sürüm notları](#23-aralık-2026--windows-02122-önizlemesi) |
 | Cloud | Konuya göre sahne önerileri, Codex Hybrid kuyruğu ve anlatım denetimi yayında. | [Cloud güncellemesi](#18-aralık-2026--cloud-güncellemesi) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.121 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.121-preview/CueToCut-Setup-0.2.121-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.122 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.122-preview/CueToCut-Setup-0.2.122-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
+
+## 23 Aralık 2026 · Windows 0.2.122 önizlemesi
+
+- Windows istemcisi artık proje ve sürüm kayıtlarını arşiv boyutu sınırına kadar okuyabiliyor. Birden fazla sürümün bilgisi 16 KB’ı geçtiğinde kayıtların boş görünmesine yol açan sorunu düzelttik.
+- Kayıtlar arşiv boyutu sınırını aştığında istemci nedenini açıkça bildiriyor.
+- [0.2.121 sürümündeki 3D kesit ve altyazı iyileştirmeleri](https://github.com/BaydoganMirac/cuetocut/releases/tag/v0.2.121-preview) bu pakete dahil.
 
 ## 23 Aralık 2026 · Windows 0.2.121 önizlemesi
 

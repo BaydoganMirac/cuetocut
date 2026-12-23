@@ -622,8 +622,15 @@ class Client:
         try:
             connection.request(method, path, body=body, headers=request_headers)
             response = connection.getresponse()
-            limit = 2_000_000 if path.partition("?")[0] in ("/api/v1/jobs/claim", "/api/v1/channels", "/api/v1/drafts") else 16_384
+            endpoint = path.partition("?")[0]
+            snapshot = method == "GET" and endpoint.startswith("/api/v1/archive-projects/")
+            limit = 2_000_000 if endpoint in ("/api/v1/jobs/claim", "/api/v1/channels", "/api/v1/drafts") else 16_384
+            if snapshot:
+                # A project contains the records for all its versions, not just a status reply.
+                limit = archives.RECORD_LIMIT
             raw = response.read(limit + 1)
+            if snapshot and len(raw) > limit:
+                raise CloudError("Proje kayıtları arşiv için çok büyük.", response.status)
             payload = json.loads(raw) if len(raw) <= limit else {}
             if response.status < 200 or response.status >= 300:
                 detail = payload.get("detail") if isinstance(payload, dict) else None

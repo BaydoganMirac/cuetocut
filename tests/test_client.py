@@ -785,6 +785,25 @@ class WindowsReleaseTests(unittest.TestCase):
 
 
 class ArchiveTests(unittest.TestCase):
+    def test_multi_version_snapshot_uses_archive_limit_without_enlarging_small_replies(self):
+        project = str(uuid4())
+        path = f"/api/v1/archive-projects/{project}"
+        client = desktop.Client("https://studio.example")
+        data = {"project": {"id": project}, "versions": [{"script": "a"*9000}, {"script": "b"*9000}]}
+        payload = json.dumps(data).encode()
+        with patch.object(desktop.http.client, "HTTPSConnection") as connector:
+            response = connector.return_value.getresponse.return_value
+            response.status = 200
+            response.read.side_effect = lambda size: payload[:size]
+            self.assertEqual(client.request("GET", path), data)
+            response.read.assert_called_with(archives.RECORD_LIMIT + 1)
+            with patch.object(archives, "RECORD_LIMIT", len(payload)-1):
+                with self.assertRaisesRegex(desktop.CloudError, "arşiv için çok büyük"):
+                    client.request("GET", path)
+            for method, route in (("PUT", path), ("GET", "/healthz")):
+                client.request(method, route)
+                response.read.assert_called_with(16_385)
+
     def test_archive_refuses_to_release_a_changed_video_of_the_same_size(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         workspace = root / "workspaces" / "paired"
