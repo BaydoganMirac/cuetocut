@@ -642,6 +642,7 @@ class LocalProduction:
         self.metrics = None
         self.last_report = ""
         self.retry_progress = None
+        self.attempt_progress = 0
         previous = read_json(status) or {}
         self.quality_findings = recorded_quality_findings(previous.get("quality_findings", []))
         self.recent_stages = previous.get("recent_stages", [])[-6:]
@@ -742,10 +743,15 @@ class LocalProduction:
 
         storage.require_space()
         label = concise(stage, 120)
+        if retry and self.retry_progress is not None:
+            self.retry_progress = min(self.retry_progress, progress)
         if not retry and self.retry_progress is not None and progress>self.retry_progress:
             # Keep the finding in the quality history, not as the current stage's error.
             self.retry_progress = None
             self.last_report = ""
+        # Only the displayed percentage is monotone within a pass. Keep raw stages for error recovery.
+        self.attempt_progress = progress if retry else max(progress, self.attempt_progress)
+        progress = self.attempt_progress
         if label and self.recent_stages[-1:] != [label]:
             self.recent_stages = (self.recent_stages + [label])[-6:]
             if self.metrics:
@@ -995,6 +1001,7 @@ def configure_review_device():
 
 
 def run(path):
+    recovery_key = None
     os.environ["CUETOCUT_DEVICE_RUNTIME"] = "1"
     from cuetocut.engine import director, providers, remote, vox_assets, voxcpm
     voice_session = os.environ.pop(vox_assets.SESSION, None)
@@ -1082,14 +1089,26 @@ def run(path):
                 save(status, {"state":"running", "stage":"Codex Hybrid · Anlatım ve sahneler planlanıyor", "progress":3})
                 args = [job["topic"], options["target_seconds"], options["genre"], job["language"], options["style"]]
                 guide = path.with_name("guide.json")
+                resume = None
                 with channel_studio.session(job):
                     direction = channel_studio.COMEDY if channel_studio.playful() else ""
+                    if (channel_studio.FULL_3D.get() and job["kind"] == "produce"
+                            and options.get("genre") == "factual" and not job.get("base")):
+                        from cuetocut.engine import mechanical_retry
+                        recovery_key = mechanical_retry.identity(job, director.codex_model(), storytelling.EDITION,
+                                                                 channel_studio.revision())
+                        workspace = disk_key(details["scope"])
+                        work = config.project_dir(workspace, disk_key(job["project"])) / "work"
+                        resume = mechanical_retry.load(work, recovery_key)
                 key = hashlib.sha256(json.dumps([storytelling.EDITION, job["id"], director.codex_model(), direction, *args]).encode()).hexdigest()
                 try:
-                    saved = json.loads(guide.read_text(encoding="utf-8"))
+                    saved = (dict(key=key, shots=resume.get("guide")) if resume
+                             else json.loads(guide.read_text(encoding="utf-8")))
                     if not isinstance(saved, dict) or saved.get("key") != key:
                         raise ValueError()
                     job["scene_guide"] = director.validate({"shots": saved.get("shots")}, args[1])
+                    if resume:
+                        save(guide, saved)
                 except (OSError, ValueError):
                     # The installed runner lives in engine/client, beside the cuetocut package.
                     with channel_studio.session(job):
@@ -1136,6 +1155,8 @@ def run(path):
             "elapsed": max(0, elapsed()),
         }
         from cuetocut.engine.metrics import Measurements
+        if recovery_key:
+            engine_job["mechanical_recovery"] = recovery_key
         from cuetocut.engine import channel_studio
         if external and job["mode"] == "cloud":
             engine_job["cloud_voice"] = True

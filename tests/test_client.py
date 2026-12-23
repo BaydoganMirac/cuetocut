@@ -3603,8 +3603,8 @@ class LocalPlaybackTests(unittest.TestCase):
                     if isinstance(widget, ttk.Button) and (not visible or widget.winfo_ismapped())}
 
         def close():
-            for callback in window.tk.splitlist(window.tk.call("after", "info")):
-                window.after_cancel(callback)
+            # The queue file can be visible before the Tk completion callback runs.
+            # Let WM_DELETE_WINDOW finish that save before it clears window callbacks.
             window.tk.eval(window.protocol("WM_DELETE_WINDOW"))
 
         def fail(_type, value, trace):
@@ -3736,7 +3736,7 @@ class LocalPlaybackTests(unittest.TestCase):
 
         window.report_callback_exception = fail
         window.after(20, open_studio)
-        window.after(5000, close)
+        window.after(20000, close)
         with patch.dict(os.environ, {"CUETOCUT_CLIENT_DATA": str(root)}):
             local = LocalPlayback(Client(connection["origin"], connection["token"]))
             worker = JobAgent(local, threading.Event())

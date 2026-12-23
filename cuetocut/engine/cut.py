@@ -335,7 +335,9 @@ def settle_motion(durations, target, *, reserved=0):
 def time_assembly(durations, target):
     """Use extra time for moving shots, never cut a word or freeze a finished take."""
     remaining = target * FPS - sum(durations)
-    if remaining < 0 or max(durations) > 240 or remaining > len(durations) * FPS:
+    # Allow the animated reactions and physical close-ups to share the spare time.
+    # Bound total silence relative to the film instead of a fixed second per cut.
+    if remaining < 0 or max(durations) > 240 or remaining > target * FPS / 5:
         reason = "kısalt" if remaining < 0 or max(durations) > 240 else "genişlet"
         raise QualityFailure(
             f"Sesli plan {sum(durations)/FPS:.2f} sn, hedef {target} sn. Anlatımı {reason}. "

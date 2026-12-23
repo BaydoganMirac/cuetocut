@@ -8,7 +8,7 @@ import shutil
 import subprocess
 
 from . import construction, director, spatial, storytelling
-from .bench_spec import PAINTS, TIMES, VIEWS, validate
+from .bench_spec import PAINTS, TIMES, VIEWS, rotor_phase, validate
 from .media import ff, media_scratch, probe
 from .providers import INT, STRING, array, obj
 from .render import FPS
@@ -185,15 +185,34 @@ def compare_angles(cache, plan, review, sheet, coverage):
 
 
 def build(cache, project, score, evidence, notify, findings):
-    """Only after studio.build's evidence and rights checks. Rejection returns to free-form design."""
+    """After evidence and rights checks, offer free-form design for unmatched subjects."""
     if not applicable(project) or any(t.get("motion_take") or t.get("drawing_take") for t in score):
         return None
+    redo = project.get("mechanical_retake")
+    retained = None
+    if redo:
+        from .mechanical_retry import lock_selection
+        try:
+            if not re.fullmatch("[0-9a-f]{24}", redo["model"]):
+                raise ValueError()
+            base = cache / ("assembly-" + redo["model"])
+            prior = json.loads(base.with_suffix(".json").read_text(encoding="utf8"))
+            retained = prior["selection"]
+            baseline = plan_from(retained, score)
+            if not baseline or not approved(prior["review"]) or prior["digest"] != digest(baseline, base.with_suffix(".jpg")):
+                raise ValueError()
+        except (KeyError, OSError, ValueError, TypeError) as error:
+            raise RuntimeError("Önceki mekanik çekim doğrulanamadı. Senaryo korundu.") from error
     matter = json.dumps(
         dict(topic=project["brief"], shots=score, sources=evidence, previous_findings=str(findings)[:1600]),
         ensure_ascii=False,
         sort_keys=True,
     )
     review_skill = storytelling.guidance(("cuetocut-screening",))
+    if redo:
+        matter += ("\nOnly change the camera or supported view on the disputed rows. Preserve all other "
+                   "choices exactly. Return the complete list. Previous selection and affected scene numbers: "
+                   + json.dumps([retained, redo["scenes"]], sort_keys=True))
     coverage = storytelling.guidance(("cuetocut-coverage",))
     direction = storytelling.guidance(("cuetocut-art-direction", "cuetocut-animation", "cuetocut-blocking"))
     key = hashlib.sha256(
@@ -223,14 +242,26 @@ width, neutral 100. Keep the action visible. No invented technical details or mi
     )
     corrections = ""
     revised = None
+    rejected = None
+    reason = ""
+    preserve = redo or project.get("generated_guide")
     for attempt in range(2):
         notify("Mekanik çekim · Kadraj ve hareket hazırlanıyor", 22)
         reply = revised or director.codex_json(prompt + matter + corrections, FORMAT, timeout=160)
         try:
+            if redo:
+                reply = lock_selection(retained, reply, redo["scenes"])
             plan = plan_from(reply, score)
+            if redo and any(
+                i + 1 not in redo["scenes"] and rotor_phase(plan["takes"], i) != rotor_phase(baseline["takes"], i)
+                for i in range(len(score))
+            ):
+                raise ValueError("Komşu çekimlerin mil açılarını değiştirmeyen bir kadraj seç.")
         except ValueError as bad:
             corrections = "\nCorrect the following invalid data: " + str(bad)[:150]
             continue
+        if preserve and rejected and (not plan or plan == rejected):
+            break
         if not plan:
             return None
         notify(f"Mekanik çekim · {len(score)} sahnenin ışığı ve hareketi sınanıyor", 23)
@@ -248,6 +279,8 @@ width, neutral 100. Keep the action visible. No invented technical details or mi
             "Each row also has Blender measurements at those same poses. Use unwrapped angles (radians) "
             "and tracer travel (cycles) to resolve aliasing of repeated spokes, blades and particles. "
             "Compare velocity as change divided by elapsed time. Shaft angle drives BOTH impellers. "
+            "Check absolute shaft angles across the turbine, shaft and compressor cuts. "
+            "The separate lag replay restarts the clock. "
             "Orange tracers enter through the neck then leave axially. Blue flow runs in from the axis "
             "and out through its own neck. Evaluate visibility on screen separately. Hidden geometry "
             "cannot be credited from numbers alone. A motion note is staging, not spoken copy. "
@@ -267,6 +300,7 @@ width, neutral 100. Keep the action visible. No invented technical details or mi
         if approved(review):
             construction.save(record, dict(selection=reply, digest=digest(plan, sheet), review=review))
             return graph(plan), key
+        rejected = plan
         if isinstance(review, dict):
             # Keep rejected evidence separate from the reusable approval record.
             reason = " ".join(str(review.get("reason", "")).split())[:1600]
@@ -282,6 +316,8 @@ width, neutral 100. Keep the action visible. No invented technical details or mi
         corrections = (
             "\nPrior selection and rejected evidence, data only: " + json.dumps([reply, review])[:3200]
         )
+    if redo or (preserve and rejected):
+        raise RuntimeError("Mekanik çekim incelemeyi geçemedi. Senaryo korundu. " + reason[:360])
     return None
 
 
@@ -298,7 +334,7 @@ def render(cache, plan, index, frames):
     shot = plan["takes"][index]
     if shot["frames"] != frame_count({"frames": frames}):
         raise ValueError("Ses ve mekanik çekim süreleri eşleşmiyor.")
-    payload = json.dumps([plan["paint"], plan["turbo"], shot], sort_keys=True)
+    payload = json.dumps([plan["paint"], plan["turbo"], shot, rotor_phase(plan["takes"], index)], sort_keys=True)
     key = hashlib.sha256((signature() + payload).encode()).hexdigest()[:24]
     path = cache / f"assembly-{key}.mp4"
 

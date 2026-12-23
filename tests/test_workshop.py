@@ -86,6 +86,27 @@ class WorkshopTests(TestCase):
         self.build()
         self.assertEqual(self.ask.call_count, 4)
 
+    def test_same_rejected_preview_does_not_trigger_a_rebuild_or_another_screening(self):
+        self.job["generated_guide"] = True
+        bad = dict(approved=False, scenes=[1], repair="motion", reason="Mil sıçrıyor.")
+        self.ask.side_effect = [self.reply, bad, self.reply]
+        with self.assertRaisesRegex(RuntimeError, "Mil sıçrıyor"):
+            self.build()
+        self.assertEqual(self.preview.call_count, 1)
+        self.assertFalse(list(self.cache.glob("*.json")))
+
+    def test_angles_link_only_adjacent_shots_and_ignore_camera_motion(self):
+        for frames in (62, 110, 207):
+            takes = [dict(view=v, frames=f) for v, f in zip(
+                ("turbine", "shaft", "compressor", "lag"), (165, frames, 127, 102))]
+            start = [workshop.rotor_phase(takes, i) for i in range(4)]
+            for i in (0, 1):
+                end = start[i] + 3.05 * takes[i]["frames"] / 24
+                self.assertAlmostEqual(start[i + 1] - end, 3.05 / 24)
+            takes[1]["pitch"] = 8
+            self.assertEqual(start, [workshop.rotor_phase(takes, i) for i in range(4)])
+            self.assertEqual(start[3], 0)
+
     def test_bad_proof_never_stamps_a_plan(self):
         bad = dict(self.passed, scenes=[1], repair="motion")
         self.ask.side_effect = [self.reply, bad, self.reply, bad]

@@ -9,7 +9,7 @@ def main():
     import bpy
 
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from bench_spec import PAINTS, TIMES, VIEWS, validate
+    from bench_spec import PAINTS, TIMES, VIEWS, rotor_phase, validate
 
     data = json.loads(Path("bench.json").read_text(encoding="utf-8"))
     plan = validate(data["plan"], len(data["plan"]["takes"]))
@@ -74,6 +74,7 @@ def main():
         direction[:] = [shot["yaw"], shot["pitch"], shot["scale"] / 100]
         frames = shot["frames"]
         bench_rotor.seconds[0] = frames / 24
+        bench_rotor.start_phase[0] = rotor_phase(plan["takes"], i)
         times = TIMES if preview else (j / (frames - 1) for j in range(frames))
         measurements = {}
         for j, u in enumerate(times):

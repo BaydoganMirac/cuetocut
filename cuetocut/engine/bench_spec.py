@@ -1,5 +1,7 @@
 """Bounded, non-executable camera and assembly instructions shared with Blender."""
 
+from math import radians
+
 VIEWS = {
     "bike": (
         "bike",
@@ -43,6 +45,29 @@ PAINTS = {
     "black": "222837",
 }
 TIMES = (0.0, 0.10, 0.20, 0.30, 0.40, 0.47, 0.50, 0.53, 0.60, 0.80, 1.0)
+SHAFT_SPEED = 3.05
+
+
+def rotor_phase(takes, index):
+    """Keep one absolute angle through a cut from turbine to shaft to compressor."""
+    # Pose samples include both endpoints. Advance one more frame across a cut.
+    # Use an assembly-space index so a camera adjustment cannot rotate adjacent takes.
+    def shaft_start(i):
+        return -SHAFT_SPEED * takes[i]["frames"] / 48 - radians(16)
+
+    def advance(i):
+        return SHAFT_SPEED * (takes[i]["frames"] + 1) / 24
+
+    view = takes[index]["view"]
+    if view == "shaft":
+        return shaft_start(index)
+    if view == "turbine" and index + 1 < len(takes) and takes[index + 1]["view"] == "shaft":
+        return shaft_start(index + 1) - advance(index)
+    if view == "compressor" and index:
+        previous = takes[index - 1]["view"]
+        if previous in ("shaft", "turbine"):
+            return (shaft_start(index - 1) if previous == "shaft" else 0) + advance(index - 1)
+    return 0.0  # Separate demonstrations, including the lag replay, get their own clock.
 
 
 def validate(plan, count):

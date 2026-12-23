@@ -1,6 +1,7 @@
 import hashlib
 import json
 import logging
+import math
 import os
 import shutil
 import tempfile
@@ -42,6 +43,14 @@ from .quality import (
 )
 from .sound import SHORE_CREDIT, music_credits
 from .voice import CLOUD_VOICE_CREDIT, TURKISH_VOICES, turkish_narrator, windows_english_voice
+
+
+class AssemblyRetake(MotionRetake):
+    """A disputed take on an already screened multi-camera mechanical assembly."""
+
+    def __init__(self, scene, findings, model):
+        super().__init__(scene, findings)
+        self.target = {"model": model, "scenes": [scene]}
 
 
 class RequestedFootageMissing(QualityFailure):
@@ -822,6 +831,9 @@ def make_media(job, project_info, story, base, cache, assets, previous, visual_n
                         keep_review_copy(path, cache / (job["id"] + "-review-take.mp4"),
                                          [{"number": i + 1, "start": 0}], [issue])
                     findings = json.dumps([issue], ensure_ascii=False)
+                    if (job.get("mechanical_recovery") and job["kind"] == "produce" and not prior
+                            and camera and camera.get("assembly") and len(group) == len(score)):
+                        raise AssemblyRetake(i + 1, findings, model_id)
                     if (source_method in ("blender", "web", "three") or routes[i]=="schematic") and job["kind"] == "produce" and not prior and not s.get("motion_take"):
                         raise MotionRetake(i + 1, findings)
                     if source_method == "generated_video" and drawn_still and job["kind"] == "produce" and issue["retake_motion"]:
@@ -850,6 +862,12 @@ def produce(job, local):
     staging.mkdir(exist_ok=True)
     (base / "versions").mkdir(exist_ok=True)
     p, profile, preferences, assets, previous, notes = local.inputs()
+    from . import mechanical_retry
+    p.pop("mechanical_retake", None)
+    recovery_key = (job.get("mechanical_recovery") if p.get("generated_guide") and not
+                    (assets or previous or notes) else None)
+    resume = mechanical_retry.load(cache, recovery_key)
+    prior_id = resume["id"] if resume else None
     if not previous and p.get("sources_only") and p.get("genre") == "factual":
         graphics = web_scene.available()
         probe_three = (graphics and job["provider"] in ("codex", "claude", "gemini")
@@ -946,6 +964,9 @@ def produce(job, local):
         if presentation_only and cited and cited <= {s["id"] for s in sources}:
             p["linked_assets"] = []
         else:
+            source_record = cache / (jid + "-sources.json")
+            if prior_id and prior_id != jid and not source_record.exists():
+                shutil.copy2(cache / (prior_id + "-sources.json"), source_record)
             fresh, p["linked_assets"] = research.retry_within_deadline(
                 lambda: research.project_evidence(p, job["provider"], cache / (jid + "-sources.json"),
                                                   notes, original_story, search_since=job.get("created", 0),
@@ -999,6 +1020,8 @@ def produce(job, local):
     checkpoint = cache / (jid + "-plan.json")
     rejected_sheet = cache / (jid + "-rejected.jpg")
     prior_attempt = json.loads(checkpoint.read_text(encoding="utf-8")) if checkpoint.is_file() else {}
+    if not prior_attempt and prior_id:
+        prior_attempt = json.loads((cache / (prior_id + "-plan.json")).read_text(encoding="utf-8"))
     source_urls = {s["id"]: s["url"] for s in sources}
     plan_inputs = [
         {"direction": storytelling.EDITION},
@@ -1062,6 +1085,14 @@ def produce(job, local):
     missing_originals = prior_attempt.get('missing_originals', {})
     motion_retries = set(prior_attempt.get("motion_retries", []))
     approved_plan = prior_attempt.get("approved_plan")
+    reframe = prior_attempt.get("mechanical_retake")
+    if recovery_key and p.get("construct_scene") and approved_plan and phase == "film":
+        if reframe:
+            p["mechanical_retake"] = reframe
+        if prior_id and prior_id != jid:
+            # A fresh cloud job still has to pass the script, duration and cut checks.
+            phase = "review_plan"
+            notify("Kayıtlı senaryo ve çekim süreleri doğrulanıyor", 17)
     spoken_review = job["kind"] == "produce" and p.get("device_draft") and not (audio or fixed_narration or previous)
     p["direct_story"] = bool(spoken_review)
     approved_text = prior_attempt.get("approved_text") if spoken_review else None
@@ -1113,6 +1144,7 @@ def produce(job, local):
                     "missing_originals": missing_originals,
                     "motion_retries": sorted(motion_retries),
                     "approved_plan": approved_plan,
+                    "mechanical_retake": p.get("mechanical_retake"),
                     "approved_text": approved_text,
                 },
                 ensure_ascii=False,
@@ -1120,6 +1152,8 @@ def produce(job, local):
             encoding="utf-8",
         )
         tmp.replace(checkpoint)
+        if recovery_key and phase == "film" and p.get("construct_scene") and approved_plan:
+            mechanical_retry.remember(cache, recovery_key, jid, p.get("scene_guide"))
 
     import itertools
 
@@ -1127,6 +1161,7 @@ def produce(job, local):
         if getattr(local, "metrics", None):
             local.metrics.begin_attempt()
         visual_notes = ()
+        retry_targets = None
         progress_detail = ""
         try:
             if (phase == "plan" and candidate and spoken_review and p.get("auto_direct") and not assets
@@ -1169,6 +1204,7 @@ def produce(job, local):
                         and approved_plan == editorial.plan_stamp(old_plan, sources, p["brief"])):
                     editorial.preserve_visual_retry(old_plan, candidate, failures[-1])
                 motion_retries.clear()
+                p.pop("mechanical_retake", None)
                 phase = "review_plan"
                 save_candidate()
                 rejected_sheet.unlink(missing_ok=True)
@@ -1343,8 +1379,15 @@ def produce(job, local):
                 def inspect_layout(cut_scenes):
                     if observation:
                         notify("Altyazıların yüz ve ayrıntıları kapatma riski ölçülüyor", 82)
+                        def layout_progress(number, total, cached):
+                            stage = "kayıtlı ölçüm doğrulandı" if cached else "yerleşim inceleniyor"
+                            notify(f"Altyazı · Sahne {number}/{total} · {stage}", 82)
+
+                        options = {}
+                        if recovery_key and approved_plan and p.get("construct_scene"):
+                            options.update(layout_cache=cache, progress=layout_progress)
                         observations.update(editorial.observe_cut(job["provider"], observation, len(cut_scenes),
-                                                                   track_story=track_story, protect_text=True))
+                                                                   track_story=track_story, protect_text=True, **options))
                         return observations
                     # A caption or sound revision must not require a new visual model pass.
                     old = (previous or {}).get("scenes",[])
@@ -1360,6 +1403,8 @@ def produce(job, local):
                                   locks=locks, previous_scenes=previous["scenes"] if locks else ())
                 cut_key = rejected_cut_key(out / "video.mp4", story)
                 if cut_key == last_rejected_cut.get("key") and last_rejected_cut.get("issues"):
+                    if p.get("mechanical_retake"):
+                        raise RuntimeError("Yeni kadraj görüntüyü değiştirmedi. Önceki kurgu ve inceleme kaydı korundu.")
                     notify("Kurgu aynı kaldı · önceki bulgu yeniden çekime gönderiliyor", 85)
                     shutil.copyfile(review_sheet(out, scenes), rejected_sheet)
                     repeated = [{**issue, "identical_edit": True} for issue in last_rejected_cut["issues"]]
@@ -1490,7 +1535,9 @@ def produce(job, local):
                 retain_visual_findings(visual_history, review, scenes, grids)
                 if not review["passed"]:
                     keep_review_copy(out / "video.mp4", cache / (jid + "-review.mp4"), scenes, review["issues"])
-                    if job["kind"] == "produce":
+                    if recovery_key and approved_plan and p.get("construct_scene"):
+                        retry_targets = mechanical_retry.requested(media, review["issues"])
+                    if job["kind"] == "produce" and not retry_targets:
                         if retake := isolated_motion_retake(review["issues"], media):
                             raise retake
                         cutout.suggest_final_repair(
@@ -1620,6 +1667,7 @@ def produce(job, local):
                 final = base / "versions" / vid
                 local.publish(out, final, manifest, checks, duration, previous, notes)
                 try:
+                    mechanical_retry.clear(cache, recovery_key)
                     preview = cache / (jid + "-review.mp4")
                     preview.unlink(missing_ok=True)
                     preview.with_suffix(".json").unlink(missing_ok=True)
@@ -1652,9 +1700,17 @@ def produce(job, local):
             if not isinstance(exc, QualityFailure) or not message.startswith("[{"):
                 message = message[:8500]
             failures = (failures + [message])[-3:]
+            if isinstance(exc, AssemblyRetake) and recovery_key and approved_plan:
+                retry_targets = exc.target
             retry_motion = isinstance(exc, MotionRetake) and exc.scene not in motion_retries
             retry_drawing = isinstance(exc, DrawingRetake)
-            if retry_motion or retry_drawing:
+            if retry_targets:
+                if p.get("mechanical_retake"):
+                    raise QualityFailure("Mekanik çekim düzeltmesi sonuç vermedi. " + message[:500],
+                                         category="visual") from exc
+                p["mechanical_retake"] = retry_targets
+                phase = "film"
+            elif retry_motion or retry_drawing:
                 shot = candidate["shots"][exc.scene - 1]
                 if shot.get("kind")=="diagram" and not p.get("construct_scene") and shot.get("render_method") != "constructed":
                     shot["drawing_review"] = message[:900]
@@ -1672,12 +1728,19 @@ def produce(job, local):
             progress_detail = ""
             local.report(str(exc), category=getattr(exc, "category", None))
             tracker = getattr(local, "metrics", None)
-            measured = tracker.retry_seconds(exc.scene if retry_motion or retry_drawing else None) if tracker else None
+            selected = retry_targets["scenes"] if retry_targets else (exc.scene if retry_motion or retry_drawing else None)
+            measured = tracker.retry_seconds(selected) if tracker else None
             remaining = config.JOB_LIMIT - job.get("elapsed", 0) - (time.time() - job["started"])
             if reason := retry_stop_reason(failures, remaining, measured) or progress_guard.failed(message):
-                notify("Kalite düzeltmesi durdu", 24 if retry_motion else 16, retry=True)
+                notify("Kalite düzeltmesi durdu", 24 if retry_motion or retry_targets else 16, retry=True)
+                if retry_targets and measured and measured > remaining:
+                    labels = ", ".join(map(str, selected))
+                    reason = (f"Sahne {labels} için çekim, kurgu ve kontrol tahmini {math.ceil(measured)} sn. "
+                              f"Kalan süre {max(0, int(remaining))} sn. Senaryo ve hazır çekimler korundu.")
                 raise QualityFailure(reason, category=getattr(exc, "category", None)) from exc
-            if retry_drawing:
+            if retry_targets:
+                notify("Yalnızca eksik çekimler yenileniyor · " + ", ".join(map(str, selected)), 24, retry=True)
+            elif retry_drawing:
                 notify(f"Sahne {exc.scene} · İlk kare yeniden çiziliyor", 24, retry=True)
             elif retry_motion:
                 notify(f"Sahne {exc.scene} · Hareket yeniden çekiliyor", 24, retry=True)

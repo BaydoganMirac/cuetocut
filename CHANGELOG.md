@@ -13,6 +13,8 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 
 ## Windows · Dağıtım bekleyen değişiklikler
 
+- **Codex Hybrid** aynı bilgisayarda değişmeden yeniden başlatılan kaynaklı Tam 3D projelerinde kayıtlı senaryoyu tekrar denetler. Mekanik çekimlerde sorun belirli sahnelerle sınırlıysa o sahneleri yeniler ve kurgunun tamamını kontrol eder. Türbin, mil ve kompresör çekimleri arasında dönüş açısı korunur.
+
 - **Codex Hybrid** artık kanala bağlanan özgün logoyu senaryo aşamasında dosyadan doğrular. Videoyu oluşturduktan sonra logoyu sahne sınırlarında ve yarım saniye aralıklarla denetler. Diğer kanal kuralları senaryo denetiminde kalır.
 - **Tam 3D** mekanik çekimlerde motor sesi, ateşleme ve parça adları seçilen çekimin zamanına uyar. İngilizce kanal sesinde konuşma durakları ve esprinin ardından gelen tepki için süre ayrılır. Ölçülen konuşma hedef süreye sığmazsa motor metnin düzeltilmesini ister.
 

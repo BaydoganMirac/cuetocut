@@ -25,6 +25,7 @@ class MechanicalFinish(TestCase):
 
     def test_timing_keeps_voice_and_hits_exact_duration(self):
         self.assertEqual(cut.time_assembly([240, 218], 20), [240, 240])
+        self.assertEqual(sum(cut.time_assembly([87, 149, 92, 100, 81, 107, 170, 92], 45)), 1080)
         for seconds in (45, 60):
             durations = [seconds * 3 - 10] * 8
             fitted = cut.time_assembly(durations, seconds)

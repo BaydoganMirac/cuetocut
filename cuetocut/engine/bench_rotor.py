@@ -14,7 +14,6 @@ from bench_stage import (
     copper,
     cos,
     cyl,
-    direction,
     ease,
     graph,
     group,
@@ -40,7 +39,10 @@ from bench_stage import (
     view,
 )
 
+from bench_spec import SHAFT_SPEED
+
 seconds = [5]
+start_phase = [0.]
 
 
 def rotor():
@@ -275,15 +277,12 @@ def rotor():
                 5 * sweep,
             )
         # cap apparent angular velocity below the strobing limit
-        spin = t * 3.05
+        spin = t * SHAFT_SPEED
         if s == 1:
-            spin = t * 1.3 + 1.75 * t * u
+            spin = t * (1.3 + (SHAFT_SPEED - 1.3) * u)
         if s == 4:
             spin = seconds[0] * (0.28 * u + 2.65 * u * u) - 1.42
-        # At the broadside reveal, align the shaft index with the camera's elevation.
-        # Rotate the entire assembly by a constant phase. Flow and speed are unchanged.
-        phase = -(3.05 * seconds[0] / 2 + (16 + direction[1]) * pi / 180) if action == "shaft" else 0
-        hub.rotation_euler.x = spin + phase
+        hub.rotation_euler.x = spin + start_phase[0]
         # Integrate a ramp in gas velocity so the tracer never jumps when the load changes.
         # The exhaust pulse precedes spool-up. Compressor discharge builds afterwards.
         flow_clock = {-1: 0.32 * spin, 1: 0.32 * spin}

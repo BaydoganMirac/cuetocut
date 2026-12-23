@@ -12,7 +12,7 @@ base = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(base / "cuetocut/engine"))
 import bench_rotor as b  # noqa: E402
 import bench_stage as stage  # noqa: E402
-from bench_spec import TIMES  # noqa: E402
+from bench_spec import TIMES, rotor_phase  # noqa: E402
 
 move = b.rotor()
 (marker,) = [
@@ -30,6 +30,7 @@ broadside = tuple(t for t in TIMES if .47 <= t <= .53)
 assert broadside == (.47, .50, .53)
 for frames in (64, 96, 128, 180, 240):
     b.seconds[0] = frames / 24
+    b.start_phase[0] = rotor_phase([dict(view="shaft", frames=frames)], 0)
     for yaw, pitch, scale in ((-12, -6, 0.93), (0, 0, 1), (12, 8, 1.23), (0, 2, 1.04)):
         stage.direction[:] = yaw, pitch, scale
         angles = []
@@ -50,6 +51,18 @@ for frames in (64, 96, 128, 180, 240):
                 abs((angles[i + 1] - angles[i]) / (b.seconds[0] * (broadside[i + 1] - broadside[i])) - 3.05) < 1e-4
             )
 print("PASS", checks, "shaft marker visibility rays, speed verified")
+
+takes = [dict(view=v, frames=n) for v, n in zip(("turbine", "shaft", "compressor"), (165, 110, 127))]
+last = None
+for index, shot in enumerate(takes):
+    b.start_phase[0] = rotor_phase(takes, index)
+    b.seconds[0] = shot["frames"] / 24
+    first = move(shot["view"], 0.)["shaft_rad"]
+    if last is not None:
+        assert abs(first - last - 3.05 / 24) < 1e-5, (first, last)
+    last = move(shot["view"], 1.)["shaft_rad"]
+print("PASS shared angle across both camera cuts")
+b.start_phase[0] = 0.
 
 # With the older loop the inlet and discharge both contained air on frame zero.
 tracers = [o for o in scene.objects if o.type == "MESH" and o.active_material

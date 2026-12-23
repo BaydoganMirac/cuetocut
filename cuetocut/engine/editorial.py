@@ -1800,7 +1800,8 @@ def inspect_endpoints(folder, number, row):
             row["actor_scale"] = "partial"
 
 
-def observe_cut(provider, folder, count, *, track_story=False, protect_text=False):
+def observe_cut(provider, folder, count, *, track_story=False, protect_text=False,
+                layout_cache=None, progress=None):
     """Inspect one silent shot at a time so descriptions cannot leak between shots."""
     from .sequence import DISTANCES
 
@@ -1852,9 +1853,19 @@ Do not include the whole background. Check the first and last panels as well as 
                        "For a single subject leave front and rear absent (none,0,0).")
     rows = {}
     for number in range(1, count + 1):
-        row = generate(provider, prompt, schema, [folder / f"shot-{number}.jpg"],
-                       max_tokens=(460 if track_story else 300) + (160 if protect_text else 0),
-                       keep_alive=30 if number < count or track_story else 0, temperature=0)
+        sheet = folder / f"shot-{number}.jpg"
+        record = row = None
+        if provider == "codex" and protect_text and layout_cache is not None:
+            from . import mechanical_retry
+            record, key, row = mechanical_retry.observation(layout_cache, number, sheet, prompt, schema)
+        if progress:
+            progress(number, count, row is not None)
+        if row is None:
+            row = generate(provider, prompt, schema, [sheet],
+                           max_tokens=(460 if track_story else 300) + (160 if protect_text else 0),
+                           keep_alive=30 if number < count or track_story else 0, temperature=0)
+        else:
+            record = None
         if (not isinstance(row, dict) or row.get("risk") not in risks or row.get("actor_scale") not in scales
                 or any(not isinstance(row.get(field), str) or not 0 < len(row[field].strip()) <= 400
                        for field in fields)):
@@ -1867,6 +1878,9 @@ Do not include the whole background. Check the first and last panels as well as 
         if (provider == "ollama" and track_story and protect_text and row.get("distance") != "graphic"
                 and row["actor_scale"] in ("miniature", "person", "unknown")):
             inspect_endpoints(folder, number, row)
+        if record is not None and matches_schema(row, schema):
+            from .construction import save
+            save(record, dict(key=key, observation=row, digest=mechanical_retry.observation_digest(key, row)))
         rows[str(number)] = row
     return rows
 

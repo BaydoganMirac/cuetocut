@@ -79,6 +79,17 @@ class Measurements:
             return None
         now = time.perf_counter()
         current = [s for s in self.stages if s["attempt"] == len(self.attempts)]
+        if isinstance(motion_scene, (tuple, list)) and motion_scene:
+            # Recheck the whole preview and final edit but price only changed 3D renders.
+            selected = tuple(f"Sahne {n} · " for n in motion_scene)
+            post = False
+            cost = 0
+            for stage in current:
+                label = stage["stage"]
+                post |= label.startswith("Ses ve kurgu")
+                if post or label.startswith(("Mekanik çekim", *selected)):
+                    cost += stage.get("elapsed_ms", (now - self.since) * 1000) / 1000
+            return cost or None
         if motion_scene:
             prefix = f"Sahne {motion_scene} · Hareket"
             costs = [s.get("elapsed_ms", (now - self.since) * 1000) / 1000
