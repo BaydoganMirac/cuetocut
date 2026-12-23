@@ -24,7 +24,7 @@ VIEWS = {
     "return": ("bike", "Track back from rear wheel to full bike on dyno as wheel accelerates."),
     "turbine": ("rotor", "Spinning turbine, orange exhaust outwards, cutaway hot side."),
     "shaft": ("rotor", "Move across shared marked shaft linking both wheels, no mixing of gases."),
-    "compressor": ("rotor", "Start with a clear inlet. Follow fresh blue air from the right into the impeller center, then widen to separate streams."),
+    "compressor": ("rotor", "Fresh blue air enters from the right. Cut to the open diffuser: equal-size dots move closer together as air density rises. Widen to separate streams."),
     "lag": ("rotor", "Both rotors slow at first then spool up together. Throttle itself is off screen."),
     "intake": ("motor", "Intake valve opens as piston descends. Blue air fills a cylinder."),
     "compression": ("motor", "Closed valves, piston rises and traps the charge. No ignition yet."),

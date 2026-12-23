@@ -56,6 +56,32 @@ def rotor():
     a0 = group((0, 0, 1.06))
     hub = group(Z, a0)
     particles = []
+    closed_outlet, section = [], []
+    outlet_lanes = {}
+
+    def diffuser(cc):
+        # Section through the cold passage. Leave an actual open half-shell
+        # and two cut edges so the flow can be inspected without occlusion.
+        lining = mat("Diffuser lining", "08203A", 0.34, 0.4)
+        def edge(v, a):
+            radius = .075 + .026 * ease(v)
+            return (cc + radius * cos(a), -.50 + radius * sin(a), .30 + .60 * v)
+
+        vertices = [edge(j / 24, k * pi / 32) for j in range(25) for k in range(33)]
+        faces = [(n, n + 1, n + 34, n + 33) for n in range(24 * 33) if n % 33 != 32]
+        shell = mesh("Sectioned diffuser", vertices, faces, lining, Z, a0)
+        shell.modifiers.new("Casing", "SOLIDIFY").thickness = .009
+        section.append(shell)
+        section.append(pipe([(cc, 0, .369), (cc, -.27, .369), (cc, -.418, .325)], .072, tin, a0))
+        for a in (0, pi):
+            section.append(pipe([edge(j / 24, a) for j in range(25)], .007, tin, a0, False))
+        for z in (0, .045, .93, 1):
+            section.append(pipe([edge(z, k * pi / 32) for k in range(33)], .007, steel, a0, False))
+        for sign in (-1, 1):
+            for k in range(13):
+                x, y, z = edge(k / 12, 0 if sign == 1 else pi)
+                section.append(rod((x, y, z), (x + sign * (.024 if k % 3 == 0 else .013), y, z),
+                                   .0025, blue, a0, 8))
 
     def blades(side, parent):
         for k in range(11):
@@ -110,12 +136,15 @@ def rotor():
                     False,
                 )
         pipe([vol(i / 120, pi, 0.001) for i in range(42, 121)], 0.007, col, a0, False)
-        pipe(
+        neck = pipe(
             [(cc, 0, 0.369), (cc, -0.26, 0.369), (cc, -0.43, 0.42), (cc, -0.5, 0.63), (cc, -0.5, 0.88)],
             0.105,
             base,
             a0,
         )
+        if side == 1:
+            closed_outlet.append(neck)
+            diffuser(cc)
         for z, w, h, m in [
             (0.615, 0.109, 0.036, steel),
             (0.678, 0.121, 0.043, graph),
@@ -124,7 +153,9 @@ def rotor():
             (0.816, 0.108, 0.024, steel),
             (0.872, 0.126, 0.036, graph),
         ]:
-            cyl((cc, -0.5, z), w, h, m, a0)
+            band = cyl((cc, -0.5, z), w, h, m, a0)
+            if side == 1:
+                closed_outlet.append(band)
         # bearing wall, compressor backplate and open inducer
         cyl((side * 0.277, 0, 0), 0.281, 0.052, graph, a0, ry)
         cyl((side * 0.308, 0, 0), 0.255, 0.022, steel, a0, ry)
@@ -196,6 +227,9 @@ def rotor():
                     )
 
                 particles.append((o, path, j / 10 + i * 0.037, side, True))
+                if side == 1:
+                    o.name = f"Discharge-{i}-{j}"
+                    outlet_lanes[o] = i - 1
 
     scroll(-1)
     scroll(1)
@@ -232,6 +266,11 @@ def rotor():
         s = {"turbine": 1, "shaft": 2, "compressor": 3, "lag": 4}[action]
         t = u * seconds[0]
         v = ease(u)
+        section_view = s == 3 and .285 <= u < .785
+        for part in closed_outlet:
+            part.hide_render = section_view
+        for part in section:
+            part.hide_render = not section_view
         if s == 1:
             view(
                 pan((-0.406, -0.044, 1.195), (-0.342, -0.067, 1.062), v),
@@ -254,17 +293,15 @@ def rotor():
             )
         if s == 3:
             # Keep the entire intake path in profile until fresh air reaches the hub.
-            approach = ease((u - .22) / .23)
-            widen = ease((u - .48) / .52)
-            view(
-                pan((.602 - .13 * approach, 0, 1.075), (.034, -.075, 1.13), widen),
-                mix(1.16 - .32 * approach, 1.89, widen),
-                35 + 34 * approach - 53 * widen,
-                8 + 14 * widen,
-                61,
-                6,
-                -4 * v,
-            )
+            if section_view:
+                lift = ease((u - .285) / .5)
+                view((.37, -.5, 1.62 + .075 * lift), .49 - .035 * lift,
+                     -5 + 9 * lift, 1, 65, 0, 0)
+            elif u < .285:
+                view((.602 - .04 * v, 0, 1.075), 1.16 - .33 * v, 35 + 17 * v, 8, 61, 6, 0)
+            else:
+                widen = ease((u - .785) / .215)
+                view((.034, -.075, 1.13), 1.76 + .13 * widen, 24 - 8 * widen, 18 + 4 * widen, 61, 6, -4)
         if s == 4:
             sweep = ease((u - 0.64) / 0.36)
             view(
@@ -295,6 +332,17 @@ def rotor():
                 pulse[side] = .48 + .62*ease(x)
         for o, fn, offset, side, neck in particles:
             rate = flow_clock[side]
+            if section_view and side == 1 and neck:
+                # Equal injection intervals with a continuously decreasing axial
+                # velocity. The same tracers get closer together, never smaller.
+                travel = (rate * .47 - .575) * 1.55
+                f = (offset + travel) % 1
+                h = f * (1.68 - .68 * f)
+                lane = outlet_lanes[o]
+                o.location = (.37 + lane * (.039 + .011 * h), -.517, .30 + .60 * h)
+                size = .0118 * min(ease(f / .045), ease((1 - f) / .045), ease((travel + .03 - f) / .025))
+                o.scale = (size,) * 3
+                continue
             f = (offset + rate * 0.47) % 1
             o.location = fn(f)
             o.rotation_euler = (V(fn(f + 0.001)) - V(fn(f - 0.001))).to_track_quat("Z", "Y").to_euler()

@@ -78,3 +78,19 @@ for frames in (64, 121, 180, 240):
     assert front[0] > .9 and front[0] > front[1] > front[2] > front[3], front
     assert front[3] < .5
 print("PASS compressor tracer enters from outside the impeller")
+
+# The same equal-size tracer train has a visibly smaller pitch at the outlet.
+b.seconds[0] = 127 / 24
+section = scene.objects["Sectioned diffuser"]
+for t in (.55, .60, .70, .75):
+    move("compressor", t)
+    assert not section.hide_render
+    dots = sorted((o.location.z, o.scale.x) for o in tracers
+                  if o.name.startswith("Discharge-1-") and o.scale.x > .011)
+    gaps = [y[0] - x[0] for x, y in zip(dots, dots[1:])]
+    assert len(gaps) >= 6 and gaps[0] > 2 * gaps[-1], gaps
+    assert all(a > b for a, b in zip(gaps, gaps[1:]))
+for shot in ("compressor", "shaft", "turbine", "lag"):
+    move(shot, .90)
+    assert section.hide_render
+print("PASS visible cutaway, decreasing discharge spacing and normal casing outside the cut")
