@@ -1,6 +1,6 @@
 """Bounded, non-executable camera and assembly instructions shared with Blender."""
 
-from math import radians
+from math import atan2, cos, pi, radians, sin, sqrt
 
 VIEWS = {
     "bike": (
@@ -44,6 +44,30 @@ PAINTS = {
     "silver": "BDC4CD",
     "black": "222837",
 }
+TWIN_CAMERAS = {
+    "twin_pair": "Show both pistons, heads, rods and pin, with a gentle orbit.",
+    "twin_joint": "Macro tracking the common pin and the two independently pivoting rod ends.",
+    "twin_bore": "Macro on the right bore, its charge, both valves, crown and plug.",
+    "twin_link": "Right cylinder and connecting rod down to the rotating shaft.",
+    "twin_reveal": "Pull out from the right chamber to the two moving pistons and common shaft.",
+}
+VIEWS.update({key: ("twin", info) for key, info in TWIN_CAMERAS.items()})
+
+
+def bank_pose(degrees, right):
+    """Angle from right TDC. A single crank throw drives two constrained sliders."""
+    phase = radians(degrees + (0 if right else 90))
+    x, z = .18 * sin(phase), .18 * cos(phase)
+    rise = sqrt(.635**2 - x*x)
+    return x, z, -atan2(x, rise), z + rise
+
+
+def valve_lift(degrees):
+    """Ideal four-stroke demonstration. Negative angles turn the uncharged assembly."""
+    def lift(start):
+        return .051 * sin(pi * (degrees - start) / 180)**2 if start < degrees < start + 180 else 0.
+    return lift(0), lift(540)
+
 TIMES = (0.0, 0.10, 0.20, 0.30, 0.40, 0.47, 0.50, 0.53, 0.60, 0.80, 1.0)
 SHAFT_SPEED = 3.05
 
@@ -83,7 +107,15 @@ def validate(plan, count):
     ):
         raise ValueError("Invalid assembly, paint or take count")
     for i, take in enumerate(plan["takes"], 1):
-        if not isinstance(take, dict) or set(take) != {"scene", "view", "yaw", "pitch", "scale", "frames"}:
+        if not isinstance(take, dict) or not isinstance(take.get("view"), str):
+            raise ValueError("Invalid assembly shot")
+        fields = {"scene", "view", "yaw", "pitch", "scale", "frames"}
+        if take["view"] in TWIN_CAMERAS:
+            fields.update(("start_deg", "end_deg"))
+            a, b = take.get("start_deg"), take.get("end_deg")
+            if type(a) is not int or type(b) is not int or not -720 <= a < b <= 720 or b - a > 360:
+                raise ValueError("Expected an increasing crank interval of at most 360 degrees in -720..720")
+        if set(take) != fields:
             raise ValueError("Unknown shot fields")
         if not isinstance(take["view"], str) or take["view"] not in VIEWS:
             raise ValueError("Unknown assembly")

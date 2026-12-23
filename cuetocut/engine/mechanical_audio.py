@@ -11,6 +11,9 @@ def effect(view, cue, seconds, rate, *, comeback=False):
 
     if cue not in ("workshop", "impact", "metal", "sweep", "wind"):
         return None
+    from .bench_spec import TWIN_CAMERAS
+    if view in TWIN_CAMERAS:
+        view = {"impact": "power", "wind": "intake"}.get(cue, "twin")
     if view not in {"wheel_reveal", "reveal", "bike", "drive", "return", "turbine", "shaft", "lag",
                     "compressor", "intake", "compression", "combustion", "power", "twin", "crank"}:
         return None

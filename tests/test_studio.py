@@ -24,6 +24,36 @@ def takes():
 
 
 class StageTests(unittest.TestCase):
+    def test_design_timeout_splits_work_and_restarts_at_verified_geometry(self):
+        model = design()
+        finish = dict(setting=[], studio=model["studio"])
+        with tempfile.TemporaryDirectory() as folder, patch.object(director, "codex_json") as ask:
+            path = Path(folder)/"model.geometry"
+            ask.side_effect = [director.DirectorTimeout(), dict(parts=model["parts"]),
+                               director.DirectorTimeout(), finish]
+            def run():
+                return studio.validated("one", studio.DESIGN, studio.validate_design, Mock(), checkpoint=path)
+            with self.assertRaises(director.DirectorTimeout):
+                run()
+            self.assertTrue(path.is_file())
+            self.assertEqual(run()["parts"], model["parts"])
+            self.assertEqual([c.args[1] for c in ask.call_args_list],
+                             [studio.DESIGN, studio.construction.FORMAT, studio.FINISH, studio.FINISH])
+            self.assertFalse(any(c.kwargs.get("drafting") for c in ask.call_args_list))
+
+    def test_staged_design_revalidates_changed_or_damaged_geometry(self):
+        model = design()
+        with tempfile.TemporaryDirectory() as folder, patch.object(director, "codex_json") as ask:
+            path = Path(folder)/"model.geometry"
+            for prompt in ("one", "two", "two"):
+                ask.reset_mock()
+                ask.side_effect = [dict(parts=model["parts"]), dict(setting=[], studio=model["studio"])]
+                studio.validated(prompt, studio.DESIGN, studio.validate_design, Mock(), checkpoint=path, staged=True)
+                self.assertEqual(ask.call_count, 2)
+                self.assertIs(ask.call_args_list[0].args[1], studio.construction.FORMAT)
+                if prompt == "two":
+                    path.write_text("incomplete")
+
     def test_setting_is_shared_and_cannot_follow_an_actor(self):
         set_piece = "wall world box ground 0 2 1 0 0 0 6 .2 2"
         asset = studio.validate_design(dict(design(),setting=[set_piece]))

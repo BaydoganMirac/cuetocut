@@ -13,6 +13,50 @@ from cuetocut.engine import blender_scene, channel_studio, director, quality, st
 
 
 class WorkshopTests(TestCase):
+    def test_twin_kinematics_and_valve_clearance(self):
+        import math
+        from cuetocut.engine.bench_spec import bank_pose, valve_lift
+        for degree in range(-720, 721):
+            for right in (True, False):
+                x, z, tilt, height = bank_pose(degree, right)
+                self.assertAlmostEqual(x + .635*math.sin(tilt), 0)
+                self.assertAlmostEqual(z + .635*math.cos(tilt), height)
+                bank = math.radians(45 if right else -45)
+                self.assertAlmostEqual(x*math.cos(bank)+z*math.sin(bank), .18*math.sin(math.radians(degree+45)))
+                self.assertAlmostEqual(z*math.cos(bank)-x*math.sin(bank), .18*math.cos(math.radians(degree+45)))
+                if right:
+                    intake, exhaust = valve_lift(degree)
+                    self.assertEqual(intake>0, 0<degree<180)
+                    self.assertEqual(exhaust>0, 540<degree<720)
+                    self.assertLess(height+.0865, .94-max(intake,exhaust))
+        for bank in (True,False):
+            self.assertGreater(bank_pose(0,bank)[3],bank_pose(90,bank)[3])
+            self.assertLess(bank_pose(180,bank)[3],bank_pose(270,bank)[3])
+
+    def test_crank_intervals_are_bounded_and_match_at_the_cut(self):
+        a = dict(self.shot,view="twin_pair",start_deg=-60,end_deg=0)
+        b = dict(a,scene=2,view="twin_bore",start_deg=0,end_deg=180)
+        score = self.beats*2
+        reply = dict(self.reply, turbo=False, takes=[a,b])
+        self.assertEqual(workshop.plan_from(reply,score)["takes"][1]["frames"],138)
+        for change in (dict(start_deg=1), dict(end_deg=0), dict(end_deg=361),
+                       dict(end_deg=True), dict(start_deg=-780), dict(end_deg=720.0)):
+            with self.assertRaises(ValueError):
+                workshop.plan_from(dict(reply, takes=[a,dict(b,**change)]),score)
+
+    def test_interrupted_twin_preview_needs_review_but_not_new_direction(self):
+        self.job["brief"] = "V-twin motorcycle mechanics"
+        take = dict(self.shot,view="twin_pair",start_deg=0,end_deg=90)
+        self.ask.side_effect = [dict(self.reply,turbo=False,takes=[take]),director.DirectorTimeout(),self.passed]
+        with self.assertRaises(director.DirectorTimeout):
+            self.build()
+        self.assertTrue(list(self.cache.glob("*.pending")))
+        self.assertFalse(list(self.cache.glob("assembly-*.json")))
+        self.build()
+        self.assertFalse(list(self.cache.glob("*.pending")))
+        self.assertEqual([c.args[1] for c in self.ask.call_args_list],
+                         [workshop.TWIN_FORMAT,workshop.construction.REVIEW,workshop.construction.REVIEW])
+
     def setUp(self):
         self.cache = Path(self.enterContext(TemporaryDirectory()))
         self.job = dict(brief="What does a motorcycle turbo do?", construct_scene=True)

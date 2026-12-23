@@ -204,17 +204,64 @@ def encode(data):
     return json.dumps(data,sort_keys=True,ensure_ascii=False,separators=(",",":"))
 
 
-def validated(prompt, schema, validate, notify, images=()):
+FINISH = obj(setting=DESIGN["properties"]["setting"], studio=DESIGN["properties"]["studio"])
+
+
+def split_design(prompt, notify, images, checkpoint):
+    """Save only validated geometry. A resumed look pass still needs the full visual review."""
+    digest = hashlib.sha256(encode([director.codex_model(), prompt, DESIGN]).encode())
+    for image in images:
+        digest.update(hashlib.sha256(Path(image).read_bytes()).digest())
+    key = digest.hexdigest()
+
+    def geometry(parts):
+        if not isinstance(parts, list) or len(parts) > 100:
+            raise ValueError("maximum 100 assembly parts")
+        blender_scene.parse_parts(parts)
+        return parts
+
+    parts = None
+    if checkpoint and checkpoint.is_file():
+        try:
+            saved = json.loads(checkpoint.read_bytes())
+            if (saved["key"] == key
+                    and saved["digest"] == hashlib.sha256(encode(saved["parts"]).encode()).hexdigest()):
+                parts = geometry(saved["parts"])
+        except (OSError, ValueError, KeyError, TypeError, OverflowError):
+            pass
+    if parts is None:
+        notify("3B model · Gövde ve hareketli bağlantılar hazırlanıyor", 23)
+        request = prompt + (
+            "\nGeometry pass ONLY. Return parts, no set, lights or surface overrides yet. "
+            "Prioritize essential joints, clearances, physical contacts and recognizable contours. "
+            "Use economical geometry. Reserve custom shapes and the static setting for the next pass.")
+        parts = validated(request, construction.FORMAT, lambda r: geometry(r["parts"]), notify, images)
+        if checkpoint:
+            construction.save(checkpoint, dict(key=key, parts=parts,
+                                               digest=hashlib.sha256(encode(parts).encode()).hexdigest()))
+    notify("3B model · Kayıtlı gövdeye malzeme ve ışık ekleniyor", 23)
+    request = prompt + (
+        "\nFinish ONLY. The following validated assembly is immutable. Return only setting and studio. "
+        "Use its names for forms, keep all contacts and pivots. Assembly data:\n") + encode(parts)
+    return validated(request, FINISH, lambda r: validate_design(
+        dict(parts=parts, setting=r["setting"], studio=r["studio"])), notify, images)
+
+
+def validated(prompt, schema, validate, notify, images=(), *, checkpoint=None, staged=False):
+    if schema is DESIGN and (staged or (checkpoint and checkpoint.is_file())):
+        return split_design(prompt, notify, images, checkpoint)
     correction = ""
     for attempt in range(3):
         try:
             # Geometry and motion inherit the reasoning setting for the complete job.
-            reply = director.codex_json(prompt+correction,schema,images,timeout=240 if schema is DESIGN else 160)
+            budget = 420 if schema is construction.FORMAT else 360 if schema in (DESIGN, ACTION, FINISH) else 160
+            reply = director.codex_json(prompt+correction, schema, images, timeout=budget)
             return validate(reply)
         except director.DirectorTimeout:
-            if attempt or schema is not DESIGN:
+            if schema is not DESIGN:
                 raise
-            notify("Sahne tasarımı aynı modelle tekrar deneniyor.",23)
+            notify("3B tasarım uzadı. Model ve yüzeyler ayrı hazırlanıyor.", 23)
+            return split_design(prompt, notify, images, checkpoint)
         except (ValueError,KeyError,TypeError,OverflowError) as exc:
             if attempt==2:
                 raise ValueError("Sahne tasarımı geçersiz. "+str(exc)[:300]) from exc
@@ -355,9 +402,12 @@ Light the edges and silhouettes. Compose real macro inserts and wide context. Do
         if state["repair"]=="rig":
             notify("Sanat yönetimi · Malzemeler, ışık ve hareketli parçalar tasarlanıyor",22)
             old = "\nPrevious: "+encode(state["design"]) if state["design"] else ""
-            design = validated(design_prompt+"\n"+data+old+feedback,DESIGN,validate_design,notify,images)
+            checkpoint = path.with_suffix(".geometry")
+            design = validated(design_prompt+"\n"+data+old+feedback, DESIGN, validate_design, notify, images,
+                               checkpoint=checkpoint, staged=count >= 5)
             state.update(design=design,rows=[],repair="motion",scenes=all_scenes)
             construction.save(draft,state)
+            checkpoint.unlink(missing_ok=True)
         design,rows,scenes = state["design"],state["rows"],state["scenes"]
         if state["repair"]!="inspect":
             camera_only = state["repair"]=="camera"

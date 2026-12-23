@@ -78,7 +78,7 @@ def main():
         times = TIMES if preview else (j / (frames - 1) for j in range(frames))
         measurements = {}
         for j, u in enumerate(times):
-            reading = move(shot["view"], u)
+            reading = move(shot["view"], u, shot) if mode == "twin" else move(shot["view"], u)
             if preview and reading:
                 for k, value in reading.items():
                     measurements.setdefault(k, []).append(round(value, 4))
