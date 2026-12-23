@@ -165,7 +165,7 @@ def opening_duration(story, cache, language, recorded=None, shot_count=1):
     return frames / FPS
 
 
-def readable_cues(cues, phrases=(), speech_files=None, pronunciations=None):
+def readable_cues(cues, phrases=(), speech_files=None, pronunciations=None, *, mechanical=False):
     result = []
     breaks = set()
     total_words = 0
@@ -209,6 +209,8 @@ def readable_cues(cues, phrases=(), speech_files=None, pronunciations=None):
                             choices.append(pair)
                 if choices:
                     cards = min(choices, key=lambda pair: abs(len(pair[0]) - len(pair[1])))
+            if mechanical and not phrases:
+                cards = finishing.mechanical_cards(keep_together(" ".join(passage))) or cards
             groups.extend(cards)
             first = index
         word_cursor += len(words)
@@ -441,15 +443,37 @@ def scene_timing(cues, frames, length, full_take, action):
     return timing
 
 
-def caption_positions(story, scene_map, scene_cues, title_on_screen, observations, placement_locked):
+def mechanical_cues(spoken, files, pronunciations, fallback, scene_end, number):
+    """Preserve the recorded speech and fall back when short phrases would flash."""
+    cards = readable_cues(spoken, speech_files=files, pronunciations=pronunciations, mechanical=True)
+    if not cards or any(b-a < .85*FPS for a,b,_ in cards):
+        return fallback
+    try:
+        cards = fit_caption_cues(cards, scene_end, number, FPS)
+    except CaptionTimingError:
+        return fallback
+    return finishing.align_pauses(cards, files) if files else cards
+
+
+def caption_positions(story, scene_map, scene_cues, title_on_screen, observations, placement_locked,
+                      *, assemblies=()):
     social = story.get("social_caption_layout", False)
+    cutaway = bool(assemblies and social and not story.get("chapters"))
+    if cutaway and not placement_locked:
+        from .bench_spec import TWIN_CAMERAS
+        if all(view in TWIN_CAMERAS for view in assemblies):
+            # These cameras reserve a common strip. Keep checking it for conflicts,
+            # but never jump below the crank at a cut or on a missing observation.
+            for shot in story["shots"]:
+                shot["caption_position"] = "upper"
+            placement_locked = True
     caption_styles = []
     for i, (shot, scene, cues) in enumerate(zip(story["shots"], scene_map, scene_cues, strict=True)):
         position = shot.get("caption_position","lower")
         edit = scene.get("edit", {})
         reserved = bool((title_on_screen and scene["start"] < 3)
                         or (edit.get("label") and edit.get("overlay") == "remotion"))
-        if story.get("adaptive_captions") and social and shot.get("kind") != "documentary":
+        if not cutaway and story.get("adaptive_captions") and social and shot.get("kind") != "documentary":
             chapter = story["chapters"][i] if story.get("chapters") else None
             decision, band = caption_focus.compose(shot, cues, (observations or {}).get(str(i+1)), chapter,
                     title=reserved, locked=placement_locked)
@@ -459,7 +483,7 @@ def caption_positions(story, scene_map, scene_cues, title_on_screen, observation
             position = shot["caption_position"] = decision["position"]
         elif observations:
             decision = caption_focus.layout(shot, cues, observations.get(str(i+1)),
-                locked=placement_locked, title=reserved)
+                locked=placement_locked, title=reserved, cutaway=cutaway)
             scene["caption_focus"] = decision
             if decision["status"] == "moved":
                 position = shot["caption_position"] = decision["position"]
@@ -470,6 +494,9 @@ def caption_positions(story, scene_map, scene_cues, title_on_screen, observation
         if position != "lower":
             visual_edit.append(position)
         signature = [cues,font,position,social]
+        if cutaway:
+            signature.append("mechanical-v2")
+            visual_edit.append("mechanical-v2")
         if "caption_band" in scene:
             signature.append(scene["caption_band"])
             visual_edit.append(scene["caption_band"])
@@ -626,6 +653,10 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                     cwd=work,
                 )
                 audios.append(audio)
+            if (mechanical and story.get("social_caption_layout") and not shot.get("caption_phrases")
+                    and not placement_locked and not story.get("chapters")):
+                captions = mechanical_cues(spoken_cues, None if narration_audio else files,
+                                           voice.pronunciations, captions, cursor+frames, i+1)
             subtitles.extend(captions)
             anchor = spoken_anchor(source.get("action"), spoken_cues, cursor, speech_files, voice.pronunciations)
             cue = spoken_time(shot.get("action_cue") or "", spoken_cues, cursor, speech_files, voice.pronunciations)
@@ -836,7 +867,9 @@ def finish_mix(story, media, output, language, narration_audio, platform_exports
             opening_strip(videos, scene_map, observation, detail=True)
     social = story.get("social_caption_layout", False)
     observations = inspect_layout(scene_map) if social and inspect_layout else {}
-    caption_styles = caption_positions(story, scene_map, scene_cues, title_on_screen, observations, placement_locked)
+    assemblies = [(item.get("camera") or {}).get("assembly") for item in media] if mechanical else ()
+    caption_styles = caption_positions(story, scene_map, scene_cues, title_on_screen, observations,
+                                       placement_locked, assemblies=assemblies)
     bands = [dict(scene["caption_band"], start=round(scene["start"]*FPS), end=round(scene["end"]*FPS))
              for scene in scene_map if scene.get("caption_band")]
     if bands and bands[0].get("chapter") and bands[0]["start"] == 0:
@@ -845,7 +878,7 @@ def finish_mix(story, media, output, language, narration_audio, platform_exports
     write_captions(
         work, subtitles, title_on_screen, (720, 1280), columns=24,
         styles=caption_styles, margins=(65, 108, 220), social=story.get("social_caption_layout", False), colors=colors,
-        bands=bands, balanced=rhythm or mechanical, diagrams=diagrams,
+        bands=bands, balanced=rhythm or mechanical, diagrams=diagrams, mechanical_scenes=mix_scenes if mechanical else (),
     )
     args = ["-f", "concat", "-safe", "1", "-i", join_list(work, "video.txt", videos)]
     if narration_audio:
@@ -936,7 +969,7 @@ def finish_mix(story, media, output, language, narration_audio, platform_exports
                 verify_overlay(variants / "picture.mp4", scene_map)
             write_captions(work, subtitles, title_on_screen, (720, 1280), columns=24, styles=caption_styles,
                            social="tiktok", colors=colors, bands=bands, balanced=rhythm or mechanical,
-                           diagrams=diagrams)
+                           diagrams=diagrams, mechanical_scenes=mix_scenes if mechanical else ())
             shutil.copyfile(work / "baslik-ve-altyazi.ass", variants / "tiktok.ass")
         except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
             for name in ("picture.mp4", "tiktok.ass"):

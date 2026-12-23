@@ -23,7 +23,7 @@ from bench_stage import (
     view,
     ease,
     pan,
-    blue, ember, hot, ice, wht, copper, light, pipe, mix,
+    blue, ember, hot, ice, wht, copper, light, pipe, mix, mat, lathe, cam,
 )
 
 
@@ -65,7 +65,7 @@ def head(bank, active):
     for i in range(100):
         radius = .142 * ((i+.5)/100)**.5
         x, y = radius*cos(i*2.4), radius*sin(i*2.4)
-        mesh = cyl(Z, 1, 1.5, blue, bank, b=0, n=8)
+        mesh = lathe(Z, [(cos(k*pi/8), sin(k*pi/8)) for k in range(-4, 5)], blue, bank, n=12)
         dots.append((mesh, x, y, ((i*37)%100 + .5)/100, ((i*67)%100 + .5)/100))
 
     def charge(deg, crown):
@@ -104,34 +104,50 @@ def head(bank, active):
 
 
 def direct(action, u, angle):
-    f = ease(u)
+    # Track repeated views from the continuous crank angle, not shot-local
+    # time. Reserve headroom for the fixed two-line social caption strip.
+    f = .5 - .5*cos((angle-pi/4)*.5)
+    cam.data.shift_y = .065
     if action == "twin_joint":
-        p = (.18*sin(angle), -.064, .41+.18*cos(angle))
-        view(pan((0, -.04, .5), p, .48+.32*f), .85-.24*f, 19-35*f, 7, 62, 10)
+        cam.data.shift_y = .13
+        p = (.18*sin(angle), -.035, .41+.18*cos(angle))
+        view(pan((0, -.04, .54), p, .49), .76+.12*f, -24+32*f, 4, 70, 14)
     elif action == "twin_bore":
-        view(pan((.54, .02, .95), (.607, .02, 1.017), f), .81-.095*f, -6+13*f, 4-8*f, 72, 10)
+        cam.data.shift_y = .135
+        view(pan((.54, .02, .95), (.607, .02, 1.017), f), .84-.088*f, -6+13*f, 4-8*f, 72, 12)
     elif action == "twin_link":
         view(pan((.46, 0, .89), (.32, 0, .72), f), 1.09+.24*f, 10-16*f, 4, 64, 11)
     elif action == "twin_reveal":
-        view(pan((.55, .015, .96), (0, 0, .78), f), .92+1.37*f, -6+12*f, 5, 62, 10)
+        f = ease(u)
+        cam.data.shift_y = .135-.07*f
+        view(pan((.57, .015, .98), (0, 0, .78), f), .86+1.32*f, -6+12*f, 5, 62, 12)
     else:
-        view((0, 0, .78), 2.32-.15*f, -9+17*f, 7-5*f, 65, 12)
+        view((0, 0, .78), 2.23-.10*f, -10+20*f, 7-5*f, 65, 12)
 
 
 def twin():
-    studio()
+    studio(cutaway=True)
+    fork = mat("Anodized blue", "21BEED", .58, .24)
+    blade = mat("Anodized amber", "FF7323", .55, .26)
     hub = group((0, 0, 0.41))
     wheel = group(Z, hub)
     cyl((0, 0.23, 0), 0.334, 0.082, graph, hub, rx)
     ring((0, 0.18, 0), 0.305, 0.016, steel, hub, rx)
-    cyl((0, 0.145, 0), 0.26, 0.054, steel, wheel, rx)
-    cyl((0, 0, 0), 0.05, 0.42, tin, wheel, rx)
-    cyl((0, -0.225, 0), 0.035, 0.03, brass, wheel, rx, n=6)
-    rod((0, 0.115, 0), (0, 0.115, 0.18), 0.019, graph, wheel)
-    cyl((0, 0, 0.18), 0.043, 0.284, brass, wheel, rx)
-    cyl((0, -.15, .18), .03, .023, brass, wheel, rx)
-    cyl((0, -.163, .18), .011, .005, graph, wheel, rx, n=6)
-    box((0, 0.219, -0.197), (0.52, 0.164, 0.354), graph, 0.027, hub)
+    # Section through the front cheek. Only the offset journal spans
+    # the fork (-.098 .. +.094). The main journal ends behind the web.
+    wheel.name = "Crank"
+    cyl((0, .145, 0), .26, .054, graph, wheel, rx, .006, 96)
+    ring((0, .118, 0), .245, .004, tin, wheel, rx, n=96)
+    cyl((0, .217, 0), .052, .216, tin, wheel, rx)
+    cyl((0, .108, 0), .031, .006, steel, wheel, rx, n=6)
+    box((0, .112, .087), (.11, .012, .19), steel, .005, wheel)
+    cyl((0, .111, -.135), .097, .014, steel, wheel, rx)
+    cyl((0, .111, .18), .062, .014, steel, wheel, rx)
+    cyl((0, -.004, .18), .043, .23, brass, wheel, rx, .002, 96)
+    sleeve((0, -.105, .18), .055, .0435, .009, chrome, wheel, rx)
+    cyl((0, -.12, .18), .032, .007, brass, wheel, rx, .002, 8)
+    cyl((0, -.124, .18), .014, .003, graph, wheel, rx, n=6)
+    box((0, .31, -.197), (.52, .076, .354), graph, .027, hub)
     box((0, 0.183, -0.36), (0.84, 0.61, 0.09), black, 0.023, hub)
     banks = []
     for sign in (-1, 1):
@@ -147,20 +163,26 @@ def twin():
         if actuator:
             animate_charge = actuator
         piston = group(Z, bank)
-        cyl(Z, 0.16, 0.173, alu, piston)
+        piston.name = "Piston R" if sign > 0 else "Piston L"
+        sleeve((0, 0, -.012), .16, .134, .149, alu, piston)
+        cyl((0, 0, .0745), .16, .024, alu, piston, b=.002)
         for z in (0.036, 0.063):
             ring((0, 0, z), 0.157, 0.006, black, piston)
-        cyl((0, -0.151, 0), 0.044, 0.023, steel, piston, rx)
+        cyl(Z, .023, .268, chrome, piston, rx)
+        sleeve((0, -.157, 0), .036, .023, .012, steel, piston, rx)
+        cyl((0, -.16, 0), .022, .009, chrome, piston, rx)
         arm = group(Z, bank)
+        arm.name = "Blade" if sign > 0 else "Fork"
+        alloy = fork if sign < 0 else blade
         for y in ((-.071, .071) if sign < 0 else (0.,)):
             # Forked left big end straddles the right blade on a single journal.
-            alloy = tin if sign < 0 else copper
             sleeve((0, y, 0), .076, .044, .046, alloy, arm, rx)
             sleeve((0, y-.024, 0), .064, .046, .006, steel, arm, rx)
             box((0, y, .195), (.068, .041, .27), alloy, .008, arm)
             rod((0, y, .31), (0, 0, .50), .021, alloy, arm)
             box((0, y-.021, .185), (.027, .005, .16), graph, .002, arm)
-        box((0, 0, .552), (.058, .056, .169), alloy, .009, arm)
+        box((0, 0, .543), (.058, .056, .13), alloy, .009, arm)
+        sleeve((0, 0, .635), .046, .024, .062, alloy, arm, rx)
         banks.append((sign>0, piston, arm))
 
     def position(action, u, shot):
@@ -181,6 +203,7 @@ def twin():
             direct(action, u, angle)
             return readings
         close = action == "crank"
+        cam.data.shift_y = .065
         view(
             pan((0, 0, 0.758), (0, -0.03, 0.456), ease(u) if close else 0),
             2.128 - 1.173 * ease(u) if close else 2.14,

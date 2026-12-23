@@ -135,6 +135,7 @@ def motor():
     cyl((0, -0.255, -0.047), 0.039, 0.011, chrome, piston, rx)
     cyl((0, -0.263, -0.047), 0.024, 0.005, steel, piston, rx)
     crank = group((0, 0, 0.426))
+    crank.name = "Crank"
     sleeve((0, 0.115, 0.426), 0.4, 0.338, 0.157, graph, None, rx, 96)
     sleeve((0, 0.038, 0.426), 0.388, 0.369, 0.027, tin, None, rx, 96)
     for k in range(12):
@@ -143,17 +144,20 @@ def motor():
     box((0, 0.148, 0.043), (0.94, 0.42, 0.08), black, 0.014)
     cyl((0, 0.042, 0), 0.289, 0.087, steel, crank, rx)
     cyl((0, -0.01, -0.088), 0.194, 0.05, graph, crank, rx)
-    cyl((0, -0.055, 0), 0.065, 0.099, tin, crank, rx)
-    cyl((0, -0.111, 0), 0.034, 0.027, brass, crank, rx, 0.003, 6)
+    # The cutaway removes the near cheek and main bearing. Keep all
+    # center hardware behind the rod's rear face at y=-.081.
+    cyl((0, 0.005, 0), 0.065, 0.14, tin, crank, rx)
+    cyl((0, -0.069, 0), 0.034, 0.012, steel, crank, rx, 0.002, 6)
     box((0, -0.04, 0.104), (0.115, 0.041, 0.261), steel, 0.02, crank)
-    cyl((0, -0.087, 0.24), 0.053, 0.165, chrome, crank, rx)
+    cyl((0, -0.112, 0.24), 0.053, 0.184, chrome, crank, rx)
+    cyl((0, -0.207, 0.24), 0.033, 0.014, brass, crank, rx, 0.003, 8)
     arm = group()
-    box((0, 0.004, 0.322), (0.088, 0.062, 0.647), tin, 0.009, arm)
+    arm.name = "Blade"
+    box((0, 0.004, 0.353), (0.088, 0.062, 0.582), tin, 0.009, arm)
     box((0, -0.028, 0.316), (0.055, 0.013, 0.451), graph, 0.006, arm)
     box((0, -0.034, 0.316), (0.033, 0.013, 0.422), steel, 0.004, arm)
-    cyl(Z, 0.085, 0.09, tin, arm, rx)
-    cyl((0, -0.049, 0), 0.06, 0.021, steel, arm, rx)
-    cyl((0, -0.064, 0), 0.033, 0.014, brass, arm, rx, 0.003, 8)
+    sleeve(Z, 0.085, 0.055, 0.09, tin, arm, rx)
+    sleeve((0, -0.049, 0), 0.069, 0.055, 0.021, steel, arm, rx)
     rod((0, 0, 0.657), (0, 0.13, 0.657), 0.041, steel, arm)
     # tracer cloud remains inside the chamber through compression
     dots = []

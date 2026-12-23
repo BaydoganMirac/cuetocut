@@ -210,8 +210,14 @@ class WorkshopTests(TestCase):
 
 @skipUnless(os.environ.get("CUETOCUT_TEST_BLENDER") == "1", "Local Blender shaft visibility")
 class ShaftVisibilityTests(TestCase):
+    def test_crank_clearance_through_two_revolutions(self):
+        self.run_blender("blender_crank.py")
+
     def test_rotating_index_remains_visible_at_the_broadside_reveal(self):
-        script = Path(__file__).with_name("blender_shaft.py").resolve()
+        self.run_blender("blender_shaft.py")
+
+    def run_blender(self, filename):
+        script = Path(__file__).with_name(filename).resolve()
         subprocess.run(
             [
                 workshop.spatial.executable(),

@@ -34,7 +34,7 @@ def regions(observation):
     return result
 
 
-def layout(shot, cues, observation, *, locked=False, title=False):
+def layout(shot, cues, observation, *, locked=False, title=False, cutaway=False):
     """Conservative line envelope. The encoded contrast and platform checks still run."""
     current = shot.get("caption_position","lower")
     if not cues:
@@ -52,10 +52,15 @@ def layout(shot, cues, observation, *, locked=False, title=False):
         found = set()
         for _,top,_,bottom in CAPTION_INSETS.values():
             y = 1280 - math.ceil(1280*bottom/100)-8 if band == "lower" else round(1280*.26)
-            if y-height < math.ceil(1280*top/100):
+            first = y-height
+            if cutaway:
+                # Worst case two centered lines, including the entry motion.
+                center = y-76 if band == "lower" else round(1280*.195)
+                first, y = center-66, center+74
+            if first < math.ceil(1280*top/100):
                 found.add("edge")
             for kind,(a,b) in focus.items():
-                if y+gap > 1.28*a and y-height-gap < 1.28*b:
+                if y+gap > 1.28*a and first-gap < 1.28*b:
                     found.add(kind)
         return sorted(found)
 

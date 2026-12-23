@@ -140,7 +140,7 @@ def balance_caption(text, columns):
 def write_captions(work: Path, cues: list[tuple[int, int, str]], title: str, size: tuple[int, int],
                    columns: int | None = None, *, styles: list[tuple[int, str]] | None = None,
                    margins: tuple[int, int, int] | None = None, social: bool | str = False, colors=None,
-                   bands=(), balanced=False, diagrams=()) -> None:
+                   bands=(), balanced=False, diagrams=(), mechanical_scenes=()) -> None:
     def ass_time(frame: int) -> str:
         base, fraction = format_time(frame).split(",")
         return f"{base}.{fraction[:2]}"
@@ -160,6 +160,13 @@ def write_captions(work: Path, cues: list[tuple[int, int, str]], title: str, siz
         caption_box = "&H00251D19,&H00251D19,-1,0,0,0,100,100,0,0,3,4,0"
     if styles is not None and len(styles) != len(cues):
         raise ValueError("Altyazı düzeni ile zamanlanmış parçaların sayısı eşleşmiyor.")
+    kinetic = bool(mechanical_scenes and social and width < height and not bands)
+    if kinetic:
+        # Center on the picture, allowing extra space for the TikTok action rail.
+        caption_box = "&H00170F09,&H60100905,-1,0,0,0,100,100,0,0,1,3.6,2"
+        from .finishing import mechanical_lines
+        anchor = round(width * (.47 if social == "tiktok" else .5))
+        safe = round(width * (.65 if social == "tiktok" else .80))
     columns = columns or (45 if width > height else 33)
     srt = []
     events = []
@@ -192,12 +199,34 @@ def write_captions(work: Path, cues: list[tuple[int, int, str]], title: str, siz
             panel(rf"{{\an5\pos({center},{top+36})\fad(95,85)\fs28\1c&H{ink('orange')}&}}"
                   + count + r"   {\1c&HFFFFFF&}" + label, 1)
     for index, (start, end, text) in enumerate(cues, 1):
-        text = textwrap.fill(text, width=columns, break_long_words=False, break_on_hyphens=False)
-        if balanced:
-            text = balance_caption(text, columns)
-        srt.append(f"{index}\n{format_time(start)} --> {format_time(end)}\n{text}\n")
+        if kinetic:
+            font, band = styles[index-1] if styles else (37, "lower")
+            transcript = text
+            # Between the two banks the fins enter from both edges of the frame.
+            joint = any(s.get("assembly") == "twin_joint" and round(s["start"]*FPS) < end
+                        and start < round(s["end"]*FPS) for s in mechanical_scenes)
+            available = min(safe, round(width*.53)) if joint else safe
+            text, font = mechanical_lines(text, available, min(60, round(font * 1.56)))
+        else:
+            text = textwrap.fill(text, width=columns, break_long_words=False, break_on_hyphens=False)
+            if balanced:
+                text = balance_caption(text, columns)
+        plain = transcript if kinetic and "—\n" in text else text
+        srt.append(f"{index}\n{format_time(start)} --> {format_time(end)}\n{plain}\n")
         override = ""
-        if styles is not None:
+        if kinetic:
+            upper = band in ("upper", "above_artwork")
+            if upper and start < 3 * FPS:
+                title = ""
+            y = round(height * .195) if upper else height-bottom-76
+            rise = max(1, min(150, round((end-start)*250/FPS)))
+            # Fade around actual pauses only. A cut between two phrases must
+            # never produce an empty frame or a double exposure.
+            fade_in = 45 if index == 1 or start > cues[index-2][1] else 0
+            fade_out = 55 if index == len(cues) or end < cues[index][0] else 0
+            override = (rf"{{\an5\fs{font}\move({anchor},{y+8},{anchor},{y},0,{rise})"
+                        rf"\fscx96\fscy96\t(0,{rise},0.65,\fscx100\fscy100)\fad({fade_in},{fade_out})}}")
+        elif styles is not None:
             font, band = styles[index - 1]
             placement = ""
             if band in ("upper", "above_artwork"):
@@ -209,7 +238,7 @@ def write_captions(work: Path, cues: list[tuple[int, int, str]], title: str, siz
                 placement = rf"\an2\pos({center},{box['bottom']})"
             override = r"{\fs" + str(font) + placement + "}"
         shown = ass_text(text)
-        if diagrams:
+        if diagrams or kinetic:
             from .finishing import mechanical_emphasis
             shown = r"\N".join(mechanical_emphasis(line) for line in shown.split(r"\N"))
         elif colors:
@@ -255,7 +284,9 @@ Style: Başlık,Georgia,{font_size+13},&H00DEEEFF,&H00FFFFFF,&H1030231A,&H703023
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
-    if colors or diagrams:
+    if kinetic:
+        header = header.replace("Altyazı,Arial,", "Altyazı,Segoe UI Black,")
+    if colors or diagrams or kinetic:
         header = header.replace("Altyazı,Arial,", "Altyazı,Segoe UI,").replace("Başlık,Georgia,", "Başlık,Segoe UI,")
     if bands:
         header = header.replace("[Events]", "Style: Bant,Segoe UI,28,&H00FFFFFF,&H00FFFFFF,&H00121212,"

@@ -10,6 +10,49 @@ from cuetocut.engine.quality import QualityFailure
 
 
 class MechanicalFinish(TestCase):
+    def test_mechanical_cards_preserve_speech_and_never_split_a_bearing_term(self):
+        line = "Both connecting rods share one offset pin on the crankshaft."
+        spoken = [(0, 96, line)]
+        cards = cut.mechanical_cues(spoken, None, None, spoken, 96, 1)
+        self.assertGreater(len(cards), 1)
+        self.assertEqual(" ".join(c[2] for c in cards), line)
+        self.assertEqual((cards[0][0], cards[-1][1]), (0, 96))
+        self.assertTrue(any("connecting rods" in c[2] for c in cards))
+        self.assertTrue(any("offset pin" in c[2] for c in cards))
+        self.assertTrue(all(a[1] == b[0] for a,b in zip(cards, cards[1:])))
+        fast = [(0, 22, line)]
+        self.assertIs(cut.mechanical_cues(fast, None, None, fast, 22, 1), fast)
+
+    def test_one_cutaway_position_for_both_exports_even_without_focus_data(self):
+        views = ["twin_pair", "twin_joint", "twin_bore"]
+        story = dict(title="Engine", social_caption_layout=True, adaptive_captions=True,
+                     shots=[dict(narration="Moving parts", caption_position="lower") for _ in views])
+        scenes = [dict(start=i, end=i+1, picture_sha256="image", assembly=v) for i,v in enumerate(views)]
+        groups = [[(i*24, i*24+24, t)] for i,t in enumerate(
+            ("One piston is rising", "Both connecting rods share", "Air enters the bore."))]
+        locked = cut.caption_positions(story, scenes, groups, story["title"], {}, True, assemblies=views)
+        self.assertEqual(locked, [(37, "lower")]*3)
+        styles = cut.caption_positions(story, scenes, groups, story["title"], {}, False, assemblies=views)
+        self.assertEqual(styles, [(37, "upper")]*3)
+        self.assertFalse(any("caption_band" in s for s in scenes))
+        with TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            for platform in ("instagram", "tiktok"):
+                render.write_captions(work, sum(groups, []), story["title"], (720, 1280),
+                                      styles=styles, social=platform, mechanical_scenes=scenes)
+                ass = (work/"baslik-ve-altyazi.ass").read_text(encoding="utf8")
+                plain = (work/"captions.srt").read_text(encoding="utf8")
+                self.assertEqual(ass.count(r"\move("), 3)
+                self.assertEqual(ass.count(",250,0,150)"), 3)
+                self.assertIn("Segoe UI Black", ass)
+                self.assertIn(r"\fad(0,0)", ass)
+                self.assertIn(r"\t(0,150,", ass)
+                self.assertIn("FFE382", ass)
+                self.assertIn("77BBFF", ass)
+                self.assertNotIn("Engine", ass)
+                self.assertIn("connecting rods", plain)
+                self.assertNotIn("{", plain)
+
     def test_extended_windows_runtime_uses_only_identical_package_directory(self):
         plain = r"C:\engine\Lib\site-packages"
         long_path = "\\\\?\\" + plain

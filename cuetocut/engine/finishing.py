@@ -235,12 +235,84 @@ def check_sync(video, speech, scenes):
             raise RuntimeError(f"{scene['number']}. sahnenin anlatımı son ses kanalında doğrulanamadı.")
 
 
+def _break_cost(words, index):
+    if index == len(words):
+        return 0
+    last = words[index - 1].casefold()
+    if last.endswith((".", "!", "?", ",", ":", "…")):
+        return -5
+    if last in {"connecting", "offset", "four-stroke"} or "—" in last:
+        return 26
+    if last.endswith(("ing", "es")) and re.match(r"^(?:up|down|off|out)\b", words[index], re.I):
+        return 8
+    if last in {"a", "the", "and", "of", "on", "its", "in", "with", "so", "to", "both",
+                "by", "at", "for", "from", "that", "one", "as", "or", "an", "into", "your",
+                "ve", "bir", "ile", "iki", "her", "crank"}:
+        return 9
+    return 0
+
+
+def mechanical_cards(line):
+    """Keep units joined with nonbreaking spaces. Prefer clauses over arbitrary columns."""
+    words = line.split(" ")
+    best = {0: (0, [])}
+    for end in range(1, len(words)+1):
+        for start in range(end-1, -1, -1):
+            text = " ".join(words[start:end])
+            if len(text) > 35:
+                break
+            if start not in best:
+                continue
+            cost = best[start][0] + 3 + ((len(text)-25)/6)**2 + _break_cost(words, end)
+            if end == start+1:
+                cost += 12
+            if cost < best.get(end, (math.inf,))[0]:
+                best[end] = cost, [*best[start][1], text]
+    return best.get(len(words), (None, []))[1]
+
+
+def mechanical_lines(text, width, size):
+    """Balance the two lines by visual width, with room for the outline and shadow."""
+    def extent(line):
+        return sum(.21 if c in " iIil.,:!‘’'" else .65 if c in "MWmw@%&" else
+                   .82 if ord(c) > 0x2fff else .55 if c.isupper() else .44 for c in line)
+
+    words = text.split(" ")
+    longest = extent(text)
+    # An unspaced em dash can separate a setup and a punch line.
+    if text.count("—") == 1 and longest * size > width:
+        first, second = text.split("—")
+        widest = max(extent(first+"—"), extent(second))
+        if first and second and widest <= width / 36:
+            return first.rstrip()+"—\n"+second.lstrip(), min(size, int(width/widest))
+    if len(words) > 1 and longest * size > width * 1.08:
+        choices = []
+        for i in range(1, len(words)):
+            lines = [" ".join(words[:i]), " ".join(words[i:])]
+            a, b = map(extent, lines)
+            cost = abs(a-b)*2 + _break_cost(words, i) + max(0, max(a,b)*size-width)/14
+            if min(a,b) < 2.1 and len(words) > 3:
+                cost += 10
+            choices.append((cost, max(a,b), "\n".join(lines)))
+        _, widest, wrapped = min(choices)
+        # Keep an orphan on the same baseline if it costs only a small size change.
+        if min(len(row.split()) for row in wrapped.splitlines()) > 1 or width/longest < .77*size:
+            longest, text = widest, wrapped
+    return text.replace("\u00a0", " "), min(size, max(1, int(width/max(1, longest))))
+
+
 def mechanical_emphasis(line):
     """One meaningful accent per line. Keep the transcript and line breaks intact."""
     def accent(match):
         color = "FFE382" if match[1] else "77BBFF"
         return r"{\1c&H" + color + "&}" + match[0] + r"{\1c&HF7FCFF&}"
-    return re.sub(r"\b(?:(air|compressor|intake|cool|boost)|turbine|exhaust|hot|spark|turbo|lag|power|fuel|tire|tyre)\b",
+    motion = re.compile(r"\b(?:(rising|up)|down|falling)\b", re.I)
+    if motion.search(line):
+        return motion.sub(accent, line, count=1)
+    return re.sub(r"\b(?:(air|compressor|intake|cool|boost|cylinders?|valves?|hava|silindir\w*)"
+                  r"|turbine|exhaust|hot|spark|turbo|lag|power|fuel|tire|tyre|v-twin|four-stroke|pistons?"
+                  r"|connecting rods?|crank(?:shaft|pin)?|pin|mixture|pedals?|gases|squeezes"
+                  r"|krank\w*|biyel\w*|ateş\w*|yakıt\w*|piston\w*)\b",
                   accent, line, count=1, flags=re.I)
 
 
