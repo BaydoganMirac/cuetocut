@@ -1,5 +1,8 @@
 """Frame-accurate edit, timed scene map, captions and revision previews."""
 
+from contextlib import nullcontext
+from pathlib import Path
+
 import hashlib
 import json
 import logging
@@ -511,8 +514,16 @@ def motion_layer(plan, index, count, colors, cache, work, vid, size, frames):
 @speech_batch()
 def assemble(story, media, output, cache, language, narration_audio, notify, recorded=None, *,
              platform_exports=False, inspect_motion=None, caption_checks=None, observation=None,
-             inspect_layout=None, placement_locked=False, locks=None, previous_scenes=()):
+             inspect_layout=None, placement_locked=False, locks=None, previous_scenes=(), checkpoint=None):
     output.mkdir(parents=True, exist_ok=True)
+
+    def finish(timeline):
+        return finish_mix(story, media, output, language, narration_audio, platform_exports, caption_checks,
+                          observation, inspect_layout, placement_locked, locks, previous_scenes, checkpoint,
+                          **timeline)
+
+    if checkpoint and checkpoint.mix:
+        return finish(checkpoint.mix)
     voice = Voice(language, cache, story.get("narrator"), story.get("pronunciations", ()))
     subtitles = []
     scene_cues = []
@@ -538,8 +549,12 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
     if not narration_audio:
         whole_voice.prepare(voice, story["shots"], locks, previous_scenes,
                             turn=(story.get("narrative") or {}).get("turn"))
-    with media_scratch(output) as temp:
-        from pathlib import Path
+    if checkpoint:
+        scratch = checkpoint.folder / "mix"
+        scratch.mkdir()
+        # cmd.exe and FFmpeg both need a normal (non-device) working directory.
+        scratch = Path(str(scratch).removeprefix("\\\\?\\")) if os.name == "nt" else scratch
+    with (nullcontext(scratch) if checkpoint else media_scratch(output)) as temp:
 
         work = Path(temp)
         videos = []
@@ -790,62 +805,81 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
                     timing["comeback"] = (spoken_cues[-1][0] - spoken_cues[0][0])/FPS - .31
             mix_scenes.append(timing)
         finish_speech()
-        if observation is not None:
-            from .quality import observation_sheets, opening_strip
+        timeline = dict(scene_map=scene_map, scene_cues=scene_cues, mix_scenes=mix_scenes, subtitles=subtitles,
+                        cursor=cursor, videos=videos, audios=audios, title_on_screen=title_on_screen,
+                        directed=directed, rhythm=rhythm, mechanical=mechanical, size=size, colors=colors)
+        if checkpoint:
+            checkpoint.ready(timeline)
+        return finish(timeline)
 
-            observation_sheets(videos, scene_map, observation)
-            opening_strip(videos, scene_map, observation)
-            first = story["shots"][0]
-            if (scene_map[0]["end"] >= 2 and first.get("kind") == "diagram"
-                    and first.get("piston_view") in piston.STROKES and not first.get("asset_number")
-                    and media[0].get("source_method") != "blender"
-                    and not first.get("offset_x") and not first.get("offset_y")):
-                opening_strip(videos, scene_map, observation, detail=True)
-        social = story.get("social_caption_layout", False)
-        observations = inspect_layout(scene_map) if social and inspect_layout else {}
-        caption_styles = caption_positions(story, scene_map, scene_cues, title_on_screen, observations, placement_locked)
-        bands = [dict(scene["caption_band"], start=round(scene["start"]*FPS), end=round(scene["end"]*FPS))
-                 for scene in scene_map if scene.get("caption_band")]
-        if bands and bands[0].get("chapter") and bands[0]["start"] == 0:
-            title_on_screen = ""
-        diagrams = mix_scenes if mechanical and language == "en" else ()
-        write_captions(
-            work, subtitles, title_on_screen, (720, 1280), columns=24,
-            styles=caption_styles, margins=(65, 108, 220), social=story.get("social_caption_layout", False), colors=colors,
-            bands=bands, balanced=rhythm or mechanical, diagrams=diagrams,
-        )
-        args = ["-f", "concat", "-safe", "1", "-i", join_list(work, "video.txt", videos)]
-        if narration_audio:
-            args += ["-i", narration_audio]
-        else:
-            args += ["-f", "concat", "-safe", "1", "-i", join_list(work, "audio.txt", audios)]
-        samples = round(cursor / FPS * 48000)
-        for scene, effect in zip(scene_map, write_effects(work / "effects.wav", story, mix_scenes), strict=True):
-            if effect is not None:
-                scene["tracks"].append(effect)
-        args += ["-i", work / "effects.wav"]
-        mix_inputs = ["[1:a]", "[2:a]"]
-        music_tracks = write_music(work / "music.wav", story, mix_scenes)
-        if music_tracks:
-            args += ["-i", work / "music.wav"]
-            mix_inputs.append("[3:a]")
-            for index, track in music_tracks:
-                scene_map[index]["tracks"].append(track)
-        preservation.stamp_audio(scene_map, audios, narration_audio, work / "effects.wav",
-                                 work / "music.wav" if music_tracks else None)
-        preservation.verify(locks, previous_scenes, scene_map)
-        chatter = any(t.get("engine") == CHATTERBOX for s in scene_map for t in s.get("performance", ()))
-        mix = (finishing.mix_graph(mix_inputs, samples, duck=rhythm or mechanical, extra_headroom=chatter)
-               if directed or mechanical else
-               f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:duration=first:normalize=0,"
-               f"{master_audio(samples)}[mix]")
-        branded = channel_studio.stage_logo(work)
-        video_map = ["-map", "0:v:0", "-vf", "ass=baslik-ve-altyazi.ass"]
-        if branded:
-            args += ["-i", "wordmark.png"]
-            branding = channel_studio.overlay(size[0])
-            mix += ";" + branding.replace("[logo]", f"[{len(mix_inputs)+1}:v]") + ";[branded]ass=baslik-ve-altyazi.ass[final]"
-            video_map = ["-map", "[final]"]
+
+def finish_mix(story, media, output, language, narration_audio, platform_exports, caption_checks,
+               observation, inspect_layout, placement_locked, locks, previous_scenes, checkpoint, *,
+               scene_map, scene_cues, mix_scenes, subtitles, cursor, videos, audios, title_on_screen,
+               directed, rhythm, mechanical, size, colors):
+    """Finish an already timed edit without calling a renderer or a narrator."""
+    from . import channel_studio
+
+    work = videos[0].parent
+    if os.name == "nt":
+        work = Path(str(work).removeprefix("\\\\?\\"))
+    if observation is not None:
+        from .quality import observation_sheets, opening_strip
+
+        observation_sheets(videos, scene_map, observation)
+        opening_strip(videos, scene_map, observation)
+        first = story["shots"][0]
+        if (scene_map[0]["end"] >= 2 and first.get("kind") == "diagram"
+                and first.get("piston_view") in piston.STROKES and not first.get("asset_number")
+                and media[0].get("source_method") != "blender"
+                and not first.get("offset_x") and not first.get("offset_y")):
+            opening_strip(videos, scene_map, observation, detail=True)
+    social = story.get("social_caption_layout", False)
+    observations = inspect_layout(scene_map) if social and inspect_layout else {}
+    caption_styles = caption_positions(story, scene_map, scene_cues, title_on_screen, observations, placement_locked)
+    bands = [dict(scene["caption_band"], start=round(scene["start"]*FPS), end=round(scene["end"]*FPS))
+             for scene in scene_map if scene.get("caption_band")]
+    if bands and bands[0].get("chapter") and bands[0]["start"] == 0:
+        title_on_screen = ""
+    diagrams = mix_scenes if mechanical and language == "en" else ()
+    write_captions(
+        work, subtitles, title_on_screen, (720, 1280), columns=24,
+        styles=caption_styles, margins=(65, 108, 220), social=story.get("social_caption_layout", False), colors=colors,
+        bands=bands, balanced=rhythm or mechanical, diagrams=diagrams,
+    )
+    args = ["-f", "concat", "-safe", "1", "-i", join_list(work, "video.txt", videos)]
+    if narration_audio:
+        args += ["-i", narration_audio]
+    else:
+        args += ["-f", "concat", "-safe", "1", "-i", join_list(work, "audio.txt", audios)]
+    samples = round(cursor / FPS * 48000)
+    for scene, effect in zip(scene_map, write_effects(work / "effects.wav", story, mix_scenes), strict=True):
+        if effect is not None:
+            scene["tracks"].append(effect)
+    args += ["-i", work / "effects.wav"]
+    mix_inputs = ["[1:a]", "[2:a]"]
+    music_tracks = write_music(work / "music.wav", story, mix_scenes)
+    if music_tracks:
+        args += ["-i", work / "music.wav"]
+        mix_inputs.append("[3:a]")
+        for index, track in music_tracks:
+            scene_map[index]["tracks"].append(track)
+    preservation.stamp_audio(scene_map, audios, narration_audio, work / "effects.wav",
+                             work / "music.wav" if music_tracks else None)
+    preservation.verify(locks, previous_scenes, scene_map)
+    chatter = any(t.get("engine") == CHATTERBOX for s in scene_map for t in s.get("performance", ()))
+    mix = (finishing.mix_graph(mix_inputs, samples, duck=rhythm or mechanical, extra_headroom=chatter)
+           if directed or mechanical else
+           f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:duration=first:normalize=0,"
+           f"{master_audio(samples)}[mix]")
+    branded = channel_studio.stage_logo(work)
+    video_map = ["-map", "0:v:0", "-vf", "ass=baslik-ve-altyazi.ass"]
+    if branded:
+        args += ["-i", "wordmark.png"]
+        branding = channel_studio.overlay(size[0])
+        mix += ";" + branding.replace("[logo]", f"[{len(mix_inputs)+1}:v]") + ";[branded]ass=baslik-ve-altyazi.ass[final]"
+        video_map = ["-map", "[final]"]
+    if not (checkpoint and checkpoint.encoded):
         ff(
             *args,
             "-filter_complex",
@@ -872,40 +906,42 @@ def assemble(story, media, output, cache, language, narration_audio, notify, rec
             output / "video.mp4",
             cwd=work,
         )
-        if branded:
-            from .branding import verify_overlay
-            verify_overlay(output / "video.mp4", scene_map)
-        if (directed or mechanical) and audios:
-            finishing.check_sync(output / "video.mp4", audios, scene_map)
-        if story.get("arc") and audios:
-            final = scene_map[-1]
-            end = finishing.speech_end(audios[-1])
-            if end is None:
-                raise QualityFailure("Son sahnede konuşma algılanmadı.", category="sound")
-            final["voice_tail_ms"] = round((final["end"] - final["start"] - end)*1000)
-            if final["voice_tail_ms"] < 100:
-                raise QualityFailure("Son sözcüğün bitişi için yeterli süre kalmadı.", category="sound")
-        shutil.copyfile(work / "captions.srt", output / "captions.srt")
-        if caption_checks is not None and story.get("social_caption_layout"):
-            caption_checks.append(caption_contrast(output / "video.mp4", work / "baslik-ve-altyazi.ass", subtitles))
-        if platform_exports and story.get("social_caption_layout"):
-            variants = output / "platform-render"
-            variants.mkdir()
-            try:
-                picture = (["-i", "wordmark.png", "-filter_complex", branding.replace("[logo]", "[1:v]"),
-                            "-map", "[branded]", "-c:v", "libx264", "-crf", "15", "-pix_fmt", "yuv420p"]
-                           if branded else ["-c:v", "copy"])
-                ff("-f", "concat", "-safe", "1", "-i", "video.txt", *picture, "-an", variants / "picture.mp4", cwd=work)
-                if branded:
-                    verify_overlay(variants / "picture.mp4", scene_map)
-                write_captions(work, subtitles, title_on_screen, (720, 1280), columns=24, styles=caption_styles,
-                               social="tiktok", colors=colors, bands=bands, balanced=rhythm or mechanical,
-                               diagrams=diagrams)
-                shutil.copyfile(work / "baslik-ve-altyazi.ass", variants / "tiktok.ass")
-            except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
-                for name in ("picture.mp4", "tiktok.ass"):
-                    (variants / name).unlink(missing_ok=True)
-                variants.rmdir()
-                logging.getLogger(__name__).warning("Platform çıktısının görüntüsü hazırlanamadı: %s", error)
+        if checkpoint:
+            checkpoint.rendered(output / "video.mp4", observations)
+    if branded:
+        from .branding import verify_overlay
+        verify_overlay(output / "video.mp4", scene_map)
+    if (directed or mechanical) and audios:
+        finishing.check_sync(output / "video.mp4", audios, scene_map)
+    if story.get("arc") and audios:
+        final = scene_map[-1]
+        end = finishing.speech_end(audios[-1])
+        if end is None:
+            raise QualityFailure("Son sahnede konuşma algılanmadı.", category="sound")
+        final["voice_tail_ms"] = round((final["end"] - final["start"] - end)*1000)
+        if final["voice_tail_ms"] < 100:
+            raise QualityFailure("Son sözcüğün bitişi için yeterli süre kalmadı.", category="sound")
+    shutil.copyfile(work / "captions.srt", output / "captions.srt")
+    if caption_checks is not None and story.get("social_caption_layout"):
+        caption_checks.append(caption_contrast(output / "video.mp4", work / "baslik-ve-altyazi.ass", subtitles))
+    if platform_exports and story.get("social_caption_layout"):
+        variants = output / "platform-render"
+        variants.mkdir(exist_ok=True)
+        try:
+            picture = (["-i", "wordmark.png", "-filter_complex", branding.replace("[logo]", "[1:v]"),
+                        "-map", "[branded]", "-c:v", "libx264", "-crf", "15", "-pix_fmt", "yuv420p"]
+                       if branded else ["-c:v", "copy"])
+            ff("-f", "concat", "-safe", "1", "-i", "video.txt", *picture, "-an", variants / "picture.mp4", cwd=work)
+            if branded:
+                verify_overlay(variants / "picture.mp4", scene_map)
+            write_captions(work, subtitles, title_on_screen, (720, 1280), columns=24, styles=caption_styles,
+                           social="tiktok", colors=colors, bands=bands, balanced=rhythm or mechanical,
+                           diagrams=diagrams)
+            shutil.copyfile(work / "baslik-ve-altyazi.ass", variants / "tiktok.ass")
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+            for name in ("picture.mp4", "tiktok.ass"):
+                (variants / name).unlink(missing_ok=True)
+            variants.rmdir()
+            logging.getLogger(__name__).warning("Platform çıktısının görüntüsü hazırlanamadı: %s", error)
     extract_frame(output / "video.mp4", output / "cover.jpg", min(1, cursor / FPS / 2))
     return scene_map

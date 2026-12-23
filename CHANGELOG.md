@@ -5,11 +5,17 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
 | macOS | Apple Silicon için 0.2.96 önizlemesi indirilebilir. | [Mac sürüm notları](#12-aralık-2026--macos-0296-önizlemesi) |
-| Windows | 0.2.117 önizlemesi indirilebilir. | [Son Windows sürüm notları](#23-aralık-2026--windows-02117-önizlemesi) |
+| Windows | 0.2.118 önizlemesi indirilebilir. | [Son Windows sürüm notları](#23-aralık-2026--windows-02118-önizlemesi) |
 | Cloud | Konuya göre sahne önerileri, Codex Hybrid kuyruğu ve anlatım denetimi yayında. | [Cloud güncellemesi](#18-aralık-2026--cloud-güncellemesi) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.117 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.117-preview/CueToCut-Setup-0.2.117-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.118 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.118-preview/CueToCut-Setup-0.2.118-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
+
+## 23 Aralık 2026 · Windows 0.2.118 önizlemesi
+
+- Windows, tüm sahnelerin zamanlaması ve sesi hazır olduğunda bir kontrol noktası kaydeder. Kurgu sırasında kesinti olursa tamamlanmış çekimleri ve sesleri tekrar üretmeden devam eder.
+- MP4 hazırsa kaydın doğruluğunu kontrol eder ve aynı dosyayla kalite incelemesini tamamlar. Kurguya geçilmişse normal sürenin sonunda yalnızca bitirme adımları için 15 dakikaya kadar ek süre tanır.
+- Kurtarılan sürüm aynı projede incelemeye gelir. Otomatik paylaşım yapılmaz. Dosya veya kanal kimliği değişirse işlem durur.
 
 ## 23 Aralık 2026 · Windows 0.2.117 önizlemesi
 

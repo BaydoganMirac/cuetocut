@@ -863,6 +863,15 @@ def produce(job, local):
     (base / "versions").mkdir(exist_ok=True)
     p, profile, preferences, assets, previous, notes = local.inputs()
     from . import mechanical_retry
+    from .review_stage import ReviewStage
+
+    stage = ReviewStage(base, job, local)
+    if stage.resuming:
+        local.notify("Kayıtlı kurgu doğrulanıyor · yeni çekim yapılmayacak", 82)
+        with stage.editing() as folder:
+            return finish_review(job, local, stage, folder, local.notify, {}, **stage.inputs)
+    if os.environ.get("CUETOCUT_FINISH_ONLY") == "1":
+        raise RuntimeError("Kayıtlı kurgu bulunamadı. Yeni çekim başlatılmadı.")
     p.pop("mechanical_retake", None)
     recovery_key = (job.get("mechanical_recovery") if p.get("generated_guide") and not
                     (assets or previous or notes) else None)
@@ -902,9 +911,6 @@ def produce(job, local):
         if rules:
             p["brief_rules"] = rules
             notify("İstekteki koşullar · " + requirements.describe(rules), 5)
-    prior_sheet = base / "versions" / p["current_version"] / "contact.jpg" if previous else None
-    if prior_sheet and not prior_sheet.is_file():
-        prior_sheet = None
     notify("Kaynaklar ve yayın profili", 6)
     audio = next((base / a["relpath"] for a in assets if a["kind"] == "audio"), None)
     pronunciations = [rule for rule in p.get("pronunciations", ()) if rule["language"] == p["language"]] if not audio else []
@@ -1368,319 +1374,27 @@ def produce(job, local):
                 save_candidate()
             if supplied_narration and [shot["narration"] for shot in story["shots"]] != supplied_narration:
                 raise ValueError("Çekim planındaki anlatım hazır senaryo ile eşleşmiyor.")
-            vid = jid
-            with tempfile.TemporaryDirectory(dir=staging) as t:
-                out = Path(t) / "revision"
-                caption_checks = []
-                observation = Path(t) if not presentation_revision else None
-                observations = {}
-                track_story = p["genre"] == "fiction"
-
-                def inspect_layout(cut_scenes):
-                    if observation:
-                        notify("Altyazıların yüz ve ayrıntıları kapatma riski ölçülüyor", 82)
-                        def layout_progress(number, total, cached):
-                            stage = "kayıtlı ölçüm doğrulandı" if cached else "yerleşim inceleniyor"
-                            notify(f"Altyazı · Sahne {number}/{total} · {stage}", 82)
-
-                        options = {}
-                        if recovery_key and approved_plan and p.get("construct_scene"):
-                            options.update(layout_cache=cache, progress=layout_progress)
-                        observations.update(editorial.observe_cut(job["provider"], observation, len(cut_scenes),
-                                                                   track_story=track_story, protect_text=True, **options))
-                        return observations
-                    # A caption or sound revision must not require a new visual model pass.
-                    old = (previous or {}).get("scenes",[])
-                    prior = (previous or {}).get("visual_observations",{})
-                    return {str(n):prior[str(n)] for n,(before,after) in enumerate(zip(old,cut_scenes),1)
-                            if str(n) in prior and before.get("picture_sha256") == after.get("picture_sha256")}
-
-                scenes = assemble(story, media, out, cache, p["language"], audio, notify, recorded,
-                                  platform_exports=True, inspect_motion=check_edited_motion,
-                                  caption_checks=caption_checks, observation=observation,
-                                  inspect_layout=inspect_layout,
-                                  placement_locked=bool(previous or caption_focus.requested_position(p["brief"])),
-                                  locks=locks, previous_scenes=previous["scenes"] if locks else ())
-                cut_key = rejected_cut_key(out / "video.mp4", story)
-                if cut_key == last_rejected_cut.get("key") and last_rejected_cut.get("issues"):
-                    if p.get("mechanical_retake"):
-                        raise RuntimeError("Yeni kadraj görüntüyü değiştirmedi. Önceki kurgu ve inceleme kaydı korundu.")
-                    notify("Kurgu aynı kaldı · önceki bulgu yeniden çekime gönderiliyor", 85)
-                    shutil.copyfile(review_sheet(out, scenes), rejected_sheet)
-                    repeated = [{**issue, "identical_edit": True} for issue in last_rejected_cut["issues"]]
-                    raise QualityFailure(json.dumps(repeated, ensure_ascii=False))
-                notify("Teknik ve görsel kalite kontrolü", 85)
-                checks, duration = technical(
-                    out / "video.mp4",
-                    out / "captions.srt",
-                    scenes,
-                    " ".join(s["narration"] for s in story["shots"]),
-                    target_seconds=p.get("target_seconds"),
-                    check_caption_speed=story["check_caption_speed"],
-                )
-                if not all(c["passed"] for c in checks):
-                    raise QualityFailure(" · ".join(f"{c['name']}: {c['detail']}" for c in checks if not c["passed"]),
-                                         category="technical")
-                if not all(check["passed"] for check in caption_checks):
-                    raise QualityFailure(caption_checks[0]["detail"], category="captions")
-                checks.extend(caption_checks)
-                cylinders = {i for i, shot in enumerate(story["shots"]) if shot.get("kind") == "diagram"
-                             and shot.get("piston_view") in piston.STROKES and not shot.get("asset_number")}
-                ignition = {i+1 for i in cylinders if story["shots"][i]["piston_view"] == "power"}
-                cylinders = {i for i in cylinders if media[i].get("source_method") != "blender"}
-                sheet = review_sheet(out, scenes, ignition=ignition)
-                positions = motion_positions(sheet, scenes, cylinders)
-                for scene in scenes:
-                    if scene["number"] in positions:
-                        scene["measured_motion"] = positions[scene["number"]]
-                if factual:
-                    claims.check_cut(story, scenes, sources, evidence, p["language"])
-                    if evidence:
-                        checks.insert(0, {"name": "Sayısal kaynak denetimi", "passed": True,
-                                          "detail": f"{len(evidence)} kaynak eşleşmesi kurgudaki anlatımla karşılaştırıldı."})
-                order = spatial.cut_evidence(out / "video.mp4", scenes, media, story["shots"])
-                opening_check = None
-                if observation:
-                    notify("İlk iki saniye sessiz ve altyazısız inceleniyor", 88)
-                    detail = observation / "opening-detail.jpg"
-                    first_look = opening.observe(job["provider"], observation / "opening.jpg",
-                                                 detail if detail.is_file() else None)
-                    opening_check = opening.assess(job["provider"], first_look, p["brief"], p["genre"],
-                                                   story["shots"], scenes, rules, credits, hook=spoken_review)
-                    if not observations:
-                        notify("Altyazısız çekimlerde hareket ve devamlılık denetleniyor", 88)
-                        observations = editorial.observe_cut(job["provider"], observation, len(scenes), track_story=track_story)
-                    if track_story:
-                        notify("Karakter, nesne ve eylem sonuçları karşılaştırılıyor", 89)
-                        editorial.compare_story(job["provider"], observations, story["shots"])
-                opening_count = next((i for i, s in enumerate(scenes) if s["animated"]), len(scenes))
-                if order:
-                    notify("Kurgudaki hareketler kaynak çekimlerle karşılaştırılıyor", 89)
-                review = editorial.critique(
-                    job["provider"],
-                    story,
-                    sources,
-                    preferences,
-                    [sheet, prior_sheet] if prior_sheet else [sheet],
-                    p["brief"],
-                    notes,
-                    original_story,
-                    approved_plan=approved_plan if factual and local_narration else None,
-                    captions_only=bool(prior_sheet and preservation.caption_revision(previous, scenes, notes)),
-                    audience=profile.get("audience", ""),
-                    measured_positions=positions,
-                    verified_order=order,
-                    observations=observations,
-                    brief_rules=rules,
-                    still_scenes=[s["number"] for s in scenes if not s["animated"]],
-                    opening_hold=(scenes[opening_count - 1]["end"] - scenes[0]["start"] if job["kind"] == "produce"
-                                  and p.get("motion", 0) > 0 and opening_count else None),
-                    opening_count=opening_count,
-                    reframed_scenes=[s["number"] for s in scenes if s.get("flat_reframing")],
-                    uncertain_actions={
-                        s["number"]: s["action"]["detail"]
-                        for s in scenes
-                        if s.get("action", {}).get("state") == "uncertain" and
-                        (s["action"].get("cue") or s.get("source_method") in ("blender", "schematic", "diagram", "web", "three")
-                         or (p["genre"] == "fiction" and s.get("source_method") == "generated_video"))
-                    },
-                )
-                if rules or protected:
-                    requirements.check(rules, story, scenes, credits, fixed_voice=fixed_voice)
-                if rules:
-                    checks.insert(0, {"name": "İstekteki koşullar", "passed": True, "detail": requirements.describe(rules)})
-                editorial.apply_observations(review, observations, story["shots"])
-                editorial.route_frame_disputes(review)
-                targets = {
-                    issue["scene"]
-                    for issue in review["issues"]
-                    if issue["category"] in {"visual", "continuity"}
-                }
-                inspect = [s for s in scenes if s["number"] in targets and s["animated"]]
-                grids = {}
-                if inspect:
-                    notify("İtiraz edilen sahnelerin ayrıntılı kare kontrolü", 90)
-                    grids = {s["number"]: scene_grid(out / "video.mp4", s, Path(t), review["issues"]) for s in inspect}
-                    review = editorial.verify_visual_findings(
-                        job["provider"],
-                        review,
-                        story,
-                        p["brief"],
-                        sheet,
-                        grids,
-                        notes,
-                        prior_sheet,
-                        {i: detail_positions(grid, i, cylinder=i-1 in cylinders) for i, grid in grids.items()},
-                        spatial_scenes={s["number"] for s in scenes if s.get("source_method") in ("blender", "three")},
-                        verified_order=order,
-                    )
-                # A later full-scene review must not excuse a late reveal in the first two seconds.
-                if opening_check:
-                    opening.apply(review, opening_check)
-                if review.get("closing"):
-                    storytelling.check_ending(review, len(scenes))
-                sequence_cut = None
-                if sequence_plan and review["passed"]:
-                    notify("Kurgu, sahnelerde görülenlerle karşılaştırılıyor", 91)
-                    sequence_rows = {k: {**row, "change": order[int(k)]["observed_on_source"]}
-                                     if int(k) in order and not row.get("change") else row for k, row in observations.items()}
-                    sequence_cut = sequence.audit(job["provider"], story["shots"], p["genre"], sequence_rows)
-                    if (p.get("construct_scene") or p.get("mixed_scene") or p.get("auto_direct")) and observation:
-                        sequence.compare_disputed_cuts(job["provider"],sequence_cut,observation,scenes)
-                    if cylinders:
-                        sequence.verify_stroke_links(sequence_cut, story["shots"], scenes)
-                    if repeats := sequence.findings(sequence_cut, story["shots"], scenes):
-                        review["passed"] = False
-                        review["issues"].extend(repeats)
-                retain_visual_findings(visual_history, review, scenes, grids)
-                if not review["passed"]:
-                    keep_review_copy(out / "video.mp4", cache / (jid + "-review.mp4"), scenes, review["issues"])
-                    if recovery_key and approved_plan and p.get("construct_scene"):
-                        retry_targets = mechanical_retry.requested(media, review["issues"])
-                    if job["kind"] == "produce" and not retry_targets:
-                        if retake := isolated_motion_retake(review["issues"], media):
-                            raise retake
-                        cutout.suggest_final_repair(
-                            job["provider"], p["brief"], story, media, review["issues"], grids, cache
-                        )
-                    last_rejected_cut = {"key": cut_key, "issues": review["issues"]}
-                    shutil.copyfile(sheet, rejected_sheet)
-                    raise QualityFailure(json.dumps(review["issues"], ensure_ascii=False))
-                measured_views = [f"{i}. {measured_diagram.NAMES[source['diagram_kind']]}"
-                                  for i, source in enumerate(media,1) if source.get("diagram_kind")]
-                if measured_views:
-                    checks.insert(0, {"name":"Ölçülü çizimler", "passed":True, "detail":" · ".join(measured_views)})
-                if sequence_cut:
-                    checks.insert(0, {"name": "Sahne akışı", "passed": True, "detail": sequence.describe(sequence_cut)})
-                performances = [row for scene in scenes for row in scene.get("performance", [])]
-                if performances:
-                    floor = min(r["similarity"] for r in performances)
-                    steps = [r["step_st"] for r in performances if r.get("step_st") is not None]
-                    detail = f"{len(performances)} kayıt aynı ses örneğiyle karşılaştırıldı. En düşük benzerlik {floor:.2f}."
-                    if steps:
-                        detail += f" Ardışık kayıtlarda ortanca perde farkı en çok {max(steps):.1f} yarım ses."
-                    checks.insert(0, {"name":"Ses tutarlılığı", "passed":True, "detail":detail})
-                if approved_text:
-                    flow = "İlk cümledeki kanca ve sonraki karşılığı anlatım metninde doğrulandı. Akış ve tekrarlar incelendi."
-                    if links := story.get("narrative", {}).get("bridges"):
-                        flow = (f"Açılış ile sonuç arasındaki {len(links)} sahne sırayla incelendi. "
-                                + story["narrative"]["link"])
-                    checks.insert(0, {"name":"Anlatım akışı", "passed":True,
-                                      "detail":flow})
-                if review.get("closing"):
-                    detail = review["closing"]["observation"]
-                    if (tail := scenes[-1].get("voice_tail_ms")) is not None:
-                        detail += f" Son sözden sonra yaklaşık {tail} ms."
-                    checks.insert(0, {"name": "Kapanış", "passed": True, "detail": detail})
-                if opening_check:
-                    checks.insert(0, {"name": "İlk iki saniye", "passed": True,
-                                      "detail": "Sessiz ve altyazısız izlendi. " + opening_check["detail"]})
-                if observations:
-                    checks.insert(0, {"name": "Görüntü ve devamlılık", "passed": True,
-                                      "detail": f"{len(scenes)} sahnede altyazısız beşer kare incelendi. "
-                                                f"Ayrıntılı incelenen sahne sayısı {len(grids)}."})
-                checks.append(
-                    {"name": "Editoryal ve görsel inceleme", "passed": True, "detail": review["summary"]}
-                )
-                if channel_summary := review.get("channel_summary"):
-                    checks.append({"name": "Kanal ve hedef kitle", "passed": True, "detail": channel_summary})
-                for scene, source in zip(scenes, media, strict=True):
-                    if source.get("camera"):
-                        scene["camera"] = source["camera"]
-                    if scene["number"] in order:
-                        scene["source_frame_matches"] = order[scene["number"]]["matched_percent"]
-                    if source.get("diagram_kind"):
-                        scene["diagram_kind"] = source["diagram_kind"]
-                    for role, part in source.get("layers", {}).items():
-                        part_name = f"layer-{digest(part)[:32]}.png"
-                        if not (out / part_name).exists():
-                            with measure("file_write"):
-                                shutil.copyfile(part, out / part_name)
-                        scene.setdefault("layers", {})[role] = part_name
-                    name = f"source-{scene['number']}{source['path'].suffix.lower()}"
-                    dest = out / name
-                    try:
-                        os.link(source["path"], dest)
-                    except OSError:
-                        with measure("file_write"):
-                            shutil.copyfile(source["path"], dest)
-                    scene["source_file"] = name
-                    scene["source_sha256"] = digest(dest)
-                    if source.get("reference_scene"):
-                        scene["reference_scene"] = source["reference_scene"]
-                speech_check = audible.review(out, scenes, p["language"], pronunciations,
-                                              rules or (previous or {}).get("brief_rules", {}), notify, cloud_voice=cloud_voice)
-                notify("Yayın paketi hazırlanıyor", 95)
-                if narrator:
-                    narrator_credits = voxcpm.credits(performances) if use_vox else [
-                        CLOUD_VOICE_CREDIT if cloud_voice else TURKISH_VOICES[narrator]]
-                    credits.extend({**credit, "role": "narrator"} for credit in narrator_credits)
-                if channel_studio.speaker() and p["language"]=="en" and not audio and not narrator:
-                    credits.append({"role":"narrator","title":"Kokoro v1.0 · "+channel_studio.speaker(),
-                                    "artist":"hexgrad", "license":"Apache-2.0",
-                                    "source":"https://huggingface.co/hexgrad/Kokoro-82M"})
-                if any(shot.get("sound") == "shore" for shot in story["shots"]):
-                    credits.append({**SHORE_CREDIT, "role": "sound"})
-                credits.extend(music_credits(story))
-                caption_report = {}
-                if caption_checks and (measurement := caption_checks[0].get("measurement")):
-                    caption_report["instagram"] = measurement
-                platform_issue = package(out, story, sources + credits,
-                                         expect_platforms=bool(story.get("social_caption_layout")),
-                                         caption_checks=checks, caption_report=caption_report)
-                manifest = {
-                    "scenes": scenes,
-                    "story": story,
-                    "credits": sources + credits,
-                    "provider": job["provider"],
-                    "review_notes": review.get("notes", []),
-                }
-                if speech_check is not None:
-                    manifest["speech_check"] = speech_check
-                if review.get("closing"):
-                    manifest["closing_review"] = review["closing"]
-                if sequence_cut:
-                    manifest["sequence_review"] = {"plan":sequence_plan, "cut":sequence_cut}
-                if opening_check:
-                    manifest["opening_check"] = opening_check
-                if evidence:
-                    manifest["claim_evidence"] = evidence
-                if rules or (presentation_revision and previous.get("brief_rules")):
-                    manifest["brief_rules"] = rules or previous["brief_rules"]
-                if observations:
-                    manifest["visual_observations"] = observations
-                    requested = p.get("footage_search", {}).get("requested_scenes", [])
-                    manifest["original_required"] = sorted(set(requested).union(protected))
-                if review.get("preference_checks"):
-                    manifest["preference_checks"] = review["preference_checks"]
-                if caption_report:
-                    manifest["caption_contrast"] = caption_report
-                if platform_issue:
-                    manifest["platform_issue"] = platform_issue
-                if p.get("auto_direct") and job["kind"] == "produce":
-                    from . import scene_review
-                    try:
-                        # The local inspection page never enters publish.zip or the cloud record.
-                        scene_review.write(out, scenes, media, story["title"])
-                    except (OSError, ValueError, KeyError, RuntimeError) as exc:
-                        logging.getLogger(__name__).warning("Yerel çekim sayfası hazırlanamadı: %s", exc)
-                final = base / "versions" / vid
-                local.publish(out, final, manifest, checks, duration, previous, notes)
+            stage.inputs = dict(
+                p=p, profile=profile, preferences=preferences, previous=previous, notes=notes,
+                story=story, media=media, credits=credits, sources=sources, rules=rules, evidence=evidence,
+                audio=audio, recorded=recorded, narrator=narrator, pronunciations=pronunciations,
+                use_vox=use_vox, cloud_voice=cloud_voice, fixed_voice=fixed_voice, spoken_review=spoken_review,
+                local_narration=local_narration, approved_plan=approved_plan, approved_text=approved_text,
+                sequence_plan=sequence_plan, protected=protected, visual_history=visual_history,
+                recovery_key=recovery_key, last_rejected_cut=last_rejected_cut,
+            )
+            retry = {}
+            with stage.editing() as folder:
                 try:
-                    mechanical_retry.clear(cache, recovery_key)
-                    preview = cache / (jid + "-review.mp4")
-                    preview.unlink(missing_ok=True)
-                    preview.with_suffix(".json").unlink(missing_ok=True)
-                    (cache / (jid + "-review-frame.json")).unlink(missing_ok=True)
-                    take = cache / (jid + "-review-take.mp4")
-                    take.unlink(missing_ok=True)
-                    take.with_suffix(".json").unlink(missing_ok=True)
-                except OSError as exc:
-                    logging.getLogger(__name__).warning("Eski inceleme kopyası kaldırılamadı: %s", exc)
-                return {"version": vid}
+                    return finish_review(job, local, stage, folder, notify, retry, **stage.inputs)
+                finally:
+                    retry_targets = retry.get("targets")
         except channel_studio.VoiceSetupError:
             raise
         except (QualityFailure, ValueError) as exc:
+            if time.time() - job["started"] + job.get("elapsed", 0) >= config.JOB_LIMIT:
+                # A late edit may finish its checks, never spend that time on a new take.
+                raise
             if isinstance(exc, CaptionTimingError) and (audio or fixed_narration or job["kind"] == "revise"):
                 if audio:
                     action_needed = "Bu bölümü daha yavaş okuyup yeni kaydı ekle."
@@ -1746,3 +1460,346 @@ def produce(job, local):
                 notify(f"Sahne {exc.scene} · Hareket yeniden çekiliyor", 24, retry=True)
             else:
                 notify(f"Kalite düzeltmesi · {attempt}. deneme", 16, retry=True)
+
+
+def finish_review(job, local, stage, t, notify, retry, *, p, profile, preferences, previous, notes,
+                  story, media, credits, sources, rules, evidence, audio, recorded, narrator, pronunciations,
+                  use_vox, cloud_voice, fixed_voice, spoken_review, local_narration, approved_plan, approved_text,
+                  sequence_plan, protected, visual_history, recovery_key, last_rejected_cut):
+    """Run the same edit and delivery checks on a new timeline or its validated checkpoint."""
+    from . import channel_studio, mechanical_retry, voxcpm
+
+    jid = job["id"]
+    base = t.parent.parent
+    cache = base / "work"
+    rejected_sheet = cache / (jid + "-rejected.jpg")
+    prior_sheet = base / "versions" / p["current_version"] / "contact.jpg" if previous else None
+    if prior_sheet and not prior_sheet.is_file():
+        prior_sheet = None
+    original_story = previous["story"] if previous else None
+    locks = p.get("revision_locks", {})
+    presentation_revision = bool(previous and notes and all(n["channel"] in {"captions", "sound"} for n in notes))
+    factual = p["genre"] == "factual"
+    retry_targets = None
+    out = t / "revision"
+    caption_checks = []
+    observation = t if not presentation_revision else None
+    observations = {}
+    track_story = p["genre"] == "fiction"
+
+    def inspect_layout(cut_scenes):
+        if stage.layout is not None:
+            observations.update(stage.layout)
+            return observations
+        if observation:
+            notify("Altyazıların yüz ve ayrıntıları kapatma riski ölçülüyor", 82)
+            def layout_progress(number, total, cached):
+                stage = "kayıtlı ölçüm doğrulandı" if cached else "yerleşim inceleniyor"
+                notify(f"Altyazı · Sahne {number}/{total} · {stage}", 82)
+
+            options = {}
+            if recovery_key and approved_plan and p.get("construct_scene"):
+                options.update(layout_cache=cache, progress=layout_progress)
+            observations.update(editorial.observe_cut(job["provider"], observation, len(cut_scenes),
+                                                       track_story=track_story, protect_text=True, **options))
+            return observations
+        # A caption or sound revision must not require a new visual model pass.
+        old = (previous or {}).get("scenes",[])
+        prior = (previous or {}).get("visual_observations",{})
+        return {str(n):prior[str(n)] for n,(before,after) in enumerate(zip(old,cut_scenes),1)
+                if str(n) in prior and before.get("picture_sha256") == after.get("picture_sha256")}
+
+    if stage.cut:
+        scenes = stage.cut["scenes"]
+        observations = stage.cut["observations"]
+        caption_checks = stage.cut["checks"]
+    else:
+        scenes = assemble(story, media, out, cache, p["language"], audio, notify, recorded,
+                          platform_exports=True, checkpoint=stage if stage.enabled else None,
+                          inspect_motion=check_edited_motion,
+                          caption_checks=caption_checks, observation=observation,
+                          inspect_layout=inspect_layout,
+                          placement_locked=bool(previous or caption_focus.requested_position(p["brief"])),
+                          locks=locks, previous_scenes=previous["scenes"] if locks else ())
+        if stage.enabled:
+            stage.assembled(scenes, observations, caption_checks)
+    cut_key = rejected_cut_key(out / "video.mp4", story)
+    if cut_key == last_rejected_cut.get("key") and last_rejected_cut.get("issues"):
+        if p.get("mechanical_retake"):
+            raise RuntimeError("Yeni kadraj görüntüyü değiştirmedi. Önceki kurgu ve inceleme kaydı korundu.")
+        notify("Kurgu aynı kaldı · önceki bulgu yeniden çekime gönderiliyor", 85)
+        shutil.copyfile(review_sheet(out, scenes), rejected_sheet)
+        repeated = [{**issue, "identical_edit": True} for issue in last_rejected_cut["issues"]]
+        raise QualityFailure(json.dumps(repeated, ensure_ascii=False))
+    notify("Teknik ve görsel kalite kontrolü", 85)
+    checks, duration = technical(
+        out / "video.mp4",
+        out / "captions.srt",
+        scenes,
+        " ".join(s["narration"] for s in story["shots"]),
+        target_seconds=p.get("target_seconds"),
+        check_caption_speed=story["check_caption_speed"],
+    )
+    if not all(c["passed"] for c in checks):
+        raise QualityFailure(" · ".join(f"{c['name']}: {c['detail']}" for c in checks if not c["passed"]),
+                             category="technical")
+    if not all(check["passed"] for check in caption_checks):
+        raise QualityFailure(caption_checks[0]["detail"], category="captions")
+    checks.extend(caption_checks)
+    cylinders = {i for i, shot in enumerate(story["shots"]) if shot.get("kind") == "diagram"
+                 and shot.get("piston_view") in piston.STROKES and not shot.get("asset_number")}
+    ignition = {i+1 for i in cylinders if story["shots"][i]["piston_view"] == "power"}
+    cylinders = {i for i in cylinders if media[i].get("source_method") != "blender"}
+    sheet = review_sheet(out, scenes, ignition=ignition)
+    positions = motion_positions(sheet, scenes, cylinders)
+    for scene in scenes:
+        if scene["number"] in positions:
+            scene["measured_motion"] = positions[scene["number"]]
+    if factual:
+        claims.check_cut(story, scenes, sources, evidence, p["language"])
+        if evidence:
+            checks.insert(0, {"name": "Sayısal kaynak denetimi", "passed": True,
+                              "detail": f"{len(evidence)} kaynak eşleşmesi kurgudaki anlatımla karşılaştırıldı."})
+    order = spatial.cut_evidence(out / "video.mp4", scenes, media, story["shots"])
+    opening_check = None
+    if observation:
+        notify("İlk iki saniye sessiz ve altyazısız inceleniyor", 88)
+        detail = observation / "opening-detail.jpg"
+        first_look = opening.observe(job["provider"], observation / "opening.jpg",
+                                     detail if detail.is_file() else None)
+        opening_check = opening.assess(job["provider"], first_look, p["brief"], p["genre"],
+                                       story["shots"], scenes, rules, credits, hook=spoken_review)
+        if not observations:
+            notify("Altyazısız çekimlerde hareket ve devamlılık denetleniyor", 88)
+            observations = editorial.observe_cut(job["provider"], observation, len(scenes), track_story=track_story)
+        if track_story:
+            notify("Karakter, nesne ve eylem sonuçları karşılaştırılıyor", 89)
+            editorial.compare_story(job["provider"], observations, story["shots"])
+    opening_count = next((i for i, s in enumerate(scenes) if s["animated"]), len(scenes))
+    if order:
+        notify("Kurgudaki hareketler kaynak çekimlerle karşılaştırılıyor", 89)
+    review = editorial.critique(
+        job["provider"],
+        story,
+        sources,
+        preferences,
+        [sheet, prior_sheet] if prior_sheet else [sheet],
+        p["brief"],
+        notes,
+        original_story,
+        approved_plan=approved_plan if factual and local_narration else None,
+        captions_only=bool(prior_sheet and preservation.caption_revision(previous, scenes, notes)),
+        audience=profile.get("audience", ""),
+        measured_positions=positions,
+        verified_order=order,
+        observations=observations,
+        brief_rules=rules,
+        still_scenes=[s["number"] for s in scenes if not s["animated"]],
+        opening_hold=(scenes[opening_count - 1]["end"] - scenes[0]["start"] if job["kind"] == "produce"
+                      and p.get("motion", 0) > 0 and opening_count else None),
+        opening_count=opening_count,
+        reframed_scenes=[s["number"] for s in scenes if s.get("flat_reframing")],
+        uncertain_actions={
+            s["number"]: s["action"]["detail"]
+            for s in scenes
+            if s.get("action", {}).get("state") == "uncertain" and
+            (s["action"].get("cue") or s.get("source_method") in ("blender", "schematic", "diagram", "web", "three")
+             or (p["genre"] == "fiction" and s.get("source_method") == "generated_video"))
+        },
+    )
+    if rules or protected:
+        requirements.check(rules, story, scenes, credits, fixed_voice=fixed_voice)
+    if rules:
+        checks.insert(0, {"name": "İstekteki koşullar", "passed": True, "detail": requirements.describe(rules)})
+    editorial.apply_observations(review, observations, story["shots"])
+    editorial.route_frame_disputes(review)
+    targets = {
+        issue["scene"]
+        for issue in review["issues"]
+        if issue["category"] in {"visual", "continuity"}
+    }
+    inspect = [s for s in scenes if s["number"] in targets and s["animated"]]
+    grids = {}
+    if inspect:
+        notify("İtiraz edilen sahnelerin ayrıntılı kare kontrolü", 90)
+        grids = {s["number"]: scene_grid(out / "video.mp4", s, t, review["issues"]) for s in inspect}
+        review = editorial.verify_visual_findings(
+            job["provider"],
+            review,
+            story,
+            p["brief"],
+            sheet,
+            grids,
+            notes,
+            prior_sheet,
+            {i: detail_positions(grid, i, cylinder=i-1 in cylinders) for i, grid in grids.items()},
+            spatial_scenes={s["number"] for s in scenes if s.get("source_method") in ("blender", "three")},
+            verified_order=order,
+        )
+    # A later full-scene review must not excuse a late reveal in the first two seconds.
+    if opening_check:
+        opening.apply(review, opening_check)
+    if review.get("closing"):
+        storytelling.check_ending(review, len(scenes))
+    sequence_cut = None
+    if sequence_plan and review["passed"]:
+        notify("Kurgu, sahnelerde görülenlerle karşılaştırılıyor", 91)
+        sequence_rows = {k: {**row, "change": order[int(k)]["observed_on_source"]}
+                         if int(k) in order and not row.get("change") else row for k, row in observations.items()}
+        sequence_cut = sequence.audit(job["provider"], story["shots"], p["genre"], sequence_rows)
+        if (p.get("construct_scene") or p.get("mixed_scene") or p.get("auto_direct")) and observation:
+            sequence.compare_disputed_cuts(job["provider"],sequence_cut,observation,scenes)
+        if cylinders:
+            sequence.verify_stroke_links(sequence_cut, story["shots"], scenes)
+        if repeats := sequence.findings(sequence_cut, story["shots"], scenes):
+            review["passed"] = False
+            review["issues"].extend(repeats)
+    retain_visual_findings(visual_history, review, scenes, grids)
+    if not review["passed"]:
+        keep_review_copy(out / "video.mp4", cache / (jid + "-review.mp4"), scenes, review["issues"])
+        if recovery_key and approved_plan and p.get("construct_scene"):
+            retry_targets = retry["targets"] = mechanical_retry.requested(media, review["issues"])
+        if not stage.resuming and job["kind"] == "produce" and not retry_targets:
+            if retake := isolated_motion_retake(review["issues"], media):
+                raise retake
+            cutout.suggest_final_repair(
+                job["provider"], p["brief"], story, media, review["issues"], grids, cache
+            )
+        last_rejected_cut.update(key=cut_key, issues=review["issues"])
+        shutil.copyfile(sheet, rejected_sheet)
+        raise QualityFailure(json.dumps(review["issues"], ensure_ascii=False))
+    measured_views = [f"{i}. {measured_diagram.NAMES[source['diagram_kind']]}"
+                      for i, source in enumerate(media,1) if source.get("diagram_kind")]
+    if measured_views:
+        checks.insert(0, {"name":"Ölçülü çizimler", "passed":True, "detail":" · ".join(measured_views)})
+    if sequence_cut:
+        checks.insert(0, {"name": "Sahne akışı", "passed": True, "detail": sequence.describe(sequence_cut)})
+    performances = [row for scene in scenes for row in scene.get("performance", [])]
+    if performances:
+        floor = min(r["similarity"] for r in performances)
+        steps = [r["step_st"] for r in performances if r.get("step_st") is not None]
+        detail = f"{len(performances)} kayıt aynı ses örneğiyle karşılaştırıldı. En düşük benzerlik {floor:.2f}."
+        if steps:
+            detail += f" Ardışık kayıtlarda ortanca perde farkı en çok {max(steps):.1f} yarım ses."
+        checks.insert(0, {"name":"Ses tutarlılığı", "passed":True, "detail":detail})
+    if approved_text:
+        flow = "İlk cümledeki kanca ve sonraki karşılığı anlatım metninde doğrulandı. Akış ve tekrarlar incelendi."
+        if links := story.get("narrative", {}).get("bridges"):
+            flow = (f"Açılış ile sonuç arasındaki {len(links)} sahne sırayla incelendi. "
+                    + story["narrative"]["link"])
+        checks.insert(0, {"name":"Anlatım akışı", "passed":True,
+                          "detail":flow})
+    if review.get("closing"):
+        detail = review["closing"]["observation"]
+        if (tail := scenes[-1].get("voice_tail_ms")) is not None:
+            detail += f" Son sözden sonra yaklaşık {tail} ms."
+        checks.insert(0, {"name": "Kapanış", "passed": True, "detail": detail})
+    if opening_check:
+        checks.insert(0, {"name": "İlk iki saniye", "passed": True,
+                          "detail": "Sessiz ve altyazısız izlendi. " + opening_check["detail"]})
+    if observations:
+        checks.insert(0, {"name": "Görüntü ve devamlılık", "passed": True,
+                          "detail": f"{len(scenes)} sahnede altyazısız beşer kare incelendi. "
+                                    f"Ayrıntılı incelenen sahne sayısı {len(grids)}."})
+    checks.append(
+        {"name": "Editoryal ve görsel inceleme", "passed": True, "detail": review["summary"]}
+    )
+    if channel_summary := review.get("channel_summary"):
+        checks.append({"name": "Kanal ve hedef kitle", "passed": True, "detail": channel_summary})
+    for scene, source in zip(scenes, media, strict=True):
+        if source.get("camera"):
+            scene["camera"] = source["camera"]
+        if scene["number"] in order:
+            scene["source_frame_matches"] = order[scene["number"]]["matched_percent"]
+        if source.get("diagram_kind"):
+            scene["diagram_kind"] = source["diagram_kind"]
+        for role, part in source.get("layers", {}).items():
+            part_name = f"layer-{digest(part)[:32]}.png"
+            if not (out / part_name).exists():
+                with measure("file_write"):
+                    shutil.copyfile(part, out / part_name)
+            scene.setdefault("layers", {})[role] = part_name
+        name = f"source-{scene['number']}{source['path'].suffix.lower()}"
+        dest = out / name
+        if not dest.exists():
+            try:
+                os.link(source["path"], dest)
+            except OSError:
+                with measure("file_write"):
+                    shutil.copyfile(source["path"], dest)
+        elif dest.is_symlink() or digest(dest) != digest(source["path"]):
+            raise RuntimeError("Kurgu kaynağı değişti. Sürüm teslim edilmedi.")
+        scene["source_file"] = name
+        scene["source_sha256"] = digest(dest)
+        if source.get("reference_scene"):
+            scene["reference_scene"] = source["reference_scene"]
+    speech_check = audible.review(out, scenes, p["language"], pronunciations,
+                                  rules or (previous or {}).get("brief_rules", {}), notify, cloud_voice=cloud_voice)
+    notify("Yayın paketi hazırlanıyor", 95)
+    if narrator:
+        narrator_credits = voxcpm.credits(performances) if use_vox else [
+            CLOUD_VOICE_CREDIT if cloud_voice else TURKISH_VOICES[narrator]]
+        credits.extend({**credit, "role": "narrator"} for credit in narrator_credits)
+    if channel_studio.speaker() and p["language"]=="en" and not audio and not narrator:
+        credits.append({"role":"narrator","title":"Kokoro v1.0 · "+channel_studio.speaker(),
+                        "artist":"hexgrad", "license":"Apache-2.0",
+                        "source":"https://huggingface.co/hexgrad/Kokoro-82M"})
+    if any(shot.get("sound") == "shore" for shot in story["shots"]):
+        credits.append({**SHORE_CREDIT, "role": "sound"})
+    credits.extend(music_credits(story))
+    caption_report = {}
+    if caption_checks and (measurement := caption_checks[0].get("measurement")):
+        caption_report["instagram"] = measurement
+    platform_issue = package(out, story, sources + credits,
+                             expect_platforms=bool(story.get("social_caption_layout")),
+                             caption_checks=checks, caption_report=caption_report)
+    manifest = {
+        "scenes": scenes,
+        "story": story,
+        "credits": sources + credits,
+        "provider": job["provider"],
+        "review_notes": review.get("notes", []),
+    }
+    if speech_check is not None:
+        manifest["speech_check"] = speech_check
+    if review.get("closing"):
+        manifest["closing_review"] = review["closing"]
+    if sequence_cut:
+        manifest["sequence_review"] = {"plan":sequence_plan, "cut":sequence_cut}
+    if opening_check:
+        manifest["opening_check"] = opening_check
+    if evidence:
+        manifest["claim_evidence"] = evidence
+    if rules or (presentation_revision and previous.get("brief_rules")):
+        manifest["brief_rules"] = rules or previous["brief_rules"]
+    if observations:
+        manifest["visual_observations"] = observations
+        requested = p.get("footage_search", {}).get("requested_scenes", [])
+        manifest["original_required"] = sorted(set(requested).union(protected))
+    if review.get("preference_checks"):
+        manifest["preference_checks"] = review["preference_checks"]
+    if caption_report:
+        manifest["caption_contrast"] = caption_report
+    if platform_issue:
+        manifest["platform_issue"] = platform_issue
+    if p.get("auto_direct") and job["kind"] == "produce":
+        from . import scene_review
+        try:
+            # The local inspection page never enters publish.zip or the cloud record.
+            scene_review.write(out, scenes, media, story["title"])
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
+            logging.getLogger(__name__).warning("Yerel çekim sayfası hazırlanamadı: %s", exc)
+    final = base / "versions" / jid
+    local.publish(out, final, manifest, checks, duration, previous, notes)
+    try:
+        mechanical_retry.clear(cache, recovery_key)
+        preview = cache / (jid + "-review.mp4")
+        preview.unlink(missing_ok=True)
+        preview.with_suffix(".json").unlink(missing_ok=True)
+        (cache / (jid + "-review-frame.json")).unlink(missing_ok=True)
+        take = cache / (jid + "-review-take.mp4")
+        take.unlink(missing_ok=True)
+        take.with_suffix(".json").unlink(missing_ok=True)
+    except OSError as exc:
+        logging.getLogger(__name__).warning("Eski inceleme kopyası kaldırılamadı: %s", exc)
+    return {"version": jid}

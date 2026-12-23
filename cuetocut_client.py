@@ -63,6 +63,8 @@ DEVICE_API = 1
 PLAYBACK_API = 1
 VERSION_FILES = archives.VERSION_FILES
 JOB_LIMIT = 3450
+# Finishing has its own bounded window. It cannot be used for another production attempt.
+FINISH_SECONDS = 900
 VIDEO_VERIFICATION_FAILED = "Video doğrulanamadı"
 VIDEO_VERIFICATION_DETAIL = "Video kalite kaydıyla eşleşmedi veya okunamadı. Üretim dosyaları bu bilgisayarda saklandı."
 PUBLICATION_VERIFICATION_DETAIL = "Bir yayın dosyası eksik veya kalite kaydıyla eşleşmedi. Üretim dosyaları bu bilgisayarda saklandı."
@@ -2952,6 +2954,7 @@ class JobAgent:
 
     def saved_update(self, job):
         state, final = self.job_paths(job)
+        review_only = False
         status = state / "status.json"
         if final and (receipt := final / "receipt.json").is_file():
             try:
@@ -2982,17 +2985,25 @@ class JobAgent:
                         update["video_sha256"] = digest
                     if timing := saved_job_timing(saved.get("timing")):
                         update["timing"] = timing
+                    review_only = saved.get("review_only") is True
         else:
             update = read_json(status)
         if not update or update["state"] not in ("done", "failed"):
             return None
-        if final and "timing" not in update:
+        if final:
             try:
                 inputs = read_json(state / "job.json")
             except (OSError, ValueError):
                 inputs = None
-            if isinstance(inputs, dict) and (timing := saved_job_timing(inputs.get("finished_timing"))):
+            if not isinstance(inputs, dict):
+                inputs = {}
+            if "timing" not in update and (timing := saved_job_timing(inputs.get("finished_timing"))):
                 update["timing"] = timing
+            if update.get("video") and (inputs.get("finish_started") or review_only):
+                # Existing Cloud versions cannot auto-submit a Reel without publication copy.
+                # The owner still has the full local package to review and share manually.
+                for key in ("publication_copy", "platform_assets", "style_sample"):
+                    update["video"].pop(key, None)
         return update
 
     def sync_local(self, job, update, *, starting=False):
@@ -3575,10 +3586,12 @@ class JobAgent:
         extension = job.get("extension_seconds", 0)
         paused_total = float(job.get("paused_seconds", 0))
         checkpoint = final.parent.parent / "work" / f"{disk_key(job['id'])}-plan.json" if final else None
+        edit = final.parent.parent / "staging" / final.name / "finish.json" if final else None
         budget = JOB_LIMIT + extension
+        limit = budget
 
         def timing(now):
-            return measure_job_duration(budget + now - deadline, budget)
+            return measure_job_duration(max(0, now - started - paused), min(limit, 4500))
 
         def finish_timing(now):
             if final:
@@ -3595,6 +3608,10 @@ class JobAgent:
             else:
                 self.send("PUT", job["id"], update)
 
+        if final and (final / "receipt.json").is_file():
+            if result := self.saved_update(job):
+                report(result)
+                return
         inputs = read_json(definition) if extension else None
         if extension and (inputs or {}).get("extension_seconds") != extension:
             if result_only:
@@ -3603,13 +3620,14 @@ class JobAgent:
             resumed = {"state": "running", "stage": "Kayıtlı aşamadan devam ediliyor", "progress": current.get("progress", 0),
                        "recent_stages": (current.get("timeout_report") or {}).get("recent_stages", current.get("recent_stages", [])),
                        "quality_findings": current.get("quality_findings", [])}
-            if not inputs or not checkpoint or not checkpoint.is_file():
+            if not inputs or not checkpoint or not (checkpoint.is_file() or edit.is_file() or
+                                                     (final / "receipt.json").is_file()):
                 resumed.update(state="failed", stage="Kayıtlı aşama bulunamadı",
                                error="Bu bilgisayarda devam etmek için gereken üretim kaydı bulunamadı. Baştan deneyebilirsin.")
             self.outbox(job).unlink(missing_ok=True)
             write_local(status, json.dumps(resumed, ensure_ascii=False).encode())
             # Publish the new budget after clearing the previous attempt's terminal status.
-            inputs = {**{k:inputs[k] for k in ("codex_model","hybrid_voice") if k in (inputs or {})},
+            inputs = {**{k:inputs[k] for k in ("codex_model","hybrid_voice","sources_only") if k in (inputs or {})},
                       "job": (inputs or {}).get("job", job), "scope": self.scope, "started": time.time() - JOB_LIMIT,
                       "pause_baseline": paused_total, "extension_seconds": extension,
                       "existing_only": (inputs or {}).get("existing_only", False)}
@@ -3656,7 +3674,25 @@ class JobAgent:
         if local_pause or paused != inputs.get("paused_seconds", 0):
             inputs["paused_seconds"] = paused
             write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
-        deadline = float(inputs["started"]) + budget + paused
+        started = float(inputs["started"])
+        deadline = started + budget + paused
+        finish_only = bool(edit and edit.is_file())
+
+        def finish_window(now):
+            nonlocal deadline, limit
+            if not edit or not edit.is_file():
+                return False
+            if "finish_started" not in inputs:
+                inputs["finish_started"] = now - paused
+                write_local(definition, json.dumps(inputs, ensure_ascii=False).encode())
+            # Keep the same clock across worker restarts. Never give a stuck edit another window.
+            limit = budget + FINISH_SECONDS
+            deadline = max(deadline, float(inputs["finish_started"]) + paused + FINISH_SECONDS)
+            return now < deadline
+
+        if finish_only or inputs.get("finish_started"):
+            if not finish_window(time.time()):
+                deadline = min(deadline, time.time())
         if time.time() >= deadline:
             current = read_json(status) or {}
             details = [current.get("stage"), current.get("error")]
@@ -3665,9 +3701,12 @@ class JobAgent:
                                 "Üretim süre sınırına ulaştı. Cihaz hazırlığını kontrol et.")[:1500],
                       "quality_findings": current.get("quality_findings", [])}
             if job.get("project"):
-                failed["timeout_report"] = {"limit_seconds": budget,
+                failed["timeout_report"] = {"limit_seconds": min(limit, 4500),
                                             "recent_stages": current.get("recent_stages") or ([current["stage"]] if current.get("stage") else [])}
-                if not extension and checkpoint.is_file():
+                if finish_only:
+                    failed["error"] = ("Kurgu kaydedildi. Ek süreyle yalnızca kalan kontrolleri tamamlayabilirsin."
+                                       if not extension else "Kayıtlı kurgu denetimi zamanında tamamlanamadı.")
+                if not extension and (checkpoint.is_file() or finish_only):
                     failed["can_continue"] = True
             write_local(status, json.dumps(failed).encode())
             if final:
@@ -3677,6 +3716,9 @@ class JobAgent:
             return
         runtime_environment = self.engine_environment if job["kind"] == "ideas" else self.production_environment
         environment = runtime_environment(STUDIO_JOB_SECONDS=str(budget))
+        environment.pop("CUETOCUT_FINISH_ONLY", None)
+        if finish_only:
+            environment["CUETOCUT_FINISH_ONLY"] = "1"
         environment.pop("CUETOCUT_EXTERNAL_EDITOR", None)
         environment.pop("CUETOCUT_CODEX_MODEL", None)
         if external:
@@ -3721,7 +3763,12 @@ class JobAgent:
             last = None
             last_update = 0.
             try:
-                while process.poll() is None and time.time() < deadline:
+                while process.poll() is None:
+                    now = time.time()
+                    if now >= deadline:
+                        if not finish_window(now):
+                            break
+                        self.message = "Süre doldu · hazır kurgu incelemeye hazırlanıyor"
                     if self.stop.is_set() or self.paused.is_set():
                         stopped_at = time.time()
                         if final:
@@ -3738,6 +3785,8 @@ class JobAgent:
                                 pass
                         return
                     current = read_json(status) or {"state": "running", "stage": "Üretim başlatılıyor", "progress": 0}
+                    if inputs.get("finish_started") and current.get("state") == "running":
+                        current = {**current, "stage": ("Kayıtlı kurgu · " + current["stage"])[:120]}
                     if current["state"] == "running" and (current != last or time.monotonic() - last_update >= 8):
                         self.message = current["stage"]
                         try:
@@ -3767,7 +3816,11 @@ class JobAgent:
                 stage = current.get("stage")
                 if stage and not terminated:
                     cleanup_stopped_production()
-                if ended_at < deadline:
+                if edit and edit.is_file() and not finish_only and not terminated:
+                    # One recovery after an interrupted worker, never another full production.
+                    if not inputs.get("finish_started"):
+                        finish_window(ended_at)
+                elif ended_at < deadline:
                     error = "Yerel Python, üretim araçları ve model kurulumunu kontrol et."
                     if stage:
                         detail = current.get("error") or "Windows’ta Üretim hazırlığını denetle."

@@ -911,6 +911,9 @@ class LocalProduction:
                    "quality_findings": sorted(self.quality_findings)}
         if self.measure_duration is not None:
             receipt["timing"] = self.measure_duration()
+            if (os.environ.get("CUETOCUT_FINISH_ONLY") == "1" or
+                    receipt["timing"]["elapsed_seconds"] >= receipt["timing"]["limit_seconds"]):
+                receipt["review_only"] = True
             if sample := style_sample(self.job, manifest, summary, receipt["timing"]):
                 summary["style_sample"] = sample
         save(out / "receipt.json", receipt)
@@ -1070,6 +1073,7 @@ def run(path):
         from cuetocut.engine.scene_route import supports_sources
         sources_only = not existing_only and details.get("sources_only") is True and supports_sources(job)
         external = os.environ.get("CUETOCUT_EXTERNAL_EDITOR")
+        finish_only = os.environ.get("CUETOCUT_FINISH_ONLY") == "1"
         if not external and job.get("mode") in ("hybrid","cloud"):
             raise ValueError("Bu iş için masaüstünde seçilmiş sağlayıcıyla yeniden başlat.")
         if external:
@@ -1080,7 +1084,7 @@ def run(path):
                 if director.codex_model() != details.get("codex_model", ""):
                     raise ValueError("Codex modeli bu işin kaydıyla eşleşmiyor.")
                 director.model_receipt = path.with_name("codex-calls.jsonl")
-            if not job.get("scene_guide"):
+            if not finish_only and not job.get("scene_guide"):
                 from cuetocut.engine import channel_studio, scene_route, storytelling
                 if not (external == "codex" and job["mode"] == "hybrid" and scene_route.hybrid_topic(job)
                         and job["id"] != job["project"]):
@@ -1119,7 +1123,7 @@ def run(path):
         elif existing_only or sources_only:
             if not local_endpoint(config.OLLAMA_URL):
                 raise ValueError("Kurgu için Ollama bu bilgisayarda çalışmalı.")
-        elif not local_services(config):
+        elif not finish_only and not local_services(config):
             raise ValueError("Ollama ve ComfyUI bu bilgisayarda çalışmalı.")
         elif os.name == "nt":
             configure_review_device()
@@ -1136,7 +1140,7 @@ def run(path):
             return
         storage.require_space()
         storage.require_space(path=tempfile.gettempdir())
-        if not (existing_only or sources_only) and os.name == "nt" and (device := comfy_device()) and device["type"] == "cpu":
+        if not (existing_only or sources_only or finish_only) and os.name == "nt" and (device := comfy_device()) and device["type"] == "cpu":
             raise ValueError(COMFY_CPU_DETAIL)
         if any(shutil.which(bin_name) is None for bin_name in ("ffmpeg", "ffprobe")):
             raise ValueError("Bu bilgisayarda FFmpeg ve FFprobe kurulmalı.")
@@ -1164,7 +1168,7 @@ def run(path):
               channel_studio.session(job if external == "codex" else {}),
               (nullcontext() if external else writer_service())):
             local.metrics = Measurements(path.parent, physical_memory, save)
-            if existing_only or sources_only:
+            if existing_only or sources_only or finish_only:
                 # Do not claim, interrupt or flush ComfyUI for a job that only edits existing media.
                 previous_mode = os.environ.get("CUETOCUT_EXISTING_ONLY")
                 os.environ["CUETOCUT_EXISTING_ONLY"] = "1"
@@ -1207,6 +1211,13 @@ def run(path):
     except Exception as error:
         from cuetocut.engine.quality import QualityFailure
         from cuetocut.engine.research import MissingOriginal
+
+        if (isinstance(error, (TimeoutError, subprocess.TimeoutExpired)) and
+                os.environ.get("CUETOCUT_FINISH_ONLY") != "1" and job.get("project") and
+                (config.project_dir(disk_key(details["scope"]), disk_key(job["project"])) /
+                 "staging" / disk_key(job["id"]) / "finish.json").is_file()):
+            # The parent can restart only the saved edit, without reporting a terminal failure.
+            raise SystemExit(74) from None
 
         write_local(path.with_name("error.log"), traceback.format_exc(limit=18).encode())
         current = read_json(status) or {}
