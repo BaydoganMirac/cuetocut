@@ -5,11 +5,18 @@ CueToCut’a eklenen özellikler ve düzeltmeler doğrulandıkça burada kayda g
 | Alan | Durum | Değişiklikler |
 | --- | --- | --- |
 | macOS | Apple Silicon için 0.2.96 önizlemesi indirilebilir. | [Mac sürüm notları](#12-aralık-2026--macos-0296-önizlemesi) |
-| Windows | 0.2.118 önizlemesi indirilebilir. | [Son Windows sürüm notları](#23-aralık-2026--windows-02118-önizlemesi) |
+| Windows | 0.2.121 önizlemesi indirilebilir. | [Son Windows sürüm notları](#23-aralık-2026--windows-02121-önizlemesi) |
 | Cloud | Konuya göre sahne önerileri, Codex Hybrid kuyruğu ve anlatım denetimi yayında. | [Cloud güncellemesi](#18-aralık-2026--cloud-güncellemesi) |
 | Instagram | Canlı hesap bağlantısı kurulum bekliyor. | [Instagram özellikleri](#cloud--instagram-bağlantısı-gereken-özellikler) |
 
-[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.118 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.118-preview/CueToCut-Setup-0.2.118-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
+[CueToCut Cloud’u aç](https://cuetocut.baydoganmirac.net/) · [Mac 0.2.96’yı indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.96-preview/CueToCut-0.2.96-macOS-arm64.dmg) · [Windows 0.2.121 indir](https://github.com/BaydoganMirac/cuetocut/releases/download/v0.2.121-preview/CueToCut-Setup-0.2.121-x64.exe) · [Tüm sürümler](https://github.com/BaydoganMirac/cuetocut/releases)
+
+## 23 Aralık 2026 · Windows 0.2.121 önizlemesi
+
+- V-Twin kesitinde iki biyel aynı krank piminde döner. Ana mil, kolların hareket alanının gerisinde kalır. Farklı renkler iki kolu takip etmeyi kolaylaştırır.
+- Mekanik videolarda altyazılar kısa ifadelerle ve yumuşak bir girişle gösterilir. V-Twin çekimlerinde konum sabit kalır. Instagram ve TikTok için ayrı genişlikler kullanılır.
+- Codex Hybrid, uzun 3D tasarımları aşamalar halinde hazırlar. Bir aşama süreyi aşarsa kaydedilen tasarım kararlarını kullanarak devam edebilir.
+- Windows, stüdyoda seçtiğiniz üretim yöntemini hatırlar. Yerel yazım modeli indirmeden önce onay ister.
 
 ## 23 Aralık 2026 · Windows 0.2.118 önizlemesi
 

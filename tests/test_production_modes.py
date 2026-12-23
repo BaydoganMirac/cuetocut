@@ -40,6 +40,40 @@ class ProductionModes(unittest.TestCase):
                     confirmed_language="tr")
         return self.agent.create_local_job(self.channel, "Sarkaç nasıl çalışır?", 15, **{**opts, **changes})
 
+    def test_studio_default_is_per_library_and_never_opts_in_or_installs_models(self):
+        def restart():
+            return client.JobAgent(self.agent.local, threading.Event())
+
+        with (patch.object(client.JobAgent, "download_writer", side_effect=AssertionError),
+              patch.object(client.JobAgent, "download_voice", side_effect=AssertionError),
+              patch.object(client, "install_models", side_effect=AssertionError),
+              patch.object(client.Client, "request", side_effect=AssertionError)):
+            self.assertEqual(restart().studio_method, ("local", None))
+            self.agent.set_cloud_codex(True)
+            self.assertEqual(restart().studio_method, ("hybrid", "codex"))
+            self.agent.set_studio_method("local", None)
+            self.assertEqual(restart().studio_method, ("local", None))
+            self.assertTrue(restart().cloud_codex)
+            self.agent.set_cloud_codex(False)
+            for mode in ("hybrid", "cloud"):
+                for provider in remote.LABELS:
+                    self.agent.set_studio_method(mode, provider)
+                    self.assertEqual(restart().studio_method, (mode, provider))
+                    self.assertFalse(restart().cloud_codex)
+            other = client.LocalPlayback(self.agent.local.client, self.agent.local.path.with_name("other.json"))
+            self.assertEqual(client.JobAgent(other, threading.Event()).studio_method, ("local", None))
+
+    def test_studio_method_rejects_unknown_modes_and_corrupt_preferences(self):
+        self.agent.set_cloud_codex(True)
+        self.agent.set_studio_method("hybrid", "codex")
+        for choice in (("local", "codex"), ("cloud", None), ("other", "codex"), ("hybrid", "bad")):
+            with self.assertRaises(client.CloudError):
+                self.agent.set_studio_method(*choice)
+        self.assertEqual(self.agent.studio_method, ("hybrid", "codex"))
+        for raw in (b"", b"hybrid:bad", b"\xff"):
+            (self.agent.workspace / "studio-method").write_bytes(raw)
+            self.assertEqual(self.agent.studio_method, ("local", None))
+
     def test_hybrid_pending_job_does_not_require_a_local_writer_or_graphics(self):
         with patch.object(director, "plan", return_value=self.guide) as plan:
             job = self.queue()
@@ -70,7 +104,10 @@ class ProductionModes(unittest.TestCase):
                   patch.object(client.subprocess, "Popen",side_effect=Launched) as popen,
                   self.assertRaises(Launched)):
                 self.agent.execute(job, local_job=local)
-            return popen.call_args.kwargs["env"]["CUETOCUT_CODEX_MODEL"]
+            env = popen.call_args.kwargs["env"]
+            self.assertEqual(env["HF_HUB_OFFLINE"], "1")
+            self.assertEqual(env["TRANSFORMERS_OFFLINE"], "1")
+            return env["CUETOCUT_CODEX_MODEL"]
         self.assertEqual(start(cloud,False), "gpt-6.3-astra")
         self.agent.set_codex_model("gpt-6.2-sol")
         self.assertEqual(start(cloud,False), "gpt-6.3-astra")
@@ -96,6 +133,7 @@ class ProductionModes(unittest.TestCase):
                   self.assertRaisesRegex(RuntimeError, "launched")):
                 self.agent.execute(job,local_job=True)
             self.assertEqual(start.call_args.kwargs["env"]["STUDIO_TR_VOICE"], "pocket_male")
+            self.assertNotIn("HF_HUB_OFFLINE", start.call_args.kwargs["env"])
 
     def test_unsupported_input_stops_before_any_external_call(self):
         with patch.object(director, "plan", side_effect=AssertionError):

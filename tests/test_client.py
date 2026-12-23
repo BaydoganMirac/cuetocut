@@ -3493,6 +3493,7 @@ class LocalPlaybackTests(unittest.TestCase):
             models.set("GPT-6.3 Astra")
             button("Yöntemi seç", dialog).invoke()
             self.assertEqual(worker.codex_model, "gpt-6.3-astra")
+            self.assertEqual(worker.studio_method, ("hybrid", "codex"))
             self.assertTrue(shown(button("Hybrid · Codex ▾")))
             self.assertTrue(shown(button("Hybrid ile üret")))
             self.assertFalse(shown(button("Codex ile planla")))
@@ -3514,12 +3515,14 @@ class LocalPlaybackTests(unittest.TestCase):
             self.assertTrue(any(title.startswith("Gemini ·") for title in keys))
             button("Yöntemi seç", dialog).invoke()
             self.assertTrue(shown(button("Cloud AI ile üret")))
+            self.assertEqual(worker.studio_method, ("cloud", "claude"))
             button("Cloud AI · Claude ▾").invoke()
             dialog, = [w for w in window.winfo_children() if isinstance(w, tk.Toplevel)]
             local_mode, = [w for w in widgets(dialog) if isinstance(w, tk.Radiobutton) and w.cget("text") == "Yerel"]
             local_mode.invoke()
             button("Yöntemi seç", dialog).invoke()
             self.assertTrue(shown(button("Yerelde üret")))
+            self.assertEqual(worker.studio_method, ("local", None))
             genre, = [w for w in widgets(window) if isinstance(w, ttk.Combobox) and shown(w) and w.get() == "Öykü"]
             self.assertGreaterEqual(genre.winfo_width(), genre.winfo_reqwidth() - 4)
             genre.current(1)
@@ -5291,6 +5294,8 @@ child.wait()
         clip.write_bytes(b"\x00\x00\x00\x18ftypisom" + bytes(24))
         states = {"ready": False, "message": "Hazırlık gerekiyor.",
                   "checks": {"engine": {"ready": False, "detail": "Üretim bileşenleri eksik.", "action": "engine"},
+                             "writer": {"ready": False, "detail": "Yazım modeli eksik.", "action": "pull-writer",
+                                        "model": "qwen3.5:4b"},
                              "voice": {"ready": False, "detail": "Türkçe ses modeli eksik.", "action": "pull-voice"}}}
         connection = {"origin": "http://127.0.0.1:8765", "token": "a" * 43}
         started, stopped, failures = [], [], []
@@ -5340,9 +5345,9 @@ child.wait()
                        and widget.winfo_manager() and widget.master.winfo_manager()
                        for widget in widgets(window))
 
-        def select_voice():
-            panel = next(widget for widget in widgets(window) if isinstance(widget, ttk.Treeview) and widget.exists("voice"))
-            panel.selection_set("voice")
+        def select_model(key):
+            panel = next(widget for widget in widgets(window) if isinstance(widget, ttk.Treeview) and widget.exists(key))
+            panel.selection_set(key)
             panel.event_generate("<<TreeviewSelect>>")
 
         def close_during_download():
@@ -5357,8 +5362,11 @@ child.wait()
             ("Bileşenleri kur", lambda: True, None),
             ("Bileşenleri kur", lambda: preparation_feedback(setup_error), None),
             ("Kurulumu durdur", lambda: started == ["engine", "engine"] and not preparation_feedback(setup_error), None),
-            ("Bileşenleri kur", lambda: stopped == ["engine"], select_voice),
+            ("Bileşenleri kur", lambda: stopped == ["engine"], lambda: select_model("writer")),
+            ("Yazım modelini indir", lambda: True, None),
+            ("Yazım modelini indir", lambda: True, lambda: select_model("voice")),
             ("Türkçe ses modelini indir", lambda: True, None),
+            ("Türkçe ses modelini indir", lambda: started == ["engine", "engine"], None),
             ("Klipler", lambda: started == ["engine", "engine", "voice"], None),
             ("MP4 seç", lambda: True, None),
             ("Klip ekle", lambda: True, None),
@@ -5397,6 +5405,8 @@ child.wait()
               patch.object(desktop.Client, "request", side_effect=register) as request,
               patch("webbrowser.open") as browser,
               patch.object(JobAgent, "serve", initialize),
+              patch("tkinter.messagebox.askyesno", side_effect=[False, False, True]) as consent,
+              patch.object(JobAgent, "download_writer", side_effect=AssertionError) as writer,
               patch.object(JobAgent, "prepare_dependencies", side_effect=lambda stop: setup("engine", stop)),
               patch.object(JobAgent, "download_voice", side_effect=lambda stop: setup("voice", stop))):
             desktop.run()
@@ -5404,6 +5414,11 @@ child.wait()
             raise failures[0]
         self.assertFalse(actions)
         self.assertEqual(stopped, ["engine", "voice"])
+        writer.assert_not_called()
+        self.assertEqual(consent.call_count, 3)
+        self.assertIn("qwen3.5:4b", consent.call_args_list[0].args[1])
+        self.assertIn("EMA Lightning", consent.call_args.args[1])
+        self.assertEqual(consent.call_args.kwargs["default"], "no")
         request.assert_called_once()
         version = request.call_args.args[1].rsplit("/", 1)[-1]
         browser.assert_called_once_with(connection["origin"] + "/#version-" + version)

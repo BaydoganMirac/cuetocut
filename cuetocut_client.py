@@ -30,7 +30,8 @@ if not __package__ and not getattr(sys, "frozen", False) and Path(__file__).reso
 from cuetocut.engine import art_direction, director, hyperframes, remote, remotion, source_api, storytelling, vox_assets
 from cuetocut.engine.duration import DURATION_CHOICES, DURATION_LIMITS, duration_index
 from cuetocut.engine.scene_route import supports_sources, hybrid_topic, wants_3d, mixed_3d, needs_blender, wants_three
-from cuetocut.engine.ema_assets import EMA_FILES, EMA_MODELS_ENV, EMA_REPO, EMA_REVISION, HYBRID_VOICES, managed_ema_file
+from cuetocut.engine.ema_assets import (EMA_FILES, EMA_MODELS_ENV, EMA_REPO, EMA_REVISION, HYBRID_VOICES,
+                                       POCKET_SPEAKERS, managed_ema_file)
 
 if __package__:
     from . import archives
@@ -74,6 +75,10 @@ VISUAL_CLEANUP_RETRY_SECONDS = 30
 FREE_MEMORY_RESERVE = 1024**3
 IDLE_WORK_MINUTES = 5
 WORK_MODE_RECORDS = {"automatic": b"automatic\n", "idle": b"idle\n", "playback": b"playback-only\n"}
+STUDIO_METHODS = {"local": ("local", None), **{
+    f"{mode}:{provider}": (mode, provider)
+    for mode in ("hybrid", "cloud") for provider in remote.LABELS
+}}
 PAUSED_WORK_MODE_PREFIX = b"paused\n"
 DEVICE_STATUS_RETRY_SECONDS = 10
 SETUP_PROBE_RETRY_SECONDS = 300
@@ -2091,6 +2096,24 @@ class JobAgent:
         self.recheck.set()
 
     @property
+    def studio_method(self):
+        try:
+            saved = (self.workspace / "studio-method").read_text(encoding="ascii")
+        except FileNotFoundError:
+            # Existing paired libraries may already have opted into Codex Hybrid.
+            return STUDIO_METHODS["hybrid:codex" if self.cloud_codex else "local"]
+        except (OSError, UnicodeError, CloudError):
+            return STUDIO_METHODS["local"]
+        return STUDIO_METHODS.get(saved, STUDIO_METHODS["local"])
+
+    def set_studio_method(self, mode, provider):
+        for key, choice in STUDIO_METHODS.items():
+            if choice == (mode, provider):
+                write_local(self.workspace / "studio-method", key.encode("ascii"))
+                return
+        raise CloudError("Geçerli bir üretim yöntemi seç.")
+
+    @property
     def codex_model(self):
         try:
             return director.codex_model((self.workspace / "codex-model").read_text(encoding="ascii"))
@@ -3735,6 +3758,11 @@ class JobAgent:
         if local_job and job.get("kind") == "produce" and job.get("mode") != "cloud" and job.get("voice_pin"):
             environment["STUDIO_TR_VOICE"] = vox_assets.NARRATOR
             environment[vox_assets.SESSION] = self.voice_session(job["voice_pin"])
+        # Never let an implicit voice fallback or an older project fetch model weights.
+        if not (external and job.get("mode") == "hybrid" and job.get("language") == "tr"
+                and inputs.get("hybrid_voice") in POCKET_SPEAKERS
+                and environment.get("STUDIO_TR_VOICE") == inputs["hybrid_voice"]):
+            environment.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
         if performance := job.get("idea_performance"):
             environment["CUETOCUT_IDEA_PERFORMANCE"] = json.dumps(performance, ensure_ascii=False)
 
@@ -4629,6 +4657,7 @@ def run(*, sign_in=False):
         for thread in playback_threads:
             thread.start()
         agent = JobAgent(server, stop_playback)
+        show_studio_method(*agent.studio_method)
         if paused:
             agent.paused.set()
         if not keep_editor:
@@ -7389,18 +7418,32 @@ def run(*, sign_in=False):
         box.grab_set()
         box.focus_set()
 
+    def show_studio_method(mode, provider):
+        nonlocal studio_mode, studio_provider
+        studio_mode, studio_provider = mode, provider
+        if mode == "local":
+            studio_method.configure(text="Yerel ▾")
+            studio_submit.configure(text="Yerelde üret")
+            studio_codex.pack(side="right")
+        else:
+            title = "Hybrid" if mode == "hybrid" else "Cloud AI"
+            studio_method.configure(text=f"{title} · {remote.LABELS[provider]} ▾")
+            studio_submit.configure(text=f"{title} ile üret")
+            studio_codex.pack_forget()
+
     def select_production_method():
         if not agent:
             message("Üretim yöntemini seçmek için önce bu bilgisayarı bağla.", error_color)
             return
+        owner = agent
         dialog = tk.Toplevel(window, bg=surface, padx=20, pady=16)
         dialog.title("Üretim yöntemi")
         dialog.transient(window)
         apply_windows_chrome(dialog, dark_titlebar=not light)
-        label(dialog, "Video nasıl hazırlansın?", weight="bold", size=14).pack(fill="x")
+        label(dialog, "Stüdyo için varsayılan yöntem", weight="bold", size=14).pack(fill="x")
         method = tk.StringVar(dialog, value=studio_mode)
         choices = [
-            ("local", "Yerel", "Üretim bilgisayarında yapılır. İlk planı Codex’e hazırlatabilirsin."),
+            ("local", "Yerel", "Modelleri Üretim hazırlığı ekranından kendin indirirsin. İlk planı Codex’e hazırlatabilirsin."),
             ("hybrid", "Hybrid", "Seçtiğin yapay zekâ planlar ve denetler. Ses ve kurgu bilgisayarında hazırlanır."),
             ("cloud", "Cloud AI", "Seçtiğin yapay zekâ planlar ve denetler. Gemini seslendirir, bilgisayarın kurgular."),
         ]
@@ -7503,37 +7546,29 @@ def run(*, sign_in=False):
                 hint.configure(text=("Codex hesabında erişimin olan bir model seç. " if provider=="codex" else "")
                                + ("API kullanımı ücretli olabilir. " if needed else "")
                                + (f"{vox_assets.engine_name(agent.full_voice_root())} kendi sesini ve sahneye uygun duyguyu kullanır." if personal and method.get()=="hybrid"
-                                  else "Pocket ilk kullanımda yaklaşık 440 MB indirir. Ses yerelde üretilir. "
-                                  "İngilizce için Windows sesi kullanılır." if method.get()=="hybrid"
+                                  else "Pocket seçersen ilk Türkçe seslendirmede yaklaşık 440 MB indirilir. "
+                                  "Yerel yazım modeli gerekmez." if method.get()=="hybrid"
                                   else "Görüntü işleme ve kurgu bilgisayarında kalır."))
 
         editor.bind("<<ComboboxSelected>>",lambda event:update())
 
         def choose():
-            nonlocal studio_mode, studio_provider
-            if not agent:
+            if agent is not owner:
                 dialog.destroy()
                 return
+            mode = method.get()
+            provider = editor.get().lower() if mode != "local" else None
             try:
                 agent.set_codex_model(tuple(models)[model_box.current()])
-                if method.get() == "hybrid":
+                if mode == "hybrid":
                     agent.set_hybrid_voice(tuple(HYBRID_VOICES)[voice_box.current()])
                 if agent.cloud_codex != cloud_jobs.get():
                     agent.set_cloud_codex(cloud_jobs.get())
+                agent.set_studio_method(mode, provider)
             except (OSError, CloudError):
                 messagebox.showerror("Cloud", "Bu bilgisayarda yöntem kaydedilemedi.", parent=dialog)
                 return
-            studio_mode = method.get()
-            studio_provider = editor.get().lower() if studio_mode != "local" else None
-            if studio_mode == "local":
-                studio_method.configure(text="Yerel ▾")
-                studio_submit.configure(text="Yerelde üret")
-                studio_codex.pack(side="right")
-            else:
-                title = "Hybrid" if studio_mode == "hybrid" else "Cloud AI"
-                studio_method.configure(text=f"{title} · {editor.get()} ▾")
-                studio_submit.configure(text=f"{title} ile üret")
-                studio_codex.pack_forget()
+            show_studio_method(mode, provider)
             dialog.destroy()
 
         button(actions,"Vazgeç",dialog.destroy).pack(side="left")
@@ -8041,6 +8076,16 @@ def run(*, sign_in=False):
             return
         item = selected_check()
         action = item.get("action")
+        if action in ("pull-writer", "pull-voice"):
+            current = agent
+            model = (f"Ollama · {item.get('model') or 'Yazım modeli'}" if action == "pull-writer"
+                     else "EMA Lightning · Türkçe ses modeli")
+            info = "Codex Hybrid için yerel yazım modeli gerekmez.\n\n" if action == "pull-writer" else ""
+            if not messagebox.askyesno("Yerel model indir", f"{info}{model} bu bilgisayara indirilsin mi?",
+                                       parent=window, default="no"):
+                return
+            if agent is not current or setup_download or busy or current.current is not None:
+                return
         if action == "comfy-models":
             prepare_models(item)
         elif action == "pull-writer":
